@@ -1,4 +1,4 @@
-"""Lượt 0 của lớp tiếng Việt: rút và soát glossary cho một PDF trước khi dịch.
+"""Lượt 0 của lớp tiếng Việt: rút và soát bảng thuật ngữ cho một PDF trước khi dịch.
 
 Các bước:
   1. Trích text theo trang (pypdfium2), chia khối cỡ 600 token như BabelDOC.
@@ -8,21 +8,14 @@ Các bước:
      bầu bản dịch theo phiếu, bảng ngành thắng khi xung đột.
   5. Soát bằng LLM theo luật (giữ tên riêng, dùng thuật ngữ chuẩn, bỏ mục không phải thuật ngữ).
   6. Ghi CSV source,target,tgt_lng cho pdf2zh_next (--glossaries) và JSON báo cáo cạnh đó.
-
-Dùng (qua spike/with-env.sh để có key):
-  spike/with-env.sh uv run --python 3.12 --with openai --with pypdfium2 python -I \
-      vilayer/extract-glossary.py <file.pdf> --core eval/glossary/ai-vi.csv --out <glossary.csv>
-Biến môi trường: OPENROUTER_API_KEY, LLM_BASE_URL, LLM_MODEL.
 """
-import argparse
 import csv
 import json
-import os
 import re
-import sys
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from .llm import LLM
 
 CHUNK_TOKENS = 600  # như BabelDOC
 CHARS_PER_TOKEN = 4
@@ -86,6 +79,8 @@ Bảng cần soát (JSON):
 Trả về ONLY một JSON array, mỗi phần tử {{"src": "...", "tgt": "...", "action": "keep|fix|drop", "note": "lý do ngắn nếu fix hoặc drop"}}. Giữ đúng src như đầu vào, không thêm mục mới, không bỏ sót mục nào.
 """
 
+VIET_CHARS = set("ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ")
+
 
 def page_texts(pdf: Path) -> list[str]:
     import pypdfium2 as pdfium
@@ -105,9 +100,8 @@ def chunks_of(pages: list[str]) -> list[str]:
     limit = CHUNK_TOKENS * CHARS_PER_TOKEN
     out = []
     for text in pages:
-        sentences = re.split(r"(?<=[.!?])\s+", text)
         buf = ""
-        for s in sentences:
+        for s in re.split(r"(?<=[.!?])\s+", text):
             if len(buf) + len(s) + 1 > limit and buf:
                 out.append(buf)
                 buf = ""
@@ -144,8 +138,7 @@ def load_core(path: Path | None) -> dict[str, tuple[str, str]]:
 
 
 def parse_json_array(text: str):
-    cleaned = text.strip()
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.S)
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.S)
     try:
         value = json.loads(cleaned)
     except json.JSONDecodeError:
@@ -159,53 +152,13 @@ def parse_json_array(text: str):
     return value if isinstance(value, list) else [value]
 
 
-class LLM:
-    def __init__(self, model: str | None, qps: float):
-        from openai import OpenAI
-
-        key = os.environ.get("OPENROUTER_API_KEY")
-        if not key:
-            sys.exit("thiếu OPENROUTER_API_KEY; chạy qua spike/with-env.sh")
-        self.client = OpenAI(api_key=key, base_url=os.environ.get("LLM_BASE_URL", "https://openrouter.ai/api/v1"))
-        self.model = model or os.environ.get("LLM_MODEL", "deepseek/deepseek-chat")
-        self.min_interval = 1.0 / qps
-        self.last = 0.0
-        self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0}
-
-    def ask(self, prompt: str) -> str:
-        wait = self.min_interval - (time.monotonic() - self.last)
-        if wait > 0:
-            time.sleep(wait)
-        self.last = time.monotonic()
-        for attempt in range(3):
-            try:
-                resp = self.client.chat.completions.create(
-                    model=self.model, messages=[{"role": "user", "content": prompt}], temperature=0.0
-                )
-                self.usage["calls"] += 1
-                if resp.usage:
-                    self.usage["prompt_tokens"] += resp.usage.prompt_tokens or 0
-                    self.usage["completion_tokens"] += resp.usage.completion_tokens or 0
-                return resp.choices[0].message.content or ""
-            except Exception as e:  # noqa: BLE001 - thử lại rồi mới bỏ
-                if attempt == 2:
-                    print(f"  lỗi LLM, bỏ khối: {e}", file=sys.stderr)
-                    return ""
-                time.sleep(2 * (attempt + 1))
-        return ""
-
-
-VIET_CHARS = set("ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ")
-
-
 def looks_vietnamese(s: str) -> bool:
     return any(c in VIET_CHARS for c in s.lower())
 
 
 def is_proper_like(src: str) -> bool:
     """Tên riêng, viết tắt hoặc cụm viết hoa: được phép giữ nguyên tiếng Anh."""
-    words = src.split()
-    return src.isupper() or all(w[:1].isupper() or not w[:1].isalpha() for w in words)
+    return src.isupper() or all(w[:1].isupper() or not w[:1].isalpha() for w in src.split())
 
 
 def suspicious_fix(src: str, before: str, after: str) -> bool:
@@ -221,59 +174,54 @@ def reference_block(core: dict, text: str) -> str:
     return "Reference glossary (use these translations exactly):\n" + "\n".join(f"- {s} → {t}" for s, t in hits) + "\n"
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("pdf", type=Path)
-    ap.add_argument("--core", type=Path, help="CSV bảng thuật ngữ ngành (source,target,tgt_lng)")
-    ap.add_argument("--out", type=Path, required=True, help="CSV glossary đầu ra cho pdf2zh_next")
-    ap.add_argument("--model")
-    ap.add_argument("--qps", type=float, default=4.0)
-    ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--no-review", action="store_true", help="bỏ lượt soát (chỉ rút và gộp)")
-    args = ap.parse_args()
+def write_glossary_csv(path: Path, core: dict, entries: list[dict]) -> int:
+    """Ghi CSV cho pdf2zh_next: bảng ngành trước, rồi thuật ngữ của tài liệu. Trả về số dòng."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    seen = set()
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["source", "target", "tgt_lng"])
+        for s, t in list(core.values()) + [(m["src"], m["tgt"]) for m in entries]:
+            if norm(s) not in seen:
+                w.writerow([s, t, "vi"])
+                seen.add(norm(s))
+    return len(seen)
 
-    pages = page_texts(args.pdf)
+
+def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print) -> dict:
+    pages = page_texts(pdf)
     full_text = " ".join(pages)
     chunks = chunks_of(pages)
-    core = load_core(args.core)
-    llm = LLM(args.model, args.qps)
-    print(f"{args.pdf.name}: {len(pages)} trang, {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục")
+    core = load_core(core_csv)
+    log(f"{pdf.name}: {len(pages)} trang, {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục")
 
-    # 1. Tóm tắt và ngành
-    head = full_text[:6000]
-    summary_raw = parse_json_array(llm.ask(SUMMARY_PROMPT.format(text=head)))
+    summary_raw = parse_json_array(llm.ask(SUMMARY_PROMPT.format(text=full_text[:6000])))
     summary_obj = summary_raw[0] if summary_raw and isinstance(summary_raw[0], dict) else {}
     domain = summary_obj.get("domain") or "không rõ"
     summary = summary_obj.get("summary") or ""
-    print(f"ngành: {domain}\ntóm tắt: {summary}")
+    log(f"ngành: {domain}\ntóm tắt: {summary}")
 
-    # 2. Rút thuật ngữ theo khối, song song
     def extract(chunk: str):
         prompt = EXTRACT_PROMPT.format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk)
-        items = parse_json_array(llm.ask(prompt)) or []
         pairs = []
-        for it in items:
+        for it in parse_json_array(llm.ask(prompt)) or []:
             if isinstance(it, dict) and it.get("src") and it.get("tgt"):
                 src, tgt = str(it["src"]).strip(), str(it["tgt"]).strip()
                 if 0 < len(src) < 100 and tgt:
                     pairs.append((src, tgt))
         return pairs
 
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        raw_lists = list(pool.map(extract, chunks))
-    raw = [p for lst in raw_lists for p in lst]
-    print(f"rút được {len(raw)} cặp thô từ {len(chunks)} khối")
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        raw = [p for lst in pool.map(extract, chunks) for p in lst]
+    log(f"rút được {len(raw)} cặp thô từ {len(chunks)} khối")
 
-    # 3. Gộp
     low_text = full_text.lower()
     groups: dict[str, dict] = {}
     for src, tgt in raw:
-        key = singular(norm(src))
-        g = groups.setdefault(key, {"sources": {}, "targets": {}, "first": src})
+        g = groups.setdefault(singular(norm(src)), {"sources": {}, "targets": {}, "first": src})
         g["sources"][src] = g["sources"].get(src, 0) + 1
-        tkey = norm(tgt)
-        g["targets"].setdefault(tkey, {"text": tgt, "votes": 0})
-        g["targets"][tkey]["votes"] += 1
+        t = g["targets"].setdefault(norm(tgt), {"text": tgt, "votes": 0})
+        t["votes"] += 1
 
     merged, dropped_absent, core_overrides = [], 0, 0
     for key, g in groups.items():
@@ -290,12 +238,11 @@ def main():
         best = max(g["targets"].values(), key=lambda t: (t["votes"], -len(t["text"])))
         merged.append({"src": display_src, "tgt": best["text"], "count": count, "origin": "doc", "votes": best["votes"], "alternatives": len(g["targets"])})
     merged.sort(key=lambda m: -m["count"])
-    print(f"sau gộp: {len(merged)} mục ({core_overrides} trùng bảng ngành, bỏ {dropped_absent} mục không có trong văn bản)")
+    log(f"sau gộp: {len(merged)} mục ({core_overrides} trùng bảng ngành, bỏ {dropped_absent} mục không có trong văn bản)")
 
-    # 4. Soát
     changes = []
     doc_entries = [m for m in merged if m["origin"] == "doc"]
-    if not args.no_review and doc_entries:
+    if review and doc_entries:
         ref_lines = "\n".join(f"- {s} → {t}" for s, t in core.values()) or "(không có)"
         for i in range(0, len(doc_entries), REVIEW_BATCH):
             batch = doc_entries[i : i + REVIEW_BATCH]
@@ -317,42 +264,17 @@ def main():
                         continue
                     changes.append({"src": m["src"], "from": m["tgt"], "to": new_tgt, "action": "fix", "note": r.get("note", "")})
                     m["tgt"] = new_tgt
-        print(f"soát: {sum(1 for c in changes if c['action']=='fix')} sửa, {sum(1 for c in changes if c['action']=='drop')} bỏ, {sum(1 for c in changes if c['action']=='rejected-fix')} sửa bị từ chối (đổi tiếng Việt thành tiếng Anh)")
+        counts = {a: sum(1 for c in changes if c["action"] == a) for a in ("fix", "drop", "rejected-fix")}
+        log(f"soát: {counts['fix']} sửa, {counts['drop']} bỏ, {counts['rejected-fix']} sửa bị từ chối (đổi tiếng Việt thành tiếng Anh)")
 
     final = [m for m in merged if not m.get("dropped")]
-
-    # 5. Ghi CSV: bảng ngành trước, rồi thuật ngữ của tài liệu
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    seen = set()
-    with open(args.out, "w", encoding="utf-8", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["source", "target", "tgt_lng"])
-        for s, t in core.values():
-            if norm(s) not in seen:
-                w.writerow([s, t, "vi"])
-                seen.add(norm(s))
-        for m in final:
-            if norm(m["src"]) not in seen:
-                w.writerow([m["src"], m["tgt"], "vi"])
-                seen.add(norm(m["src"]))
+    rows = write_glossary_csv(out_csv, core, final)
     report = {
-        "pdf": str(args.pdf),
-        "model": llm.model,
-        "domain": domain,
-        "summary": summary,
-        "chunks": len(chunks),
-        "raw_pairs": len(raw),
-        "merged": len(merged),
-        "dropped_absent": dropped_absent,
-        "core_overrides": core_overrides,
-        "review_changes": changes,
-        "entries": final,
-        "usage": llm.usage,
+        "pdf": str(pdf), "model": llm.model, "domain": domain, "summary": summary,
+        "chunks": len(chunks), "raw_pairs": len(raw), "merged": len(merged), "dropped_absent": dropped_absent,
+        "core_overrides": core_overrides, "review_changes": changes, "entries": final, "usage": dict(llm.usage),
     }
-    report_path = args.out.with_suffix(".report.json")
+    report_path = out_csv.with_suffix(".report.json")
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"ghi {args.out} ({len(seen)} dòng) và {report_path} | tokens vào={llm.usage['prompt_tokens']} ra={llm.usage['completion_tokens']} gọi={llm.usage['calls']}")
-
-
-if __name__ == "__main__":
-    main()
+    log(f"ghi {out_csv} ({rows} dòng) và {report_path} | tokens vào={llm.usage['prompt_tokens']} ra={llm.usage['completion_tokens']} gọi={llm.usage['calls']}")
+    return report

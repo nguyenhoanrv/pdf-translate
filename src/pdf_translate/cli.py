@@ -1,0 +1,130 @@
+"""Lệnh `pdf-translate`.
+
+  pdf-translate translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] ...
+  pdf-translate glossary  <file.pdf> --out <glossary.csv> [--core CSV] [--no-review]
+  pdf-translate ocr       <scan.pdf> <out.pdf> [--lang eng]
+  pdf-translate proxy     [--port 8765] [--log FILE] [--dump FILE] [--no-review]
+
+Key và model đọc từ biến môi trường hoặc file .env trong thư mục hiện tại (xem .env.example).
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import __version__, resource_path
+from .config import Settings
+
+
+def add_llm_args(p: argparse.ArgumentParser):
+    p.add_argument("--env-file", type=Path, default=Path(".env"), help="file biến môi trường (mặc định .env trong thư mục hiện tại)")
+    p.add_argument("--model", help="model LiteLLM, ví dụ openrouter/deepseek/deepseek-chat, anthropic/claude-sonnet-4-5")
+    p.add_argument("--review-model", help="model cho lượt soát (mặc định = --model)")
+    p.add_argument("--api-base", help="base URL máy chủ OpenAI-compatible tự chọn (dùng với model openai/<tên>)")
+    p.add_argument("--qps", type=float, help="số request mỗi giây tới nhà cung cấp (mặc định 4)")
+
+
+def settings_of(args) -> Settings:
+    return Settings.from_env(args.env_file, model=args.model, review_model=args.review_model, api_base=args.api_base, qps=args.qps)
+
+
+def cmd_translate(args):
+    from .pipeline import TranslateOptions, translate
+
+    opts = TranslateOptions(
+        out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, ocr_lang=args.ocr_lang,
+        pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, port=args.port,
+        timeout=args.timeout, extra_args=args.pdf2zh_args,
+    )
+    result = translate(args.pdf, settings_of(args), opts)
+    (Path(result["out_dir"]) / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def cmd_glossary(args):
+    from .glossary import extract_glossary
+    from .llm import LLM
+
+    s = settings_of(args)
+    extract_glossary(args.pdf, args.out, LLM(s.model, qps=s.qps, api_base=s.api_base), core_csv=args.core or resource_path("data", "ai-vi.csv"), workers=s.workers, review=not args.no_review)
+
+
+def cmd_ocr(args):
+    from .ocr import ocr_pdf
+
+    moved = ocr_pdf(args.pdf, args.out, lang=args.lang)
+    print(f"ghi {args.out}; lớp chữ đã đưa lên trên ảnh ở {moved} trang")
+
+
+def cmd_proxy(args):
+    from .llm import LLM
+    from .review import Proxy, ProxyState
+
+    s = settings_of(args)
+    # pdf2zh_next tự giới hạn --qps ở phía nó; proxy không giới hạn thêm
+    state = ProxyState(LLM(s.model, qps=0, api_base=s.api_base), LLM(s.review_model, qps=0, api_base=s.api_base), review=not args.no_review, log_path=args.log, dump_path=args.dump)
+    with Proxy(state, port=args.port) as proxy:
+        print(f"proxy chạy tại {proxy.base_url} | model={s.model} | soát={'bật' if state.review else 'tắt'} ({s.review_model})", flush=True)
+        try:
+            proxy.thread.join()
+        except KeyboardInterrupt:
+            pass
+    print("stats:", json.dumps(state.stats))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="pdf-translate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"pdf-translate {__version__}")
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    t = sub.add_parser("translate", help="dịch một PDF Anh→Việt, ra PDF chỉ tiếng Việt và PDF song ngữ")
+    t.add_argument("pdf", type=Path)
+    t.add_argument("--out", type=Path, help="thư mục đầu ra (mặc định <tên>-vi/ cạnh file gốc)")
+    t.add_argument("--glossary", type=Path, help="CSV thuật ngữ đã có (source,target,tgt_lng); bỏ qua lượt 0")
+    t.add_argument("--core", type=Path, help="CSV bảng ngành làm tham chiếu cho lượt 0 (mặc định bảng AI/NLP đi kèm)")
+    t.add_argument("--no-review", action="store_true", help="tắt lượt soát (nhanh hơn, rẻ hơn)")
+    t.add_argument("--ocr", choices=["auto", "force", "skip"], default="auto", help="OCR cho PDF scan (mặc định tự phát hiện)")
+    t.add_argument("--ocr-lang", default="eng", help="ngôn ngữ Tesseract (mặc định eng)")
+    t.add_argument("--pages", help="trang cần dịch, cú pháp pdf2zh_next: 1,2,5-8")
+    t.add_argument("--no-dual", action="store_true", help="không xuất PDF song ngữ")
+    t.add_argument("--no-mono", action="store_true", help="không xuất PDF chỉ tiếng Việt")
+    t.add_argument("--ignore-cache", action="store_true", help="dịch lại dù BabelDOC đã có cache")
+    t.add_argument("--port", type=int, default=8765, help="cổng proxy soát (mặc định 8765)")
+    t.add_argument("--timeout", type=int, default=600, help="timeout mỗi request dịch, giây")
+    t.add_argument("pdf2zh_args", nargs="*", help="tham số thêm cho pdf2zh_next, đặt sau `--`")
+    add_llm_args(t)
+    t.set_defaults(func=cmd_translate)
+
+    g = sub.add_parser("glossary", help="chỉ chạy lượt 0: rút và soát bảng thuật ngữ")
+    g.add_argument("pdf", type=Path)
+    g.add_argument("--out", type=Path, required=True)
+    g.add_argument("--core", type=Path)
+    g.add_argument("--no-review", action="store_true")
+    add_llm_args(g)
+    g.set_defaults(func=cmd_glossary)
+
+    o = sub.add_parser("ocr", help="OCR một PDF scan thành PDF có lớp chữ nằm trên ảnh")
+    o.add_argument("pdf", type=Path)
+    o.add_argument("out", type=Path)
+    o.add_argument("--lang", default="eng")
+    o.set_defaults(func=cmd_ocr)
+
+    p = sub.add_parser("proxy", help="chạy proxy soát độc lập (cho bộ chấm hoặc gỡ lỗi)")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--log", type=Path, help="JSONL các đoạn bị đổi hoặc bị từ chối")
+    p.add_argument("--dump", type=Path, help="JSONL mọi request (nguồn, nháp, kết quả)")
+    p.add_argument("--no-review", action="store_true")
+    add_llm_args(p)
+    p.set_defaults(func=cmd_proxy)
+    return ap
+
+
+def main(argv: list[str] | None = None):
+    args = build_parser().parse_args(argv)
+    try:
+        args.func(args)
+    except (FileNotFoundError, RuntimeError) as e:
+        sys.exit(f"lỗi: {e}")
+
+
+if __name__ == "__main__":
+    main()

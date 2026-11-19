@@ -5,21 +5,22 @@ Lấy các đoạn trong eval/passages.json và bản dịch eval/outputs/<syste
   - number:   đổi một con số (nếu đoạn có số)
   - word:     đổi một chữ làm đổi nghĩa ("máy"→"máu", "trái"→"phải", "tăng"→"giảm", "hai chiều"→"một chiều", "không"→bỏ)
   - omission: bỏ câu cuối
-Mỗi ca chạy REVIEW_PROMPT của vilayer/proxy.py ở chế độ một đoạn, rồi kiểm tra lỗi đã được sửa chưa.
+Mỗi ca chạy REVIEW_PROMPT của pdf_translate.review ở chế độ một đoạn, rồi kiểm tra lỗi đã được sửa chưa.
 
-Dùng: spike/with-env.sh uv run --python 3.12 --with openai python -I eval/review-seeded.py [--system vi-layer-v1] [--workers 4]
+Dùng: uv run python eval/review-seeded.py [--system vi-layer-v1] [--workers 4]   (key và model từ .env)
 """
 import argparse
 import json
-import os
 import re
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from pdf_translate import resource_path
+from pdf_translate.config import Settings
+from pdf_translate.llm import LLM
+from pdf_translate.review import REVIEW_PROMPT, acceptable
+
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "vilayer"))
-from proxy import REVIEW_PROMPT, acceptable  # noqa: E402
 
 WORD_SWAPS = [("dịch máy", "dịch máu"), ("hai chiều", "một chiều"), ("bên trái", "bên phải"), ("trái", "phải"), ("tăng", "giảm"), ("ít hơn", "nhiều hơn"), ("không ", "")]
 
@@ -53,19 +54,17 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--model")
     args = ap.parse_args()
-    from openai import OpenAI
-
-    client = OpenAI(api_key=os.environ["OPENROUTER_API_KEY"], base_url=os.environ.get("LLM_BASE_URL", "https://openrouter.ai/api/v1"))
-    model = args.model or os.environ.get("REVIEW_MODEL") or os.environ.get("LLM_MODEL", "deepseek/deepseek-chat")
+    s = Settings.from_env(Path(".env"), review_model=args.model)
+    model = s.review_model
+    llm = LLM(model, qps=s.qps, api_base=s.api_base)
     passages = {p["id"]: p["text"] for p in json.loads((ROOT / "eval/passages.json").read_text(encoding="utf-8"))}
     good = json.loads((ROOT / f"eval/outputs/{args.system}.json").read_text(encoding="utf-8"))["translations"]
     cases = [c for pid, src in passages.items() if pid in good for c in seed_cases(pid, src, good[pid])]
-    sysprompt = (ROOT / "eval/prompts/pdf-system-vi.txt").read_text(encoding="utf-8")
+    sysprompt = resource_path("prompts", "system-vi.txt").read_text(encoding="utf-8")
 
     def run(case):
         request = f"{sysprompt}\n\n## Output\nOutput ONLY the translated vi text.\n\nNow translate the following text:\n\n{passages[case['id']]}"
-        resp = client.chat.completions.create(model=model, temperature=0.0, messages=[{"role": "user", "content": REVIEW_PROMPT.format(request=request, draft=case["draft"])}])
-        out = (resp.choices[0].message.content or "").strip()
+        out = llm.ask(REVIEW_PROMPT.format(request=request, draft=case["draft"])).strip()
         reason = acceptable(passages[case["id"]], case["draft"], out)
         case["guard"] = reason  # None = chốt chặn của proxy cho qua
         if reason is not None:

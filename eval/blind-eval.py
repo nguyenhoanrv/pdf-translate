@@ -12,7 +12,6 @@ Key và endpoint lấy từ biến môi trường OPENROUTER_API_KEY, LLM_BASE_U
 import argparse
 import html
 import json
-import os
 import random
 import re
 import sys
@@ -75,25 +74,21 @@ def load_prompt(name: str):
 
 
 def cmd_translate(args):
-    from openai import OpenAI
+    from pdf_translate.config import Settings
+    from pdf_translate.llm import LLM
 
-    key = os.environ.get("OPENROUTER_API_KEY")
-    if not key:
-        sys.exit("thiếu OPENROUTER_API_KEY; chạy qua spike/with-env.sh")
-    client = OpenAI(api_key=key, base_url=os.environ.get("LLM_BASE_URL", "https://openrouter.ai/api/v1"))
-    model = args.model or os.environ.get("LLM_MODEL", "deepseek/deepseek-chat")
+    s = Settings.from_env(Path(".env"), model=args.model)
+    model = s.model
+    llm = LLM(model, qps=s.qps, api_base=s.api_base)
     system, user_tpl = load_prompt(args.system)
     passages = json.loads((EVAL / "passages.json").read_text(encoding="utf-8"))
-    out, usage = {}, {"prompt_tokens": 0, "completion_tokens": 0}
+    out = {}
     for it in passages:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user_tpl.replace("{text}", it["text"])}]
-        resp = client.chat.completions.create(model=model, messages=messages, temperature=args.temperature)
-        text = (resp.choices[0].message.content or "").strip()
+        text = llm.complete(messages, temperature=args.temperature)[0].strip()
         out[it["id"]] = text
-        if resp.usage:
-            usage["prompt_tokens"] += resp.usage.prompt_tokens or 0
-            usage["completion_tokens"] += resp.usage.completion_tokens or 0
         print(f"{it['id']:16s} {len(text.split()):4d} từ  {text[:70]}...")
+    usage = {k: llm.usage[k] for k in ("prompt_tokens", "completion_tokens")}
     (EVAL / "outputs").mkdir(exist_ok=True)
     (EVAL / "outputs" / f"{args.system}.json").write_text(
         json.dumps({"system": args.system, "model": model, "usage": usage, "translations": out}, ensure_ascii=False, indent=2), encoding="utf-8"
