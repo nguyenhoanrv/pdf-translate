@@ -18,6 +18,38 @@ from pathlib import Path
 
 DEFAULT_MODEL = "openrouter/deepseek/deepseek-chat"
 ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
+PLACEHOLDER = "DIEN-KEY"  # giá trị giữ chỗ trong file mẫu
+# Biến key theo nhà cung cấp (tiền tố model LiteLLM -> tên biến)
+PROVIDER_KEY_VARS = {
+    "openrouter": "OPENROUTER_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
+    "gemini": "GEMINI_API_KEY", "deepseek": "DEEPSEEK_API_KEY", "groq": "GROQ_API_KEY", "mistral": "MISTRAL_API_KEY",
+}
+# Tên biến của các script spike cũ: chấp nhận làm nguồn key dự phòng cho OpenRouter
+LEGACY_KEY_VARS = ("PDF2ZH_OPENAI_COMPATIBLE_API_KEY", "PDF2ZH_TERM_OPENAI_COMPATIBLE_API_KEY")
+
+
+def real_value(name: str) -> str | None:
+    v = os.environ.get(name, "").strip()
+    return v if v and PLACEHOLDER not in v else None
+
+
+def provider_of(model: str) -> str:
+    return model.split("/", 1)[0] if "/" in model else "openai"
+
+
+def ensure_provider_key(model: str) -> None:
+    """Báo lỗi rõ ràng khi thiếu key của nhà cung cấp, thay vì lỗi 401 sâu trong pdf2zh_next."""
+    var = PROVIDER_KEY_VARS.get(provider_of(model))
+    if var is None:
+        return  # nhà cung cấp lạ: để LiteLLM tự kiểm tra
+    if real_value(var):
+        return
+    if var == "OPENROUTER_API_KEY":
+        for legacy in LEGACY_KEY_VARS:
+            if real_value(legacy):
+                os.environ[var] = real_value(legacy)  # type: ignore[arg-type]
+                return
+    raise RuntimeError(f"thiếu key cho model {model}: đặt {var} trong .env hoặc môi trường (xem .env.example)")
 
 
 def load_env_file(path: Path) -> list[str]:
@@ -63,4 +95,7 @@ class Settings:
                 setattr(s, k, v)
         if not s.review_model:
             s.review_model = s.model
+        if not s.api_base:  # máy chủ tự chọn có thể không cần key
+            ensure_provider_key(s.model)
+            ensure_provider_key(s.review_model)
         return s

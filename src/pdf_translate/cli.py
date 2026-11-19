@@ -36,8 +36,7 @@ def cmd_translate(args):
         pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, port=args.port,
         timeout=args.timeout, extra_args=args.pdf2zh_args,
     )
-    result = translate(args.pdf, settings_of(args), opts)
-    (Path(result["out_dir"]) / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    translate(args.pdf, settings_of(args), opts)
 
 
 def cmd_glossary(args):

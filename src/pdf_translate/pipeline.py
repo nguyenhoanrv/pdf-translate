@@ -1,4 +1,5 @@
 """Nối các bước thành một lần dịch: OCR nếu là scan → lượt 0 (glossary) → proxy soát → pdf2zh_next → PDF mono và song ngữ."""
+import json
 import shutil
 import subprocess
 import sys
@@ -114,8 +115,10 @@ def translate(pdf: Path, settings: Settings, opts: TranslateOptions, log=print) 
         for p in out_dir.glob(f"{source.stem}.vi.*.pdf"):
             p.replace(out_dir / p.name.replace(f"{source.stem}.", f"{name}.", 1))
     result["outputs"] = sorted(str(p) for p in out_dir.glob(f"{name}.vi.*.pdf"))
-    if code != 0:
-        raise RuntimeError(f"pdf2zh_next thoát với mã {code}; xem {run_log}")
+    (out_dir / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    if code != 0 or not result["outputs"]:  # pdf2zh_next thoát mã 0 cả khi dịch hỏng, nên kiểm tra có file ra
+        detail = f" ({state.stats['errors']} request tới nhà cung cấp bị lỗi)" if state.stats["errors"] else ""
+        raise RuntimeError(f"pdf2zh_next không tạo được PDF{detail}; xem {run_log}")
     total_in = sum(u["prompt_tokens"] for u in result["usage"].values())
     total_out = sum(u["completion_tokens"] for u in result["usage"].values())
     log(f"== Xong sau {result['elapsed_s']} s | proxy: {state.stats} | tokens vào={total_in} ra={total_out}")
