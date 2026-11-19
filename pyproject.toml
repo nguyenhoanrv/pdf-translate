@@ -2,7 +2,7 @@
 name = "pdf-translate"
 version = "0.1.0"
 description = "Dịch PDF Anh→Việt giữ nguyên bố cục, chạy trên máy của bạn với API key của bạn"
-readme = "docs/cli.md"
+readme = "README.md"
 requires-python = ">=3.12,<3.14"
 license = "AGPL-3.0-or-later"
 dependencies = [
