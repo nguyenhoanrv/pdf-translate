@@ -58,7 +58,7 @@ def translate(pdf: Path, settings: Settings, opts: TranslateOptions, log=print) 
     out_dir = (opts.out_dir or pdf.parent / f"{name}-vi").resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     run_log = out_dir / "run.log"
-    llm = LLM(settings.model, qps=settings.qps, api_base=settings.api_base)  # lượt 0 tự giới hạn tốc độ
+    llm = LLM(settings.glossary_model, qps=settings.qps, api_base=settings.api_base)  # lượt 0 tự giới hạn tốc độ
     # pdf2zh_next đã giới hạn --qps ở phía nó, proxy không giới hạn thêm (mỗi request cần 2 lần gọi: nháp và soát)
     draft_llm = LLM(settings.model, qps=0, api_base=settings.api_base)
     review_llm = LLM(settings.review_model, qps=0, api_base=settings.api_base)
@@ -77,7 +77,7 @@ def translate(pdf: Path, settings: Settings, opts: TranslateOptions, log=print) 
     glossary = opts.glossary
     if glossary is None:
         glossary = out_dir / f"{name}.glossary.csv"
-        log(f"== Lượt 0: rút và soát bảng thuật ngữ -> {glossary}")
+        log(f"== Lượt 0: rút và soát bảng thuật ngữ (model: {settings.glossary_model}) -> {glossary}")
         report = extract_glossary(source, glossary, llm, core_csv=opts.core or resource_path("data", "ai-vi.csv"), workers=settings.workers, review=opts.review, log=log)
         result["glossary_report"] = str(glossary.with_suffix(".report.json"))
         result["glossary_usage"] = report["usage"]

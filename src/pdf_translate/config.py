@@ -8,6 +8,7 @@ LiteLLM: OPENROUTER_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, 
 Biến riêng của pdf-translate:
   PDF_TRANSLATE_MODEL         model dịch (mặc định openrouter/deepseek/deepseek-chat)
   PDF_TRANSLATE_REVIEW_MODEL  model cho lượt soát (mặc định = model dịch)
+  PDF_TRANSLATE_GLOSSARY_MODEL model cho lượt 0 rút thuật ngữ, có thể chọn model rẻ (mặc định = model dịch)
   PDF_TRANSLATE_API_BASE      base URL cho máy chủ OpenAI-compatible tự chọn
   PDF_TRANSLATE_QPS           số request mỗi giây tới nhà cung cấp (mặc định 4)
 """
@@ -76,6 +77,7 @@ def load_env_file(path: Path) -> list[str]:
 class Settings:
     model: str = DEFAULT_MODEL
     review_model: str | None = None
+    glossary_model: str | None = None
     api_base: str | None = None
     qps: float = 4.0
     workers: int = 4
@@ -87,15 +89,16 @@ class Settings:
         s = cls(
             model=os.environ.get("PDF_TRANSLATE_MODEL", DEFAULT_MODEL),
             review_model=os.environ.get("PDF_TRANSLATE_REVIEW_MODEL") or None,
+            glossary_model=os.environ.get("PDF_TRANSLATE_GLOSSARY_MODEL") or None,
             api_base=os.environ.get("PDF_TRANSLATE_API_BASE") or None,
             qps=float(os.environ.get("PDF_TRANSLATE_QPS", "4")),
         )
         for k, v in overrides.items():
             if v is not None:
                 setattr(s, k, v)
-        if not s.review_model:
-            s.review_model = s.model
+        s.review_model = s.review_model or s.model
+        s.glossary_model = s.glossary_model or s.model
         if not s.api_base:  # máy chủ tự chọn có thể không cần key
-            ensure_provider_key(s.model)
-            ensure_provider_key(s.review_model)
+            for m in (s.model, s.review_model, s.glossary_model):
+                ensure_provider_key(m)
         return s

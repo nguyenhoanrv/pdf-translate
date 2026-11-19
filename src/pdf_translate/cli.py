@@ -20,12 +20,13 @@ def add_llm_args(p: argparse.ArgumentParser):
     p.add_argument("--env-file", type=Path, default=Path(".env"), help="file biến môi trường (mặc định .env trong thư mục hiện tại)")
     p.add_argument("--model", help="model LiteLLM, ví dụ openrouter/deepseek/deepseek-chat, anthropic/claude-sonnet-4-5")
     p.add_argument("--review-model", help="model cho lượt soát (mặc định = --model)")
+    p.add_argument("--glossary-model", help="model cho lượt 0 rút thuật ngữ, có thể chọn model rẻ (mặc định = --model)")
     p.add_argument("--api-base", help="base URL máy chủ OpenAI-compatible tự chọn (dùng với model openai/<tên>)")
     p.add_argument("--qps", type=float, help="số request mỗi giây tới nhà cung cấp (mặc định 4)")
 
 
 def settings_of(args) -> Settings:
-    return Settings.from_env(args.env_file, model=args.model, review_model=args.review_model, api_base=args.api_base, qps=args.qps)
+    return Settings.from_env(args.env_file, model=args.model, review_model=args.review_model, glossary_model=args.glossary_model, api_base=args.api_base, qps=args.qps)
 
 
 def cmd_translate(args):
@@ -44,7 +45,7 @@ def cmd_glossary(args):
     from .llm import LLM
 
     s = settings_of(args)
-    extract_glossary(args.pdf, args.out, LLM(s.model, qps=s.qps, api_base=s.api_base), core_csv=args.core or resource_path("data", "ai-vi.csv"), workers=s.workers, review=not args.no_review)
+    extract_glossary(args.pdf, args.out, LLM(s.glossary_model, qps=s.qps, api_base=s.api_base), core_csv=args.core or resource_path("data", "ai-vi.csv"), workers=s.workers, review=not args.no_review)
 
 
 def cmd_ocr(args):
