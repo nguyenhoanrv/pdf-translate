@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>Chấm mù vòng 3</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --bg:#fff; --fg:#1a1a1a; --muted:#666; --box:#f5f5f3; --line:#ddd; }
+@media (prefers-color-scheme: dark) { :root { --bg:#141414; --fg:#eee; --muted:#aaa; --box:#1f1f1f; --line:#333; } }
+body { background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; margin:0; padding:16px; max-width:1100px; margin-inline:auto; }
+h1 { font-size:1.3rem } h2 { font-size:1rem; margin:0 0 6px } h2 small { color:var(--muted); font-weight:normal }
+.item { border-top:1px solid var(--line); padding:18px 0 }
+.src { color:var(--muted); font-size:.95rem; margin-bottom:10px }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:12px } @media (max-width:700px) { .pair { grid-template-columns:1fr } }
+.box { background:var(--box); padding:10px 12px; border-radius:6px } .box h3 { margin:0 0 4px; font-size:.9rem }
+.vote { margin-top:8px; display:flex; gap:14px; flex-wrap:wrap; align-items:center }
+.note { flex:1; min-width:180px; padding:4px 6px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:4px }
+textarea { width:100%; height:120px; margin-top:8px; background:var(--box); color:var(--fg); border:1px solid var(--line) }
+button { padding:8px 14px; font-size:1rem }
+</style></head><body>
+<h1>Chấm mù vòng 3: bên nào tiếng Việt tốt hơn?</h1>
+<p>Đọc đoạn gốc rồi chọn A hoặc B. Bạn không biết bên nào là hệ thống nào; chìa khóa nằm trong round-3.key.json. Xong bấm Xuất kết quả, lưu nội dung vào <code>eval/rounds/round-3.answers.json</code>.</p>
+
+<section class="item" data-id="att-abstract">
+  <h2>att-abstract <small>AI · samples/attention/attention-is-all-you-need.pdf p.1</small></h2>
+  <div class="src">The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. The best performing models also connect the encoder and decoder through an attention mechanism. We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on two machine translation tasks show these models to be superior in quality while being more parallelizable and requiring significantly less time to train. Our model achieves 28.4 BLEU on the WMT 2014 Englishto-German translation task, improving over the existing best results, including ensembles, by over 2 BLEU. On the WMT 2014 English-to-French translation task, our model establishes a new single-model state-of-the-art BLEU score of 41.8 after training for 3.5 days on eight GPUs, a small fraction of the training costs of the best models from the literature. We show that the Transformer generalizes well to other tasks by applying it successfully to English constituency parsing both with large and limited training data.</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Các mô hình chuyển đổi chuỗi thống trị hiện nay đều dựa trên mạng nơ-ron hồi quy hoặc mạng nơ-ron tích chập phức tạp bao gồm một bộ mã hóa và một bộ giải mã. Những mô hình hoạt động tốt nhất còn kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, dựa hoàn toàn vào cơ chế chú ý, loại bỏ hoàn toàn tính hồi quy và phép tích chập. Các t hí nghiệm trên hai nhiệm vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng đồng thời có khả năng song song hóa cao hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 điểm BLEU trên nhiệm vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 điểm BLEU so với các kết quả tốt nhất hiện có, bao gồm cả các mô hình hợp nhất. Trên nhiệm vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập một kỷ lục mới với điểm BLEU đỉnh cao là 41.8 sau 3.5 ngày huấn luyện trên tám GPU, một phần nhỏ trong chi phí huấn luyện của các mô hình tốt nhất từ các tài liệu. Chúng tôi chứng minh rằng Transformer có khả năng tổng quát hóa tốt cho các nhiệm vụ khác bằng cách áp dụng thành công vào bài toán phân tích cú pháp tiếng Anh cả với dữ liệu huấn luyện lớn và hạn chế.</p></div>
+    <div class="box"><h3>B</h3><p>Các mô hình chuyển đổi chuỗi tốt nhất hiện nay dựa trên các mạng nơ-ron hồi tiếp hoặc tích chập phức tạp bao gồm bộ mã hóa và bộ giải mã. Các mô hình hoạt động tốt nhất cũng kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng đơn giản mới, Transformer, dựa hoàn toàn vào cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và phép tích chập. Các t hử nghiệm trên hai tác vụ dịch máu cho thấy các mô hình này vượt trội về chất lượng đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn kết quả tốt nhất hiện nay, bao gồm cả các mô hình kết hợp, hơn 2 BLEU. Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ chi phí huấn luyện của các mô hình tốt nhất từ tài liệu. Chúng tôi chỉ ra rằng Transformer tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công cho phân tích cú pháp tiếng Anh cả với dữ liệu huấn luyện lớn và hạn chế.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="att-abstract" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="att-abstract" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="att-abstract" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-att-abstract" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="att-intro">
+  <h2>att-intro <small>AI · samples/attention/attention-is-all-you-need.pdf p.2</small></h2>
+  <div class="src">Recurrent neural networks, long short-term memory [13] and gated recurrent [7] neural networks in particular, have been firmly established as state of the art approaches in sequence modeling and transduction problems such as language modeling and machine translation [35, 2, 5]. Numerous efforts have since continued to push the boundaries of recurrent language models and encoder-decoder architectures [38, 24, 15]. Recurrent models typically factor computation along the symbol positions of the input and output sequences. Aligning the positions to steps in computation time, they generate a sequence of hidden states ht, as a function of the previous hidden state ht−1 and the input for position t. This inherently sequential nature precludes parallelization within training examples, which becomes critical at longer sequence lengths, as memory constraints limit batching across examples. Recent work has achieved significant improvements in computational efficiency through factorization tricks [21] and conditional computation [32], while also improving model performance in case of the latter. The fundamental constraint of sequential computation, however, remains.</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Mạng nơ-ron hồi tiếp, đặc biệt là bộ nhớ ngắn hạn dài [13] và mạng nơ-ron hồi tiếp có cổng [7] , đã được khẳng định là các phương pháp tốt nhất hiện nay trong mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình hóa ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nỗ lực sau đó đã tiếp tục đẩy xa giới hạn của các mô hình ngôn ngữ hồi tiếp và kiến trúc bộ mã hóa-bộ giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tích tính toán dọc theo các vị trí ký hiệu của chuỗi đầu vào và đầu ra. Bằng cách căn chỉnh các vị trí với các bước trong thời gian tính toán, chúng tạo ra một chuỗi các trạng thái ẩn ht, như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này ngăn cản việc song song hóa trong các ví dụ huấn luyện, điều này trở nên quan trọng khi độ dài chuỗi tăng lên, do các ràng buộc bộ nhớ giới hạn việc bó dữ liệu qua các ví dụ. Các nghiên cứu gần đây đã đạt được những cải tiến đáng kể về hiệu suất tính toán thông qua thủ thuật phân tích nhân tử [21] và tính toán có điều kiện [32], , đồng thời cũng cải thiện hiệu suất mô hình trong trường hợp của phương pháp sau. Tuy nhiên, ràng buộc cơ bản của tính toán tuần tự vẫn còn tồn tại.</p></div>
+    <div class="box"><h3>B</h3><p>Mạng nơ-ron hồi quy, đặc biệt là bộ nhớ ngắn hạn dài [13] và mạng nơ-ron hồi quy có cổng [7] , đã được khẳng định vững chắc là các phương pháp đỉnh cao trong mô hình hóa chuỗi và các vấn đề biến đổi chuỗi như mô hình hóa ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nỗ lực sau đó tiếp tục đẩy xa ranh giới của các mô hình ngôn ngữ hồi quy và kiến trúc mã hóa-giải mã [38, 24, 15]. Các mô hình Hồi quy thường phân tích tính toán dọc theo các vị trí ký tự của chuỗi đầu vào và chuỗi đầu ra. Bằng cách liên kết các vị trí với các bước trong thời gian tính toán, chúng tạo ra một chuỗi các trạng thái ẩn ht, như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào cho vị trí t. Bản chất tuần t ự vốn có này ngăn cản việc song song hóa trong các ví dụ huấn luyện, điều này trở nên quan trọng ở các độ dài chuỗi dài hơn, vì các ràng buộc về bộ nhớ giới hạn việc chia nhỏ các ví dụ. Công việc gần đây đã đạt được những cải thiện đáng kể về hiệu suất tính toán thông qua các thủ thuật phân tích nhân tử [21] và tính toán có điều kiện [32], , đồng thời cũng cải thiện hiệu suất mô hình trong trường hợp của phương pháp sau. Tuy nhiên, ràng buộc cơ bản của tính toán tuần tự vẫn còn đó.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="att-intro" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="att-intro" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="att-intro" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-att-intro" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="att-selfattn">
+  <h2>att-selfattn <small>AI · samples/attention/attention-is-all-you-need.pdf p.2</small></h2>
+  <div class="src">Self-attention, sometimes called intra-attention is an attention mechanism relating different positions of a single sequence in order to compute a representation of the sequence. Self-attention has been used successfully in a variety of tasks including reading comprehension, abstractive summarization, textual entailment and learning task-independent sentence representations [4, 27, 28, 22].</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Tự chú ý (đôi khi gọi là chú ý nội tại) là cơ chế attention liên hệ các vị trí khác nhau trong một chuỗi duy nhất để tính toán biểu diễn của chuỗi đó. Tự chú ý đã được sử dụng thành công trong nhiều nhiệm vụ bao gồm đọc hiểu, tóm tắt trừu tượng, suy diễn văn bản và học các biểu diễn câu độc lập nhiệm vụ.</p></div>
+    <div class="box"><h3>B</h3><p>Tự chú ý, đôi khi được gọi là chú ý nội bộ, là một cơ chế chú ý liên kết các vị trí khác nhau của một chuỗi duy nhất để tính toán biểu diễn của chuỗi đó. Tự chú ý đã được sử dụng thành công trong nhiều nhiệm vụ bao gồm đọc hiểu, tóm tắt trừu tượng, suy diễn văn bản và học biểu diễn câu độc lập với nhiệm vụ [4, 27, 28, 22].</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="att-selfattn" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="att-selfattn" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="att-selfattn" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-att-selfattn" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="att-encoder">
+  <h2>att-encoder <small>AI · samples/attention/attention-is-all-you-need.pdf p.3</small></h2>
+  <div class="src">The encoder is composed of a stack of N = 6 identical layers. Each layer has two sub-layers. The first is a multi-head self-attention mechanism, and the second is a simple, positionwise fully connected feed-forward network. We employ a residual connection [11] around each of the two sub-layers, followed by layer normalization [1]. That is, the output of each sub-layer is LayerNorm(x + Sublayer(x)), where Sublayer(x) is the function implemented by the sub-layer itself. To facilitate these residual connections, all sub-layers in the model, as well as the embedding layers, produce outputs of dimension dmodel = 512.</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Bộ mã hóa: Bộ mã hóa được cấu tạo từ chồng N = 6 các lớp giống hệt nhau. Mỗi lớp gồm hai l ớp con. Lớp đầu tiên là cơ chế tự chú ý đa đầu, lớp thứ hai là mạng truyền thẳng được kết nối đầy đủ theo vị trí. Chúng tôi sử dụng kết nối phần dư [11] xung quanh mỗi lớp con, sau đó là chuẩn hóa lớp [1]. Cụ thể, đầu ra của mỗi lớp con là LayerNorm(x + Sublayer(x)), trong đó Sublayer(x) l à hàm được thực hiện bởi lớp con đó. Để hỗ trợ các kết nối phần dư này, tất cả lớp con trong mô hình, cũng như các lớp embedding, đều tạo ra đầu ra có kích thước dmodel = 512.</p></div>
+    <div class="box"><h3>B</h3><p>Bộ mã hóa: Bộ mã hóa được cấu thành từ một chồng các lớp N = 6 giống nhau. Mỗi lớp có hai lớp con. Đầu tiên là cơ chế tự chú ý đa đầu, và thứ hai là một mạng truyền thẳng kết nối đầy đủ theo vị trí. Chúng tôi sử dụng một kết nối dư [11] xung quanh mỗi lớp con, tiếp theo là chuẩn hóa lớp [1]. Đó là, đầu ra của mỗi lớp con là LayerNorm(x + Sublayer(x)), trong đó Sublayer(x) là hà m được thực hiện bởi lớp con đó. Để hỗ trợ các kết nối dư này, tất cả các lớp con trong mô hình, cũng như các lớp embedding, đều tạo ra đầu ra có kích thước dmodel = 512.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="att-encoder" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="att-encoder" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="att-encoder" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-att-encoder" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="att-multihead">
+  <h2>att-multihead <small>AI · samples/attention/attention-is-all-you-need.pdf p.5</small></h2>
+  <div class="src">Multi-head attention allows the model to jointly attend to information from different representation subspaces at different positions. With a single attention head, averaging inhibits this.</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Chú ý đa đầu cho phép mô hình cùng lúc tập trung vào thông tin từ các không gian con biểu diễn khác nhau ở các vị trí khác nhau. Với một đầu chú ý đơn lẻ, việc tính trung bình sẽ hạn chế điều này.</p></div>
+    <div class="box"><h3>B</h3><p>Chú Ý Đa Đầu cho phép mô hình đồng thời tập trung vào thông tin từ các không gian biểu diễn khác nhau tại các vị trí khác nhau. Với một đầu tập trung đơn lẻ, việc tính trung bình sẽ hạn chế khả năng này.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="att-multihead" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="att-multihead" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="att-multihead" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-att-multihead" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="bert-abstract">
+  <h2>bert-abstract <small>AI · samples/bert/bert.pdf p.1</small></h2>
+  <div class="src">We introduce a new language representation model called BERT, which stands for Bidirectional Encoder Representations from Transformers. Unlike recent language representation models (Peters et al., 2018a; Radford et al., 2018), BERT is designed to pretrain deep bidirectional representations from unlabeled text by jointly conditioning on both left and right context in all layers. As a result, the pre-trained BERT model can be finetuned with just one additional output layer to create state-of-the-art models for a wide range of tasks, such as question answering and language inference</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Chúng tôi giới thiệu một mô hình biểu diễn ngôn ngữ mới gọi là BERT, viết tắt củaBiểu diễn Encoder Hai chiều từTransformer. Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters etal., 2018a;Rad-ford et al., 2018), BERT được thiết kế để tiền huấn luyện biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách kết hợp điều kiện hóa cả ngữ cảnh trái và phải ở tất cả các lớp. Kết quả là, mô hình BERT đã được tiền huấn luyện có thể được tinh chỉnh chỉ với một lớp đầu ra bổ sung để tạo ra các mô hình tiên tiến cho nhiều loại tác vụ, như trả lời câu hỏi và suy luận ngôn ngữ, mà không cần thay đổi đáng kể kiến trúc đặc thù cho từng</p></div>
+    <div class="box"><h3>B</h3><p>Chúng tôi giới thiệu một mô hình biểu diễn ngôn ngữ mới gọi là BERT, viết tắt củaBidirectional Encoder RepresentationsfromTransformers. Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters etal., 2018a;Rad-ford et al., 2018), BERT được thiết kế để tiền huấn luyện các biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách kết hợp ngữ cảnh trái và phải trong tất cả các lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện có thể được tinh chỉnh chỉ với một lớp đầu ra bổ sung để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ, như trả lời câu hỏi và suy luận ngôn ngữ, mà không cần thay đổi đáng kể kiến trúc</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="bert-abstract" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="bert-abstract" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="bert-abstract" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-bert-abstract" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="bert-strategies">
+  <h2>bert-strategies <small>AI · samples/bert/bert.pdf p.1</small></h2>
+  <div class="src">There are two existing strategies for applying pre-trained language representations to downstream tasks: feature-based and fine-tuning. The feature-based approach, such as ELMo (Peters et al., 2018a), uses task-specific architectures that include the pre-trained representations as additional features. The fine-tuning approach, such as the Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018), introduces minimal task-specific parameters, and is trained on the downstream tasks by simply fine-tuning all pretrained parameters. The two approaches share the same objective function during pre-training, where they use unidirectional language models to learn general language representations.</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Hiện có hai chiến lược để áp dụng các biểu diễn ngôn ngữ tiền huấn luyện vào các tác vụ hạ nguồn: phương pháp dựa trên đặc trưng và phương pháp tinh chỉnh. Phương pháp dựa trên đặc trưng, chẳng hạn như ELMo (Petersetal., 2018a), sử dụng kiến trúc cụ thể cho từng tác vụ mà bao gồm các biểu diễn tiền huấn luyện như các đặc trưng bổ sung. Phương pháp tinh chỉnh, chẳng hạn như Biến đổi Tiền huấn luyện Sinh (OpenAI GPT) (Radford etal., 2018), giới thiệu các tham số cụ thể cho tác vụ ở mức tối thiểu và được huấn luyện trên các tác vụ hạ nguồn bằng cách đơn giản là tinh chỉnh tất cả các tham số tiền huấn luyện. Hai phương pháp này chia sẻ cùng một hàm mục tiêu trong quá trình tiền huấn luyện, nơi chúng sử dụng các mô hình ngôn ngữ đơn hướng để học các biểu diễn ngôn ngữ tổng quát.</p></div>
+    <div class="box"><h3>B</h3><p>Hiện có hai chiến lược để áp dụng các biểu diễn ngôn ngữ đã tiền huấn luyện vào các tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Petersetal., 2018a) sử dụng các kiến trúc đặc thù tác vụ bao gồm biểu diễn đã tiền huấn luyện như các đặc trưng bổ sung. Phương pháp tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford etal., 2018) giới thiệu các tham số đặc thù tác vụ tối thiểu và được huấn luyện trên các tác vụ hạ nguồn bằng cách đơn giản là điều chỉnh tất cả các tham số đã tiền huấn luyện. Cả hai phương pháp đều chia sẻ cùng hàm mục tiêu trong quá trình tiền huấn luyện, nơi chúng sử dụng các mô hình ngôn ngữ một chiều để học các biểu diễn ngôn ngữ tổng quát.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="bert-strategies" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="bert-strategies" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="bert-strategies" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-bert-strategies" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="bert-argue">
+  <h2>bert-argue <small>AI · samples/bert/bert.pdf p.1</small></h2>
+  <div class="src">We argue that current techniques restrict the power of the pre-trained representations, especially for the fine-tuning approaches. The major limitation is that standard language models are unidirectional, and this limits the choice of architectures that can be used during pre-training. For example, in OpenAI GPT, the authors use a left-toright architecture, where every token can only attend to previous tokens in the self-attention layers of the Transformer (Vaswani et al., 2017). Such restrictions are sub-optimal for sentence-level tasks, and could be very harmful when applying finetuning based approaches to token-level tasks such as question answering, where it is crucial to incorporate context from both directions.</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế sức mạnh của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp ti nh chỉnh. Hạn chế chính là các mô hình ngôn ngữ chuẩn có tính một chiều, điều này giới hạn sự lựa chọn kiến trúc có thể sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể tập trung vào các token trước đó trong các lớp tự chú ý của Transfor mer (Vaswanietal., 2017). Những hạn chế như vậy không tối ưu cho các tác vụ cấp câu và có thể gây hại khi áp dụng các phương pháp dựa trên tinh chỉnh vào các tác vụ mức token như hỏi đáp, nơi việc kết hợp ngữ cảnh từ cả hai chiều là rất quan trọng.</p></div>
+    <div class="box"><h3>B</h3><p>Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế sức mạnh của các biểu diễn tiền huấn luyện, đặc biệt là đối với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ chuẩn đều có tính một chiều, và điều này giới hạn sự lựa chọn kiến trúc có thể sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani và cộng sự, 2017). Những hạn chế như vậy là chưa tối ưu cho các tác vụ cấp câu, và có thể rất bất lợi khi áp dụng các phương pháp dựa trên tinh chỉnh vào các tác vụ mức token như hỏi đáp, nơi việc kết hợp ngữ cảnh từ cả hai chiều là cực kỳ quan trọng.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="bert-argue" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="bert-argue" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="bert-argue" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-bert-argue" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="bert-arch">
+  <h2>bert-arch <small>AI · samples/bert/bert.pdf p.3</small></h2>
+  <div class="src">BERT’s model architecture is a multi-layer bidirectional Transformer encoder based on the original implementation described in Vaswani et al. (2017) and released in the tensor2tensor library.1 Because the use of Transformers has become common and our implementation is almost identical to the original, we will omit an exhaustive background description of the model architecture and refer readers to Vaswani et al. (2017) as well as excellent guides such as “The Annotated Transformer.</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Kiến trúc Mô hình Kiến trúc mô hình của BERT là một bộ mã hóa Transformer đa lớp hai chiều dựa trên cách triển khai gốc được mô tả trong Vaswani và cộng sự (2017) và được phát hành trong thư viện tensor2tensor . 1 Do việc sử dụng Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống hệt với bản gốc, chúng tôi sẽ bỏ qua phần mô tả nền tảng chi tiết về kiến trúc mô hình và giới thiệu độc giả tham khảo Vaswani và cộng sự (2017) cũng như các hướng dẫn xuất sắc như &quot;The Annotated Transformer.&quot; 2</p></div>
+    <div class="box"><h3>B</h3><p>Kiến trúc mô hình Kiến trúc mô hình của BERT là một bộ mã hóa Transformer đa lớp hai chiều dựa trên triển khai gốc được mô tả trong Vaswani etal. (2017) và phát hành trong thư viện tensor2tensor . 1 Do việc sử dụng Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống hệt bản gốc, chúng tôi sẽ bỏ qua phần mô tả nền tảng chi tiết về kiến trúc mô hình và hướng dẫn người đọc tham khảo Vaswaniet al. (2017) cùng các hướng dẫn xuất sắc như &quot;The Annotated Transformer&quot;. 2</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="bert-arch" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="bert-arch" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="bert-arch" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-bert-arch" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="bert-sizes">
+  <h2>bert-sizes <small>AI · samples/bert/bert.pdf p.3</small></h2>
+  <div class="src">In this work, we denote the number of layers (i.e., Transformer blocks) as L, the hidden size as H, and the number of self-attention heads as A. 3 We primarily report results on two model sizes: BERTBASE (L=12, H=768, A=12, Total Parameters=110M) and BERTLARGE (L=24, H=1024, A=16, Total Parameters=340M).</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Trong công việc này, chúng tôi biểu thị số lượng lớp (tức là các khối Transformer) là L, kích thước ẩn là H, và số lượng đầu tự chú ý là A 3Chúng tôi chủ yếu báo cáo kết quả trên hai kích thước mô hình:BERTBASE (L=12, H=768, A=12 Tổng số tham số =110M) vàBERTLARGE (L=24, H =1024, A=16, Tổng số tham số =340M).</p></div>
+    <div class="box"><h3>B</h3><p>Trong nghiên cứu này, chúng tôi ký hiệu số lớp (tức các khối Transformer) là L, kích thước ẩn là H, và số đầu chú ý tự chú ý là A. 3Chúng t ôi chủ yếu báo cáo kết quả trên hai kích thước mô hình:BERTBASE (L=12, H=768, A=12, Tổng tham số =110M) vàBERTLARGE (L=24, H=1024, A =16, Tổng tham số =340M).</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="bert-sizes" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="bert-sizes" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="bert-sizes" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-bert-sizes" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<p><button onclick="exportAnswers()">Xuất kết quả</button> <button onclick="downloadAnswers()">Tải file answers.json</button></p>
+<textarea id="out" readonly></textarea>
+<script>
+function collect() {
+  const r = {};
+  document.querySelectorAll('.item').forEach(s => {
+    const id = s.dataset.id;
+    const v = s.querySelector('input[type=radio]:checked');
+    const n = s.querySelector('.note').value.trim();
+    r[id] = { vote: v ? v.value : null, note: n };
+  });
+  return JSON.stringify(r, null, 2);
+}
+function exportAnswers() { document.getElementById('out').value = collect(); }
+function downloadAnswers() {
+  const blob = new Blob([collect()], {type: 'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'round-3.answers.json'; a.click();
+}
+</script></body></html>

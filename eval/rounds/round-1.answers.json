@@ -1,0 +1,12 @@
+{
+  "att-abstract": { "vote": "B", "note": "A dịch recurrent thành 'hồi quy' (sai nghĩa) và ensembles thành 'mô hình hợp thành'; B dùng 'hồi tiếp (RNN)', 'kết hợp (ensemble)', câu gọn hơn." },
+  "att-intro": { "vote": "A", "note": "A đúng thuật ngữ 'hồi tiếp', B lại dùng 'hồi quy'. Nhưng B dịch 'symbol' thành 'ký hiệu' đúng hơn 'ký tự' của A, và 'phân tách tính toán' tự nhiên hơn 'phân tích tính toán'. Thắng nhờ thuật ngữ." },
+  "att-selfattn": { "vote": "A", "note": "Gần ngang nhau. A gọn hơn ('Cơ chế này đã được áp dụng'), B sát chữ hơn ('một chuỗi duy nhất'). 'Nhiệm vụ' và 'tác vụ' đều chấp nhận được." },
+  "att-encoder": { "vote": "B", "note": "A dịch 'stack' thành 'ngăn xếp' (thuật ngữ cấu trúc dữ liệu, sai ngữ cảnh), B dùng 'chồng'. B gọn hơn nhưng lẫn 'tầng' và 'lớp' trong cùng đoạn (tầng con, chuẩn hóa lớp, lớp embedding)." },
+  "att-multihead": { "vote": "B", "note": "A bỏ mất 'subspaces' (không gian con), B giữ 'không gian biểu diễn con'." },
+  "bert-abstract": { "vote": "B", "note": "A dịch 'conditioning' thành 'điều kiện hóa' rất gượng và 'state-of-the-art' thành 'tiên tiến'; B đọc tự nhiên hơn, 'tốt nhất hiện nay'. B bỏ cụm 'viết tắt của' nhưng ngoặc đơn thay thế được." },
+  "bert-strategies": { "vote": "A", "note": "B dịch sát chữ: 'giới thiệu các tham số cụ thể cho tác vụ tối thiểu', 'bằng cách đơn giản là tinh chỉnh', và dùng 'đào tạo trước' thay vì 'tiền huấn luyện'. A tự nhiên, chỉ có lỗi nhỏ 'điều chỉnh' thay vì 'tinh chỉnh' ở một chỗ." },
+  "bert-argue": { "vote": "A", "note": "A gọn và tự nhiên ('chỉ có một chiều', 'trái-sang-phải'); B dùng 'đơn hướng' ít thông dụng và kết câu 'là rất quan trọng' kiểu dịch máy." },
+  "bert-arch": { "vote": "B", "note": "A: 'giới thiệu độc giả đến' là dịch sát chữ 'refer readers to'; B: 'khuyến nghị độc giả tham khảo'. B cũng bỏ số nhiều lạ 'Transformers'." },
+  "bert-sizes": { "vote": "A", "note": "B bỏ mất dấu chú thích '3' sau 'A.' (mất tính trung thành, quan trọng khi dịch PDF có footnote). A giữ. B có 'kích thước trạng thái ẩn' rõ hơn 'kích thước ẩn' của A." }
+}

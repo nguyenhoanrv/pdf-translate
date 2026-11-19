@@ -1,0 +1,12 @@
+{
+  "att-abstract": { "vote": "A", "note": "B đúng thuật ngữ hơn ('hồi tiếp', 'tốt nhất hiện nay', 'kết hợp') nhưng có lỗi nghĩa nặng 'tác vụ dịch máu' (máy → máu) và câu 'cải thiện hơn ... hơn 2 BLEU' lủng củng. A sai thuật ngữ hệ thống ('hồi quy', 'hợp nhất', 'đỉnh cao') nhưng không có lỗi nghĩa. Lỗi 'dịch máu' là thứ người đọc nhớ." },
+  "att-intro": { "vote": "A", "note": "A: 'hồi tiếp', 'ký hiệu', 'bó dữ liệu' cho batching. B: 'hồi quy', 'phương pháp đỉnh cao', 'Hồi quy' viết hoa giữa câu, 'chia nhỏ các ví dụ', ngắt 'tuần t ự'." },
+  "att-selfattn": { "vote": "B", "note": "A dùng 'cơ chế attention' và làm mất trích dẫn [4, 27, 28, 22]. B nhất quán 'cơ chế chú ý', giữ trích dẫn." },
+  "att-encoder": { "vote": "A", "note": "A: 'kết nối phần dư', 'Cụ thể', 'lớp thứ hai' rõ; có ngắt 'l ớp', 'l à' và 'chồng N = 6 các lớp' hơi gượng. B: 'Đó là', 'kết nối dư', ngắt 'hà m'." },
+  "att-multihead": { "vote": "A", "note": "A giữ 'không gian con biểu diễn'. B viết hoa 'Chú Ý Đa Đầu' giữa câu, bỏ 'con', 'đầu tập trung' lệch thuật ngữ." },
+  "bert-abstract": { "vote": "B", "note": "B giữ tên đầy đủ tiếng Anh của BERT, 'Nhờ đó' tự nhiên. A: 'Biểu diễn Encoder Hai chiều từ Transformer', 'kết hợp điều kiện hóa' gượng. Cả hai dính chữ sau 'của'." },
+  "bert-strategies": { "vote": "B", "note": "A dịch tên mô hình thành 'Biến đổi Tiền huấn luyện Sinh'. B giữ 'Generative Pre-trained Transformer (OpenAI GPT)'." },
+  "bert-argue": { "vote": "B", "note": "A có ngắt 'ti nh chỉnh' và 'tập trung vào các token' lệch thuật ngữ. B tự nhiên, nhất quán 'chú ý'." },
+  "bert-arch": { "vote": "A", "note": "Gần ngang nhau; A có 'và cộng sự', 'được phát hành' tự nhiên hơn, B mất khoảng trắng 'Vaswani etal.'." },
+  "bert-sizes": { "vote": "A", "note": "B có lỗi lặp 'số đầu chú ý tự chú ý' (glossary chồng nhau, đã vá trong bảng ngành nhưng bản BERT này chưa chạy lại). A chỉ lỗi dấu câu do layout." }
+}

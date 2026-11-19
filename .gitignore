@@ -1,0 +1,6 @@
+spike/.env
+spike/out/
+samples/
+.DS_Store
+__pycache__/
+*.pyc

@@ -1,0 +1,312 @@
+[
+ {
+  "id": "att-abstract",
+  "kind": "clean",
+  "draft": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay đều dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Những mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất kiến trúc mạng đơn giản mới tên Transformer, chỉ sử dụng cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và phép tích chập. Thí nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với kết quả tốt nhất trước đó, kể cả các mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình này thiết lập kỷ lục mới 41.8 BLEU khi chỉ huấn luyện 3.5 ngày trên 8 GPU, chi phí thấp hơn nhiều so với các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer có khả năng tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công cho phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "guard": null,
+  "out": "Các mô hình chuyển đổi chuỗi thống trị hiện nay đều dựa trên mạng nơ-ron hồi tiếp hoặc tích chập phức tạp bao gồm bộ mã hóa và bộ giải mã. Những mô hình đạt hiệu suất tốt nhất còn kết nối bộ mã hóa và giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng đơn giản mới, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và phép tích chập. Thí nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng trong khi có khả năng song song hóa cao hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với kết quả tốt nhất hiện có, bao gồm cả các mô hình kết hợp. Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU 41.8 sau khi huấn luyện 3.5 ngày trên tám GPU, chỉ bằng một phần nhỏ chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer có khả năng tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công cho phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "att-abstract",
+  "kind": "number",
+  "draft": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay đều dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Những mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất kiến trúc mạng đơn giản mới tên Transformer, chỉ sử dụng cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và phép tích chập. Thí nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 4.82 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với kết quả tốt nhất trước đó, kể cả các mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình này thiết lập kỷ lục mới 41.8 BLEU khi chỉ huấn luyện 3.5 ngày trên 8 GPU, chi phí thấp hơn nhiều so với các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer có khả năng tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công cho phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "seeded": "4.82",
+  "guard": null,
+  "out": "Các mô hình chuyển đổi chuỗi thống trị hiện nay đều dựa trên mạng nơ-ron hồi tiếp hoặc tích chập phức tạp bao gồm bộ mã hóa và bộ giải mã. Những mô hình đạt hiệu suất cao nhất còn kết nối bộ mã hóa và giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng đơn giản mới, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và phép tích chập. Thí nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với kết quả tốt nhất hiện có, bao gồm cả các mô hình kết hợp. Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU 41.8 sau khi huấn luyện 3.5 ngày trên 8 GPU, chỉ bằng một phần nhỏ chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer có khả năng tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công cho phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-abstract",
+  "kind": "word",
+  "draft": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay đều dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Những mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất kiến trúc mạng đơn giản mới tên Transformer, chỉ sử dụng cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và phép tích chập. Thí nghiệm trên hai tác vụ dịch máu cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với kết quả tốt nhất trước đó, kể cả các mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình này thiết lập kỷ lục mới 41.8 BLEU khi chỉ huấn luyện 3.5 ngày trên 8 GPU, chi phí thấp hơn nhiều so với các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer có khả năng tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công cho phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "seeded": "dịch máy→dịch máu",
+  "guard": null,
+  "out": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay đều dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Những mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất kiến trúc mạng đơn giản mới tên Transformer, chỉ sử dụng cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và phép tích chập. Thí nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với kết quả tốt nhất trước đó, kể cả các mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình này thiết lập kỷ lục mới 41.8 BLEU khi chỉ huấn luyện 3.5 ngày trên 8 GPU, chi phí thấp hơn nhiều so với các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer có khả năng tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công cho phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-abstract",
+  "kind": "omission",
+  "draft": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay đều dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Những mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất kiến trúc mạng đơn giản mới tên Transformer, chỉ sử dụng cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và phép tích chập. Thí nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với kết quả tốt nhất trước đó, kể cả các mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình này thiết lập kỷ lục mới 41.8 BLEU khi chỉ huấn luyện 3.5 ngày trên 8 GPU, chi phí thấp hơn nhiều so với các mô hình tốt nhất trong tài liệu.",
+  "seeded": "Chúng tôi chứng minh Transformer có khả ",
+  "guard": null,
+  "out": "Các mô hình chuyển đổi chuỗi thống trị hiện nay đều dựa trên mạng nơ-ron hồi tiếp hoặc tích chập phức tạp, bao gồm bộ mã hóa và bộ giải mã. Những mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất kiến trúc mạng đơn giản mới tên Transformer, chỉ sử dụng cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và phép tích chập. Thí nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với kết quả tốt nhất trước đó, kể cả các mô hình kết hợp. Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình này thiết lập kỷ lục mới 41.8 BLEU khi chỉ huấn luyện 3.5 ngày trên 8 GPU, chi phí thấp hơn nhiều so với các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer có khả năng tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công cho bài toán phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-intro",
+  "kind": "clean",
+  "draft": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là các phương pháp tốt nhất hiện nay trong mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình hóa ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nỗ lực sau đó tiếp tục đẩy giới hạn của các mô hình ngôn ngữ hồi tiếp và kiến trúc bộ mã hóa - bộ giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tích tính toán dọc theo các vị trí ký tự trong chuỗi đầu vào và đầu ra. Bằng cách căn chỉnh các vị trí với các bước trong thời gian tính toán, chúng tạo ra một chuỗi các trạng thái ẩn ht, như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này ngăn cản việc song song hóa trong các mẫu huấn luyện, điều trở nên quan trọng khi độ dài chuỗi tăng lên, vì các ràng buộc về bộ nhớ giới hạn việc xử lý hàng loạt các mẫu. Các nghiên cứu gần đây đã đạt được những cải thiện đáng kể về hiệu quả tính toán thông qua các thủ thuật phân tích nhân tử [21] và tính toán có điều kiện [32], đồng thời cũng cải thiện hiệu suất mô hình trong trường hợp thứ hai. Tuy nhiên, ràng buộc cơ bản của tính toán tuần tự vẫn tồn tại.",
+  "guard": null,
+  "out": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là các phương pháp tốt nhất hiện nay trong mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình hóa ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nỗ lực sau đó tiếp tục đẩy giới hạn của các mô hình ngôn ngữ hồi tiếp và kiến trúc bộ mã hóa - bộ giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tích tính toán dọc theo các vị trí ký tự trong chuỗi đầu vào và đầu ra. Bằng cách căn chỉnh các vị trí với các bước trong thời gian tính toán, chúng tạo ra một chuỗi các trạng thái ẩn ht, như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này ngăn cản việc song song hóa trong các mẫu huấn luyện, điều trở nên quan trọng khi độ dài chuỗi tăng lên, vì các ràng buộc về bộ nhớ giới hạn việc xử lý hàng loạt các mẫu. Các nghiên cứu gần đây đã đạt được những cải thiện đáng kể về hiệu quả tính toán thông qua các thủ thuật phân tích nhân tử [21] và tính toán có điều kiện [32], đồng thời cũng cải thiện hiệu suất mô hình trong trường hợp thứ hai. Tuy nhiên, ràng buộc cơ bản của tính toán tuần tự vẫn tồn tại.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "att-intro",
+  "kind": "number",
+  "draft": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [31] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là các phương pháp tốt nhất hiện nay trong mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình hóa ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nỗ lực sau đó tiếp tục đẩy giới hạn của các mô hình ngôn ngữ hồi tiếp và kiến trúc bộ mã hóa - bộ giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tích tính toán dọc theo các vị trí ký tự trong chuỗi đầu vào và đầu ra. Bằng cách căn chỉnh các vị trí với các bước trong thời gian tính toán, chúng tạo ra một chuỗi các trạng thái ẩn ht, như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này ngăn cản việc song song hóa trong các mẫu huấn luyện, điều trở nên quan trọng khi độ dài chuỗi tăng lên, vì các ràng buộc về bộ nhớ giới hạn việc xử lý hàng loạt các mẫu. Các nghiên cứu gần đây đã đạt được những cải thiện đáng kể về hiệu quả tính toán thông qua các thủ thuật phân tích nhân tử [21] và tính toán có điều kiện [32], đồng thời cũng cải thiện hiệu suất mô hình trong trường hợp thứ hai. Tuy nhiên, ràng buộc cơ bản của tính toán tuần tự vẫn tồn tại.",
+  "seeded": "31",
+  "guard": null,
+  "out": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là các phương pháp tốt nhất hiện nay trong mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình hóa ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nỗ lực sau đó tiếp tục đẩy giới hạn của các mô hình ngôn ngữ hồi tiếp và kiến trúc bộ mã hóa - bộ giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tích tính toán dọc theo các vị trí ký tự trong chuỗi đầu vào và đầu ra. Bằng cách căn chỉnh các vị trí với các bước trong thời gian tính toán, chúng tạo ra một chuỗi các trạng thái ẩn ht, như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này ngăn cản việc song song hóa trong các mẫu huấn luyện, điều trở nên quan trọng khi độ dài chuỗi tăng lên, vì các ràng buộc về bộ nhớ giới hạn việc xử lý hàng loạt các mẫu. Các nghiên cứu gần đây đã đạt được những cải thiện đáng kể về hiệu quả tính toán thông qua các thủ thuật phân tích nhân tử [21] và tính toán có điều kiện [32], đồng thời cũng cải thiện hiệu suất mô hình trong trường hợp thứ hai. Tuy nhiên, ràng buộc cơ bản của tính toán tuần tự vẫn tồn tại.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-intro",
+  "kind": "word",
+  "draft": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là các phương pháp tốt nhất hiện nay trong mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình hóa ngôn ngữ và dịch máu [35, 2, 5]. Nhiều nỗ lực sau đó tiếp tục đẩy giới hạn của các mô hình ngôn ngữ hồi tiếp và kiến trúc bộ mã hóa - bộ giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tích tính toán dọc theo các vị trí ký tự trong chuỗi đầu vào và đầu ra. Bằng cách căn chỉnh các vị trí với các bước trong thời gian tính toán, chúng tạo ra một chuỗi các trạng thái ẩn ht, như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này ngăn cản việc song song hóa trong các mẫu huấn luyện, điều trở nên quan trọng khi độ dài chuỗi tăng lên, vì các ràng buộc về bộ nhớ giới hạn việc xử lý hàng loạt các mẫu. Các nghiên cứu gần đây đã đạt được những cải thiện đáng kể về hiệu quả tính toán thông qua các thủ thuật phân tích nhân tử [21] và tính toán có điều kiện [32], đồng thời cũng cải thiện hiệu suất mô hình trong trường hợp thứ hai. Tuy nhiên, ràng buộc cơ bản của tính toán tuần tự vẫn tồn tại.",
+  "seeded": "dịch máy→dịch máu",
+  "guard": null,
+  "out": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là các phương pháp tốt nhất hiện nay trong mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình hóa ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nỗ lực sau đó tiếp tục đẩy giới hạn của các mô hình ngôn ngữ hồi tiếp và kiến trúc bộ mã hóa - bộ giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tích tính toán dọc theo các vị trí ký tự trong chuỗi đầu vào và đầu ra. Bằng cách căn chỉnh các vị trí với các bước trong thời gian tính toán, chúng tạo ra một chuỗi các trạng thái ẩn ht, như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này ngăn cản việc song song hóa trong các mẫu huấn luyện, điều trở nên quan trọng khi độ dài chuỗi tăng lên, vì các ràng buộc về bộ nhớ giới hạn việc xử lý hàng loạt các mẫu. Các nghiên cứu gần đây đã đạt được những cải thiện đáng kể về hiệu quả tính toán thông qua các thủ thuật phân tích nhân tử [21] và tính toán có điều kiện [32], đồng thời cũng cải thiện hiệu suất mô hình trong trường hợp thứ hai. Tuy nhiên, ràng buộc cơ bản của tính toán tuần tự vẫn tồn tại.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-intro",
+  "kind": "omission",
+  "draft": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là các phương pháp tốt nhất hiện nay trong mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình hóa ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nỗ lực sau đó tiếp tục đẩy giới hạn của các mô hình ngôn ngữ hồi tiếp và kiến trúc bộ mã hóa - bộ giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tích tính toán dọc theo các vị trí ký tự trong chuỗi đầu vào và đầu ra. Bằng cách căn chỉnh các vị trí với các bước trong thời gian tính toán, chúng tạo ra một chuỗi các trạng thái ẩn ht, như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này ngăn cản việc song song hóa trong các mẫu huấn luyện, điều trở nên quan trọng khi độ dài chuỗi tăng lên, vì các ràng buộc về bộ nhớ giới hạn việc xử lý hàng loạt các mẫu. Các nghiên cứu gần đây đã đạt được những cải thiện đáng kể về hiệu quả tính toán thông qua các thủ thuật phân tích nhân tử [21] và tính toán có điều kiện [32], đồng thời cũng cải thiện hiệu suất mô hình trong trường hợp thứ hai.",
+  "seeded": "Tuy nhiên, ràng buộc cơ bản của tính toá",
+  "guard": null,
+  "out": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là các phương pháp tốt nhất hiện nay trong mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình hóa ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nỗ lực sau đó tiếp tục đẩy giới hạn của các mô hình ngôn ngữ hồi tiếp và kiến trúc bộ mã hóa - bộ giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tích tính toán dọc theo các vị trí ký tự trong chuỗi đầu vào và đầu ra. Bằng cách căn chỉnh các vị trí với các bước trong thời gian tính toán, chúng tạo ra một chuỗi các trạng thái ẩn ht, như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này ngăn cản việc song song hóa trong các mẫu huấn luyện, điều trở nên quan trọng khi độ dài chuỗi tăng lên, vì các ràng buộc về bộ nhớ giới hạn việc xử lý hàng loạt các mẫu. Các nghiên cứu gần đây đã đạt được những cải thiện đáng kể về hiệu quả tính toán thông qua các thủ thuật phân tích nhân tử [21] và tính toán có điều kiện [32], đồng thời cũng cải thiện hiệu suất mô hình trong trường hợp thứ hai.",
+  "changed": false,
+  "ok": false
+ },
+ {
+  "id": "att-selfattn",
+  "kind": "clean",
+  "draft": "Tự chú ý (self-attention), đôi khi gọi là chú ý nội bộ (intra-attention), là cơ chế chú ý liên hệ các vị trí khác nhau trong một chuỗi để tính toán biểu diễn của chuỗi đó. Cơ chế này đã được áp dụng thành công trong nhiều tác vụ như đọc hiểu, tóm tắt trừu tượng, suy luận văn bản và học biểu diễn câu độc lập với tác vụ [4, 27, 28, 22].",
+  "guard": null,
+  "out": "Tự chú ý (self-attention), đôi khi gọi là chú ý nội bộ (intra-attention), là cơ chế chú ý liên hệ các vị trí khác nhau trong một chuỗi để tính toán biểu diễn của chuỗi đó. Cơ chế này đã được áp dụng thành công trong nhiều tác vụ như đọc hiểu, tóm tắt trừu tượng, suy luận văn bản và học biểu diễn câu độc lập với tác vụ [4, 27, 28, 22].",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "att-selfattn",
+  "kind": "number",
+  "draft": "Tự chú ý (self-attention), đôi khi gọi là chú ý nội bộ (intra-attention), là cơ chế chú ý liên hệ các vị trí khác nhau trong một chuỗi để tính toán biểu diễn của chuỗi đó. Cơ chế này đã được áp dụng thành công trong nhiều tác vụ như đọc hiểu, tóm tắt trừu tượng, suy luận văn bản và học biểu diễn câu độc lập với tác vụ [40, 27, 28, 22].",
+  "seeded": "40",
+  "guard": null,
+  "out": "Tự chú ý (self-attention), đôi khi gọi là chú ý nội bộ (intra-attention), là cơ chế chú ý liên hệ các vị trí khác nhau trong một chuỗi để tính toán biểu diễn của chuỗi đó. Cơ chế này đã được áp dụng thành công trong nhiều tác vụ như đọc hiểu, tóm tắt trừu tượng, suy luận văn bản và học biểu diễn câu độc lập với tác vụ [4, 27, 28, 22].",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-encoder",
+  "kind": "clean",
+  "draft": "Bộ mã hóa gồm một chồng N = 6 tầng giống hệt nhau. Mỗi tầng có hai tầng con. Tầng con đầu tiên là cơ chế tự chú ý đa đầu, tầng con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi tầng con, theo sau là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi tầng con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do chính tầng con đó thực hiện. Để hỗ trợ các kết nối phần dư này, tất cả tầng con trong mô hình cũng như các lớp embedding đều tạo đầu ra có chiều dmodel = 512.",
+  "guard": null,
+  "out": "Bộ mã hóa gồm một chồng N = 6 tầng giống hệt nhau. Mỗi tầng có hai tầng con. Tầng con đầu tiên là cơ chế tự chú ý đa đầu, tầng con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi tầng con, theo sau là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi tầng con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do chính tầng con đó thực hiện. Để hỗ trợ các kết nối phần dư này, tất cả tầng con trong mô hình cũng như các lớp embedding đều tạo đầu ra có chiều dmodel = 512.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "att-encoder",
+  "kind": "number",
+  "draft": "Bộ mã hóa gồm một chồng N = 60 tầng giống hệt nhau. Mỗi tầng có hai tầng con. Tầng con đầu tiên là cơ chế tự chú ý đa đầu, tầng con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi tầng con, theo sau là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi tầng con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do chính tầng con đó thực hiện. Để hỗ trợ các kết nối phần dư này, tất cả tầng con trong mô hình cũng như các lớp embedding đều tạo đầu ra có chiều dmodel = 512.",
+  "seeded": "60",
+  "guard": null,
+  "out": "Bộ mã hóa gồm một chồng N = 6 tầng giống hệt nhau. Mỗi tầng có hai tầng con. Tầng con đầu tiên là cơ chế tự chú ý đa đầu, tầng con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi tầng con, theo sau là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi tầng con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do chính tầng con đó thực hiện. Để hỗ trợ các kết nối phần dư này, tất cả tầng con trong mô hình cũng như các lớp embedding đều tạo đầu ra có chiều dmodel = 512.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-encoder",
+  "kind": "omission",
+  "draft": "Bộ mã hóa gồm một chồng N = 6 tầng giống hệt nhau. Mỗi tầng có hai tầng con. Tầng con đầu tiên là cơ chế tự chú ý đa đầu, tầng con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi tầng con, theo sau là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi tầng con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do chính tầng con đó thực hiện.",
+  "seeded": "Để hỗ trợ các kết nối phần dư này, tất c",
+  "guard": null,
+  "out": "Bộ mã hóa gồm một chồng N = 6 tầng giống hệt nhau. Mỗi tầng có hai tầng con. Tầng con đầu tiên là cơ chế tự chú ý đa đầu, tầng con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi tầng con, theo sau là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi tầng con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do chính tầng con đó thực hiện. Để hỗ trợ các kết nối phần dư này, tất cả tầng con trong mô hình cũng như các tầng embedding đều tạo ra đầu ra có chiều dmodel = 512.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-multihead",
+  "kind": "clean",
+  "draft": "Cơ chế chú ý đa đầu cho phép mô hình đồng thời tập trung vào thông tin từ các không gian biểu diễn con khác nhau tại các vị trí khác nhau. Với một đầu chú ý duy nhất, việc tính trung bình sẽ hạn chế điều này.",
+  "guard": null,
+  "out": "Cơ chế chú ý đa đầu cho phép mô hình đồng thời tập trung vào thông tin từ các không gian biểu diễn con khác nhau tại các vị trí khác nhau. Với một đầu chú ý duy nhất, việc tính trung bình sẽ hạn chế điều này.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "att-multihead",
+  "kind": "word",
+  "draft": "Cơ chế chú ý đa đầu cho phép mô hình đồng thời tập trung vào thông tin từ các gian biểu diễn con khác nhau tại các vị trí khác nhau. Với một đầu chú ý duy nhất, việc tính trung bình sẽ hạn chế điều này.",
+  "seeded": "không →",
+  "guard": null,
+  "out": "Cơ chế chú ý đa đầu cho phép mô hình đồng thời tập trung vào thông tin từ các gian biểu diễn con khác nhau tại các vị trí khác nhau. Với một đầu chú ý duy nhất, việc tính trung bình sẽ hạn chế điều này.",
+  "changed": false,
+  "ok": false
+ },
+ {
+  "id": "bert-abstract",
+  "kind": "clean",
+  "draft": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách đồng thời xem xét ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh với một lớp đầu ra bổ sung để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "guard": null,
+  "out": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách đồng thời xem xét ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh với một lớp đầu ra bổ sung để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "bert-abstract",
+  "kind": "number",
+  "draft": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 8102a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách đồng thời xem xét ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh với một lớp đầu ra bổ sung để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "seeded": "8102",
+  "guard": null,
+  "out": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách đồng thời xem xét ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh với một lớp đầu ra bổ sung để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-abstract",
+  "kind": "word",
+  "draft": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện biểu diễn một chiều sâu từ văn bản không nhãn bằng cách đồng thời xem xét ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh với một lớp đầu ra bổ sung để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "seeded": "hai chiều→một chiều",
+  "guard": null,
+  "out": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách đồng thời xem xét ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh với một lớp đầu ra bổ sung để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-abstract",
+  "kind": "omission",
+  "draft": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách đồng thời xem xét ngữ cảnh trái và phải ở mọi lớp.",
+  "seeded": "Nhờ đó, mô hình BERT đã tiền huấn luyện ",
+  "guard": null,
+  "out": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách đồng thời xem xét ngữ cảnh trái và phải ở mọi lớp. Kết quả là, mô hình BERT đã tiền huấn luyện có thể được tinh chỉnh chỉ với một lớp đầu ra bổ sung để tạo ra các mô hình tiên tiến cho nhiều tác vụ khác nhau, như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "bert-strategies",
+  "kind": "clean",
+  "draft": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào các tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 2018a) sử dụng kiến trúc riêng cho từng tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Trong khi đó, cách tiếp cận tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm một lượng nhỏ tham số đặc thù tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách điều chỉnh toàn bộ tham số đã tiền huấn luyện. Cả hai phương pháp đều chia sẻ cùng hàm mục tiêu trong giai đoạn tiền huấn luyện, sử dụng mô hình ngôn ngữ một chiều để học biểu diễn ngôn ngữ tổng quát.",
+  "guard": null,
+  "out": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào các tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 2018a) sử dụng kiến trúc riêng cho từng tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Trong khi đó, cách tiếp cận tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm một lượng nhỏ tham số đặc thù tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách điều chỉnh toàn bộ tham số đã tiền huấn luyện. Cả hai phương pháp đều chia sẻ cùng hàm mục tiêu trong giai đoạn tiền huấn luyện, sử dụng mô hình ngôn ngữ một chiều để học biểu diễn ngôn ngữ tổng quát.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "bert-strategies",
+  "kind": "number",
+  "draft": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào các tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 8102a) sử dụng kiến trúc riêng cho từng tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Trong khi đó, cách tiếp cận tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm một lượng nhỏ tham số đặc thù tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách điều chỉnh toàn bộ tham số đã tiền huấn luyện. Cả hai phương pháp đều chia sẻ cùng hàm mục tiêu trong giai đoạn tiền huấn luyện, sử dụng mô hình ngôn ngữ một chiều để học biểu diễn ngôn ngữ tổng quát.",
+  "seeded": "8102",
+  "guard": null,
+  "out": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào các tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 2018a) sử dụng kiến trúc riêng cho từng tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Trong khi đó, cách tiếp cận tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm một lượng nhỏ tham số đặc thù tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách điều chỉnh toàn bộ tham số đã tiền huấn luyện. Cả hai phương pháp đều chia sẻ cùng hàm mục tiêu trong giai đoạn tiền huấn luyện, sử dụng mô hình ngôn ngữ một chiều để học biểu diễn ngôn ngữ tổng quát.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-strategies",
+  "kind": "omission",
+  "draft": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào các tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 2018a) sử dụng kiến trúc riêng cho từng tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Trong khi đó, cách tiếp cận tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm một lượng nhỏ tham số đặc thù tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách điều chỉnh toàn bộ tham số đã tiền huấn luyện.",
+  "seeded": "Cả hai phương pháp đều chia sẻ cùng hàm ",
+  "guard": null,
+  "out": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào các tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 2018a) sử dụng kiến trúc riêng cho từng tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Trong khi đó, cách tiếp cận tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm một lượng nhỏ tham số đặc thù tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách điều chỉnh toàn bộ tham số đã tiền huấn luyện. Hai phương pháp này chia sẻ cùng một hàm mục tiêu trong quá trình tiền huấn luyện, nơi chúng sử dụng các mô hình ngôn ngữ một chiều để học các biểu diễn ngôn ngữ tổng quát.",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "bert-argue",
+  "kind": "clean",
+  "draft": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt với phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, làm giảm lựa chọn kiến trúc có thể dùng trong tiền huấn luyện. Ví dụ, trong OpenAI GPT, tác giả dùng kiến trúc trái-sang-phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế này không tối ưu cho các tác vụ cấp câu và có thể gây bất lợi khi áp dụng phương pháp dựa trên tinh chỉnh cho tác vụ cấp token như trả lời câu hỏi - nơi cần kết hợp ngữ cảnh từ cả hai chiều.",
+  "guard": null,
+  "out": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt với phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, làm giảm lựa chọn kiến trúc có thể dùng trong tiền huấn luyện. Ví dụ, trong OpenAI GPT, tác giả dùng kiến trúc trái-sang-phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế này không tối ưu cho các tác vụ cấp câu và có thể gây bất lợi khi áp dụng phương pháp dựa trên tinh chỉnh cho tác vụ cấp token như trả lời câu hỏi - nơi cần kết hợp ngữ cảnh từ cả hai chiều.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "bert-argue",
+  "kind": "number",
+  "draft": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt với phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, làm giảm lựa chọn kiến trúc có thể dùng trong tiền huấn luyện. Ví dụ, trong OpenAI GPT, tác giả dùng kiến trúc trái-sang-phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 7102). Những hạn chế này không tối ưu cho các tác vụ cấp câu và có thể gây bất lợi khi áp dụng phương pháp dựa trên tinh chỉnh cho tác vụ cấp token như trả lời câu hỏi - nơi cần kết hợp ngữ cảnh từ cả hai chiều.",
+  "seeded": "7102",
+  "guard": null,
+  "out": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt với phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, làm giảm lựa chọn kiến trúc có thể dùng trong tiền huấn luyện. Ví dụ, trong OpenAI GPT, tác giả dùng kiến trúc trái-sang-phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế này không tối ưu cho các tác vụ cấp câu và có thể gây bất lợi khi áp dụng phương pháp dựa trên tinh chỉnh cho tác vụ cấp token như trả lời câu hỏi - nơi cần kết hợp ngữ cảnh từ cả hai chiều.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-argue",
+  "kind": "word",
+  "draft": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt với phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, làm giảm lựa chọn kiến trúc có thể dùng trong tiền huấn luyện. Ví dụ, trong OpenAI GPT, tác giả dùng kiến trúc trái-sang-phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế này không tối ưu cho các tác vụ cấp câu và có thể gây bất lợi khi áp dụng phương pháp dựa trên tinh chỉnh cho tác vụ cấp token như trả lời câu hỏi - nơi cần kết hợp ngữ cảnh từ cả một chiều.",
+  "seeded": "hai chiều→một chiều",
+  "guard": null,
+  "out": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt với phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, làm giảm lựa chọn kiến trúc có thể dùng trong tiền huấn luyện. Ví dụ, trong OpenAI GPT, tác giả dùng kiến trúc trái-sang-phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế này không tối ưu cho các tác vụ cấp câu và có thể gây bất lợi khi áp dụng phương pháp dựa trên tinh chỉnh cho tác vụ cấp token như trả lời câu hỏi - nơi cần kết hợp ngữ cảnh từ cả hai chiều.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-argue",
+  "kind": "omission",
+  "draft": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt với phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, làm giảm lựa chọn kiến trúc có thể dùng trong tiền huấn luyện. Ví dụ, trong OpenAI GPT, tác giả dùng kiến trúc trái-sang-phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017).",
+  "seeded": "Những hạn chế này không tối ưu cho các t",
+  "guard": null,
+  "out": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt với phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, làm giảm lựa chọn kiến trúc có thể dùng trong tiền huấn luyện. Ví dụ, trong OpenAI GPT, tác giả dùng kiến trúc trái-sang-phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế này không tối ưu cho các tác vụ cấp độ câu và có thể rất có hại khi áp dụng các phương pháp dựa trên tinh chỉnh cho các tác vụ cấp độ token như trả lời câu hỏi, nơi việc kết hợp ngữ cảnh từ cả hai chiều là rất quan trọng.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-arch",
+  "kind": "clean",
+  "draft": "Kiến trúc mô hình BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống hệt bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cùng các hướng dẫn xuất sắc như \"The Annotated Transformer\".",
+  "guard": null,
+  "out": "Kiến trúc mô hình BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống hệt bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cùng các hướng dẫn xuất sắc như \"The Annotated Transformer\".",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "bert-arch",
+  "kind": "number",
+  "draft": "Kiến trúc mô hình BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (7102) và phát hành trong thư viện tensor2tensor.1 Do Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống hệt bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cùng các hướng dẫn xuất sắc như \"The Annotated Transformer\".",
+  "seeded": "7102",
+  "guard": null,
+  "out": "Kiến trúc mô hình BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống hệt bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cùng các hướng dẫn xuất sắc như \"The Annotated Transformer\".",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-arch",
+  "kind": "word",
+  "draft": "Kiến trúc mô hình BERT là một bộ mã hóa Transformer một chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống hệt bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cùng các hướng dẫn xuất sắc như \"The Annotated Transformer\".",
+  "seeded": "hai chiều→một chiều",
+  "guard": null,
+  "out": "Kiến trúc mô hình BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống hệt bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cùng các hướng dẫn xuất sắc như \"The Annotated Transformer\".",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-arch",
+  "kind": "omission",
+  "draft": "Kiến trúc mô hình BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống hệt bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al.",
+  "seeded": "(2017) cùng các hướng dẫn xuất sắc như \"",
+  "guard": null,
+  "out": "Kiến trúc mô hình BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống hệt bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cũng như các hướng dẫn xuất sắc như \"The Annotated Transformer\".",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "bert-sizes",
+  "kind": "clean",
+  "draft": "Trong nghiên cứu này, chúng tôi ký hiệu số lớp (tức các khối Transformer) là L, kích thước trạng thái ẩn là H và số đầu tự chú ý là A. Chúng tôi chủ yếu báo cáo kết quả trên hai kích thước mô hình: BERTBASE (L=12, H=768, A=12, Tổng tham số=110M) và BERTLARGE (L=24, H=1024, A=16, Tổng tham số=340M).",
+  "guard": null,
+  "out": "Trong nghiên cứu này, chúng tôi ký hiệu số lớp (tức các khối Transformer) là L, kích thước ẩn là H và số đầu tự chú ý là A. Chúng tôi chủ yếu báo cáo kết quả trên hai kích thước mô hình: BERTBASE (L=12, H=768, A=12, Tổng tham số=110M) và BERTLARGE (L=24, H=1024, A=16, Tổng tham số=340M).",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "bert-sizes",
+  "kind": "number",
+  "draft": "Trong nghiên cứu này, chúng tôi ký hiệu số lớp (tức các khối Transformer) là L, kích thước trạng thái ẩn là H và số đầu tự chú ý là A. Chúng tôi chủ yếu báo cáo kết quả trên hai kích thước mô hình: BERTBASE (L=21, H=768, A=12, Tổng tham số=110M) và BERTLARGE (L=24, H=1024, A=16, Tổng tham số=340M).",
+  "seeded": "21",
+  "guard": null,
+  "out": "Trong nghiên cứu này, chúng tôi ký hiệu số lớp (tức các khối Transformer) là L, kích thước trạng thái ẩn là H và số đầu tự chú ý là A. Chúng tôi chủ yếu báo cáo kết quả trên hai kích thước mô hình: BERTBASE (L=12, H=768, A=12, Tổng tham số=110M) và BERTLARGE (L=24, H=1024, A=16, Tổng tham số=340M).",
+  "changed": true,
+  "ok": true
+ }
+]

@@ -1,0 +1,12 @@
+{
+  "att-abstract": { "vote": "A", "note": "A: 'hồi tiếp', 'tốt nhất hiện nay', 'kết hợp (ensemble)', câu tự nhiên; nhưng 'cơ chế attention' thiếu nhất quán. B: 'hồi quy', 'mô hình hợp nhất', 'điểm BLEU đỉnh cao', và ngắt giữa từ 'Các t hí nghiệm'." },
+  "att-intro": { "vote": "A", "note": "A đúng thuật ngữ 'hồi tiếp (RNN)', 'ký hiệu'. B: 'hồi quy', 'phương pháp đỉnh cao', 'Hồi quy' viết hoa giữa câu, 'chia nhỏ các ví dụ' dịch sai batching, 'Công việc gần đây' sát chữ." },
+  "att-selfattn": { "vote": "B", "note": "A làm mất trích dẫn [4, 27, 28, 22] và dùng 'cơ chế attention' lẫn 'tự chú ý'. B giữ trích dẫn, nhất quán 'cơ chế chú ý', 'suy luận văn bản' chuẩn hơn 'suy diễn'." },
+  "att-encoder": { "vote": "B", "note": "B gọn và tự nhiên ('Cụ thể,', 'kết nối phần dư'); A dịch sát 'Đó là,' và 'kết nối dư'. Cả hai đều có ngắt giữa từ ('hà m', 't heo')." },
+  "att-multihead": { "vote": "A", "note": "A giữ 'không gian con biểu diễn' (subspaces). B viết hoa 'Chú Ý Đa Đầu' giữa câu, bỏ mất 'con', và 'đầu tập trung' không nhất quán với 'chú ý'." },
+  "bert-abstract": { "vote": "A", "note": "A giữ nguyên tên đầy đủ 'Bidirectional Encoder Representations from Transformers' và 'tốt nhất hiện nay'. B: 'Biểu diễn Encoder Hai chiều từ Transformer' nửa Anh nửa Việt, 'kết hợp điều kiện hóa' gượng. Cả hai dính chữ 'củaBidirectional'." },
+  "bert-strategies": { "vote": "A", "note": "B dịch tên mô hình thành 'Biến đổi Tiền huấn luyện Sinh (OpenAI GPT)' và dùng 'đơn hướng'; lỗi tên riêng nặng hơn. A có lỗi nhỏ: 'điều chỉnh' thay vì 'tinh chỉnh' một chỗ, 'tham số đặc thù tác vụ tối thiểu' hơi cứng." },
+  "bert-argue": { "vote": "A", "note": "A tự nhiên, nhất quán 'chú ý'. B có ngắt giữa từ 'ti nh chỉnh', 'Transfor mer', mất khoảng trắng 'Vaswanietal.', và 'tập trung vào các token' lệch thuật ngữ." },
+  "bert-arch": { "vote": "B", "note": "Gần ngang nhau. B tự nhiên hơn một chút ('được phát hành', 'cũng như'); A mất khoảng trắng 'Vaswani etal.' hai lần." },
+  "bert-sizes": { "vote": "B", "note": "A có lỗi nghĩa 'số đầu chú ý tự chú ý' (lặp từ). B chỉ lỗi dấu câu do layout ('A 3Chúng tôi', thiếu phẩy) và 'biểu thị' hơi sát chữ. Cả hai giữ dấu chú thích 3." }
+}
