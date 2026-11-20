@@ -86,7 +86,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         out = (args.keep or Path(tmp)) / "text-layer.pdf"
         out.parent.mkdir(parents=True, exist_ok=True)
-        write_text_layer_pdf(args.pdf, scans, out)
+        write_text_layer_pdf(args.pdf, {i: sc.lines for i, sc in scans.items()}, out)
         from pdf_translate.glossary import page_texts
 
         layer = page_texts(out)

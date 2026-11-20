@@ -1,5 +1,113 @@
 """Đường dịch riêng cho trang chỉ có ảnh: Apple Vision đọc chữ, dịch từng khối, rồi vẽ lại chữ dịch lên ảnh đã xóa chữ.
 
-vision.py (đọc), layout.py (gộp khối, nhận dạng kiểu chữ), translate.py (dịch qua lớp tiếng Việt hiện có),
-render.py (vẽ lại và xuất PDF). Ngoài macOS hoặc khi thiếu pyobjc, pipeline dùng đường cũ (Tesseract + BabelDOC).
+  vision.py     đọc chữ bằng Apple Vision (chỉ macOS) và dựng PDF có lớp chữ ẩn cho lượt 0
+  layout.py     gộp dòng thành khối, nhận dạng vật chứa và kiểu chữ (font, độ đậm, màu, cỡ, căn lề)
+  translate.py  dịch khối qua lớp tiếng Việt hiện có (bảng thuật ngữ, nháp, soát, chốt chặn), có bộ nhớ đệm
+  render.py     xóa chữ gốc, vẽ chữ dịch, kiểm sau khi vẽ, xuất PDF mono và song ngữ
+
+Ngoài macOS, hoặc khi người dùng chọn `--image-mode babeldoc`, pipeline dùng đường cũ (Tesseract + BabelDOC).
+Hàm ở đây là phần điều phối mà `pipeline.py` gọi; mỗi bước tự dùng được riêng (xem tests/imagepage-*-check.py).
 """
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from ..events import cancel_requested
+from .layout import analyze, debug_dir_for
+from .render import OverlayWriter
+from .translate import PageTranslator
+from .vision import Line, image_only_pages, is_document_page, page_image, read_page, vision_available
+
+IMAGE_MODES = ("auto", "overlay", "babeldoc")
+
+__all__ = ["IMAGE_MODES", "detect_pages", "pages_spec", "read_lines", "translate_and_render", "vision_available"]
+
+
+def detect_pages(pdf: Path, selected: list[int], counts: list[int], mode: str) -> list[int]:
+    """Các trang được chọn sẽ đi đường vẽ lại (rỗng khi chọn `babeldoc` hoặc máy không có Vision ở chế độ `auto`)."""
+    if mode == "babeldoc":
+        return []
+    if not vision_available():
+        if mode == "overlay":
+            raise RuntimeError("--image-mode overlay cần macOS có pyobjc-framework-Vision; dùng --image-mode babeldoc trên máy này")
+        return []
+    chosen = set(selected)
+    return [p for p in image_only_pages(pdf, counts) if p in chosen]
+
+
+def pages_spec(pages: list[int]) -> str:
+    """Chỉ số trang (từ 0) → chuỗi `--pages` kiểu "1,3,5-8" của pdf2zh_next."""
+    parts, start = [], 0
+    while start < len(pages):
+        end = start
+        while end + 1 < len(pages) and pages[end + 1] == pages[end] + 1:
+            end += 1
+        parts.append(str(pages[start] + 1) if end == start else f"{pages[start] + 1}-{pages[end] + 1}")
+        start = end + 1
+    return ",".join(parts)
+
+
+def read_lines(pdf: Path, pages: list[int], progress: Callable[[int, int], None] | None = None) -> tuple[dict[int, list[Line]], list[int]]:
+    """Dòng chữ Apple Vision đọc được ở từng trang, và các trang là trang tài liệu dày chữ nhỏ (scan sách, bài báo).
+
+    Chỉ giữ chữ và khung, không giữ ảnh, để bộ nhớ không phình theo số trang."""
+    out: dict[int, list[Line]] = {}
+    dense: list[int] = []
+    for n, index in enumerate(pages, 1):
+        if cancel_requested.is_set():
+            raise KeyboardInterrupt
+        scan = read_page(pdf, index)
+        out[index] = scan.lines
+        if is_document_page(scan):
+            dense.append(index)
+        if progress:
+            progress(n, len(pages))
+    return out, dense
+
+
+def translate_and_render(
+    pdf: Path, pages: list[int], lines: dict[int, list[Line]], translator: PageTranslator, writer: OverlayWriter,
+    total_pages: int, parallel: int = 4, out_dir: Path | None = None, progress: Callable[[int, int], None] | None = None,
+) -> dict:
+    """Với từng trang ảnh: dựng khối, dịch, rồi vẽ lên `writer`. Các trang trong một lượt dịch song song; chỉ vẽ ở luồng chính.
+
+    Mỗi lượt giữ tối đa `parallel` trang (ảnh và vật chứa) trong bộ nhớ. Trả về {"warnings", "untranslated", "unchanged", "render_s", "pages"}."""
+    debug = debug_dir_for(out_dir) if out_dir else None
+    report: dict = {"warnings": [], "untranslated": [], "unchanged": [], "render_s": 0.0, "pages": {}}
+
+    def prepare(scan, index: int):
+        """Dựng khối và dịch trong luồng phụ. Không đụng PyMuPDF hay pdfium (không an toàn đa luồng): ảnh trang nạp ở luồng chính."""
+        layout = analyze(scan, debug)
+        return scan, layout, translator.translate_page(index, total_pages, layout.blocks)
+
+    done = 0
+    step = max(1, parallel)
+    pool = ThreadPoolExecutor(max_workers=step)
+    try:
+        for start in range(0, len(pages), step):
+            chunk = pages[start:start + step]
+            futures = []
+            for i in chunk:
+                scan = page_image(pdf, i)
+                scan.lines = lines[i]
+                futures.append(pool.submit(prepare, scan, i))
+            for index, fut in zip(chunk, futures):
+                scan, layout, result = fut.result()
+                if cancel_requested.is_set():
+                    raise KeyboardInterrupt
+                t = time.monotonic()
+                page_report = writer.render(scan, layout, result.outputs)
+                report["render_s"] += time.monotonic() - t
+                report["warnings"] += page_report.warnings
+                blocks = {b.id: b for b in layout.blocks}
+                report["untranslated"] += [{"page": index + 1, "text": blocks[k].text} for k in result.missing]
+                report["unchanged"] += [{"page": index + 1, "text": blocks[k].text} for k in result.unchanged]
+                report["pages"][index + 1] = {"blocks": len(layout.blocks), "drawn": len(page_report.drawn), "min_scale": round(min((d.scale for d in page_report.drawn), default=1.0), 2), "cached": result.cached}
+                done += 1
+                if progress:
+                    progress(done, len(pages))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    report["render_s"] = round(report["render_s"], 1)
+    return report

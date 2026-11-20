@@ -183,6 +183,8 @@ class PageTranslator:
 
     def translate_page(self, index: int, total: int, blocks: list[Block]) -> PageResult:
         """Dịch mọi khối `translate` của một trang. Lỗi nhà cung cấp ném RuntimeError nêu số trang (không để trang trắng)."""
+        if cancel_requested.is_set():
+            raise KeyboardInterrupt
         todo = [b for b in blocks if b.translate]
         if not todo:
             return PageResult({})
@@ -203,6 +205,8 @@ class PageTranslator:
                     raise KeyboardInterrupt
                 outputs.update(self._ask(chunk, hints))
                 missing = [b for b in chunk if not outputs.get(b.id)]
+                if missing and cancel_requested.is_set():
+                    raise KeyboardInterrupt
                 if missing:  # một lần thử lại riêng các khối còn thiếu
                     outputs.update({k: v for k, v in self._ask(missing, hints).items() if v})
         except KeyboardInterrupt:
@@ -221,7 +225,7 @@ class PageTranslator:
         missing, unchanged = [], []
         for b in todo:
             out = outputs.get(b.id, "")
-            if not out:
+            if not _strip_tags(out).strip():  # rỗng hoặc chỉ còn thẻ: coi như mô hình không trả về, giữ nguyên văn thay vì xóa chữ gốc
                 missing.append(b.id)
                 final[b.id] = b.marked  # không bao giờ để khối rỗng: giữ nguyên văn
                 continue

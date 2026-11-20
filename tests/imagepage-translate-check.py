@@ -69,7 +69,7 @@ def main() -> int:
                 from pdf_translate.glossary import extract_glossary
 
                 layer = tmp / "layer.pdf"
-                write_text_layer_pdf(args.pdf, scans, layer)
+                write_text_layer_pdf(args.pdf, {i: sc.lines for i, sc in scans.items()}, layer)
                 glossary = tmp / "glossary.csv"
                 extract_glossary(layer, glossary, LLM(settings.glossary_model, qps=settings.qps, api_base=settings.api_base), core_csv=resource_path("data", "ai-vi.csv"), workers=settings.workers, log=lambda *_: None)
         else:

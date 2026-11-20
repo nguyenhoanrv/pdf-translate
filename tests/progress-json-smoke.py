@@ -2,12 +2,15 @@
 
 Chạy:  uv run python tests/progress-json-smoke.py [--scan]
 
-Bốn kịch bản, tất cả trên 2 trang đầu:
+Sáu kịch bản (1 đến 4 trên 2 trang đầu của PDF có lớp chữ, 5 và 6 trên trang chỉ có ảnh, cần macOS có Apple Vision):
   1. chạy trọn vẹn: mọi dòng stdout là JSON, có progress của giai đoạn translate với percent không giảm,
      kết thúc bằng `done` có `outputs` tồn tại và result.json có status ok;
   2. SIGTERM giữa giai đoạn rút thuật ngữ: thoát mã 130 trong 10 giây, không còn tiến trình con, status cancelled;
   3. SIGTERM giữa giai đoạn dịch: như trên;
-  4. dịch lại vào thư mục đã có bản dịch tốt rồi hủy: result.json vẫn là bản tốt, lần hủy ghi vào last-run.json.
+  4. dịch lại vào thư mục đã có bản dịch tốt rồi hủy: result.json vẫn là bản tốt, lần hủy ghi vào last-run.json;
+  5. PDF chỉ có ảnh (slide) và tài liệu trộn (2 trang BERT + 1 slide): đường vẽ lại, đủ ba giai đoạn ocr, glossary, translate,
+     cùng số trang và khổ trang, result.json có image_pages; BERT không gọi Vision (không có image_pages);
+  6. SIGTERM giữa giai đoạn đọc chữ bằng Vision và giữa giai đoạn dịch trang ảnh: thoát mã 130, status cancelled.
 `--scan` dùng bản scan mẫu (cần Tesseract) và kiểm tra thêm sự kiện giai đoạn ocr.
 Tự bật tests/stub-llm.py ở cổng 9911 nếu chưa có ai nghe ở đó.
 """
@@ -57,8 +60,8 @@ def alive(pid: int) -> bool:
     return True
 
 
-def spawn(pdf: Path, out: Path, extra: list[str]) -> subprocess.Popen:
-    cmd = [*CLI, str(pdf), "--pages", "1-2", "--out", str(out), "--progress-json", *LLM_ARGS, *extra]
+def spawn(pdf: Path, out: Path, extra: list[str], pages: str | None = "1-2") -> subprocess.Popen:
+    cmd = [*CLI, str(pdf), *(["--pages", pages] if pages else []), "--out", str(out), "--progress-json", *LLM_ARGS, *extra]
     return subprocess.Popen(cmd, cwd=ROOT, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 
 
@@ -95,9 +98,9 @@ def full_run(pdf: Path, out: Path, scan: bool) -> None:
     check(on_disk["model"] == "openai/stub" and on_disk["total_pages"] > 2 and on_disk["finished_at"], "result.json có model, total_pages, finished_at")
 
 
-def cancel_run(pdf: Path, out: Path, stage: str, extra: list[str], result_file: str = "result.json") -> None:
+def cancel_run(pdf: Path, out: Path, stage: str, extra: list[str], result_file: str = "result.json", pages: str | None = "1-2") -> None:
     print(f"cancel giữa giai đoạn {stage}")
-    proc = spawn(pdf, out, extra)
+    proc = spawn(pdf, out, extra, pages)
     tree: set[int] = set()
     sent = 0.0
     for event in read_events(proc):
@@ -118,6 +121,62 @@ def cancel_run(pdf: Path, out: Path, stage: str, extra: list[str], result_file: 
     check(not left, f"không còn tiến trình con ({len(tree)} tiến trình đã theo dõi, còn {left})")
     status = json.loads((out / result_file).read_text(encoding="utf-8"))["status"]
     check(status == "cancelled", f"{result_file} có status cancelled")
+
+
+def image_runs(tmp_dir: Path) -> None:
+    import pymupdf
+
+    slides = ROOT / "samples/slides/opus-effort-levels.pdf"
+    if not slides.is_file():
+        print("5. bỏ qua: chưa có samples/slides/opus-effort-levels.pdf")
+        return
+    print("5a. PDF chỉ có ảnh")
+    out = tmp_dir / "image"
+    proc = spawn(slides, out, [], pages=None)
+    events = list(read_events(proc))
+    check(proc.wait() == 0, "thoát mã 0")
+    stages = [e["stage"] for e in events if e["type"] == "stage"]
+    check(stages == ["ocr", "glossary", "translate"], f"thứ tự giai đoạn {stages}")
+    for stage in ("ocr", "glossary", "translate"):
+        pct = [e["percent"] for e in events if e["type"] == "progress" and e["stage"] == stage]
+        check(bool(pct) and pct == sorted(pct) and pct[-1] == 100.0, f"percent của {stage} không giảm, kết thúc ở 100 ({len(pct)} mẫu)")
+    result = events[-1]["result"]
+    on_disk = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    check(on_disk["status"] == "ok" and on_disk["image_pages"] == [1, 2, 3] and on_disk["image_mode"] == "auto", "result.json có status ok, image_pages [1, 2, 3], image_mode auto")
+    check("layout_warnings" in on_disk and "vision_s" in on_disk["timing"] and "render_s" in on_disk["timing"], "result.json có layout_warnings, vision_s, render_s")
+    mono, dual = [Path(p) for p in sorted(result["outputs"]) if p.endswith((".mono.pdf", ".dual.pdf"))][::-1]
+    with pymupdf.open(str(slides)) as src, pymupdf.open(str(mono)) as m, pymupdf.open(str(dual)) as d:
+        check(len(m) == len(src) == len(d) and all(abs(m[i].rect.width - src[i].rect.width) < 0.01 and abs(d[i].rect.width - 2 * src[i].rect.width) < 0.01 for i in range(len(src))), "mono và dual cùng số trang, khổ trang như bản gốc")
+        check("[VI]" in m[0].get_text(), "mono có lớp chữ dịch tìm kiếm được")
+
+    print("5b. tài liệu trộn: 2 trang BERT rồi 1 slide")
+    mixed = tmp_dir / "mixed.pdf"
+    with pymupdf.open() as doc, pymupdf.open(str(ROOT / "samples/bert/bert.pdf")) as bert, pymupdf.open(str(slides)) as sl:
+        doc.insert_pdf(bert, from_page=0, to_page=1)
+        doc.insert_pdf(sl, from_page=0, to_page=0)
+        doc.save(str(mixed))
+    out = tmp_dir / "mixed-out"
+    proc = spawn(mixed, out, [], pages=None)
+    events = list(read_events(proc))
+    check(proc.wait() == 0, "thoát mã 0")
+    stages = [e["stage"] for e in events if e["type"] == "stage"]
+    check(stages[0] == "ocr" and stages[1] == "glossary" and set(stages[2:]) == {"translate"}, f"giai đoạn {stages}")
+    pct = [e["percent"] for e in events if e["type"] == "progress" and e["stage"] == "translate"]
+    check(pct == sorted(pct) and pct[-1] == 100.0, f"percent của translate không giảm qua cả hai đường ({len(pct)} mẫu)")
+    on_disk = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    check(on_disk["status"] == "ok" and on_disk["image_pages"] == [3], "result.json: image_pages [3]")
+    mono = Path(next(p for p in on_disk["outputs"] if p.endswith(".vi.mono.pdf")))
+    with pymupdf.open(str(mono)) as m, pymupdf.open(str(next(p for p in on_disk["outputs"] if p.endswith(".vi.dual.pdf")))) as d:
+        check(len(m) == 3 and len(d) == 3, "mono và dual đủ 3 trang theo thứ tự gốc")
+        check("[VI]" in m[0].get_text() and "[VI]" in m[2].get_text(), "trang 1 do BabelDOC dịch, trang 3 do đường vẽ lại dịch")
+    check(not list(out.glob("*babeldoc-base*")), "không để lại file nền tạm")
+
+    print("5c. PDF có lớp chữ không gọi Vision")
+    check("image_pages" not in json.loads((tmp_dir / "full" / "result.json").read_text(encoding="utf-8")), "result.json của BERT không có image_pages")
+
+    print("6. hủy ở đường vẽ lại")
+    cancel_run(slides, tmp_dir / "cancel-vision", "ocr", ["--ignore-cache"], pages=None)
+    cancel_run(slides, tmp_dir / "cancel-image", "translate", ["--ignore-cache"], pages=None)
 
 
 def main() -> None:
@@ -144,6 +203,7 @@ def main() -> None:
                 cancel_run(pdf, tmp_dir / "full", "glossary", ["--ignore-cache"], result_file="last-run.json")
                 kept = json.loads((tmp_dir / "full" / "result.json").read_text(encoding="utf-8"))["status"]
                 check(kept == "ok", "result.json của lần dịch tốt trước đó vẫn giữ nguyên status ok")
+                image_runs(tmp_dir)
         print("smoke test đạt")
     finally:
         if stub:

@@ -1,6 +1,6 @@
 """Lệnh `pdf-translate`.
 
-  pdf-translate translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] [--progress-json] ...
+  pdf-translate translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] [--image-mode auto|overlay|babeldoc] [--progress-json] ...
   pdf-translate glossary  <file.pdf> --out <glossary.csv> [--core CSV] [--no-review] [--pages 1-3]
   pdf-translate ocr       <scan.pdf> <out.pdf> [--lang eng]
   pdf-translate proxy     [--port 8765] [--log FILE] [--dump FILE] [--no-review]
@@ -53,7 +53,7 @@ def cmd_translate(args):
     progress = Progress(jsonl=args.progress_json, out=isolate_stdout() if args.progress_json else None)
     signal.signal(signal.SIGTERM, raise_on_sigterm)  # app hủy bằng SIGTERM: dọn tiến trình con rồi thoát mã 130
     opts = TranslateOptions(
-        out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, ocr_lang=args.ocr_lang,
+        out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, ocr_lang=args.ocr_lang, image_mode=args.image_mode,
         pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, toc=not args.no_toc, port=args.port,
         timeout=args.timeout, extra_args=args.pdf2zh_args,
     )
@@ -120,6 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--no-review", action="store_true", help="tắt lượt soát (nhanh hơn, rẻ hơn)")
     t.add_argument("--ocr", choices=["auto", "force", "skip"], default="auto", help="OCR cho PDF scan (mặc định tự phát hiện)")
     t.add_argument("--ocr-lang", default="eng", help="ngôn ngữ Tesseract (mặc định eng)")
+    t.add_argument("--image-mode", choices=["auto", "overlay", "babeldoc"], default="auto", help="trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan): auto = Apple Vision đọc chữ rồi vẽ lại chữ dịch với màu, font, cỡ lấy từ ảnh (macOS), nơi khác dùng BabelDOC; overlay = luôn vẽ lại (lỗi nếu không có Vision); babeldoc = luôn OCR Tesseract rồi BabelDOC (ô trắng chữ đen)")
     t.add_argument("--pages", help="trang cần dịch, cú pháp pdf2zh_next: 1,2,5-8")
     t.add_argument("--no-dual", action="store_true", help="không xuất PDF song ngữ")
     t.add_argument("--no-mono", action="store_true", help="không xuất PDF chỉ tiếng Việt")

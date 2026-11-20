@@ -7,9 +7,9 @@ trang (gốc trên trái); phase vẽ đổi sang điểm PDF bằng `PageScan.t
 Luồng: tách dòng (khoảng trống lớn giữa các từ, ký hiệu hình học) → tìm vật chứa bằng loang màu → đo mực chữ và so
 với bốn font Noto để biết họ font, độ đậm, cỡ chữ → gộp dòng thành khối → căn lề, nhãn, khoảng trống nới được, thứ tự đọc.
 """
-import math
 import os
 import re
+import threading
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -34,6 +34,9 @@ COLOR_TOLERANCE = 70.0  # khoảng cách màu chữ (RGB) tối đa trong một 
 MAX_PITCH = 1.55  # khoảng cách giữa hai dòng cùng khối, theo cỡ chữ; hơn thế là đoạn mới
 ALIGN_TOLERANCE = 0.6  # lệch lề cho phép, theo cỡ chữ
 BOLD_STROKE = 0.128  # nét chữ / cỡ em từ mức này trở lên là chữ đậm (chữ thường 0,10 đến 0,123; chữ đậm 0,13 đến 0,17)
+SHORT_LETTERS = 8  # khối có từng này chữ cái trở xuống coi là ngắn
+SHORT_PRIOR = 0.05  # điểm cộng thêm cho sans ở khối ngắn cỡ thường
+DISPLAY_RATIO = 1.6  # cỡ chữ từ mức này trở lên so với cỡ trung vị của trang là chữ tiêu đề lớn
 FAMILY_PRIOR = 0.02  # điểm cộng cho sans khi chọn họ font
 REGULAR_STROKE = 0.12  # từ có nét ≤ mức này chắc chắn là chữ thường
 BOLD_DEFINITE = 0.14  # từ có nét ≥ mức này chắc chắn là chữ đậm
@@ -201,15 +204,22 @@ class _Containers:
             pts += [(x0 - d, cy), (x1 + d, cy), (cx, y0 - d), (cx, y1 + d)]
         pts = [(int(x), int(y)) for x, y in pts if 0 <= x < self.w and 0 <= y < self.h]
         limit = max(2 * self.tol, 10)
-        near = [p for p in pts if float(np.linalg.norm(_patch_color(self.img, *p) - med)) <= limit]
-        return near or pts, med
+        # loang màu so với đúng màu của điểm xuất phát nên phải chọn điểm có màu sát màu nền nhất trong lân cận 5x5 (không phải điểm nhiễu JPEG)
+        best: list[tuple[float, tuple[int, int]]] = []
+        for x, y in pts:
+            patch = self.img[max(0, y - 2):y + 3, max(0, x - 2):x + 3]
+            dist = np.linalg.norm(patch.astype(np.float32) - med, axis=2)
+            j = np.unravel_index(int(dist.argmin()), dist.shape)
+            best.append((float(dist[j]), (max(0, x - 2) + int(j[1]), max(0, y - 2) + int(j[0]))))
+        best.sort(key=lambda t: t[0])
+        near = [p for d, p in best if d <= limit]
+        return near or [p for _, p in best], med
 
     def find(self, box) -> Container:
         seeds, med = self._seeds(box)
         if not seeds:
             return self._fallback(box)
-        colors = np.array([_patch_color(self.img, x, y) for x, y in seeds])
-        order = np.argsort(np.linalg.norm(colors - med, axis=1), kind="stable")
+        order = list(range(len(seeds)))  # đã xếp theo độ sát màu nền
         for idx in order[:3]:
             sx, sy = seeds[idx]
             for c in self.items:
@@ -227,7 +237,7 @@ class _Containers:
             return self._fallback(box)
         bbox = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
         is_page = (bbox[2] - bbox[0]) >= 0.9 * self.w and (bbox[3] - bbox[1]) >= 0.9 * self.h
-        color = tuple(int(v) for v in colors[order[0]][::-1])
+        color = tuple(int(v) for v in np.median(self.img[max(0, sy - 2):sy + 3, max(0, sx - 2):sx + 3].reshape(-1, 3), axis=0)[::-1])
         c = Container(len(self.items), bbox, color, True, is_page, region)  # type: ignore[arg-type]
         self.items.append(c)
         return c
@@ -291,13 +301,17 @@ def _font(key: tuple[str, bool], size: float) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(resource_path("data", "fonts", FONT_FILES[key])), size)
 
 
+_FONT_LOCK = threading.Lock()  # FreeType không đảm bảo an toàn khi nhiều luồng dùng chung một mặt font
+
+
 def _render(text: str, key, size: float) -> tuple[np.ndarray, float] | None:
     """Vẽ `text` bằng font Noto ở cỡ `size` px. Trả về (bản đồ mực cắt sát, hàng của đường cơ sở trong bản đó)."""
-    font = _font(key, size)
-    left, top, right, bottom = font.getbbox(text, anchor="ls")
-    pad = int(size * 0.5) + 2
-    im = Image.new("L", (right - left + 2 * pad, bottom - top + 2 * pad), 0)
-    ImageDraw.Draw(im).text((pad - left, pad - top), text, font=font, fill=255, anchor="ls")
+    with _FONT_LOCK:
+        font = _font(key, size)
+        left, top, right, bottom = font.getbbox(text, anchor="ls")
+        pad = int(size * 0.5) + 2
+        im = Image.new("L", (right - left + 2 * pad, bottom - top + 2 * pad), 0)
+        ImageDraw.Draw(im).text((pad - left, pad - top), text, font=font, fill=255, anchor="ls")
     arr = np.asarray(im, np.float32) / 255.0
     ys, xs = np.where(arr > 0.4)
     if len(xs) < 4:
@@ -643,6 +657,7 @@ def analyze(scan: PageScan, debug_dir: Path | None = None) -> PageLayout:
 
     blocks: list[Block] = []
     by_id = {c.id: c for c in containers.items}
+    page_size = float(np.median([i.size() for i in infos if not i.symbol] or [1.0]))
     for group in groups:
         group.sort(key=lambda i: (i.baseline(), i.ink[0]))
         symbol = group[0].symbol
@@ -657,6 +672,9 @@ def analyze(scan: PageScan, debug_dir: Path | None = None) -> PageLayout:
                     best = [i.fits[(fam, b)][0] for b in (False, True) if (fam, b) in i.fits]
                     family_score[fam] += max(best, default=0.0) * len(i.line.text)
             family_score["sans"] += FAMILY_PRIOR * sum(len(i.line.text) for i in group)
+            letters = sum(sum(c.isalpha() for c in i.line.text) for i in group)
+            if letters <= SHORT_LETTERS and float(np.median([i.size() for i in group])) < DISPLAY_RATIO * page_size:
+                family_score["sans"] += SHORT_PRIOR * sum(len(i.line.text) for i in group)  # chữ ngắn cỡ thường: bằng chứng serif yếu, nghiêng về sans
             family = max(family_score, key=family_score.get)
             words = [w for i in group for w in i.line.words]
             ratios = [r for i in group for r in (i.ratios if len(i.ratios) == len(i.line.words) else [None] * len(i.line.words))]

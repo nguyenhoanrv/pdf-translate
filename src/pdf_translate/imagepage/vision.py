@@ -52,6 +52,20 @@ class PageScan:
         return (ox + box[0] * sx, oy + box[1] * sy, ox + box[2] * sx, oy + box[3] * sy)
 
 
+DENSE_LINE_HEIGHT = 0.02  # chiều cao dòng trung vị / chiều cao trang dưới mức này (cùng với từ 20 dòng) là trang tài liệu dày chữ nhỏ
+DENSE_MIN_LINES = 20
+
+
+def is_document_page(scan: "PageScan") -> bool:
+    """Trang scan của sách hoặc bài báo (nhiều dòng chữ nhỏ), khác slide hay ảnh chụp (ít dòng, chữ lớn).
+
+    Đo trên 13 trang mẫu: trang scan có dòng trung vị 1,2 đến 1,5% chiều cao trang và 46 đến 53 dòng; slide 2,7 đến 5%."""
+    if len(scan.lines) < DENSE_MIN_LINES:
+        return False
+    height = scan.image.shape[0]
+    return float(np.median([(l.bbox_px[3] - l.bbox_px[1]) / height for l in scan.lines])) < DENSE_LINE_HEIGHT
+
+
 def vision_available() -> bool:
     """True khi chạy được Apple Vision: macOS và có pyobjc-framework-Vision."""
     if sys.platform != "darwin":
@@ -80,13 +94,16 @@ def _coverage(page) -> float:
     return float(grid.mean())
 
 
-def image_only_pages(pdf: Path) -> list[int]:
-    """Chỉ số các trang chỉ có ảnh: dưới 50 ký tự lớp chữ và ảnh phủ ít nhất 60% diện tích. Theo từng trang, khác `is_scanned` theo cả tài liệu."""
+def image_only_pages(pdf: Path, counts: list[int] | None = None) -> list[int]:
+    """Chỉ số các trang chỉ có ảnh: dưới 50 ký tự lớp chữ và ảnh phủ ít nhất 60% diện tích. Theo từng trang, khác `is_scanned` theo cả tài liệu.
+
+    `counts` là số ký tự lớp chữ từng trang nếu đã đo (`ocr.chars_per_page`)."""
     import pymupdf
 
-    counts = chars_per_page(pdf)
+    counts = counts if counts is not None else chars_per_page(pdf)
     with pymupdf.open(str(pdf)) as doc:
-        return [i for i, page in enumerate(doc) if i < len(counts) and counts[i] < MIN_CHARS_PER_PAGE and _coverage(page) >= MIN_IMAGE_COVERAGE]
+        # trang xoay (/Rotate) chưa hỗ trợ: toạ độ chèn chữ và ảnh của PyMuPDF không theo hướng nhìn thấy, nên để đường cũ lo
+        return [i for i, page in enumerate(doc) if i < len(counts) and counts[i] < MIN_CHARS_PER_PAGE and not page.rotation and _coverage(page) >= MIN_IMAGE_COVERAGE]
 
 
 def _pixmap_to_bgr(pix) -> np.ndarray:
@@ -134,7 +151,10 @@ def page_image(pdf: Path, index: int) -> PageScan:
 
     scale = min(RENDER_DPI / 72, MAX_RENDER_SIDE / max(w, h))
     pdoc = pdfium.PdfDocument(str(pdf))
-    img = np.ascontiguousarray(pdoc[index].render(scale=scale).to_numpy()[:, :, :3])  # BGR theo mặc định của pypdfium2
+    try:
+        img = np.ascontiguousarray(pdoc[index].render(scale=scale).to_numpy()[:, :, :3])  # BGR theo mặc định của pypdfium2
+    finally:
+        pdoc.close()
     return PageScan(index, img, w, h, (0.0, 0.0), (w / img.shape[1], h / img.shape[0]))
 
 
@@ -207,7 +227,7 @@ def read_page(pdf: Path, index: int, languages: tuple[str, ...] = ("en-US",)) ->
     return scan
 
 
-def write_text_layer_pdf(src: Path, scans: dict[int, PageScan], dst: Path) -> None:
+def write_text_layer_pdf(src: Path, lines_by_page: dict[int, list[Line]], dst: Path) -> None:
     """PDF gốc cộng lớp chữ ẩn (render mode 3) đặt đúng khung từng dòng.
 
     Lớp này là đầu vào của lượt 0 (`extract_glossary` đọc chữ từ PDF) và là bằng chứng gỡ lỗi: kéo chọn chữ trong
@@ -218,10 +238,10 @@ def write_text_layer_pdf(src: Path, scans: dict[int, PageScan], dst: Path) -> No
     font_file = resource_path("data", "fonts", "NotoSans-Regular.ttf")
     measure = pymupdf.Font(fontfile=str(font_file))
     with pymupdf.open(str(src)) as doc:
-        for index, scan in scans.items():
+        for index, lines in lines_by_page.items():
             page = doc[index]
             page.insert_font(fontname="Layer", fontfile=str(font_file))
-            for line in scan.lines:
+            for line in lines:
                 x0, y0, x1, y1 = line.bbox_pt
                 text = line.text
                 width = max(1.0, measure.text_length(text, fontsize=1.0))

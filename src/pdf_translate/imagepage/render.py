@@ -56,6 +56,17 @@ class DrawnBlock:
 
 
 @dataclass
+class Placement:
+    drawn: DrawnBlock
+    lines: list[list[tuple[str, bool]]]
+    starts: list[float]  # x bắt đầu của từng dòng (px)
+    first_baseline: float
+    pitch: float
+    size: float
+    warning: str | None
+
+
+@dataclass
 class PageRender:
     page: int  # chỉ số trang từ 0
     drawn: list[DrawnBlock] = field(default_factory=list)
@@ -162,8 +173,10 @@ class _Placer:
         self.height, self.width = scan.image.shape[:2]
         self.containers = {c.id: c for c in layout.containers}
         self.occupied: list[tuple[float, float, float, float]] = []
+        self.fixed: list[tuple[int, tuple[float, float, float, float]]] = []  # (id khối, khung mực) để kiểm trên nền không phẳng
         self._obstacles: dict[int, np.ndarray] = {}
         self._blur = cv2.GaussianBlur(scan.image, (0, 0), 1.0)
+        self._wide_blur = cv2.GaussianBlur(scan.image, (0, 0), 12.0)
         # vùng nội dung của trang: chữ trên nền trang không được nới vào lề, lề phải và lề dưới bằng lề trái của chữ gốc (không hẹp hơn chữ gốc đang chiếm)
         left = min((b.bbox_px[0] for b in layout.blocks), default=0)
         right = max((b.bbox_px[2] for b in layout.blocks), default=self.width)
@@ -179,7 +192,9 @@ class _Placer:
         diff = cv2.absdiff(self._blur, np.broadcast_to(color, self._blur.shape)).max(axis=2)
         outside = ~container.mask
         strong = outside & (diff > STRONG_DIST)
-        weak = ((outside & (diff > WEAK_DIST)).astype(np.uint8)) * 255
+        # đường kẻ mảnh: lệch so với vùng lân cận (nền dốc màu dần như gradient hay lớp mờ trên ảnh không tạo ra đường)
+        local = cv2.absdiff(self._blur, self._wide_blur).max(axis=2)
+        weak = ((outside & (diff > WEAK_DIST) & (local > WEAK_DIST // 2)).astype(np.uint8)) * 255
         lines = cv2.morphologyEx(weak, cv2.MORPH_OPEN, np.ones((1, LINE_RUN), np.uint8)) | cv2.morphologyEx(weak, cv2.MORPH_OPEN, np.ones((LINE_RUN, 1), np.uint8))
         result = strong | (lines > 0)
         self._obstacles[container.id] = result
@@ -207,6 +222,9 @@ class _Placer:
                 ox0, oy0, ox1, oy1 = other.bbox_px
                 if ox0 <= container.bbox_px[0] and oy0 <= container.bbox_px[1] and ox1 >= container.bbox_px[2] and oy1 >= container.bbox_px[3]:
                     continue  # vật chứa bao ngoài
+                inter = (min(ox1, container.bbox_px[2]) - max(ox0, container.bbox_px[0])) * (min(oy1, container.bbox_px[3]) - max(oy0, container.bbox_px[1]))
+                if inter > 0.25 * (container.bbox_px[2] - container.bbox_px[0]) * (container.bbox_px[3] - container.bbox_px[1]):
+                    continue  # hai vùng phẳng chồng lên nhau nhiều (ô bảng cùng màu loang qua nhau): cùng một vùng nhìn thấy, không phải vật cản
                 if _intersects(rect, other.bbox_px):
                     return False
             ix0, iy0 = max(0, int(np.floor(x0 - gap))), max(0, int(np.floor(y0 - gap)))
@@ -215,7 +233,8 @@ class _Placer:
             if own is not None:
                 sub = sub & ~own[iy0:iy1, ix0:ix1]
             return sub.sum() <= BAD_SHARE * max(1, sub.size)
-        return True  # vật chứa không phẳng: chỉ kiểm khung đã vẽ và khung mực các khối khác (đã nạp sẵn vào occupied)
+        # vật chứa không phẳng: không có bản đồ vật cản, chỉ kiểm khung mực của các khối khác
+        return not any(_intersects(_inflate(rect, 1), box) for bid, box in self.fixed if bid != b.id)
 
     def _own_mask(self, b: Block, pad: int) -> np.ndarray:
         own = np.zeros((self.height, self.width), bool)
@@ -223,8 +242,8 @@ class _Placer:
             own[max(0, y0 - pad):y1 + pad, max(0, x0 - pad):x1 + pad] = True
         return own
 
-    def place(self, b: Block, text: str) -> tuple[DrawnBlock, list[list[tuple[str, bool]]], list[float], float, float, float, float, tuple[str, bool]] | None:
-        """Trả về (DrawnBlock, dòng, bề rộng dòng, x gốc của dòng, đường cơ sở đầu, giãn dòng, cỡ chữ px, key font); None khi không vẽ được."""
+    def place(self, b: Block, text: str) -> Placement | None:
+        """Chọn cách xếp chữ cho khối `b`; None khi bản dịch không có từ nào."""
         style = b.style
         words = parse_words(text, style.bold)
         if not words:
@@ -293,7 +312,6 @@ class _Placer:
             found = (size, lines, line_w, first, pitch, (rx0, first - ASCENT * size, rx0 + w, first + (n - 1) * pitch + DESCENT * size))
             warning = "overflow"
         size, lines, line_w, first, pitch, rect = found
-        key = (family, style.bold)
         if b.align == "center":
             starts = [cx - lw / 2 for lw in line_w]
         elif b.align == "right":
@@ -301,9 +319,8 @@ class _Placer:
         else:
             starts = [x0] * len(lines)
         drawn = DrawnBlock(b.id, rect, size, size / size0, len(lines), " ".join(w for line in lines for w, _ in line))
-        drawn_warning = warning
         self.occupied.append(rect)
-        return drawn, lines, line_w, starts, first, pitch, size, key, drawn_warning  # type: ignore[return-value]
+        return Placement(drawn, lines, starts, first, pitch, size, warning)
 
 
 def verify(scan: PageScan, layout: PageLayout, render: PageRender) -> None:
@@ -348,9 +365,7 @@ def render_page(scan: PageScan, layout: PageLayout, outputs: dict[int, str], pag
             page.insert_image(_pt_rect(scan, (x0, y0, x1, y1)), stream=png.tobytes(), keep_proportion=False, overlay=True)
 
     placer = _Placer(scan, layout, fonts)
-    containers = {c.id: c for c in layout.containers}
-    if any(not c.flat for c in layout.containers):  # nền không phẳng không có bản đồ vật cản: coi chữ giữ nguyên và chữ gốc của khối khác là vật cản
-        placer.occupied.extend((x0 - 2, y0 - 2, x1 + 2, y1 + 2) for b in layout.blocks if not (containers.get(b.container) or layout.containers[0]).flat for x0, y0, x1, y1 in b.ink_boxes)
+    placer.fixed = [(b.id, (x0 - 2, y0 - 2, x1 + 2, y1 + 2)) for b in layout.blocks for x0, y0, x1, y1 in b.ink_boxes]
     used: set[tuple[str, bool]] = set()
     plans = []
     for b in layout.blocks:
@@ -359,16 +374,16 @@ def render_page(scan: PageScan, layout: PageLayout, outputs: dict[int, str], pag
         result = placer.place(b, outputs[b.id])
         if result is None:
             continue
-        drawn, lines, line_w, starts, first, pitch, size, key, warning = result
-        render.drawn.append(drawn)
-        if warning:
-            render.warnings.append({"page": scan.index + 1, "block": b.id, "type": warning, "text": drawn.text[:60]})
-        plans.append((b, lines, starts, first, pitch, size))
-        used |= {(b.style.font, bold) for line in lines for _, bold in line}
+        render.drawn.append(result.drawn)
+        if result.warning:
+            render.warnings.append({"page": scan.index + 1, "block": b.id, "type": result.warning, "text": result.drawn.text[:60]})
+        plans.append((b, result))
+        used |= {(b.style.font, bold) for line in result.lines for _, bold in line}
     fonts.install(page, used)
     sx, sy = scan.pt_per_px
     ox, oy = scan.origin
-    for b, lines, starts, first, pitch, size in plans:
+    for b, plan in plans:
+        lines, starts, first, pitch, size = plan.lines, plan.starts, plan.first_baseline, plan.pitch, plan.size
         color = tuple(c / 255 for c in b.style.fg)
         family = b.style.font
         space = fonts.width(" ", (family, False), size)
@@ -399,30 +414,56 @@ def _pt_rect(scan: PageScan, box):
 # --------------------------------------------------------------------------------------------------------------------
 # Xuất PDF
 
+class OverlayWriter:
+    """Ghi dần từng trang ảnh vào một bản sao của PDF rồi xuất mono và song ngữ.
+
+    `base` là PDF để vẽ lên (mặc định chính `src`); với tài liệu trộn, `base` là kết quả BabelDOC của các trang có chữ, còn
+    `src` là PDF gốc dùng cho cột trái của bản song ngữ."""
+
+    def __init__(self, src: Path, base: Path | None = None):
+        import pymupdf
+
+        self.fonts = Fonts()
+        self.original = pymupdf.open(str(src))
+        self.doc = pymupdf.open(str(base or src))
+        if len(self.doc) != len(self.original):
+            raise RuntimeError(f"PDF nền có {len(self.doc)} trang, PDF gốc có {len(self.original)} trang")
+
+    def render(self, scan: PageScan, layout: PageLayout, outputs: dict[int, str]) -> PageRender:
+        return render_page(scan, layout, outputs, self.doc[scan.index], self.fonts)
+
+    def save(self, mono: Path | None, dual: Path | None) -> None:
+        import pymupdf
+
+        try:
+            self.doc.subset_fonts()
+        except Exception:  # noqa: BLE001 - không subset được thì file chỉ nặng hơn
+            pass
+        if mono:
+            self.doc.save(str(mono), garbage=3, deflate=True)
+        if dual:
+            both = pymupdf.open()
+            for i in range(len(self.doc)):
+                w, h = self.original[i].rect.width, self.original[i].rect.height
+                page = both.new_page(width=2 * w, height=h)
+                page.show_pdf_page(pymupdf.Rect(0, 0, w, h), self.original, i)
+                page.show_pdf_page(pymupdf.Rect(w, 0, 2 * w, h), self.doc, i)
+            both.save(str(dual), garbage=3, deflate=True)
+            both.close()
+
+    def close(self) -> None:
+        self.doc.close()
+        self.original.close()
+
+
 def write_pdfs(src: Path, renders_input: dict[int, tuple[PageScan, PageLayout, dict[int, str]]], mono: Path | None, dual: Path | None) -> dict[int, PageRender]:
     """PDF mono (cùng số trang, cùng khổ với `src`, trang ảnh đã xóa chữ và vẽ chữ dịch) và PDF song ngữ (gốc trái, dịch phải).
 
     Trang không nằm trong `renders_input` giữ nguyên như bản gốc. Trả về báo cáo vẽ theo trang."""
-    import pymupdf
-
-    fonts = Fonts()
-    reports: dict[int, PageRender] = {}
-    with pymupdf.open(str(src)) as original, pymupdf.open(str(src)) as doc:
-        for index, (scan, layout, outputs) in sorted(renders_input.items()):
-            reports[index] = render_page(scan, layout, outputs, doc[index], fonts)
-        try:
-            doc.subset_fonts()
-        except Exception:  # noqa: BLE001 - không subset được thì file chỉ nặng hơn
-            pass
-        if mono:
-            doc.save(str(mono), garbage=3, deflate=True)
-        if dual:
-            both = pymupdf.open()
-            for i in range(len(doc)):
-                w, h = original[i].rect.width, original[i].rect.height
-                page = both.new_page(width=2 * w, height=h)
-                page.show_pdf_page(pymupdf.Rect(0, 0, w, h), original, i)
-                page.show_pdf_page(pymupdf.Rect(w, 0, 2 * w, h), doc, i)
-            both.save(str(dual), garbage=3, deflate=True)
-            both.close()
+    writer = OverlayWriter(src)
+    try:
+        reports = {index: writer.render(scan, layout, outputs) for index, (scan, layout, outputs) in sorted(renders_input.items())}
+        writer.save(mono, dual)
+    finally:
+        writer.close()
     return reports
