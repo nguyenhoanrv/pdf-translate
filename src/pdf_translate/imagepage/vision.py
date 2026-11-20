@@ -1,0 +1,234 @@
+"""Đọc chữ của trang chỉ có ảnh bằng Apple Vision (chỉ macOS, qua pyobjc).
+
+Một trang "chỉ có ảnh" là trang gần như không có lớp chữ mà ảnh phủ gần hết diện tích (slide xuất thành ảnh, ảnh chụp,
+trang scan). Mỗi trang cho ra `PageScan`: ảnh trang (BGR), phép đổi pixel → điểm PDF và các dòng chữ Vision đọc được.
+Toạ độ luôn có gốc ở góc trên trái, trục y hướng xuống (như PyMuPDF), để khớp với ảnh.
+"""
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from .. import resource_path
+from ..ocr import MIN_CHARS_PER_PAGE, chars_per_page
+
+MIN_IMAGE_COVERAGE = 0.6  # ảnh phải phủ ít nhất ngần này diện tích trang
+FULL_PAGE_IMAGE = 0.95  # một ảnh phủ kín từng này thì lấy đúng ảnh gốc thay vì render trang
+RENDER_DPI = 300
+MAX_RENDER_SIDE = 6000  # px, để trang khổ lớn không ngốn bộ nhớ
+
+_WORD = re.compile(r"\S+")
+
+
+@dataclass
+class Word:
+    text: str
+    bbox_px: tuple[float, float, float, float]
+
+
+@dataclass
+class Line:
+    text: str
+    conf: float
+    bbox_px: tuple[float, float, float, float]  # x0, y0, x1, y1 trên ảnh
+    bbox_pt: tuple[float, float, float, float]  # cùng khung theo điểm PDF
+    words: list[Word] = field(default_factory=list)
+
+
+@dataclass
+class PageScan:
+    index: int
+    image: np.ndarray  # BGR, uint8
+    page_w: float  # điểm PDF
+    page_h: float
+    origin: tuple[float, float]  # điểm PDF của pixel (0, 0)
+    pt_per_px: tuple[float, float]
+    lines: list[Line] = field(default_factory=list)
+
+    def to_pt(self, box: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+        (ox, oy), (sx, sy) = self.origin, self.pt_per_px
+        return (ox + box[0] * sx, oy + box[1] * sy, ox + box[2] * sx, oy + box[3] * sy)
+
+
+def vision_available() -> bool:
+    """True khi chạy được Apple Vision: macOS và có pyobjc-framework-Vision."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        import Vision  # noqa: F401
+    except ImportError:
+        return False
+    return hasattr(Vision, "VNRecognizeTextRequest")
+
+
+def _coverage(page) -> float:
+    """Tỉ lệ diện tích trang được các ảnh phủ (hợp của các khung ảnh, đo trên lưới thô)."""
+    import pymupdf
+
+    rect = page.rect
+    n = 100
+    grid = np.zeros((n, n), bool)
+    for info in page.get_image_info():
+        box = pymupdf.Rect(info["bbox"]) & rect
+        if box.is_empty:
+            continue
+        x0, x1 = int((box.x0 - rect.x0) / rect.width * n), int(np.ceil((box.x1 - rect.x0) / rect.width * n))
+        y0, y1 = int((box.y0 - rect.y0) / rect.height * n), int(np.ceil((box.y1 - rect.y0) / rect.height * n))
+        grid[y0:y1, x0:x1] = True
+    return float(grid.mean())
+
+
+def image_only_pages(pdf: Path) -> list[int]:
+    """Chỉ số các trang chỉ có ảnh: dưới 50 ký tự lớp chữ và ảnh phủ ít nhất 60% diện tích. Theo từng trang, khác `is_scanned` theo cả tài liệu."""
+    import pymupdf
+
+    counts = chars_per_page(pdf)
+    with pymupdf.open(str(pdf)) as doc:
+        return [i for i, page in enumerate(doc) if i < len(counts) and counts[i] < MIN_CHARS_PER_PAGE and _coverage(page) >= MIN_IMAGE_COVERAGE]
+
+
+def _pixmap_to_bgr(pix) -> np.ndarray:
+    import cv2
+    import pymupdf
+
+    if pix.colorspace is None or pix.colorspace.n != 3:
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+    if pix.alpha:
+        pix = pymupdf.Pixmap(pix, 0)
+    rgb = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, 3)
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
+def _single_full_image(doc, page):
+    """(xref, bbox) khi trang là đúng một ảnh thẳng, phủ kín trang và không có mặt nạ trong suốt; ngược lại None."""
+    import pymupdf
+
+    if page.rotation:
+        return None
+    infos = page.get_image_info(xrefs=True)
+    big = [i for i in infos if (pymupdf.Rect(i["bbox"]) & page.rect).get_area() >= FULL_PAGE_IMAGE * page.rect.get_area()]
+    if len(infos) != 1 or len(big) != 1:
+        return None
+    info = big[0]
+    a, b, c, d = info["transform"][:4]
+    if a <= 0 or d <= 0 or abs(b) > 1e-3 * a or abs(c) > 1e-3 * d or info.get("has-mask") or not info.get("xref"):
+        return None
+    return info["xref"], pymupdf.Rect(info["bbox"])
+
+
+def page_image(pdf: Path, index: int) -> PageScan:
+    """Ảnh của một trang: đúng ảnh gốc (độ phân giải thật) nếu trang là một ảnh phủ kín, không thì render 300 dpi."""
+    import pymupdf
+
+    with pymupdf.open(str(pdf)) as doc:
+        page = doc[index]
+        w, h = page.rect.width, page.rect.height
+        full = _single_full_image(doc, page)
+        if full:
+            xref, bbox = full
+            img = _pixmap_to_bgr(pymupdf.Pixmap(doc, xref))
+            return PageScan(index, img, w, h, (bbox.x0, bbox.y0), (bbox.width / img.shape[1], bbox.height / img.shape[0]))
+    import pypdfium2 as pdfium
+
+    scale = min(RENDER_DPI / 72, MAX_RENDER_SIDE / max(w, h))
+    pdoc = pdfium.PdfDocument(str(pdf))
+    img = np.ascontiguousarray(pdoc[index].render(scale=scale).to_numpy()[:, :, :3])  # BGR theo mặc định của pypdfium2
+    return PageScan(index, img, w, h, (0.0, 0.0), (w / img.shape[1], h / img.shape[0]))
+
+
+def _utf16_range(text: str, start: int, end: int) -> tuple[int, int]:
+    """NSRange đếm theo đơn vị UTF-16, khác chỉ số Python khi chuỗi có ký tự ngoài BMP."""
+    lo = len(text[:start].encode("utf-16-le")) // 2
+    return lo, len(text[start:end].encode("utf-16-le")) // 2
+
+
+def _rect_px(obs, width: int, height: int) -> tuple[float, float, float, float]:
+    """CGRect chuẩn hoá (gốc dưới trái) → khung pixel (gốc trên trái)."""
+    r = obs.boundingBox()
+    x0, y0 = r.origin.x * width, (1.0 - r.origin.y - r.size.height) * height
+    return (x0, y0, x0 + r.size.width * width, y0 + r.size.height * height)
+
+
+def recognize(image: np.ndarray, languages: tuple[str, ...] = ("en-US",)) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
+    """Chạy Vision trên một ảnh BGR. Trả về (chữ, độ tin, khung px, các từ) theo thứ tự Vision trả."""
+    import cv2
+    import Foundation
+    import objc
+    import Vision
+
+    height, width = image.shape[:2]
+    ok, png = cv2.imencode(".png", image)
+    if not ok:
+        raise RuntimeError("không mã hoá được ảnh trang để gửi cho Vision")
+    out = []
+    with objc.autorelease_pool():
+        request = Vision.VNRecognizeTextRequest.alloc().init()
+        request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
+        request.setUsesLanguageCorrection_(True)
+        request.setRecognitionLanguages_(list(languages))
+        data = Foundation.NSData.dataWithBytes_length_(png.tobytes(), len(png))
+        handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(data, None)
+        ok, error = handler.performRequests_error_([request], None)
+        if not ok:
+            raise RuntimeError(f"Vision lỗi: {error}")
+        for obs in request.results() or []:
+            candidates = obs.topCandidates_(1)
+            if not candidates:
+                continue
+            cand = candidates[0]
+            text = str(cand.string())
+            if not text.strip():
+                continue
+            line_box = _rect_px(obs, width, height)
+            words = []
+            for m in _WORD.finditer(text):
+                lo, length = _utf16_range(text, m.start(), m.end())
+                try:
+                    word_obs, _ = cand.boundingBoxForRange_error_(Foundation.NSMakeRange(lo, length), None)
+                    box = _rect_px(word_obs, width, height) if word_obs is not None else None
+                except Exception:  # noqa: BLE001 - Vision không phải lúc nào cũng cho khung từ; phase sau chịu được thiếu
+                    box = None
+                if box is None:  # chia khung dòng theo tỉ lệ số ký tự
+                    span = (line_box[2] - line_box[0]) / max(1, len(text))
+                    box = (line_box[0] + m.start() * span, line_box[1], line_box[0] + m.end() * span, line_box[3])
+                words.append(Word(m.group(0), box))
+            out.append((text, float(cand.confidence()), line_box, words))
+    return out
+
+
+def read_page(pdf: Path, index: int, languages: tuple[str, ...] = ("en-US",)) -> PageScan:
+    """Ảnh của trang và các dòng chữ Vision đọc được, theo thứ tự từ trên xuống, trái sang phải."""
+    scan = page_image(pdf, index)
+    for text, conf, box, words in recognize(scan.image, languages):
+        scan.lines.append(Line(text, conf, box, scan.to_pt(box), words))
+    scan.lines.sort(key=lambda l: (round(l.bbox_px[1] / max(1.0, l.bbox_px[3] - l.bbox_px[1])), l.bbox_px[0]))
+    return scan
+
+
+def write_text_layer_pdf(src: Path, scans: dict[int, PageScan], dst: Path) -> None:
+    """PDF gốc cộng lớp chữ ẩn (render mode 3) đặt đúng khung từng dòng.
+
+    Lớp này là đầu vào của lượt 0 (`extract_glossary` đọc chữ từ PDF) và là bằng chứng gỡ lỗi: kéo chọn chữ trong
+    trình xem sẽ thấy Vision đọc gì ở đâu. Cỡ chữ chọn sao cho chữ vừa bề rộng khung dòng.
+    """
+    import pymupdf
+
+    font_file = resource_path("data", "fonts", "NotoSans-Regular.ttf")
+    measure = pymupdf.Font(fontfile=str(font_file))
+    with pymupdf.open(str(src)) as doc:
+        for index, scan in scans.items():
+            page = doc[index]
+            page.insert_font(fontname="Layer", fontfile=str(font_file))
+            for line in scan.lines:
+                x0, y0, x1, y1 = line.bbox_pt
+                text = line.text
+                width = max(1.0, measure.text_length(text, fontsize=1.0))
+                size = min(max((x1 - x0) / width, 0.6 * (y1 - y0)), 1.1 * (y1 - y0))
+                page.insert_text((x0, y1 - 0.2 * size), text, fontsize=size, fontname="Layer", render_mode=3)
+        try:
+            doc.subset_fonts()
+        except Exception:  # noqa: BLE001 - không subset được thì file chỉ nặng hơn
+            pass
+        doc.save(str(dst), garbage=3, deflate=True)

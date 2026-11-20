@@ -1,0 +1,7 @@
+Luật thêm cho chữ đọc từ ảnh trang (slide, ảnh chụp, trang scan). Mỗi đoạn đầu vào là một khối chữ ngắn trên ảnh: tiêu đề, nhãn, nút, ô bảng, gạch đầu dòng hoặc một đoạn văn ngắn. Chữ dịch sẽ được vẽ lại vào đúng khung của khối đó nên phải gọn.
+1. Nhãn, nút và ô bảng ngắn thì dịch thật ngắn, đúng cụm từ giao diện tiếng Việt thông dụng (ví dụ "Read test file" thành "Đọc file test", "Run tests" thành "Chạy test"); không thêm từ, không thêm dấu câu cuối.
+2. Giữ nguyên số, ký hiệu, dấu ~, dấu %, đơn vị, mã, đường dẫn, lệnh, tên sản phẩm, tên mô hình và tên riêng (ví dụ "Opus 5.5", "Terminal-Bench 3.0", "Claude Code", "/effort", "claude.dev"). Đoạn chỉ gồm số, ký hiệu hoặc tên riêng thì trả lại y nguyên.
+3. Giữ nguyên vị trí và số lượng thẻ <b>…</b> bao quanh phần chữ đậm: dịch chữ bên trong thẻ, đặt thẻ quanh phần dịch tương ứng.
+4. Dấu nháy kép và dấu ngoặc quanh câu trích giữ nguyên; dịch nội dung bên trong. Chữ in nghiêng trong nháy kép (lệnh, thông điệp mẫu) vẫn dịch như câu thường.
+5. layout_label gợi ý vai trò: title (tiêu đề lớn), button (nút hoặc nhãn trong ô), table_cell (ô bảng), label (nhãn ngắn), plain text (đoạn văn). Không dịch layout_label và không đổi id.
+6. Mỗi đoạn là đơn vị độc lập: không gộp, không tách, không chuyển ý giữa các đoạn. Bản dịch ngắn hơn hoặc ngang bản gốc tính theo số ký tự khi có thể mà không mất nghĩa.
