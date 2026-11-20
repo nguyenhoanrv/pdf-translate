@@ -54,7 +54,7 @@ def cmd_translate(args):
     signal.signal(signal.SIGTERM, raise_on_sigterm)  # app hủy bằng SIGTERM: dọn tiến trình con rồi thoát mã 130
     opts = TranslateOptions(
         out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, ocr_lang=args.ocr_lang,
-        pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, port=args.port,
+        pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, toc=not args.no_toc, port=args.port,
         timeout=args.timeout, extra_args=args.pdf2zh_args,
     )
     try:
@@ -124,6 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--no-dual", action="store_true", help="không xuất PDF song ngữ")
     t.add_argument("--no-mono", action="store_true", help="không xuất PDF chỉ tiếng Việt")
     t.add_argument("--ignore-cache", action="store_true", help="dịch lại dù BabelDOC đã có cache")
+    t.add_argument("--no-toc", action="store_true", help="không dựng lại trang mục lục theo cột của trang gốc (giữ nguyên kết quả BabelDOC)")
     t.add_argument("--port", type=int, default=8765, help="cổng proxy soát (mặc định 8765)")
     t.add_argument("--timeout", type=int, default=600, help="timeout mỗi request dịch, giây")
     t.add_argument("--progress-json", action="store_true", help="stdout chỉ in JSON mỗi dòng một sự kiện (stage, progress, done, error); log người đọc đi stderr")

@@ -29,6 +29,7 @@ class TranslateOptions:
     pages: str | None = None
     dual: bool = True
     mono: bool = True
+    toc: bool = True  # dựng lại trang mục lục theo cột của trang gốc (chỉ PDF có lớp chữ)
     ignore_cache: bool = False
     port: int = 8765
     timeout: int = 600
@@ -236,6 +237,21 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
             logging.getLogger().removeHandler(handler)
             result["proxy_stats"] = dict(state.stats)
             timing["translate_s"] = round(time.monotonic() - translate_start, 1)
+    if opts.toc and source == pdf:
+        toc_start = time.monotonic()
+        outputs = sorted(out_dir.glob(f"{name}.vi.*.pdf"))
+        if outputs:
+            try:  # không phát sự kiện stage riêng: hợp đồng giai đoạn của app là ocr, glossary, translate
+                from .tocpage import retouch_contents
+
+                page_indexes = parse_pages(opts.pages, result["total_pages"])
+                result["toc"] = retouch_contents(pdf, outputs, page_indexes, state, glossary, resource_path("prompts", "system-vi.txt").read_text(encoding="utf-8"), log)
+                if result["toc"]["pages"]:
+                    log(f"== Mục lục: đã dựng lại trang {', '.join(map(str, result['toc']['pages']))}")
+            except Exception as e:  # noqa: BLE001 - lỗi ở bước này không được làm mất bản dịch BabelDOC đã có
+                result["toc"] = {"error": str(e)}
+                log(f"   bỏ qua bước dựng lại mục lục: {e}")
+        timing["toc_s"] = round(time.monotonic() - toc_start, 1)
     result["usage"] = {"glossary": llm.usage_report(), "draft": draft_llm.usage_report(), "review": review_llm.usage_report()}
     costs = [u["cost_usd"] for u in result["usage"].values() if u["calls"]]  # lượt bị bỏ qua không có lời gọi nên không tính
     if any(c is None for c in costs):

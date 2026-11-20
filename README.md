@@ -34,6 +34,7 @@ Tùy chọn hay dùng:
 | `--pages 1-3,7` | Chỉ dịch một số trang; lượt 0 cũng chỉ rút thuật ngữ từ các trang đó |
 | `--ocr force` / `--ocr skip` | Ép OCR hoặc bỏ qua phát hiện scan |
 | `--ignore-cache` | Dịch lại dù BabelDOC đã có cache, và rút lại bảng thuật ngữ thay vì dùng lại bảng của lần chạy trước |
+| `--no-toc` | Không dựng lại trang mục lục. Mặc định, với PDF có lớp chữ, các trang mục lục (và danh sách hình, bảng) được vẽ lại bằng tên mục tiếng Việt đúng cột của trang gốc thay cho bản BabelDOC, vì BabelDOC gộp các dòng mục lục thành văn xuôi. Chưa hỗ trợ mục lục có dấu chấm dẫn; trang đó giữ kết quả của BabelDOC |
 | `--progress-json` | stdout chỉ in JSON, mỗi dòng một sự kiện (`stage`, `progress`, `done`, `error`); log người đọc đi stderr. Dành cho chương trình khác gọi `pdf-translate`, hủy bằng SIGTERM (thoát mã 130) |
 | `-- <tham số>` | Chuyển thẳng cho pdf2zh_next, ví dụ `-- --no-watermark` |
 
