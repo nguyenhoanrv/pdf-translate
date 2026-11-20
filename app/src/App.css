@@ -1,0 +1,383 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  font-size: 14px;
+  --line: color-mix(in srgb, currentColor 18%, transparent);
+  --accent: #2f6fed;
+  --danger: #c0392b;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.toolbar .spacer {
+  flex: 1;
+}
+
+.doc-name {
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+}
+
+.page-indicator {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+button {
+  font: inherit;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, canvas 94%, currentColor);
+  color: inherit;
+}
+
+button:disabled {
+  opacity: 0.45;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+button.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: white;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.muted {
+  opacity: 0.65;
+}
+
+.small {
+  font-size: 12px;
+}
+
+.banner {
+  margin: 8px 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.banner.error {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, canvas);
+}
+
+.banner p {
+  margin: 6px 0;
+}
+
+.banner-head,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.banner-head {
+  justify-content: space-between;
+}
+
+pre {
+  max-height: 200px;
+  overflow: auto;
+  margin: 6px 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  background: color-mix(in srgb, canvas 90%, currentColor);
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+
+code.copy {
+  display: block;
+  margin: 6px 0;
+  padding: 6px 8px;
+  user-select: all;
+  background: color-mix(in srgb, canvas 90%, currentColor);
+  border-radius: 6px;
+}
+
+.progress {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.progress-line {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.progress progress {
+  width: 100%;
+}
+
+.log-panel {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.panes {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1px;
+  background: var(--line);
+}
+
+.panes[data-split="true"] {
+  grid-template-columns: 1fr 1fr;
+}
+
+.pane {
+  position: relative;
+  min-width: 0;
+  background: color-mix(in srgb, canvas 92%, gray);
+}
+
+.pane[hidden] {
+  display: none;
+}
+
+/* PDFViewer yêu cầu container là phần tử định vị tuyệt đối có overflow cuộn */
+.pdf-container {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+
+.home {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8vh;
+  overflow: auto;
+  background: canvas;
+}
+
+.recents {
+  width: min(720px, 90%);
+  margin-top: 24px;
+}
+
+.recents ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.recents li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.recent-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.warn {
+  color: var(--danger);
+}
+
+.infobar {
+  padding: 4px 12px;
+  font-size: 12px;
+  opacity: 0.75;
+  border-bottom: 1px solid var(--line);
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-size: 20px;
+  pointer-events: none;
+}
+
+dialog.options {
+  width: min(560px, 90vw);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+dialog.options h2 {
+  margin-top: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0;
+}
+
+.field input {
+  font: inherit;
+  padding: 4px 8px;
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.sidebar {
+  width: 300px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs button {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.tabs button.active {
+  font-weight: 600;
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.tab-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.pad {
+  padding: 8px 12px;
+}
+
+.outline,
+.outline ul {
+  list-style: none;
+  margin: 0;
+  padding-left: 12px;
+}
+
+.outline {
+  padding: 4px 4px 4px 8px;
+}
+
+.outline-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 3px 6px;
+}
+
+.outline-item.active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  font-weight: 600;
+}
+
+.search-tab,
+.glossary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.search-tab input,
+.glossary input {
+  font: inherit;
+  padding: 4px 8px;
+}
+
+.glossary table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.glossary td {
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.page-jump input {
+  width: 3.5em;
+  font: inherit;
+  text-align: center;
+}

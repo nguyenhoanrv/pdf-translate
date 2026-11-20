@@ -1,0 +1,78 @@
+import { useAppState, useDispatch } from "../state/store";
+import { describeRecent, formatDate } from "./Home";
+import { revealLog } from "./LogPanel";
+
+export const INSTALL_COMMAND = "uv tool install --from /đường/dẫn/tới/pdf-translate pdf-translate";
+
+/** Báo lỗi cuối cùng của lần dịch (hoặc lỗi mở file) kèm 20 dòng nhật ký cuối và nút mở nhật ký. */
+export function ErrorBanner() {
+  const { error, doc } = useAppState();
+  const dispatch = useDispatch();
+  if (!error) return null;
+  return (
+    <div className="banner error" role="alert">
+      <div className="banner-head">
+        <strong>Không thực hiện được</strong>
+        <button onClick={() => dispatch({ type: "dismiss_error" })} aria-label="Đóng thông báo">
+          Đóng
+        </button>
+      </div>
+      <p>{error.message}</p>
+      {error.tail.length > 0 && (
+        <details>
+          <summary>{error.tail.length} dòng nhật ký cuối</summary>
+          <pre>{error.tail.join("\n")}</pre>
+        </details>
+      )}
+      {(error.logPath || doc) && error.tail.length > 0 && <button onClick={() => void revealLog(error.logPath, doc?.path ?? null)}>Mở nhật ký trong Finder</button>}
+    </div>
+  );
+}
+
+export function NoticeBanner() {
+  const { notice } = useAppState();
+  return notice ? (
+    <div className="banner" role="status">
+      {notice}
+    </div>
+  ) : null;
+}
+
+/** Hiện khi không tìm thấy lõi dịch: giải thích và lệnh cài để sao chép. */
+export function CoreMissing({ onRecheck }: { onRecheck(): void }) {
+  const { core } = useAppState();
+  if (core.status !== "missing") return null;
+  return (
+    <div className="banner error" role="alert">
+      <div className="banner-head">
+        <strong>Chưa tìm thấy lõi dịch pdf-translate</strong>
+      </div>
+      <p>Bạn vẫn đọc được PDF, nhưng chưa dịch được. Cài lõi bằng lệnh sau rồi bấm Kiểm tra lại:</p>
+      <code className="copy">{INSTALL_COMMAND}</code>
+      <div className="row">
+        <button onClick={() => void navigator.clipboard.writeText(INSTALL_COMMAND)}>Sao chép lệnh</button>
+        <button onClick={onRecheck}>Kiểm tra lại</button>
+      </div>
+      {core.error && (
+        <details>
+          <summary>Chi tiết</summary>
+          <pre>{core.error}</pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/** Thanh thông tin về bản dịch đang mở: ngày dịch, model và các trang đã dịch. */
+export function InfoBar() {
+  const { translation, job } = useAppState();
+  if (!translation || job.phase !== "idle") return null;
+  const { result, date } = translation;
+  const detail = describeRecent({ model: result.model ?? null, pages: result.pages ?? null, total_pages: result.total_pages ?? null });
+  return (
+    <div className="infobar" role="status">
+      Đã dịch {formatDate(date)}
+      {detail && ` · ${detail}`}
+    </div>
+  );
+}
