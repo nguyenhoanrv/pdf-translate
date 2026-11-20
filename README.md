@@ -22,7 +22,7 @@ Chép `.env.example` thành `.env` trong thư mục bạn chạy lệnh, điền
 pdf-translate translate bai-bao.pdf
 ```
 
-Kết quả nằm trong `bai-bao-vi/`: `bai-bao.vi.mono.pdf` (chỉ tiếng Việt), `bai-bao.vi.dual.pdf` (song ngữ, trang gốc cạnh trang dịch), `bai-bao.glossary.csv` và `.report.json` (bảng thuật ngữ đã dùng và lý do), `review.jsonl` (các đoạn lượt soát đã sửa hoặc từ chối), `run.log`, `result.json` (thời gian, token, thống kê).
+Kết quả nằm trong `bai-bao-vi/`: `bai-bao.vi.mono.pdf` (chỉ tiếng Việt), `bai-bao.vi.dual.pdf` (song ngữ, trang gốc cạnh trang dịch), `bai-bao.glossary.csv` và `.report.json` (bảng thuật ngữ đã dùng và lý do), `review.jsonl` (các đoạn lượt soát đã sửa hoặc từ chối), `run.log`, `result.json` (phiên bản, `status` là `ok`/`cancelled`/`error`, trang đã dịch, thời gian, token, thống kê).
 
 Tùy chọn hay dùng:
 
@@ -34,9 +34,35 @@ Tùy chọn hay dùng:
 | `--pages 1-3,7` | Chỉ dịch một số trang |
 | `--ocr force` / `--ocr skip` | Ép OCR hoặc bỏ qua phát hiện scan |
 | `--ignore-cache` | Dịch lại dù BabelDOC đã có cache |
+| `--progress-json` | stdout chỉ in JSON, mỗi dòng một sự kiện (`stage`, `progress`, `done`, `error`); log người đọc đi stderr. Dành cho chương trình khác gọi `pdf-translate`, hủy bằng SIGTERM (thoát mã 130) |
 | `-- <tham số>` | Chuyển thẳng cho pdf2zh_next, ví dụ `-- --no-watermark` |
 
 Lệnh phụ: `pdf-translate glossary` chỉ chạy lượt 0; `pdf-translate ocr` chỉ OCR một PDF scan; `pdf-translate proxy` chạy proxy soát độc lập cho bộ chấm hoặc gỡ lỗi (`--dump` ghi mọi request).
+
+## Trình đọc song song (chạy từ mã nguồn)
+
+Ứng dụng macOS trong `app/` (Tauri 2 + PDF.js + React) mở một PDF tiếng Anh, bấm Dịch bằng lõi `pdf-translate` có thanh tiến độ, rồi cho đọc trang gốc và trang dịch cạnh nhau với cuộn đồng bộ, mục lục, tìm kiếm, bảng thuật ngữ và mở lại bản đã dịch. Ứng dụng không có backend và không lưu key: key và model nằm trong file cấu hình bạn chọn (cùng định dạng `.env` ở mục Cấu hình).
+
+Cần cài trước:
+
+- Node 22.13 trở lên (PDF.js 6 đòi hỏi), Rust mới nhất qua [rustup](https://rustup.rs), Xcode Command Line Tools (`xcode-select --install`).
+- Lõi dịch: chạy trong thư mục mã nguồn này (ứng dụng tự dùng `uv run pdf-translate`) hoặc cài toàn cục bằng `uv tool install --from /đường/dẫn/pdf-translate pdf-translate`. Ứng dụng từ chối lõi quá cũ không có `--progress-json`.
+
+```bash
+cd app && npm install && npm run tauri dev
+```
+
+Trong ứng dụng: Mở PDF (hoặc kéo thả vào cửa sổ) → Dịch → chọn trang, bật hoặc tắt lượt soát, chọn file cấu hình chứa key và model → Bắt đầu dịch. Khi xong hai khung tự mở. Bấm Dừng để hủy giữa chừng; lõi và các tiến trình con của nó đều bị dọn. Lần sau mở lại cùng PDF, ứng dụng nhận ra thư mục `<tên>-vi/` cạnh nó và mở ngay hai khung mà không gọi LLM; các bản dịch gần đây hiện ở màn hình đầu. Phím tắt: Cmd+O mở, Cmd+F tìm, Cmd+G và Cmd+Shift+G kết quả sau và trước, Cmd+= và Cmd+- zoom, Cmd+0 vừa chiều rộng.
+
+Hạn chế hiện tại:
+
+- Chỉ chạy từ mã nguồn; chưa đóng gói `.dmg` hay ký ứng dụng (`npm run tauri build` tạo được `.app` không ký để thử).
+- Chưa sửa bản dịch tại chỗ; tab Thuật ngữ chỉ để xem. Muốn sửa, sửa file CSV rồi dịch lại.
+- Bản dịch ghi bằng `--out` ra thư mục khác không cạnh PDF gốc chỉ mở lại được qua danh sách gần đây.
+- Tìm kiếm chữ Việt có thể lệch vài kết quả so với đếm tay vì BabelDOC ngắt giữa từ (lỗi đã biết ở mục Trạng thái).
+- Cuộn thật nhanh trên tài liệu dài (300 trang) đẩy bộ nhớ của WebKit lên khoảng 0,7 GB; xem `plans/reports/spike-261120-tauri-pdfjs-sync-scroll.md`.
+
+Kiểm thử của ứng dụng: `cd app && npm test` (logic giao diện), `cd app/src-tauri && cargo test` (lõi Rust), và tích hợp với lõi thật qua máy chủ giả lập: `cargo test translate_integration -- --ignored --test-threads=1`.
 
 ## Pipeline
 
@@ -49,7 +75,7 @@ Số liệu chấm mù và các quyết định nằm trong `plans/reports/`.
 
 ## Trạng thái
 
-Đang ở giai đoạn đầu, dùng được qua dòng lệnh, chưa có giao diện đọc song song. Đã thử trên hai bài báo học thuật (Attention Is All You Need, BERT) và một bản scan mẫu; sách scan thật chưa thử. Lỗi ngắt dòng giữa từ và chữ co nhỏ ở một số đoạn là hạn chế của BabelDOC (font Noto Serif rộng hơn Times và cơ chế ngắt theo ký tự), không sửa được bằng prompt. Giấy phép dự kiến AGPL-3.0 vì BabelDOC là AGPL.
+Đang ở giai đoạn đầu, dùng được qua dòng lệnh và qua trình đọc song song chạy từ mã nguồn (chưa đóng gói). Đã thử trên hai bài báo học thuật (Attention Is All You Need, BERT) và một bản scan mẫu; sách scan thật chưa thử. Lỗi ngắt dòng giữa từ và chữ co nhỏ ở một số đoạn là hạn chế của BabelDOC (font Noto Serif rộng hơn Times và cơ chế ngắt theo ký tự), không sửa được bằng prompt. Giấy phép dự kiến AGPL-3.0 vì BabelDOC là AGPL.
 
 ## Phát triển
 
@@ -61,6 +87,12 @@ uv run python tests/stub-llm.py --port 9911
 
 ```bash
 OPENAI_API_KEY=stub uv run pdf-translate translate samples/scan/attention-scanned.pdf --out /tmp/thu --model openai/stub --api-base http://127.0.0.1:9911/v1 --pages 1-2
+```
+
+Kiểm tra `--progress-json` (chạy trọn vẹn và hủy giữa chừng, không cần bật stub trước):
+
+```bash
+uv run python tests/progress-json-smoke.py
 ```
 
 Bộ chấm mù và bài test gieo lỗi của lượt soát nằm trong `eval/` (`uv run python eval/review-seeded.py`).
