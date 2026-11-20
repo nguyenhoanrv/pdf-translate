@@ -1,7 +1,7 @@
 """Lệnh `pdf-translate`.
 
   pdf-translate translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] [--progress-json] ...
-  pdf-translate glossary  <file.pdf> --out <glossary.csv> [--core CSV] [--no-review]
+  pdf-translate glossary  <file.pdf> --out <glossary.csv> [--core CSV] [--no-review] [--pages 1-3]
   pdf-translate ocr       <scan.pdf> <out.pdf> [--lang eng]
   pdf-translate proxy     [--port 8765] [--log FILE] [--dump FILE] [--no-review]
 
@@ -25,11 +25,12 @@ def add_llm_args(p: argparse.ArgumentParser):
     p.add_argument("--review-model", help="model cho lượt soát (mặc định = --model)")
     p.add_argument("--glossary-model", help="model cho lượt 0 rút thuật ngữ, có thể chọn model rẻ (mặc định = --model)")
     p.add_argument("--api-base", help="base URL máy chủ OpenAI-compatible tự chọn (dùng với model openai/<tên>)")
-    p.add_argument("--qps", type=float, help="số request mỗi giây tới nhà cung cấp (mặc định 4)")
+    p.add_argument("--qps", type=float, help="số request mỗi giây tới nhà cung cấp (mặc định 8)")
+    p.add_argument("--workers", type=int, help="số luồng song song của lượt 0 rút thuật ngữ (mặc định 8)")
 
 
 def settings_of(args) -> Settings:
-    return Settings.from_env(args.env_file, model=args.model, review_model=args.review_model, glossary_model=args.glossary_model, api_base=args.api_base, qps=args.qps)
+    return Settings.from_env(args.env_file, model=args.model, review_model=args.review_model, glossary_model=args.glossary_model, api_base=args.api_base, qps=args.qps, workers=args.workers)
 
 
 def isolate_stdout():
@@ -75,8 +76,12 @@ def cmd_glossary(args):
     from .glossary import extract_glossary
     from .llm import LLM
 
+    from .glossary import page_texts
+    from .pages import parse_pages
+
     s = settings_of(args)
-    extract_glossary(args.pdf, args.out, LLM(s.glossary_model, qps=s.qps, api_base=s.api_base), core_csv=args.core or resource_path("data", "ai-vi.csv"), workers=s.workers, review=not args.no_review)
+    indexes = parse_pages(args.pages, len(page_texts(args.pdf))) if args.pages else None
+    extract_glossary(args.pdf, args.out, LLM(s.glossary_model, qps=s.qps, api_base=s.api_base), core_csv=args.core or resource_path("data", "ai-vi.csv"), workers=s.workers, review=not args.no_review, pages=indexes, pages_spec=args.pages)
 
 
 def cmd_ocr(args):
@@ -131,6 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--out", type=Path, required=True)
     g.add_argument("--core", type=Path)
     g.add_argument("--no-review", action="store_true")
+    g.add_argument("--pages", help="chỉ rút thuật ngữ từ các trang này, cú pháp pdf2zh_next: 1,2,5-8")
     add_llm_args(g)
     g.set_defaults(func=cmd_glossary)
 

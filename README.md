@@ -14,7 +14,7 @@ Hoặc chạy trong thư mục mã nguồn bằng `uv run pdf-translate ...`.
 
 ## Cấu hình
 
-Chép `.env.example` thành `.env` trong thư mục bạn chạy lệnh, điền key của nhà cung cấp và chọn model. Model viết theo cú pháp LiteLLM, ví dụ `openrouter/deepseek/deepseek-chat`, `anthropic/claude-sonnet-4-5`, `gemini/gemini-2.5-pro`. Máy chủ OpenAI-compatible tự chọn (Ollama, LM Studio) dùng `openai/<tên model>` cộng `PDF_TRANSLATE_API_BASE`. Lượt soát và lượt 0 có thể dùng model khác với model dịch (`PDF_TRANSLATE_REVIEW_MODEL`, `PDF_TRANSLATE_GLOSSARY_MODEL`): lượt 0 tốn token ngang lượt dịch nên hợp với model rẻ. Mọi biến đều có thể ghi đè bằng tham số dòng lệnh (`--model`, `--review-model`, `--glossary-model`, `--api-base`, `--qps`, `--env-file`).
+Chép `.env.example` thành `.env` trong thư mục bạn chạy lệnh, điền key của nhà cung cấp và chọn model. Model viết theo cú pháp LiteLLM, ví dụ `openrouter/deepseek/deepseek-chat`, `anthropic/claude-sonnet-4-5`, `gemini/gemini-2.5-pro`. Máy chủ OpenAI-compatible tự chọn (Ollama, LM Studio) dùng `openai/<tên model>` cộng `PDF_TRANSLATE_API_BASE`. Lượt soát và lượt 0 có thể dùng model khác với model dịch (`PDF_TRANSLATE_REVIEW_MODEL`, `PDF_TRANSLATE_GLOSSARY_MODEL`): lượt 0 tốn token ngang lượt dịch nên hợp với model rẻ. Mọi biến đều có thể ghi đè bằng tham số dòng lệnh (`--model`, `--review-model`, `--glossary-model`, `--api-base`, `--qps`, `--workers`, `--env-file`). `PDF_TRANSLATE_QPS` (mặc định 8) vừa giới hạn số request mỗi giây vừa quyết định số request dịch chạy song song; gặp lỗi 429 từ nhà cung cấp thì hạ xuống 4. `PDF_TRANSLATE_WORKERS` (mặc định 8) là số luồng của lượt 0.
 
 ## Dùng
 
@@ -22,7 +22,7 @@ Chép `.env.example` thành `.env` trong thư mục bạn chạy lệnh, điền
 pdf-translate translate bai-bao.pdf
 ```
 
-Kết quả nằm trong `bai-bao-vi/`: `bai-bao.vi.mono.pdf` (chỉ tiếng Việt), `bai-bao.vi.dual.pdf` (song ngữ, trang gốc cạnh trang dịch), `bai-bao.glossary.csv` và `.report.json` (bảng thuật ngữ đã dùng và lý do), `review.jsonl` (các đoạn lượt soát đã sửa hoặc từ chối), `run.log`, `result.json` (phiên bản, `status` là `ok`/`cancelled`/`error`, trang đã dịch, thời gian, token, thống kê).
+Kết quả nằm trong `bai-bao-vi/`: `bai-bao.vi.mono.pdf` (chỉ tiếng Việt), `bai-bao.vi.dual.pdf` (song ngữ, trang gốc cạnh trang dịch), `bai-bao.glossary.csv` và `.report.json` (bảng thuật ngữ đã dùng và lý do), `review.jsonl` (các đoạn lượt soát đã sửa hoặc từ chối), `run.log`, `result.json` (phiên bản, `status` là `ok`/`cancelled`/`error`, trang đã dịch, thời gian từng giai đoạn, token và tiền (USD) từng lượt, thống kê). Số tiền lấy từ giá nhà cung cấp trả về trong từng lần gọi; với nhà cung cấp không báo giá và LiteLLM không có bảng giá thì ghi `null`.
 
 Tùy chọn hay dùng:
 
@@ -31,13 +31,15 @@ Tùy chọn hay dùng:
 | `--no-review` | Tắt lượt soát (cả soát bảng thuật ngữ lẫn soát bản dịch): nhanh và rẻ hơn khoảng một nửa |
 | `--glossary file.csv` | Dùng bảng thuật ngữ có sẵn, bỏ qua lượt 0 |
 | `--core file.csv` | Bảng ngành làm tham chiếu cho lượt 0 (mặc định bảng AI/NLP đi kèm trong `src/pdf_translate/data/ai-vi.csv`) |
-| `--pages 1-3,7` | Chỉ dịch một số trang |
+| `--pages 1-3,7` | Chỉ dịch một số trang; lượt 0 cũng chỉ rút thuật ngữ từ các trang đó |
 | `--ocr force` / `--ocr skip` | Ép OCR hoặc bỏ qua phát hiện scan |
-| `--ignore-cache` | Dịch lại dù BabelDOC đã có cache |
+| `--ignore-cache` | Dịch lại dù BabelDOC đã có cache, và rút lại bảng thuật ngữ thay vì dùng lại bảng của lần chạy trước |
 | `--progress-json` | stdout chỉ in JSON, mỗi dòng một sự kiện (`stage`, `progress`, `done`, `error`); log người đọc đi stderr. Dành cho chương trình khác gọi `pdf-translate`, hủy bằng SIGTERM (thoát mã 130) |
 | `-- <tham số>` | Chuyển thẳng cho pdf2zh_next, ví dụ `-- --no-watermark` |
 
-Lệnh phụ: `pdf-translate glossary` chỉ chạy lượt 0; `pdf-translate ocr` chỉ OCR một PDF scan; `pdf-translate proxy` chạy proxy soát độc lập cho bộ chấm hoặc gỡ lỗi (`--dump` ghi mọi request).
+Thời gian và chi phí tiêu biểu (đo ngày 2026-11-20 với model mặc định `openrouter/deepseek/deepseek-chat`, QPS 8): BERT 16 trang mất khoảng 5 phút và 0,27 USD, trong đó lượt dịch nháp khoảng 0,10 USD, lượt soát khoảng 0,13 USD và lượt 0 khoảng 0,04 USD. Với cấu hình cũ (QPS 4, lượt 0 theo thứ tự) cùng bài mất khoảng 16 phút và 0,30 USD. Thời gian phụ thuộc tải của nhà cung cấp; chi phí chủ yếu do lượt dịch và lượt soát, `--no-review` giảm gần một nửa.
+
+Lệnh phụ: `pdf-translate glossary` chỉ chạy lượt 0 (nhận `--pages`); `pdf-translate ocr` chỉ OCR một PDF scan; `pdf-translate proxy` chạy proxy soát độc lập cho bộ chấm hoặc gỡ lỗi (`--dump` ghi mọi request).
 
 ## Trình đọc song song (chạy từ mã nguồn)
 
@@ -67,7 +69,7 @@ Kiểm thử của ứng dụng: `cd app && npm test` (logic giao diện), `cd a
 ## Pipeline
 
 1. **OCR** (`ocr.py`): nếu 80% số trang không có lớp chữ thì chạy OCRmyPDF rồi đảo lớp chữ lên trên ảnh, vì OCRmyPDF vẽ lớp chữ dưới ảnh và chữ dịch sẽ bị ảnh che.
-2. **Lượt 0** (`glossary.py`): tóm tắt tài liệu, rút thuật ngữ từng khối 600 token, gộp và bầu bản dịch, bảng ngành thắng khi xung đột, rồi một lượt LLM soát bảng. Ghi CSV cho `--glossaries` của pdf2zh_next; tự rút của BabelDOC bị tắt.
+2. **Lượt 0** (`glossary.py`): tóm tắt tài liệu, rút thuật ngữ từng khối 600 token (bỏ phần danh sách tham khảo, và chỉ lấy các trang được dịch), gộp và bầu bản dịch, bảng ngành thắng khi xung đột, rồi các lượt LLM soát bảng chạy song song. Chạy lại cùng PDF, trang, bảng ngành, model và phiên bản trong cùng thư mục thì dùng lại bảng của lần trước. Ghi CSV cho `--glossaries` của pdf2zh_next; tự rút của BabelDOC bị tắt.
 3. **Proxy soát** (`review.py`): pdf2zh_next chỉ nói chuyện với endpoint OpenAI-compatible, nên một proxy trong tiến trình nhận request của BabelDOC, lấy bản nháp qua LiteLLM (bất kỳ nhà cung cấp nào), rồi cho một lượt biên tập viên soát lỗi nghĩa, số, thuật ngữ, câu thiếu hoặc thừa. Chốt chặn so bản soát với đoạn nguồn (placeholder, số, tỷ lệ độ dài); hỏng thì trả lại nháp. Mục tham khảo được trả nguyên văn, không gọi LLM.
 4. **pdf2zh_next** dịch và dựng lại PDF với prompt hệ thống tiếng Việt (`prompts/system-vi.txt`).
 

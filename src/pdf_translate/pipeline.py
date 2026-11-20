@@ -11,9 +11,10 @@ from pathlib import Path
 from . import __version__, resource_path
 from .config import Settings
 from .events import Progress, cancel_requested
-from .glossary import extract_glossary
+from .glossary import extract_glossary, fingerprint, reusable_glossary
 from .llm import LLM
 from .ocr import chars_per_page, is_scanned, ocr_pdf
+from .pages import parse_pages
 from .review import Proxy, ProxyState
 
 
@@ -121,6 +122,7 @@ def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: P
     result: dict = {
         "version": __version__, "status": "error", "input": str(pdf), "out_dir": str(out_dir), "pages": opts.pages,
         "model": settings.model, "review_model": settings.review_model if opts.review else None,
+        "qps": settings.qps, "workers": settings.workers,
     }
 
     def write_result() -> None:
@@ -165,27 +167,41 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
     review_llm = LLM(settings.review_model, qps=0, api_base=settings.api_base)
     pdf2zh_flags: list[str] = []
     result["total_pages"] = len(chars_per_page(pdf))
+    timing: dict[str, float] = {}
+    result["timing"] = timing
 
     source = pdf
     if opts.ocr == "force" or (opts.ocr == "auto" and is_scanned(pdf)):
         source = out_dir / f"{name}.ocr.pdf"
+        ocr_start = time.monotonic()
         progress.stage("ocr", f"OCR PDF scan ({opts.ocr_lang})")
         log(f"== PDF scan: OCR ({opts.ocr_lang}) -> {source}")
         moved = ocr_pdf(pdf, source, lang=opts.ocr_lang)
         log(f"   lớp chữ đã đưa lên trên ảnh ở {moved} trang")
         pdf2zh_flags += ["--auto-enable-ocr-workaround", "--enhance-compatibility"]
         result["ocr"] = str(source)
+        timing["ocr_s"] = round(time.monotonic() - ocr_start, 1)
 
     glossary = opts.glossary
     if glossary is None:
         glossary = out_dir / f"{name}.glossary.csv"
-        progress.stage("glossary", "Rút và soát bảng thuật ngữ")
-        log(f"== Lượt 0: rút và soát bảng thuật ngữ (model: {settings.glossary_model}) -> {glossary}")
-        report = extract_glossary(source, glossary, llm, core_csv=opts.core or resource_path("data", "ai-vi.csv"), workers=settings.workers, review=opts.review, log=log, progress=progress.callback("glossary"))
+        glossary_start = time.monotonic()
+        core_csv = opts.core or resource_path("data", "ai-vi.csv")
+        expected = fingerprint(pdf, opts.pages, core_csv, settings.glossary_model, opts.review)
         result["glossary_report"] = str(glossary.with_suffix(".report.json"))
-        result["glossary_usage"] = report["usage"]
+        if not opts.ignore_cache and reusable_glossary(glossary, expected):
+            log(f"== Lượt 0: dùng lại bảng thuật ngữ {glossary} (cùng PDF, trang, bảng ngành, model và phiên bản)")
+            result["glossary_reused"] = True
+        else:
+            progress.stage("glossary", "Rút và soát bảng thuật ngữ")
+            log(f"== Lượt 0: rút và soát bảng thuật ngữ (model: {settings.glossary_model}) -> {glossary}")
+            page_indexes = parse_pages(opts.pages, result["total_pages"])
+            report = extract_glossary(source, glossary, llm, core_csv=core_csv, workers=settings.workers, review=opts.review, log=log, progress=progress.callback("glossary"), pages=page_indexes, pages_spec=opts.pages, identity=pdf)
+            result["glossary_usage"] = report["usage"]
+        timing["glossary_s"] = round(time.monotonic() - glossary_start, 1)
     result["glossary"] = str(glossary)
 
+    translate_start = time.monotonic()
     state = ProxyState(draft_llm, review_llm, review=opts.review, log_path=out_dir / "review.jsonl")
     with Proxy(state, port=opts.port) as proxy:
         if proxy.port != opts.port:
@@ -219,7 +235,14 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         finally:
             logging.getLogger().removeHandler(handler)
             result["proxy_stats"] = dict(state.stats)
-    result["usage"] = {"glossary": dict(llm.usage), "draft": dict(draft_llm.usage), "review": dict(review_llm.usage)}
+            timing["translate_s"] = round(time.monotonic() - translate_start, 1)
+    result["usage"] = {"glossary": llm.usage_report(), "draft": draft_llm.usage_report(), "review": review_llm.usage_report()}
+    costs = [u["cost_usd"] for u in result["usage"].values() if u["calls"]]  # lượt bị bỏ qua không có lời gọi nên không tính
+    if any(c is None for c in costs):
+        result["cost_usd"] = None
+        result["cost_note"] = "có lượt không biết giá (nhà cung cấp không trả tiền và LiteLLM không có bảng giá của model)"
+    else:
+        result["cost_usd"] = round(sum(costs), 6)
     if source != pdf:  # pdf2zh_next đặt tên theo file đã OCR: bỏ đuôi .ocr khỏi tên kết quả
         for p in out_dir.glob(f"{source.stem}.vi.*.pdf"):
             p.replace(out_dir / p.name.replace(f"{source.stem}.", f"{name}.", 1))
@@ -230,6 +253,7 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
     result["elapsed_s"] = round(time.monotonic() - start)
     total_in = sum(u["prompt_tokens"] for u in result["usage"].values())
     total_out = sum(u["completion_tokens"] for u in result["usage"].values())
-    log(f"== Xong sau {result['elapsed_s']} s | proxy: {state.stats} | tokens vào={total_in} ra={total_out}")
+    cost_text = "" if result["cost_usd"] is None else f" | ≈ {result['cost_usd']:.4f} USD"
+    log(f"== Xong sau {result['elapsed_s']} s | proxy: {state.stats} | tokens vào={total_in} ra={total_out}{cost_text}")
     for p in result["outputs"]:
         log(f"   {p}")

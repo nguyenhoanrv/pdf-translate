@@ -1,6 +1,7 @@
 import { useAppState, useDispatch } from "../state/store";
 import { describeRecent, formatDate } from "./Home";
 import { revealLog } from "./LogPanel";
+import { costRows, summarizeCost } from "./run-cost";
 
 export const INSTALL_COMMAND = "uv tool install --from /đường/dẫn/tới/pdf-translate pdf-translate";
 
@@ -63,16 +64,32 @@ export function CoreMissing({ onRecheck }: { onRecheck(): void }) {
   );
 }
 
-/** Thanh thông tin về bản dịch đang mở: ngày dịch, model và các trang đã dịch. */
+/** Thanh thông tin về bản dịch đang mở: ngày dịch, model, các trang đã dịch, tiền và token (bấm để xem từng lượt). */
 export function InfoBar() {
   const { translation, job } = useAppState();
   if (!translation || job.phase !== "idle") return null;
   const { result, date } = translation;
   const detail = describeRecent({ model: result.model ?? null, pages: result.pages ?? null, total_pages: result.total_pages ?? null });
+  const cost = summarizeCost(result);
+  const rows = costRows(result);
   return (
     <div className="infobar" role="status">
       Đã dịch {formatDate(date)}
       {detail && ` · ${detail}`}
+      {cost && (
+        <details className="infobar-cost">
+          <summary>{cost}</summary>
+          <dl>
+            {rows.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>Số tiền do nhà cung cấp báo, là ước tính.</p>
+        </details>
+      )}
     </div>
   );
 }

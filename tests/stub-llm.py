@@ -47,7 +47,8 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps({
             "id": "chatcmpl-stub", "object": "chat.completion", "created": int(time.time()), "model": "stub",
             "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": len(text) // 4, "completion_tokens": len(content) // 4, "total_tokens": (len(text) + len(content)) // 4},
+            "usage": {"prompt_tokens": len(text) // 4, "completion_tokens": len(content) // 4, "total_tokens": (len(text) + len(content)) // 4,
+                      "cost": (len(text) * 0.28 + len(content) * 0.42) / 4e6},  # giá giả theo token, để test offline đi qua nhánh có tiền
         }).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

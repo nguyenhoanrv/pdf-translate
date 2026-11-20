@@ -10,17 +10,21 @@ Các bước:
   6. Ghi CSV source,target,tgt_lng cho pdf2zh_next (--glossaries) và JSON báo cáo cạnh đó.
 """
 import csv
+import hashlib
 import json
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from . import __version__
 from .llm import LLM
 
-CHUNK_TOKENS = 600  # như BabelDOC
+CHUNK_TOKENS = 600  # như BabelDOC; thử 1200 làm bảng mất thuật ngữ và dịch "task" lẫn "nhiệm vụ", "tác vụ"
+BASE_CHUNK_TOKENS = 600  # cỡ khối mà giới hạn 30 thuật ngữ mỗi khối được định cho
 CHARS_PER_TOKEN = 4
 REVIEW_BATCH = 60
+MAX_TRIMMED_SHARE = 0.3  # cắt phần tham khảo mà bỏ quá 30% văn bản thì coi là nhận nhầm tiêu đề, không cắt
 
 EXTRACT_PROMPT = """You are an expert terminologist for the field: {domain}. Extract key terms from the text below and translate them into Vietnamese.
 
@@ -29,7 +33,7 @@ Extraction rules:
 2. No full sentences, no function words, no generic academic nouns (model, case, property, result) unless part of a standard term. Minimal noun phrases, at most 5 words unless a named entity.
 3. No mathematical items: variables, symbols, formula fragments.
 4. No table headers, column labels, section titles, or single everyday English words (System, Test, Dev, Human, Average, Tasks, parameters). They are not terminology.
-5. Each term once, in order of first appearance. Use the singular form. At most 30 terms per text.
+5. Each term once, in order of first appearance. Use the singular form. At most {max_terms} terms per text.
 
 Translation rules:
 1. Keep unchanged in Vietnamese (tgt = src): proper names, model and system names, acronyms, dataset and conference names, paper titles, library names.
@@ -83,7 +87,8 @@ Trả về ONLY một JSON array, mỗi phần tử {{"src": "...", "tgt": "..."
 VIET_CHARS = set("ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ")
 
 
-def page_texts(pdf: Path) -> list[str]:
+def raw_page_texts(pdf: Path) -> list[str]:
+    """Chữ từng trang, còn giữ xuống dòng (để nhận ra tiêu đề đứng riêng một dòng)."""
     import pypdfium2 as pdfium
 
     doc = pdfium.PdfDocument(str(pdf))
@@ -91,14 +96,42 @@ def page_texts(pdf: Path) -> list[str]:
     for i in range(len(doc)):
         raw = doc[i].get_textpage().get_text_range().replace("\r\n", "\n")
         raw = re.sub(r"-\n(?=[a-z])", "", raw)
-        raw = raw.replace("￾", "").replace("­", "")
-        raw = raw.replace("\n", " ")
-        pages.append(re.sub(r"\s+", " ", raw).strip())
+        pages.append(raw.replace("￾", "").replace("­", ""))
     return pages
 
 
-def chunks_of(pages: list[str]) -> list[str]:
-    limit = CHUNK_TOKENS * CHARS_PER_TOKEN
+def flatten(raw: str) -> str:
+    return re.sub(r"\s+", " ", raw.replace("\n", " ")).strip()
+
+
+def page_texts(pdf: Path) -> list[str]:
+    return [flatten(raw) for raw in raw_page_texts(pdf)]
+
+
+PAGE_SEP = "\n\f\n"
+REFERENCES_HEADING = re.compile(r"^[ \t]*(?:\d+\.?[ \t]+)?(?:references|bibliography)[ \t]*$", re.I | re.M)
+APPENDIX_HEADING = re.compile(r"^[ \t]*(?:[Aa]ppendix\b[^\n]*|APPENDIX\b[^\n]*|[A-Z][ \t]+[A-Z][a-z]+(?:[ \t]+[A-Za-z]+){1,8})[ \t]*$", re.M)
+
+
+def trim_references(raw_pages: list[str]) -> tuple[list[str], int]:
+    """Bỏ phần danh sách tham khảo: từ tiêu đề References/Bibliography đứng riêng một dòng (lần xuất hiện cuối cùng) tới hết
+    tài liệu, trừ phần phụ lục (tiêu đề Appendix hoặc "A Tên mục") nếu có sau đó. Trả về (các trang đã cắt, số ký tự bỏ).
+    Không cắt khi phần bỏ quá MAX_TRIMMED_SHARE văn bản (tiêu đề nằm giữa thân bài)."""
+    joined = PAGE_SEP.join(raw_pages)  # dấu ngắt trang nằm giữa hai xuống dòng để tiêu đề đầu trang vẫn nằm ở đầu dòng
+    found = list(REFERENCES_HEADING.finditer(joined))
+    if not found:
+        return raw_pages, 0
+    start = found[-1].start()
+    appendix = APPENDIX_HEADING.search(joined, found[-1].end())
+    end = appendix.start() if appendix else len(joined)
+    removed = end - start
+    if removed > MAX_TRIMMED_SHARE * len(joined):
+        return raw_pages, 0
+    return (joined[:start] + joined[end:]).split(PAGE_SEP), removed
+
+
+def chunks_of(pages: list[str], chunk_tokens: int = CHUNK_TOKENS) -> list[str]:
+    limit = chunk_tokens * CHARS_PER_TOKEN
     out = []
     for text in pages:
         buf = ""
@@ -189,15 +222,57 @@ def write_glossary_csv(path: Path, core: dict, entries: list[dict]) -> int:
     return len(seen)
 
 
-def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print, progress=None) -> dict:
-    """`progress(current, total)` được gọi sau mỗi khối rút xong (từ nhiều luồng, đã khóa)."""
-    pages = page_texts(pdf)
-    full_text = " ".join(pages)
-    chunks = chunks_of(pages)
-    core = load_core(core_csv)
-    log(f"{pdf.name}: {len(pages)} trang, {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục")
+def cost_text(llm) -> str:
+    cost = llm.usage_report()["cost_usd"]
+    return "" if cost is None else f" | ≈ {cost:.4f} USD"
 
-    summary_raw = parse_json_array(llm.ask(SUMMARY_PROMPT.format(text=full_text[:6000])))
+
+def sha256_of(path: Path | None) -> str | None:
+    if not path or not Path(path).is_file():
+        return None
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def fingerprint(pdf: Path, pages_spec: str | None, core_csv: Path | None, model: str, review: bool, chunk_tokens: int = CHUNK_TOKENS) -> dict:
+    """Mọi thứ làm đổi kết quả lượt 0: hai lần chạy có cùng dấu vân tay thì dùng lại được bảng thuật ngữ."""
+    return {
+        "pdf_sha256": sha256_of(pdf), "pages": pages_spec or None, "core_sha256": sha256_of(core_csv), "model": model,
+        "review": review, "chunk_tokens": chunk_tokens, "version": __version__,
+    }
+
+
+def reusable_glossary(out_csv: Path, expected: dict) -> bool:
+    """Bảng thuật ngữ đã có ở `out_csv`, và báo cáo cạnh đó ghi cùng dấu vân tay."""
+    report = out_csv.with_suffix(".report.json")
+    if not out_csv.is_file() or not report.is_file():
+        return False
+    try:
+        saved = json.loads(report.read_text(encoding="utf-8"))
+        return saved.get("fingerprint") == expected and saved.get("failed_calls", 1) == 0  # bảng có lời gọi lỗi thì không dùng lại
+    except (OSError, ValueError):
+        return False
+
+
+def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print, progress=None, pages: list[int] | None = None, pages_spec: str | None = None, chunk_tokens: int = CHUNK_TOKENS, identity: Path | None = None) -> dict:
+    """`progress(current, total)` được gọi sau mỗi khối rút xong (từ nhiều luồng, đã khóa).
+
+    `pages` là chỉ số trang (từ 0) sẽ được dịch; chỉ các trang đó, và không kể phần tham khảo, được dùng để rút thuật ngữ.
+    Tóm tắt và đoán ngành vẫn đọc phần đầu tài liệu để có ngữ cảnh.
+    `identity` là PDF gốc dùng để tính dấu vân tay khi `pdf` là bản đã qua OCR (bản OCR có thể khác byte giữa các lần chạy)."""
+    raw_pages = raw_page_texts(pdf)
+    all_pages = [flatten(r) for r in raw_pages]
+    summary_text = " ".join(all_pages)[:6000]
+    trimmed, removed_chars = trim_references(raw_pages)
+    if removed_chars:
+        log(f"bỏ phần tham khảo: {removed_chars} ký tự")
+    kept = [flatten(trimmed[i]) for i in (range(len(trimmed)) if pages is None else pages) if i < len(trimmed)]
+    full_text = " ".join(kept)
+    chunks = chunks_of(kept, chunk_tokens)
+    core = load_core(core_csv)
+    max_terms = 30 * chunk_tokens // BASE_CHUNK_TOKENS
+    log(f"{pdf.name}: {len(all_pages)} trang ({len(kept)} trang dùng để rút), {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục")
+
+    summary_raw = parse_json_array(llm.ask(SUMMARY_PROMPT.format(text=summary_text)))
     summary_obj = summary_raw[0] if summary_raw and isinstance(summary_raw[0], dict) else {}
     domain = summary_obj.get("domain") or "không rõ"
     summary = summary_obj.get("summary") or ""
@@ -208,7 +283,7 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
 
     def extract(chunk: str):
         nonlocal done_chunks
-        prompt = EXTRACT_PROMPT.format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk)
+        prompt = EXTRACT_PROMPT.format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk, max_terms=max_terms)
         pairs = []
         for it in parse_json_array(llm.ask(prompt)) or []:
             if isinstance(it, dict) and it.get("src") and it.get("tgt"):
@@ -259,10 +334,15 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
     doc_entries = [m for m in merged if m["origin"] == "doc"]
     if review and doc_entries:
         ref_lines = "\n".join(f"- {s} → {t}" for s, t in core.values()) or "(không có)"
-        for i in range(0, len(doc_entries), REVIEW_BATCH):
-            batch = doc_entries[i : i + REVIEW_BATCH]
+        batches = [doc_entries[i : i + REVIEW_BATCH] for i in range(0, len(doc_entries), REVIEW_BATCH)]
+
+        def review_batch(batch: list[dict]) -> list:
             entries_json = json.dumps([{"src": m["src"], "tgt": m["tgt"]} for m in batch], ensure_ascii=False)
-            result = parse_json_array(llm.ask(REVIEW_PROMPT.format(domain=domain, summary=summary, reference=ref_lines, entries=entries_json))) or []
+            return parse_json_array(llm.ask(REVIEW_PROMPT.format(domain=domain, summary=summary, reference=ref_lines, entries=entries_json))) or []
+
+        with ThreadPoolExecutor(max_workers=workers) as review_pool:  # các đợt độc lập nhau; áp kết quả theo thứ tự để ổn định
+            reviews = list(review_pool.map(review_batch, batches))
+        for batch, result in zip(batches, reviews):
             by_src = {norm(str(r.get("src", ""))): r for r in result if isinstance(r, dict)}
             for m in batch:
                 r = by_src.get(norm(m["src"]))
@@ -287,9 +367,11 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
     report = {
         "pdf": str(pdf), "model": llm.model, "domain": domain, "summary": summary,
         "chunks": len(chunks), "raw_pairs": len(raw), "merged": len(merged), "dropped_absent": dropped_absent,
-        "core_overrides": core_overrides, "review_changes": changes, "entries": final, "usage": dict(llm.usage),
+        "core_overrides": core_overrides, "review_changes": changes, "entries": final, "usage": llm.usage_report(),
+        "references_removed_chars": removed_chars, "chunk_tokens": chunk_tokens, "failed_calls": llm.failed_calls,
+        "fingerprint": fingerprint(identity or pdf, pages_spec, core_csv, llm.model, review, chunk_tokens),
     }
     report_path = out_csv.with_suffix(".report.json")
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    log(f"ghi {out_csv} ({rows} dòng) và {report_path} | tokens vào={llm.usage['prompt_tokens']} ra={llm.usage['completion_tokens']} gọi={llm.usage['calls']}")
+    log(f"ghi {out_csv} ({rows} dòng) và {report_path} | tokens vào={llm.usage['prompt_tokens']} ra={llm.usage['completion_tokens']} gọi={llm.usage['calls']}{cost_text(llm)}")
     return report

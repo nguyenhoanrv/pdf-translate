@@ -236,6 +236,39 @@ code.copy {
   border-bottom: 1px solid var(--line);
 }
 
+.infobar-cost {
+  display: inline-block;
+  margin-left: 6px;
+}
+
+.infobar-cost summary {
+  display: inline;
+  cursor: pointer;
+}
+
+.infobar-cost dl {
+  margin: 6px 0 2px;
+}
+
+.infobar-cost dl > div {
+  display: flex;
+  gap: 8px;
+}
+
+.infobar-cost dt {
+  min-width: 11em;
+  opacity: 0.8;
+}
+
+.infobar-cost dd {
+  margin: 0;
+}
+
+.infobar-cost p {
+  margin: 4px 0 2px;
+  opacity: 0.7;
+}
+
 .drop-overlay {
   position: absolute;
   inset: 12px;

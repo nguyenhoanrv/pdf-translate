@@ -10,7 +10,8 @@ Biến riêng của pdf-translate:
   PDF_TRANSLATE_REVIEW_MODEL  model cho lượt soát (mặc định = model dịch)
   PDF_TRANSLATE_GLOSSARY_MODEL model cho lượt 0 rút thuật ngữ, có thể chọn model rẻ (mặc định = model dịch)
   PDF_TRANSLATE_API_BASE      base URL cho máy chủ OpenAI-compatible tự chọn
-  PDF_TRANSLATE_QPS           số request mỗi giây tới nhà cung cấp (mặc định 4)
+  PDF_TRANSLATE_QPS           số request mỗi giây tới nhà cung cấp, cũng là số request dịch chạy song song (mặc định 8)
+  PDF_TRANSLATE_WORKERS       số luồng song song của lượt 0 rút thuật ngữ (mặc định 8)
 """
 import os
 import re
@@ -79,8 +80,8 @@ class Settings:
     review_model: str | None = None
     glossary_model: str | None = None
     api_base: str | None = None
-    qps: float = 4.0
-    workers: int = 4
+    qps: float = 8.0
+    workers: int = 8
 
     @classmethod
     def from_env(cls, env_file: Path | None = None, **overrides) -> "Settings":
@@ -91,7 +92,8 @@ class Settings:
             review_model=os.environ.get("PDF_TRANSLATE_REVIEW_MODEL") or None,
             glossary_model=os.environ.get("PDF_TRANSLATE_GLOSSARY_MODEL") or None,
             api_base=os.environ.get("PDF_TRANSLATE_API_BASE") or None,
-            qps=float(os.environ.get("PDF_TRANSLATE_QPS", "4")),
+            qps=float(os.environ.get("PDF_TRANSLATE_QPS", "8")),
+            workers=int(os.environ.get("PDF_TRANSLATE_WORKERS", "8")),
         )
         for k, v in overrides.items():
             if v is not None:

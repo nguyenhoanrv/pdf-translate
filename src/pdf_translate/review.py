@@ -164,7 +164,7 @@ class ProxyState:
             return draft, "rejected"
         edited_by_id = {str(it.get("id")): str(it.get("output", "")) for it in edited_items if isinstance(it, dict)}
         sources = sources_of_batch(request_text)
-        final_items, changed = [], 0
+        final_items, changed, outcomes = [], 0, []
         for it in draft_items:
             d = str(it["output"])
             src = sources.get(str(it["id"]), "")
@@ -175,15 +175,19 @@ class ProxyState:
                 final_items.append({"id": it["id"], "output": src})
                 continue
             e = edited_by_id.get(str(it["id"]), "").strip()
+            outcome = {"src_chars": len(src), "has_digit": bool(NUMBER_RE.search(STRICT_RE.sub(" ", src))), "changed": False}
+            outcomes.append(outcome)
             if e and e != d.strip():
                 reason = acceptable(src, d, e)
                 if reason is None:
                     final_items.append({"id": it["id"], "output": e})
                     changed += 1
-                    self.log({"ts": time.time(), "status": "changed", "draft": d, "final": e})
+                    outcome["changed"] = True
+                    self.log({"ts": time.time(), "status": "changed", "draft": d, "final": e, "src_chars": len(src)})
                     continue
                 self.log({"ts": time.time(), "status": "rejected", "reason": reason, "draft": d, "edited": e})
             final_items.append({"id": it["id"], "output": d})
+        self.log({"ts": time.time(), "status": "items", "items": outcomes})  # mọi đoạn đã soát, kể cả đoạn không đổi: dữ liệu để chọn luật soát chọn lọc
         if changed == 0:
             return draft, "kept"
         return json.dumps(final_items, ensure_ascii=False), f"changed:{changed}"

@@ -5,6 +5,16 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type Stage = "ocr" | "glossary" | "translate";
 
+export type PassName = "glossary" | "draft" | "review";
+
+export interface PassUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  calls: number;
+  /** Tiền (USD) do nhà cung cấp trả; null khi không biết giá, thiếu ở result.json tạo trước khi có tính tiền. */
+  cost_usd?: number | null;
+}
+
 export interface TranslateResult {
   version?: string;
   status?: "ok" | "cancelled" | "error";
@@ -18,6 +28,10 @@ export interface TranslateResult {
   model?: string;
   finished_at?: string;
   total_pages?: number;
+  usage?: Partial<Record<PassName, PassUsage>>;
+  cost_usd?: number | null;
+  cost_note?: string;
+  timing?: { ocr_s?: number; glossary_s?: number; translate_s?: number };
 }
 
 export interface Probe {
