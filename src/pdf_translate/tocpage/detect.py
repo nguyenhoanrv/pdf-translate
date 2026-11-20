@@ -21,7 +21,9 @@ ALIGNED_SPREAD = 3.0  # số trang canh lề phải khi mép phải của chúng
 NUMBER_RE = re.compile(r"^(?:[A-Z]|\d{1,3})(?:\.\d{1,3})*\.?$")
 PAGE_RE = re.compile(r"^(?:\d{1,4}|[ivxlcdm]{1,8}|[IVXLCDM]{1,8})$")
 LETTERS_RE = re.compile(r"[^\W\d_]{2,}")
-LEADER_RE = re.compile(r"^[.…·\s]{3,}$")  # chấm dẫn: chưa hỗ trợ, trang bị bỏ qua
+LEADER_RE = re.compile(r"^[.…·\s]{3,}$")  # ô chỉ gồm chấm dẫn
+DOTRUN_RE = re.compile(r"[.…·](?:[.…·\s]*[.…·])?")  # một dãy chấm, có thể cách nhau bằng khoảng trắng
+DOT_WORD_RE = re.compile(r"^[.…·]+$")
 ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
 
 
@@ -38,6 +40,10 @@ class Cell:
     bold: bool
     italic: bool
     color: tuple[float, float, float]
+    leader: bool = False  # ô chỉ gồm chấm dẫn giữa tên mục và số trang
+    vector: bool = False  # chấm dẫn là hình vẽ (chấm tròn, nét đứt) chứ không phải chữ
+    pitch: float = 0.0  # bước giữa hai chấm khi đo được từ hình vẽ; 0 là suy ra từ chữ
+    radius: float = 0.0  # bán kính chấm khi đo được từ hình vẽ
 
     @property
     def rect(self) -> tuple[float, float, float, float]:
@@ -50,6 +56,7 @@ class Entry:
     number: Cell | None
     lines: list[Cell]
     page: Cell
+    leader: Cell | None = None
 
     @property
     def title(self) -> str:
@@ -95,6 +102,35 @@ def _style(span: dict) -> tuple[bool, bool, bool, tuple[float, float, float]]:
     return serif, bold, italic, color
 
 
+def dot_count(text: str) -> int:
+    return text.count(".") + text.count("·") + 3 * text.count("…")
+
+
+def _pieces(span: dict, words) -> list[tuple[str, float, float, bool]]:
+    """Một đoạn chữ thành các mảnh (chữ, x0, x1, là chấm dẫn). Chấm dẫn dính trong đoạn (sau tên mục, trước số trang) được tách ra bằng vị trí từng từ."""
+    text = span["text"]
+    x0, y0, x1, y1 = span["bbox"]
+    if LEADER_RE.match(text) and dot_count(text) >= 3:
+        return [(text, x0, x1, True)]
+    runs = [m for m in DOTRUN_RE.finditer(text) if dot_count(m.group()) >= 3]
+    if not runs:
+        return [(text, x0, x1, False)]
+    m = max(runs, key=lambda r: dot_count(r.group()))
+    inside = sorted((w for w in words() if x0 - 0.5 <= (w[0] + w[2]) / 2 <= x1 + 0.5 and y0 - 1 <= (w[1] + w[3]) / 2 <= y1 + 1), key=lambda w: w[0])
+    dotted = [i for i, w in enumerate(inside) if DOT_WORD_RE.match(w[4])]
+    if not dotted:
+        return [(text, x0, x1, False)]
+    first, last = dotted[0], dotted[-1]
+    out = []
+    before, after = text[: m.start()].strip(), text[m.end():].strip()
+    if before:
+        out.append((before, x0, max((w[2] for w in inside[:first]), default=x0), False))
+    out.append((m.group().strip(), inside[first][0], inside[last][2], True))
+    if after:
+        out.append((after, min((w[0] for w in inside[last + 1:]), default=x1), x1, False))
+    return out
+
+
 def read_cells(page) -> list[Cell]:
     spans = []
     for block in page.get_text("dict").get("blocks", []):
@@ -107,18 +143,86 @@ def read_cells(page) -> list[Cell]:
                 if s["text"].strip() and s["size"] > 1:
                     spans.append(s)
     spans.sort(key=lambda s: (round(s["origin"][1] / 2), s["bbox"][0]))
+    cache: list = []
+
+    def words():  # từ và vị trí của cả trang, chỉ đọc khi có đoạn chữ cần tách chấm dẫn
+        if not cache:
+            cache.append(page.get_text("words"))
+        return cache[0]
+
     cells: list[Cell] = []
     for s in spans:
-        x0, y0, x1, y1 = s["bbox"]
+        _, y0, _, y1 = s["bbox"]
         serif, bold, italic, color = _style(s)
-        last = cells[-1] if cells else None
-        if last and abs(last.base - s["origin"][1]) < ROW_TOLERANCE * s["size"] and -0.3 * s["size"] <= x0 - last.x1 < MERGE_GAP * s["size"]:
-            joiner = " " if x0 - last.x1 > 0.12 * s["size"] and not last.text.endswith(" ") and not s["text"].startswith(" ") else ""
-            last.text += joiner + s["text"]
-            last.x1, last.y0, last.y1 = max(last.x1, x1), min(last.y0, y0), max(last.y1, y1)
-            continue
-        cells.append(Cell(s["text"], x0, x1, y0, y1, s["origin"][1], s["size"], serif, bold, italic, color))
+        for text, x0, x1, leader in _pieces(s, words):
+            last = cells[-1] if cells else None
+            if last and last.leader == leader and abs(last.base - s["origin"][1]) < ROW_TOLERANCE * s["size"] and -0.3 * s["size"] <= x0 - last.x1 < MERGE_GAP * s["size"]:
+                joiner = " " if x0 - last.x1 > 0.12 * s["size"] and not last.text.endswith(" ") and not text.startswith(" ") else ""
+                last.text += joiner + text
+                last.x1, last.y0, last.y1 = max(last.x1, x1), min(last.y0, y0), max(last.y1, y1)
+                continue
+            cells.append(Cell(text, x0, x1, y0, y1, s["origin"][1], s["size"], serif, bold, italic, color, leader))
     return cells
+
+
+def _item_center(item) -> float | None:
+    kind = item[0]
+    if kind == "c":
+        xs = [pt.x for pt in item[1:5]]
+    elif kind in ("re", "qu"):
+        r = item[1].rect if kind == "qu" else item[1]
+        xs = [r.x0, r.x1]
+    else:
+        return None
+    return (min(xs) + max(xs)) / 2
+
+
+def _dot_centers(d: dict) -> tuple[list[float], float]:
+    """Tâm theo x của từng chấm trong một hình vẽ và bán kính chấm. Một đường vẽ có thể chứa cả hàng chấm."""
+    r = d["rect"]
+    if r.width <= 1.5 * r.height + 1e-3 and r.width <= 4:
+        return [(r.x0 + r.x1) / 2], min(r.width, r.height) / 2
+    xs = sorted(c for c in (_item_center(it) for it in d.get("items", [])) if c is not None)
+    clusters: list[list[float]] = []
+    for x in xs:  # các nét cong của cùng một chấm tròn nằm sát nhau: gộp lại
+        if clusters and x - clusters[-1][-1] <= max(r.height, 0.3):
+            clusters[-1].append(x)
+        else:
+            clusters.append([x])
+    return [sum(c) / len(c) for c in clusters], r.height / 2
+
+
+def vector_leader(drawings: list[dict], entry: "Entry") -> Cell | None:
+    """Chấm dẫn vẽ bằng hình (nhiều chấm tròn nhỏ, hoặc một nét đứt) nằm giữa tên mục và số trang của `entry`."""
+    t, p = entry.lines[-1], entry.page
+    top, bottom = t.base - 0.5 * t.size, t.base + 0.3 * t.size
+    found = [d for d in drawings if d["rect"].y0 >= top - 0.5 and d["rect"].y1 <= bottom + 0.5 and d["rect"].x0 >= t.x1 - 0.5 and d["rect"].x1 <= p.x0 + 0.5 and d["rect"].height <= 0.5 * t.size + 0.5]
+    dashed = [d for d in found if d.get("dashes") not in (None, "", "[] 0") and d["rect"].width >= 2 * t.size]
+    if dashed:
+        d = dashed[0]
+        nums = [float(x) for x in re.findall(r"[\d.]+", d["dashes"].split("]")[0])]
+        pitch = sum(nums) if nums and sum(nums) > 0 else 0.0
+        radius = float(d.get("width") or 1.0) / 2
+        used = [d]
+    else:
+        used = [d for d in found if d.get("fill") is not None or d.get("color") is not None]
+        centers, radii = [], []
+        for d in used:
+            cs, rad = _dot_centers(d)
+            centers += cs
+            radii += [rad] * len(cs)
+        centers.sort()
+        steps = sorted(b - a for a, b in zip(centers, centers[1:]) if b - a > 0.2)
+        if len(centers) < 4 or not steps:
+            return None
+        pitch, radius = steps[len(steps) // 2], statistics.median(radii)
+    if pitch <= 0 or radius <= 0 or not used:
+        return None
+    x0, x1 = min(d["rect"].x0 for d in used), max(d["rect"].x1 for d in used)
+    if x1 - x0 < 2 * t.size:
+        return None
+    color = used[0].get("fill") or used[0].get("color") or (0.0, 0.0, 0.0)
+    return Cell("", x0, x1, min(d["rect"].y0 for d in used), max(d["rect"].y1 for d in used), t.base, t.size, t.serif, t.bold, t.italic, tuple(color), True, True, pitch, radius)
 
 
 def rows_of(cells: list[Cell]) -> list[list[Cell]]:
@@ -145,11 +249,12 @@ def page_value(text: str) -> int | None:
     return total - 10000
 
 
-def _parse_row(row: list[Cell]) -> tuple[str, Cell | None, Cell | None, Cell | None]:
-    """(loại, số mục, ô tên, số trang). Loại: entry | title | folio | bad."""
-    cells = list(row)
-    if any(LEADER_RE.match(c.text) for c in cells):
-        return "bad", None, None, None
+def _parse_row(row: list[Cell]) -> tuple[str, Cell | None, Cell | None, Cell | None, Cell | None]:
+    """(loại, số mục, ô tên, số trang, chấm dẫn). Loại: entry | title | folio | bad."""
+    leader = next((c for c in row if c.leader), None)
+    cells = [c for c in row if not c.leader]
+    if leader and len(cells) < 2:
+        return "bad", None, None, None, None
     page = None
     if len(cells) >= 2 and PAGE_RE.match(cells[-1].text.strip()):
         page = cells.pop()
@@ -157,10 +262,10 @@ def _parse_row(row: list[Cell]) -> tuple[str, Cell | None, Cell | None, Cell | N
     if len(cells) >= 2 and NUMBER_RE.match(cells[0].text.strip()):
         number = cells.pop(0)
     if not cells and page is not None and number is None:
-        return "folio", None, None, None
+        return "folio", None, None, None, None
     if len(cells) != 1 or not LETTERS_RE.search(cells[0].text):
-        return ("folio", None, None, None) if len(row) == 1 and PAGE_RE.match(row[0].text.strip()) else ("bad", None, None, None)
-    return ("entry" if page else "title"), number, cells[0], page
+        return ("folio", None, None, None, None) if len(row) == 1 and PAGE_RE.match(row[0].text.strip()) else ("bad", None, None, None, None)
+    return ("entry" if page else "title"), number, cells[0], page, leader
 
 
 def parse_page(page, index: int) -> TocPage | None:
@@ -183,7 +288,7 @@ def parse_page(page, index: int) -> TocPage | None:
 
     running: list[Heading] = []  # chữ đầu trang và cuối trang: dịch phần chữ, số trang đi kèm giữ nguyên
     for row in rows_of(cells):
-        kind, number, title, page_cell = _parse_row(row)
+        kind, number, title, page_cell, leader = _parse_row(row)
         top = row[0].base < MARGIN_BAND * page.rect.height
         bottom = row[0].base > (1 - MARGIN_BAND) * page.rect.height and kind != "entry"  # mục cuối trang có thể nằm sát dải dưới
         if top or bottom:
@@ -198,14 +303,14 @@ def parse_page(page, index: int) -> TocPage | None:
             continue
         if pending and number is None and near(pending[-1][1], title):
             if kind == "entry":
-                entries.append(Entry(pending[0][0], [t for _, t in pending] + [title], page_cell))
+                entries.append(Entry(pending[0][0], [t for _, t in pending] + [title], page_cell, leader))
                 pending.clear()
             else:
                 pending.append((None, title))
             continue
         flush()
         if kind == "entry":
-            entries.append(Entry(number, [title], page_cell))
+            entries.append(Entry(number, [title], page_cell, leader))
         else:
             pending.append((number, title))
     flush()
@@ -220,6 +325,11 @@ def parse_page(page, index: int) -> TocPage | None:
         return None
 
     headings += running
+    if any(e.leader is None for e in entries):
+        drawings = page.get_drawings()
+        for e in entries:
+            if e.leader is None:
+                e.leader = vector_leader(drawings, e)
     left = min(c.x0 for c in cells)
     aligned = len(entries) >= 4 and max(e.page.x1 for e in entries) - min(e.page.x1 for e in entries) <= ALIGNED_SPREAD
     gap = statistics.median(e.page.x0 - e.lines[-1].x1 for e in entries)

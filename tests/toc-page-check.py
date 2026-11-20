@@ -32,6 +32,7 @@ def check(ok: bool, what: str) -> None:
         FAILURES.append(what)
 
 
+LEADER_KINDS = ('leaders', 'leadersame', 'vdots', 'vdash')
 CHAPTERS = [("1", "Introduction", "1"), ("1.1", "A History", "2"), ("1.2", "Optimization Process", "4"), ("1.3", "Mathematical Formulation", "5"),
             ("1.4", "Applications", "7"), ("1.5", "Minima", "10"), ("1.6", "Optimality Conditions", "10"), ("1.7", "Overview", "14"),
             ("2", "Derivatives and Gradients", "23"), ("2.1", "Derivatives", "23"), ("2.2", "Derivatives in Multiple Dimensions", "25")]
@@ -63,7 +64,7 @@ def build_source(kind: str) -> pymupdf.Document:
         if not (kind == "merged" and not sub):
             page.insert_text((x_num, y), num, fontname="tiro", fontsize=size)
         width = pymupdf.get_text_length(title, fontname=font, fontsize=size)
-        if not (kind == "wrapped" and title.startswith("Wrapped")):
+        if not (kind == "wrapped" and title.startswith("Wrapped")) and kind != "leadersame":
             page.insert_text((x_title, y), f"{num} {title}" if kind == "merged" and not sub else title, fontname=font, fontsize=size)
         if kind == "wrapped" and title.startswith("Wrapped"):
             first, second = "Wrapped: a very long entry title that does not", "fit on a single line of the contents page"
@@ -71,7 +72,30 @@ def build_source(kind: str) -> pymupdf.Document:
             y += 11
             page.insert_text((x_title, y), second, fontname=font, fontsize=size)
             width = pymupdf.get_text_length(second, fontname=font, fontsize=size)
-        if kind == "aligned":
+        if kind in LEADER_KINDS:
+            pw = pymupdf.get_text_length(pg, fontname="tiro", fontsize=size)
+            start, stop = x_title + width + 6, 500 - pw - 6
+            pitch = pymupdf.get_text_length(". ", fontname="tiro", fontsize=size)
+            dots = ". " * int((stop - start) / pitch)
+            if kind == "leadersame":  # chấm dính cùng đoạn chữ với tên mục
+                page.insert_text((x_title, y), title + " " + dots, fontname=font, fontsize=size)
+            elif kind == "vdots":  # chấm dẫn là nhiều chấm tròn vẽ bằng hình
+                shape = page.new_shape()
+                x = start + 1
+                while x < stop:
+                    shape.draw_circle((x, y - 1.2), 0.7)
+                    x += 3.2
+                shape.finish(fill=(0, 0, 0), color=None)
+                shape.commit()
+            elif kind == "vdash":  # chấm dẫn là một nét đứt
+                shape = page.new_shape()
+                shape.draw_line((start, y - 1.2), (stop, y - 1.2))
+                shape.finish(color=(0, 0, 0), width=1.4, dashes="[0.1 3.3] 0", lineCap=1)
+                shape.commit()
+            else:
+                page.insert_text((start, y), dots, fontname="tiro", fontsize=size)
+            page.insert_text((500 - pw, y), pg, fontname="tiro", fontsize=size)
+        elif kind == "aligned":
             pw = pymupdf.get_text_length(pg, fontname="tiro", fontsize=size)
             page.insert_text((500 - pw, y), pg, fontname="tiro", fontsize=size)
         else:
@@ -120,7 +144,9 @@ def check_scenario(kind: str) -> None:
         return
     check(len(toc.entries) == len(CHAPTERS) + (1 if kind == "wrapped" else 0), f"đủ {len(toc.entries)} mục")
     check({h.title for h in toc.headings} == {"Contents", "contents"}, "tiêu đề Contents và chữ đầu trang tách riêng")
-    check(toc.aligned == (kind == "aligned"), f"kiểu số trang aligned={toc.aligned}")
+    check(toc.aligned == (kind == "aligned" or kind in LEADER_KINDS), f"kiểu số trang aligned={toc.aligned}")
+    if kind in LEADER_KINDS:
+        check(all(e.leader for e in toc.entries) and not any("." * 3 in e.title or ". ." in e.title for e in toc.entries), "mọi mục có chấm dẫn tách khỏi tên mục")
     if kind == "wrapped":
         check(any(len(e.lines) == 2 for e in toc.entries), "mục xuống dòng được ghép thành một mục hai dòng")
     check(translate_page(toc, fake_state(), None, "SYSTEM"), "dịch tên mục qua request JSON")
@@ -146,7 +172,19 @@ def check_scenario(kind: str) -> None:
         near = [w for w in ws if w[4] == e.page.text.strip() and w[1] - 3 < e.lines[-1].y1 + 14 and w[3] > e.lines[0].y0 - 4]
         pages_ok &= bool(near)
     check(pages_ok, "mỗi số trang vẫn nằm cạnh mục của nó")
-    if kind == "aligned":
+    if kind in LEADER_KINDS:
+        text_now = page.get_text()
+        dots = [d["rect"] for d in page.get_drawings() if d.get("fill") is not None and d.get("items")]
+        check(len(dots) == len(toc.entries) and ". ." not in text_now, "mỗi mục có một hàng chấm tròn vẽ lại, không còn chữ chấm")
+        check(not any(d.get("dashes") not in (None, "", "[] 0") for d in page.get_drawings()), "không còn nét đứt gốc")
+        ok = True
+        for e in toc.entries:
+            title_end = max((w[2] for w in ws if abs(w[3] - e.lines[0].y1) < 3 and w[0] > e.lines[0].x0 - 1 and w[2] < 495 and w[4] != e.page.text.strip()), default=0)
+            row_dots = [r for r in dots if e.page.y0 - 1 < r.y1 < e.page.y1 + 1]
+            page_x0 = min((w[0] for w in ws if w[4] == e.page.text.strip() and w[0] > 300 and abs(w[3] - e.page.y1) < 3), default=1e9)
+            ok &= bool(row_dots) and min(r.x0 for r in row_dots) > title_end - 0.5 and max(r.x1 for r in row_dots) < page_x0 + 0.5
+        check(ok, "chấm dẫn nằm giữa tên mục và số trang trên mọi dòng")
+    if kind in ("aligned",) + LEADER_KINDS:
         rights = {round(w[2]) for e in toc.entries for w in ws if w[4] == e.page.text.strip() and abs(w[3] - e.page.y1) < 40}
         check(any(abs(r - 500) <= 1 for r in rights), "số trang vẫn canh lề phải")
     with tempfile.TemporaryDirectory() as tmp:
@@ -177,14 +215,29 @@ def check_scenario(kind: str) -> None:
         page.get_pixmap(dpi=100).save(str(out / f"{kind}.png"))
 
 
+def check_overflow() -> None:
+    print("tên mục dài quá chỗ trống")
+    src = build_source("aligned")
+    toc = parse_page(src[0], 0)
+    translate_page(toc, fake_state(), None, "SYSTEM")
+    key = next(k for k, t in toc.keyed() if t == "Applications")
+    toc.texts[key] = "Các ứng dụng " + "rất dài " * 40  # không thể vừa dù thu nhỏ 68%
+    page = build_pages(src, [toc])[0]
+    text = page.get_text()
+    ws = page.get_text("words")
+    check("Applications" in text and "Giới thiệu" in text, "mục quá dài giữ nguyên tiếng Anh, các mục khác vẫn được dịch")
+    check(not any(a is not b and abs(a[1] - b[1]) < 3 and a[0] < b[2] - 0.5 and b[0] < a[2] - 0.5 for a in ws for b in ws), "không có hai từ đè lên nhau")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("pdf", nargs="?", type=Path, help="PDF thật để in danh sách trang mục lục được nhận ra")
     ap.add_argument("--pages", help="các trang (từ 1, cách nhau bằng dấu phẩy) phải được nhận ra trong pdf thật")
     ap.add_argument("--keep", action="store_true", help="lưu ảnh các trang đã vẽ lại vào tests/.toc-out")
     args = ap.parse_args()
-    for kind in ("ragged", "aligned", "wrapped", "merged", "bottom"):
+    for kind in ("ragged", "aligned", "wrapped", "merged", "bottom", "leaders", "leadersame", "vdots", "vdash"):
         check_scenario(kind)
+    check_overflow()
     print("trang không phải mục lục")
     check(parse_page(build_prose()[0], 0) is None, "trang văn xuôi không bị nhận nhầm")
     check(parse_page(build_table()[0], 0) is None, "trang bảng số liệu không bị nhận nhầm")
