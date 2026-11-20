@@ -1,5 +1,5 @@
 import { getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask, type PDFDocumentProxy } from "pdfjs-dist";
-import { EventBus, GenericL10n, PDFFindController, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
+import { EventBus, GenericL10n, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import "pdfjs-dist/web/pdf_viewer.css";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
@@ -28,7 +28,9 @@ export function createPane(container: HTMLDivElement): PdfPane {
   container.replaceChildren(viewerEl);
 
   const eventBus = new EventBus();
-  const linkService = new PDFLinkService({ eventBus });
+  // Link ngoài phải mang target="_blank": plugin opener của Tauri chỉ chặn loại link này để mở bằng trình duyệt mặc
+  // của máy. Không có target, webview sẽ tự điều hướng ngay trong app.
+  const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LinkTarget.BLANK });
   const findController = new PDFFindController({ linkService, eventBus });
   const viewer = new PDFViewer({ container, viewer: viewerEl, eventBus, linkService, findController, l10n: new GenericL10n("vi") });
   linkService.setViewer(viewer);
