@@ -1,10 +1,10 @@
 # pdf-translate
 
-Dịch PDF Anh→Việt giữ nguyên bố cục (hai cột, công thức, hình, bảng), chạy trên máy của bạn với API key LLM của bạn. Lõi dịch và giữ bố cục là [pdf2zh_next](https://github.com/PDFMathTranslate/PDFMathTranslate-next) (BabelDOC). Phần riêng của dự án là lớp tiếng Việt: bảng thuật ngữ rút và soát trước khi dịch, một lượt soát bản dịch, và OCR cho PDF scan.
+Dịch PDF Anh→Việt giữ nguyên bố cục (hai cột, công thức, hình, bảng), chạy trên máy của bạn với API key LLM của bạn. Lõi dịch và giữ bố cục là [pdf2zh_next](https://github.com/PDFMathTranslate/PDFMathTranslate-next) (BabelDOC). Phần riêng của dự án là lớp tiếng Việt: bảng thuật ngữ rút và soát trước khi dịch, một lượt soát bản dịch, và đường riêng cho trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan) trên macOS: Apple Vision đọc chữ rồi chữ dịch được vẽ lại với màu nền, màu chữ, font và cỡ chữ lấy từ chính ảnh.
 
 ## Cài đặt
 
-Cần Python 3.12 hoặc 3.13 và [uv](https://docs.astral.sh/uv/). Với PDF scan cần thêm Tesseract (`brew install tesseract`).
+Cần Python 3.12 hoặc 3.13 và [uv](https://docs.astral.sh/uv/). Trang chỉ có ảnh trên macOS dùng Apple Vision (đi kèm, không cần cài thêm). Với PDF scan ngoài macOS, hoặc khi chọn `--image-mode babeldoc`, cần thêm Tesseract (`brew install tesseract`).
 
 ```bash
 uv tool install --from /đường/dẫn/pdf-translate pdf-translate
@@ -22,7 +22,7 @@ Chép `.env.example` thành `.env` trong thư mục bạn chạy lệnh, điền
 pdf-translate translate bai-bao.pdf
 ```
 
-Kết quả nằm trong `bai-bao-vi/`: `bai-bao.vi.mono.pdf` (chỉ tiếng Việt), `bai-bao.vi.dual.pdf` (song ngữ, trang gốc cạnh trang dịch), `bai-bao.glossary.csv` và `.report.json` (bảng thuật ngữ đã dùng và lý do), `review.jsonl` (các đoạn lượt soát đã sửa hoặc từ chối), `run.log`, `result.json` (phiên bản, `status` là `ok`/`cancelled`/`error`, trang đã dịch, thời gian từng giai đoạn, token và tiền (USD) từng lượt, thống kê). Số tiền lấy từ giá nhà cung cấp trả về trong từng lần gọi; với nhà cung cấp không báo giá và LiteLLM không có bảng giá thì ghi `null`.
+Kết quả nằm trong `bai-bao-vi/`: `bai-bao.vi.mono.pdf` (chỉ tiếng Việt), `bai-bao.vi.dual.pdf` (song ngữ, trang gốc cạnh trang dịch), `bai-bao.glossary.csv` và `.report.json` (bảng thuật ngữ đã dùng và lý do), `review.jsonl` (các đoạn lượt soát đã sửa hoặc từ chối), `run.log`, `result.json` (phiên bản, `status` là `ok`/`cancelled`/`error`, trang đã dịch, thời gian từng giai đoạn, token và tiền (USD) từng lượt, thống kê). Khi có trang chỉ có ảnh: `image_mode`, `image_pages` (số trang từ 1), `layout_warnings` (chữ dịch phải thu nhỏ quá 70%, ra ngoài khung hoặc đè khối khác), `image_unchanged` (khối còn nguyên tiếng Anh, thường là tên riêng) và thời gian `vision_s`, `render_s`; thư mục đầu ra có thêm `<tên>.vision.pdf` (PDF gốc cộng lớp chữ ẩn Vision đọc, dùng cho lượt 0 và để gỡ lỗi) và `imagepage-cache.json` (bản dịch từng trang, dịch lại sau khi chỉnh cách vẽ không gọi LLM). Đặt `PDF_TRANSLATE_DEBUG_IMAGEPAGE=1` để ghi ảnh gỡ lỗi bố cục vào `imagepage-debug/`. Số tiền lấy từ giá nhà cung cấp trả về trong từng lần gọi; với nhà cung cấp không báo giá và LiteLLM không có bảng giá thì ghi `null`.
 
 Tùy chọn hay dùng:
 
@@ -32,7 +32,8 @@ Tùy chọn hay dùng:
 | `--glossary file.csv` | Dùng bảng thuật ngữ có sẵn, bỏ qua lượt 0 |
 | `--core file.csv` | Bảng ngành làm tham chiếu cho lượt 0 (mặc định bảng AI/NLP đi kèm trong `src/pdf_translate/data/ai-vi.csv`) |
 | `--pages 1-3,7` | Chỉ dịch một số trang; lượt 0 cũng chỉ rút thuật ngữ từ các trang đó |
-| `--ocr force` / `--ocr skip` | Ép OCR hoặc bỏ qua phát hiện scan |
+| `--image-mode auto\|overlay\|babeldoc` | Cách xử lý trang chỉ có ảnh. `auto` (mặc định): Apple Vision đọc chữ rồi vẽ lại chữ dịch lên ảnh với màu, font, cỡ lấy từ ảnh (macOS), nơi khác dùng đường BabelDOC. `overlay`: luôn vẽ lại, báo lỗi nếu máy không có Vision. `babeldoc`: OCR Tesseract rồi BabelDOC (ô trắng chữ đen, mất màu và font) |
+| `--ocr force` / `--ocr skip` | Ép đường OCR Tesseract + BabelDOC cho cả tài liệu (`force`) hoặc bỏ qua phát hiện scan của đường đó (`skip`) |
 | `--ignore-cache` | Dịch lại dù BabelDOC đã có cache, và rút lại bảng thuật ngữ thay vì dùng lại bảng của lần chạy trước |
 | `--no-toc` | Không dựng lại trang mục lục. Mặc định, các trang mục lục (và danh sách hình, bảng) được vẽ lại bằng tên mục tiếng Việt đúng cột của trang gốc thay cho bản BabelDOC, vì BabelDOC gộp các dòng mục lục thành văn xuôi. Với PDF scan, vị trí chữ lấy từ lớp OCR (chỉnh theo độ nghiêng của trang), chữ gốc trong ảnh được xóa bằng giấy sạch cùng hàng rồi vẽ chữ Việt lên; cỡ chữ, chữ nghiêng và màu mực đo từ ảnh, số trang dán lại nét mực gốc. Chữ đậm chưa nhận ra được. Chấm dẫn (ký tự chấm, chấm tròn hoặc nét đứt) được xóa và vẽ lại giữa tên mục và số trang; mục quá dài so với chỗ trống thì giữ tiếng Anh |
 | `--progress-json` | stdout chỉ in JSON, mỗi dòng một sự kiện (`stage`, `progress`, `done`, `error`); log người đọc đi stderr. Dành cho chương trình khác gọi `pdf-translate`, hủy bằng SIGTERM (thoát mã 130) |
@@ -69,16 +70,16 @@ Kiểm thử của ứng dụng: `cd app && npm test` (logic giao diện), `cd a
 
 ## Pipeline
 
-1. **OCR** (`ocr.py`): nếu 80% số trang không có lớp chữ thì chạy OCRmyPDF rồi đảo lớp chữ lên trên ảnh, vì OCRmyPDF vẽ lớp chữ dưới ảnh và chữ dịch sẽ bị ảnh che.
+1. **Trang chỉ có ảnh** (`imagepage/`): trang có dưới 50 ký tự lớp chữ và ảnh phủ ít nhất 60% diện tích đi đường riêng, tài liệu trộn được tách theo trang. Apple Vision đọc chữ (`vision.py`); các dòng được gộp thành khối dịch (đoạn, nút, ô bảng, nhãn) kèm vật chứa, màu, font Noto Sans hoặc Serif, độ đậm và cỡ chữ nhận từ ảnh (`layout.py`); khối đi qua cùng bảng thuật ngữ, prompt, nháp, soát và chốt chặn như đường BabelDOC (`translate.py`); chữ gốc được xóa và chữ dịch vẽ lại thành chữ thật, rồi kiểm không tràn và không đè (`render.py`). Ảnh gốc giữ nguyên byte, chỗ xóa là các mảng ảnh nhỏ. Ngoài macOS hoặc với `--image-mode babeldoc`: OCRmyPDF (`ocr.py`) khi 80% số trang không có lớp chữ, rồi đảo lớp chữ lên trên ảnh, vì OCRmyPDF vẽ lớp chữ dưới ảnh và chữ dịch sẽ bị ảnh che; kết quả là ô trắng chữ đen.
 2. **Lượt 0** (`glossary.py`): tóm tắt tài liệu, rút thuật ngữ từng khối 600 token (bỏ phần danh sách tham khảo, và chỉ lấy các trang được dịch), gộp và bầu bản dịch, bảng ngành thắng khi xung đột, rồi các lượt LLM soát bảng chạy song song. Chạy lại cùng PDF, trang, bảng ngành, model và phiên bản trong cùng thư mục thì dùng lại bảng của lần trước. Ghi CSV cho `--glossaries` của pdf2zh_next; tự rút của BabelDOC bị tắt.
 3. **Proxy soát** (`review.py`): pdf2zh_next chỉ nói chuyện với endpoint OpenAI-compatible, nên một proxy trong tiến trình nhận request của BabelDOC, lấy bản nháp qua LiteLLM (bất kỳ nhà cung cấp nào), rồi cho một lượt biên tập viên soát lỗi nghĩa, số, thuật ngữ, câu thiếu hoặc thừa. Chốt chặn so bản soát với đoạn nguồn (placeholder, số, tỷ lệ độ dài); hỏng thì trả lại nháp. Mục tham khảo được trả nguyên văn, không gọi LLM.
-4. **pdf2zh_next** dịch và dựng lại PDF với prompt hệ thống tiếng Việt (`prompts/system-vi.txt`).
+4. **pdf2zh_next** dịch và dựng lại các trang có lớp chữ với prompt hệ thống tiếng Việt (`prompts/system-vi.txt`).
 
 Số liệu chấm mù và các quyết định nằm trong `plans/reports/`.
 
 ## Trạng thái
 
-Đang ở giai đoạn đầu, dùng được qua dòng lệnh và qua trình đọc song song chạy từ mã nguồn (chưa đóng gói). Đã thử trên hai bài báo học thuật (Attention Is All You Need, BERT) và một bản scan mẫu; sách scan thật chưa thử. Lỗi ngắt dòng giữa từ và chữ co nhỏ ở một số đoạn là hạn chế của BabelDOC (font Noto Serif rộng hơn Times và cơ chế ngắt theo ký tự), không sửa được bằng prompt. Giấy phép AGPL-3.0-or-later (xem `LICENSE`) vì BabelDOC là AGPL; áp cho cả lõi Python lẫn ứng dụng trong `app/`.
+Đang ở giai đoạn đầu, dùng được qua dòng lệnh và qua trình đọc song song chạy từ mã nguồn (chưa đóng gói). Đã thử trên hai bài báo học thuật (Attention Is All You Need, BERT) và một bản scan mẫu; sách scan thật chưa thử. Trang chỉ có ảnh (slide xuất ảnh, ảnh chụp) trên macOS được vẽ lại bằng Apple Vision: chấm mù 9/9 trang slide thắng đường OCR + BabelDOC, chi phí LLM khoảng 0,56 đến 0,77 lần, thời gian ngang nhau (3 trang mất khoảng 45 đến 75 s); chữ nghiêng được vẽ thẳng và ký tự ngoài font Noto thành ô vuông. Trang scan sách dày chữ nhỏ vẫn đi đường OCR vì đường vẽ lại thua 3/4 trang (chi tiết: `plans/reports/eval-261120-trang-anh-ve-lai-chu.md`). Lỗi ngắt dòng giữa từ và chữ co nhỏ ở một số đoạn là hạn chế của BabelDOC (font Noto Serif rộng hơn Times và cơ chế ngắt theo ký tự), không sửa được bằng prompt. Giấy phép AGPL-3.0-or-later (xem `LICENSE`) vì BabelDOC là AGPL; áp cho cả lõi Python lẫn ứng dụng trong `app/`.
 
 ## Phát triển
 

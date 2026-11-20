@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "Dịch khối qua lượt 0 và lượt soát"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 dependencies: [2]

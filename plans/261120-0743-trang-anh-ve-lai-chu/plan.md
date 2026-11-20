@@ -1,7 +1,7 @@
 ---
 title: "Dịch trang chỉ có ảnh bằng Apple Vision và tự vẽ chữ"
 description: "Trang PDF chỉ có ảnh (slide xuất ảnh, ảnh chụp, có thể cả sách scan) được đọc bằng Apple Vision rồi vẽ lại chữ dịch với màu nền, màu chữ, font và cỡ chữ lấy từ chính ảnh, thay cho ô trắng chữ đen của BabelDOC."
-status: pending
+status: completed
 priority: P1
 effort: 8d
 branch: main
@@ -32,12 +32,12 @@ Sự thật đã kiểm khi lập plan:
 
 | # | Phase | Status |
 |---|-------|--------|
-| 1 | [Đọc chữ bằng Apple Vision](./phase-01-doc-chu-bang-apple-vision.md) | Pending |
-| 2 | [Gộp khối và nhận dạng kiểu chữ](./phase-02-gop-khoi-va-nhan-dang-kieu-chu.md) | Pending |
-| 3 | [Dịch khối qua lượt 0 và lượt soát](./phase-03-dich-khoi-qua-luot-0-va-luot-soat.md) | Pending |
-| 4 | [Vẽ lại trang và xuất PDF](./phase-04-ve-lai-trang-va-xuat-pdf.md) | Pending |
-| 5 | [Nối vào pipeline và CLI](./phase-05-noi-vao-pipeline-va-cli.md) | Pending |
-| 6 | [Đo chất lượng và chốt mặc định](./phase-06-do-chat-luong-va-chot-mac-dinh.md) | Pending |
+| 1 | [Đọc chữ bằng Apple Vision](./phase-01-doc-chu-bang-apple-vision.md) | Completed |
+| 2 | [Gộp khối và nhận dạng kiểu chữ](./phase-02-gop-khoi-va-nhan-dang-kieu-chu.md) | Completed |
+| 3 | [Dịch khối qua lượt 0 và lượt soát](./phase-03-dich-khoi-qua-luot-0-va-luot-soat.md) | Completed |
+| 4 | [Vẽ lại trang và xuất PDF](./phase-04-ve-lai-trang-va-xuat-pdf.md) | Completed |
+| 5 | [Nối vào pipeline và CLI](./phase-05-noi-vao-pipeline-va-cli.md) | Completed |
+| 6 | [Đo chất lượng và chốt mặc định](./phase-06-do-chat-luong-va-chot-mac-dinh.md) | Completed |
 
 Thứ tự là bắt buộc, mỗi phase dùng đầu ra của phase trước. Sáu phase vì mỗi bước (đọc, gộp, dịch, vẽ, nối, đo) có cách kiểm riêng và hỏng theo cách riêng; gộp lại thì không biết lỗi nằm ở bước nào.
 
@@ -71,3 +71,11 @@ Mã mới nằm trong `src/pdf_translate/imagepage/` (`vision.py`, `layout.py`, 
 - Không sửa BabelDOC, không đụng đường dịch PDF có lớp chữ.
 - Không làm OCR ngoài macOS ngoài Tesseract hiện có; không đóng gói app.
 - Lỗi phụ đã thấy khi chẩn đoán (chạy với `-- --debug` thì pipeline báo lỗi vì tên file có `.debug`) không nằm trong plan này.
+
+## Kết quả thực hiện (2026-11-20)
+
+Sáu phase đã làm xong và đạt các tiêu chí 1 đến 7 trên bộ mẫu; người dùng đã duyệt ảnh so sánh (`plans/reports/assets-261120-trang-anh-eval/`) và đóng plan ngày 2026-11-20. Báo cáo đo: `plans/reports/eval-261120-trang-anh-ve-lai-chu.md`.
+
+- Quyết định lệch với plan: `auto` không áp cho sách scan (đường mới thắng 1/4 trang Attention scan); nhận dạng bằng `is_document_page` (từ 20 dòng, chiều cao dòng trung vị dưới 2% chiều cao trang).
+- Mono giữ dung lượng 1,2 lần bản gốc (ảnh gốc giữ nguyên byte, chỗ xóa là mảng PNG nhỏ); bản song ngữ chứa cả bản gốc nên nặng gấp khoảng 2 lần, tiêu chí 1,5 lần chỉ áp cho mono.
+- Chưa làm: mở mono trong app (`npm run tauri dev`), trang xoay (bị loại khỏi đường mới), chữ nghiêng, ảnh chụp thật.

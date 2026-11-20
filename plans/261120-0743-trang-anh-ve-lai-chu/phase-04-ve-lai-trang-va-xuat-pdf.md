@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "Vẽ lại trang và xuất PDF"
-status: pending
+status: completed
 priority: P1
 effort: "2d"
 dependencies: [3]

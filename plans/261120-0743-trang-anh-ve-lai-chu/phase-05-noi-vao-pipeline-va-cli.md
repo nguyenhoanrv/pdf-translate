@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "Nối vào pipeline và CLI"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 dependencies: [4]

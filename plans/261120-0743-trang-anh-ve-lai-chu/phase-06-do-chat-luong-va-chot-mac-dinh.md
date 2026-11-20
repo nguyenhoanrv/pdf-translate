@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "Đo chất lượng và chốt mặc định"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 dependencies: [5]

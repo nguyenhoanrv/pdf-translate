@@ -1,0 +1,67 @@
+{
+ "dark-p1": {
+  "set": "dark",
+  "A": "old",
+  "B": "new"
+ },
+ "dark-p2": {
+  "set": "dark",
+  "A": "old",
+  "B": "new"
+ },
+ "dark-p3": {
+  "set": "dark",
+  "A": "new",
+  "B": "old"
+ },
+ "grad-p1": {
+  "set": "grad",
+  "A": "old",
+  "B": "new"
+ },
+ "grad-p2": {
+  "set": "grad",
+  "A": "new",
+  "B": "old"
+ },
+ "grad-p3": {
+  "set": "grad",
+  "A": "old",
+  "B": "new"
+ },
+ "opus-p1": {
+  "set": "opus",
+  "A": "old",
+  "B": "new"
+ },
+ "opus-p2": {
+  "set": "opus",
+  "A": "new",
+  "B": "old"
+ },
+ "opus-p3": {
+  "set": "opus",
+  "A": "old",
+  "B": "new"
+ },
+ "scan-p1": {
+  "set": "scan",
+  "A": "old",
+  "B": "new"
+ },
+ "scan-p2": {
+  "set": "scan",
+  "A": "old",
+  "B": "new"
+ },
+ "scan-p3": {
+  "set": "scan",
+  "A": "old",
+  "B": "new"
+ },
+ "scan-p4": {
+  "set": "scan",
+  "A": "old",
+  "B": "new"
+ }
+}
