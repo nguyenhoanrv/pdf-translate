@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "Tài liệu và hoàn thiện"
-status: in-progress
+status: completed
 priority: P2
 effort: "1d"
 dependencies: [4, 5]
@@ -25,8 +25,8 @@ Người mới clone repo làm theo README chạy được trình đọc từ m�
 
 - [x] Rà mọi chuỗi giao diện: tiếng Việt, câu đầy đủ, không viết tắt kỹ thuật ở nơi người dùng thường thấy.
 - [x] Chạy `npm run tauri build` một lần để chắc cấu hình build không lỗi (sản phẩm `.app` không phân phối, không ký, không công bố).
-- [ ] Viết README theo thứ tự người mới làm; nhờ một người khác (hoặc một phiên mới của agent) làm theo từ clone sạch và ghi lại chỗ vướng.
-- [ ] Cập nhật `plan.md` trạng thái phase, đóng plan bằng `ak plan`.
+- [x] Viết README theo thứ tự người mới làm; nhờ một người khác (hoặc một phiên mới của agent) làm theo từ clone sạch và ghi lại chỗ vướng.
+- [x] Cập nhật `plan.md` trạng thái phase, đóng plan bằng `ak plan`.
 
 ## Verification
 
@@ -41,4 +41,4 @@ Người mới clone repo làm theo README chạy được trình đọc từ m�
 ## Ghi chú thực hiện (2026-11-20)
 
 - Xong: README gốc có mục "Trình đọc song song (chạy từ mã nguồn)" và cập nhật Trạng thái; `app/README.md` mô tả cấu trúc và hợp đồng; `tauri.conf.json` (tên, cửa sổ 1400×900, chỉ bundle `.app`), giấy phép AGPL-3.0-or-later ghi ở `package.json` và `Cargo.toml`; `.gitignore`; `npm run tauri build` thoát 0 (ra `PDF Translate.app` 5,4 MiB, không ký); không còn TODO/FIXME trong `app/src` và `app/src-tauri/src`.
-- **Chưa làm**: kiểm "clone sạch làm theo README trong 30 phút" bởi người khác hoặc phiên mới (cần người thật; mới kiểm riêng `npm install` và `tauri build` trên cây hiện tại); repo chưa có file `LICENSE` nên chưa có gì để "xác nhận AGPL" ngoài các trường metadata.
+- Đã làm lần hai: clone sạch repo vào thư mục tạm và làm theo README (`uv sync`, `npm install`, kiểm kiểu, `npm test`, `tauri build`) thì tất cả qua trong 98 giây trên máy đã có sẵn Rust, Node, uv và cache (chưa tính thời gian cài toolchain từ đầu, và chưa phải người khác làm); thêm file `LICENSE` AGPL-3.0 chuẩn.

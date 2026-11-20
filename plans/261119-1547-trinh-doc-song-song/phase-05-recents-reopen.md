@@ -48,5 +48,5 @@ Mở một PDF đã dịch trước đó thì app nhận ra thư mục `<tên>-v
 ## Ghi chú thực hiện (2026-11-20)
 
 - Đã kiểm trong ứng dụng thật: sau khi dịch, khởi động lại thì màn hình đầu liệt kê bản dịch (tên, ngày, "đã dịch trang 1-2 trên 16", model); bấm Mở mở ngay hai khung cùng thanh thông tin và không có tiến trình lõi nào được spawn. Test Rust: dò bản dịch với tên có dấu và khoảng trắng, `result.json` cũ không có `status`, thiếu file kết quả, trạng thái khác `ok`, `recents.json` hỏng, giới hạn 50 mục.
-- **Chưa kiểm bằng tay**: xóa `bert.vi.mono.pdf` rồi mở lại (có test Rust cho cờ "thiếu file"), nút Xóa khỏi danh sách, đo thời gian mở dưới 2 giây (mắt thấy gần tức thì, chưa bấm giờ).
+- Kiểm bằng tay lần hai: mở lại từ danh sách gần đây trên bản build mới vẫn mở ngay hai khung. **Chưa thử**: xóa `bert.vi.mono.pdf` rồi mở lại và nút Xóa khỏi danh sách (có test Rust cho cờ "thiếu file"), đo thời gian mở bằng đồng hồ.
 - Khác kế hoạch: lõi ghi thêm `model`, `finished_at`, `total_pages` vào `result.json` để thanh thông tin và danh sách gần đây có dữ liệu thật (mặc định `review_model` chỉ ghi khi bật soát).

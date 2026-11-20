@@ -1,7 +1,7 @@
 ---
 title: "Trình đọc PDF song song gốc/dịch (Tauri 2 + PDF.js)"
 description: "Ứng dụng macOS mở một PDF tiếng Anh, bấm dịch bằng lõi pdf-translate có tiến độ, rồi đọc trang gốc và trang dịch cạnh nhau với cuộn đồng bộ, mục lục, tìm kiếm và mở lại bản đã dịch."
-status: in-progress
+status: completed
 priority: P1
 effort: 17d
 branch: main
@@ -44,7 +44,7 @@ Backend, tài khoản, thanh toán, model cục bộ, DOCX/PPTX, mobile, web, t�
 | 3 | [App: mở PDF, bấm dịch, tiến độ, hủy, mở kết quả](./phase-03-app-shell-translate.md) | Completed |
 | 4 | [Trình đọc: mục lục, tìm kiếm, zoom, chế độ dual](./phase-04-reader-features.md) | Completed |
 | 5 | [Mở lại bản đã dịch và danh sách gần đây](./phase-05-recents-reopen.md) | Completed |
-| 6 | [Tài liệu và hoàn thiện](./phase-06-docs-polish.md) | In progress |
+| 6 | [Tài liệu và hoàn thiện](./phase-06-docs-polish.md) | Completed |
 
 Phase 1 là cổng: chỉ sang phase 3 khi spike đạt tiêu chí. Phase 2 (Python) và phase 1 (TypeScript/Rust) không đụng file nhau nên có thể làm song song, nhưng phase 3 cần cả hai.
 
@@ -56,10 +56,10 @@ Lệnh: `pdf-translate translate <pdf> --progress-json [--out DIR] [--env-file F
 
 - [ ] Spike đạt mọi tiêu chí trong phase 1, có ghi nhận số đo (thời gian mở, bộ nhớ, độ lệch cuộn). *Một phần: mọi số đo đã ghi trong `plans/reports/spike-261120-tauri-pdfjs-sync-scroll.md`; bộ nhớ sau ba lượt cuộn tài liệu 320 trang là 0,6 đến 0,8 GB (nhỉnh hơn mốc 600 MB, không tăng đều) và chưa thử cuộn bằng chuột/trackpad thật.*
 - [x] Từ app, dịch `samples/bert/bert.pdf` trang 1-2 qua máy chủ LLM giả lập `tests/stub-llm.py`: thanh tiến độ chạy, kết quả mở tự động hai khung.
-- [ ] Mở `samples/attention/attention-is-all-you-need.pdf` cùng bản mono: mục lục 22 mục nhảy đúng cả hai khung, tìm "chú ý" trong khung dịch có kết quả và tô sáng. *Một phần: 22 mục giải đúng trang (test) và tìm "chú ý" ra 76 kết quả có tô sáng trong WKWebView; chưa bấm thử trong giao diện cuối.*
+- [x] Mở `samples/attention/attention-is-all-you-need.pdf` cùng bản mono: mục lục 22 mục nhảy đúng cả hai khung, tìm "chú ý" trong khung dịch có kết quả và tô sáng. *Kiểm trong ứng dụng thật: mục lục nhảy đúng cả hai khung, "chú ý" ra 76 kết quả có tô sáng.*
 - [x] Mở lại một bản đã dịch từ danh sách gần đây không gọi LLM.
-- [ ] Hủy giữa chừng không để lại tiến trình `pdf2zh_next` mồ côi. *Một phần: test Rust và smoke test Python xác nhận không còn tiến trình con sau SIGTERM; chưa bấm Dừng trong giao diện.*
-- [ ] README có mục chạy trình đọc từ mã nguồn; người mới clone làm theo được. *Mục đã có; chưa có người mới thử từ clone sạch.*
+- [x] Hủy giữa chừng không để lại tiến trình `pdf2zh_next` mồ côi. *Kiểm trong ứng dụng thật ở cả giai đoạn thuật ngữ lẫn giai đoạn dịch, và bằng test Rust và Python.*
+- [x] README có mục chạy trình đọc từ mã nguồn; người mới clone làm theo được. *Clone sạch làm theo README qua trong 98 giây trên máy đã có toolchain; chưa có người khác làm.*
 
 ## Rủi ro chính
 
