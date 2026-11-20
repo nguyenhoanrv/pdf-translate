@@ -8,12 +8,14 @@ trang với nửa trái là trang gốc, nửa phải là trang đã vẽ lại.
 import logging
 import math
 import os
-from dataclasses import dataclass, field
+import statistics
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pymupdf
 
 from .. import resource_path
+from . import scan
 from .detect import Cell, Entry, Heading, TocPage, dot_count
 
 log = logging.getLogger(__name__)
@@ -25,6 +27,7 @@ FONT_FILES = {
 SHRINK_STEPS = (1.0, 0.96, 0.92, 0.88, 0.84, 0.80, 0.76, 0.72, 0.68)  # tên mục thu nhỏ tối đa tới 68% cỡ gốc
 MIN_GAP = 0.8  # khoảng cách tối thiểu tên mục tới số trang, theo cỡ chữ
 SLANT = 0.2  # độ nghiêng giả của chữ nghiêng (Noto không kèm bản nghiêng)
+ROTATE_SIGN = -1 # dấu của góc xoay chữ trong pymupdf.Matrix so với hướng dòng của trang (kiểm bằng test)
 
 
 class Fonts:
@@ -38,6 +41,11 @@ class Fonts:
         if key not in self._fonts:
             self._fonts[key] = pymupdf.Font(fontfile=str(resource_path("data", "fonts", FONT_FILES[key])))
         return self._fonts[key]
+
+    def supports(self, cell: Cell, text: str) -> bool:
+        """Font Noto vẽ được mọi ký tự của `text` (Noto không có ∇ ∂ ∞ ≤ ≥ ∈ ∑ ∫ √ →)."""
+        font = self.get(cell)
+        return all(c.isspace() or font.has_glyph(ord(c)) for c in text)
 
     @staticmethod
     def name(cell: Cell) -> str:
@@ -73,6 +81,7 @@ class Plan:
     runs: list[Run]
     leaders: list[Leader]
     clear: list[tuple[float, float, float, float]] = field(default_factory=list)  # hình chấm dẫn cũ cần xóa
+    moves: list[tuple[Cell, float, float]] = field(default_factory=list)  # trang scan: số trang dán lại nét mực ở (x, đường cơ sở) mới
 
 
 def wrap(text: str, caps: list[float], width) -> list[str] | None:
@@ -94,8 +103,11 @@ def wrap(text: str, caps: list[float], width) -> list[str] | None:
     return lines
 
 
-def plan_entry(entry: Entry, text: str, toc: TocPage, fonts: Fonts) -> Plan | None:
+def plan_entry(entry: Entry, text: str, toc: TocPage, fonts: Fonts, raster: bool = False) -> Plan | None:
     first, page = entry.lines[0], entry.page
+    if not fonts.supports(first, text):
+        return None
+    limit = entry.limit or toc.right_limit
     font, page_font = fonts.get(first), fonts.get(page)
     page_w = page_font.text_length(page.text.strip(), fontsize=page.size)
     for factor in SHRINK_STEPS:
@@ -105,30 +117,36 @@ def plan_entry(entry: Entry, text: str, toc: TocPage, fonts: Fonts) -> Plan | No
             return font.text_length(t, fontsize=size)
 
         gap = max(toc.gap, MIN_GAP * size)
-        if toc.aligned:
+        if entry.aligned:
             caps = [page.x0 - MIN_GAP * size - c.x0 for c in entry.lines]
         else:
-            caps = [toc.right_limit - c.x0 for c in entry.lines]
+            caps = [limit - c.x0 for c in entry.lines]
         lines = wrap(text, caps, width)
         if lines is None:
             continue
         last = len(lines) - 1
         end = entry.lines[last].x0 + width(lines[last])
-        page_x = page.x0 if toc.aligned else end + gap
-        if page_x + page_w > toc.right_limit + 0.5:
+        page_x = page.x0 if entry.aligned else end + gap
+        if page_x + page_w > limit + 0.5:
             continue
         runs = [Run(t, entry.lines[i].x0, entry.lines[i].base, size, first) for i, t in enumerate(lines)]
         erase = list(entry.lines)
+        if raster:  # hộp OCR hay ngắn hơn mực: mở rộng dòng cuối của tên mục tới sát số trang
+            erase[-1] = replace(erase[-1], x1=max(erase[-1].x1, page.x0 - 0.5 * first.size))
         page_base = entry.lines[last].base
+        moves = []
         if abs(page_x - page.x0) > 0.3 or abs(page_base - page.base) > 0.3:
             erase.append(page)
-            runs.append(Run(page.text.strip(), page_x, page_base, page.size, page))
+            if raster:  # scan: dán lại nét mực của số trang, không gõ lại theo OCR (OCR hay đọc sai số)
+                moves.append((page, page_x, page_base))
+            else:
+                runs.append(Run(page.text.strip(), page_x, page_base, page.size, page))
         leaders = []
         if entry.leader:
             if not entry.leader.vector:
                 erase.append(entry.leader)
             leaders.append(plan_leader(entry.leader, end + 0.5 * size, page_x - 0.5 * size, page_base))
-        return Plan(erase, runs, leaders, [entry.leader.rect] if entry.leader and entry.leader.vector else [])
+        return Plan(erase, runs, leaders, [entry.leader.rect] if entry.leader and entry.leader.vector else [], moves)
     return None
 
 
@@ -153,39 +171,53 @@ def plan_leader(old: Cell, start: float, stop: float, base: float) -> Leader:
 
 def plan_heading(heading: Heading, text: str, toc: TocPage, fonts: Fonts) -> Plan | None:
     cell = heading.line
+    if not fonts.supports(cell, text):
+        return None
     font = fonts.get(cell)
+    limit = heading.limit or toc.right_limit
+    right_anchored = cell.x1 > limit - 6  # chữ canh lề phải (chữ cuối trang lẻ): giữ mép phải, mọc về bên trái
+    left_bound = min(cell.x0, toc.width - limit) - 0.5
     for factor in SHRINK_STEPS:
         size = cell.size * factor
-        if cell.x0 + font.text_length(text, fontsize=size) <= toc.right_limit:
+        width = font.text_length(text, fontsize=size)
+        if right_anchored and cell.x1 - width >= left_bound:
+            return Plan([cell], [Run(text, cell.x1 - width, cell.base, size, cell)], [])
+        if not right_anchored and cell.x0 + width <= limit:
             return Plan([cell], [Run(text, cell.x0, cell.base, size, cell)], [])
     return None
 
 
-def redraw(page, toc: TocPage) -> list[str]:
-    """Vẽ lại một trang (đã chép từ trang gốc). Trả về các khóa không vừa chỗ, để nguyên tiếng Anh."""
+def redraw(page, toc: TocPage, raster: bool = False) -> list[str]:
+    """Vẽ lại một trang (đã chép từ trang gốc). Trả về các khóa không vừa chỗ, để nguyên tiếng Anh.
+    `raster`: trang scan, chữ gốc là điểm ảnh nên được tô nền thay vì xóa bằng redaction."""
     fonts = Fonts()
     plans: list[Plan] = []
     skipped: list[str] = []
+    if raster:
+        scan.measure(page, toc, fonts)  # cỡ chữ, chữ nghiêng, màu mực đo từ ảnh (lớp OCR không biết)
     for key, _ in toc.keyed():
         text = toc.texts.get(key)
         if not text:
             skipped.append(key)
             continue
         item = (toc.headings if key[0] == "h" else toc.entries)[int(key[1:])]
-        plan = plan_heading(item, text, toc, fonts) if key[0] == "h" else plan_entry(item, text, toc, fonts)
+        plan = plan_heading(item, text, toc, fonts) if key[0] == "h" else plan_entry(item, text, toc, fonts, raster)
         if plan is None:
             skipped.append(key)
         else:
             plans.append(plan)
-    for plan in plans:
-        for cell in plan.erase:
-            x0, y0, x1, y1 = cell.rect
-            page.add_redact_annot(pymupdf.Rect(x0 - 0.3, y0 + 0.5, x1 + 0.3, y1 - 0.5), fill=False)
-    page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+    if raster:
+        scan.paint(page, toc.frame, [cell for plan in plans for cell in plan.erase], [m for plan in plans for m in plan.moves])
+    else:
+        for plan in plans:
+            for cell in plan.erase:
+                x0, y0, x1, y1 = cell.rect
+                page.add_redact_annot(pymupdf.Rect(x0 - 0.3, y0 + 0.5, x1 + 0.3, y1 - 0.5), fill=False)
+        page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
     clears = [r for plan in plans for r in plan.clear]
     for x0, y0, x1, y1 in clears:  # chấm dẫn vẽ bằng hình: chỉ xóa hình nằm trọn trong khung này, không đụng nền hay đường kẻ lớn hơn
         page.add_redact_annot(pymupdf.Rect(x0 - 0.8, y0 - 0.8, x1 + 0.8, y1 + 0.8), fill=False)
-    if clears:
+    if clears and not raster:
         page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED)
     registered: set[str] = set()
     for plan in plans:
@@ -194,31 +226,66 @@ def redraw(page, toc: TocPage) -> list[str]:
             if name not in registered:
                 fonts.register(page, run.cell)
                 registered.add(name)
-            point = pymupdf.Point(run.x, run.base)
-            morph = (point, pymupdf.Matrix(1, 0, SLANT, 1, 0, 0)) if run.cell.italic else None
+            point = pymupdf.Point(*toc.frame.to_page(run.x, run.base))
+            mat = pymupdf.Matrix(1, 0, SLANT, 1, 0, 0) if run.cell.italic else pymupdf.Matrix(1, 0, 0, 1, 0, 0)
+            if toc.frame.angle:  # trang scan nghiêng: chữ nghiêng theo trang
+                mat = mat * pymupdf.Matrix(ROTATE_SIGN * math.degrees(toc.frame.angle))
+            morph = (point, mat) if (run.cell.italic or toc.frame.angle) else None
             page.insert_text(point, run.text, fontname=name, fontsize=run.size, color=run.cell.color, morph=morph)
         for leader in plan.leaders:
             shape = page.new_shape()
             for cx in leader.centers:
-                shape.draw_circle(pymupdf.Point(cx, leader.base - leader.radius), leader.radius)
+                shape.draw_circle(pymupdf.Point(*toc.frame.to_page(cx, leader.base - leader.radius)), leader.radius)
             shape.finish(color=None, fill=leader.color, width=0)
             shape.commit()
     return skipped
 
 
-def build_pages(src: pymupdf.Document, tocs: list[TocPage]) -> pymupdf.Document:
-    """Tài liệu tạm: các trang mục lục đã vẽ lại, theo thứ tự của `tocs`."""
+def build_pages(src: pymupdf.Document, tocs: list[TocPage], raster: bool = False) -> pymupdf.Document:
+    """Tài liệu tạm: các trang mục lục đã vẽ lại, theo thứ tự của `tocs`. `raster`: `src` là PDF scan (chữ gốc nằm trong ảnh)."""
     work = pymupdf.open()
     for toc in tocs:
         work.insert_pdf(src, from_page=toc.index, to_page=toc.index)
     for j, toc in enumerate(tocs):
-        for key in redraw(work[j], toc):
-            log.warning("trang %d: mục %s không vừa chỗ, giữ nguyên bản BabelDOC", toc.index + 1, key)
+        toc.links = [{k: v for k, v in link.items() if k not in ("xref", "id")} for link in src[toc.index].get_links()]
+        for key in redraw(work[j], toc, raster):
+            log.warning("trang %d: mục %s không vẽ lại được (không vừa chỗ hoặc có ký tự font Noto không có), giữ bản BabelDOC", toc.index + 1, key)
     try:
         work.subset_fonts()
     except Exception as e:  # noqa: BLE001 - không có fonttools hoặc font lạ: chấp nhận file lớn hơn
         log.warning("không thu gọn được font của trang mục lục: %s", e)
     return work
+
+
+def restore_links(page, links: list[dict], dx: float = 0.0) -> None:
+    """Xóa liên kết còn sót (xóa chữ làm mất một phần) rồi gắn lại đúng các liên kết của trang gốc, dịch sang phải `dx`."""
+    if dx == 0.0:
+        for old in page.get_links():
+            page.delete_link(old)
+    for link in links:
+        moved = dict(link)
+        moved["from"] = pymupdf.Rect(link["from"]) + (dx, 0, dx, 0)
+        try:
+            page.insert_link(moved)
+        except Exception as e:  # noqa: BLE001 - một liên kết lạ không được làm hỏng cả trang
+            log.warning("không gắn lại được một liên kết: %s", e)
+
+
+def _words(text: str) -> set[str]:
+    return set(text.split())
+
+
+def _same_text(a: str, b: str) -> float:
+    x, y = _words(a), _words(b)
+    return len(x & y) / max(1, len(x | y))
+
+
+def _first_is_source(first: str, second: str, reference: str, native_text: bool) -> bool:
+    """Nửa (hoặc trang) đầu là bản gốc. PDF scan không có chữ: nửa không có chữ là bản gốc (số trang và chữ OCR trùng với bản dịch làm
+    phép so giống nhau đoán sai). PDF có chữ: nửa nào giống chữ của trang gốc hơn."""
+    if not native_text and bool(first.strip()) != bool(second.strip()):
+        return not first.strip()
+    return _same_text(first, reference) >= _same_text(second, reference)
 
 
 def _save(doc: pymupdf.Document, path: Path) -> None:
@@ -232,16 +299,37 @@ def apply_to_mono(path: Path, work: pymupdf.Document, tocs: list[TocPage]) -> No
     doc = pymupdf.open(str(path))
     for j, toc in enumerate(tocs):
         doc.delete_page(toc.index)
-        doc.insert_pdf(work, from_page=j, to_page=j, start_at=toc.index)
+        doc.insert_pdf(work, from_page=j, to_page=j, start_at=toc.index, links=False)  # links=True bỏ liên kết trỏ tới trang ngoài phần chép
+        restore_links(doc[toc.index], toc.links)
     _save(doc, path)
 
 
-def apply_to_dual(path: Path, src: pymupdf.Document, work: pymupdf.Document, tocs: list[TocPage]) -> None:
+def apply_to_dual(path: Path, src: pymupdf.Document, work: pymupdf.Document, tocs: list[TocPage], text_ref: pymupdf.Document | None = None) -> None:
+    """Thay các trang mục lục của PDF song ngữ. Hai kiểu của BabelDOC: một trang rộng gấp đôi (hai nửa), hoặc hai trang xen kẽ.
+    Thứ tự (gốc trước hay dịch trước) được nhận ra từ chính file: nửa hoặc trang nào giống trang gốc hơn là bản gốc."""
     doc = pymupdf.open(str(path))
+    alternate = len(doc) == 2 * len(src)
     for j, toc in enumerate(tocs):
         w, h = toc.width, toc.height
+        native_text = bool(src[toc.index].get_text().strip())
+        source_text = (text_ref or src)[toc.index].get_text()  # PDF scan không có chữ: so với lớp chữ OCR
+        if alternate:
+            first_is_source = _first_is_source(doc[2 * toc.index].get_text(), doc[2 * toc.index + 1].get_text(), source_text, native_text)
+            idx = 2 * toc.index + (1 if first_is_source else 0)
+            doc.delete_page(idx)
+            doc.insert_pdf(work, from_page=j, to_page=j, start_at=idx, links=False)
+            restore_links(doc[idx], toc.links)
+            continue
+        old = doc[toc.index]
+        left_text, right_text = old.get_text(clip=pymupdf.Rect(0, 0, w, h)), old.get_text(clip=pymupdf.Rect(w, 0, 2 * w, h))
+        source_left = _first_is_source(left_text, right_text, source_text, native_text)
         doc.delete_page(toc.index)
         page = doc.new_page(toc.index, width=2 * w, height=h)
-        page.show_pdf_page(pymupdf.Rect(0, 0, w, h), src, toc.index)
-        page.show_pdf_page(pymupdf.Rect(w, 0, 2 * w, h), work, j)
+        left, right = pymupdf.Rect(0, 0, w, h), pymupdf.Rect(w, 0, 2 * w, h)
+        for rect, from_source in ((left, source_left), (right, not source_left)):
+            if from_source:
+                page.show_pdf_page(rect, src, toc.index)
+            else:
+                page.show_pdf_page(rect, work, j)
+            restore_links(page, toc.links, dx=rect.x0)
     _save(doc, path)

@@ -9,6 +9,7 @@ xuống dòng. Mỗi kịch bản phải: nhận ra là mục lục, dựng lạ
 """
 import argparse
 import json
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -229,6 +230,251 @@ def check_overflow() -> None:
     check(not any(a is not b and abs(a[1] - b[1]) < 3 and a[0] < b[2] - 0.5 and b[0] < a[2] - 0.5 for a in ws for b in ws), "không có hai từ đè lên nhau")
 
 
+def plain_toc(rows, heading=None, two_col=False, links=False, italic_all=False) -> pymupdf.Document:
+    """Mục lục đơn giản: số mục, tên, số trang đi liền sau tên. two_col: nửa đầu ở cột trái, nửa sau ở cột phải."""
+    doc = pymupdf.open()
+    for _ in range(4 if links else 1):  # có liên kết thì thêm trang đích ở xa trang mục lục, như mục lục thật
+        doc.new_page(width=576, height=648)
+    page = doc[0]
+    if heading:
+        page.insert_text((60, 100), heading, fontname="tiit", fontsize=20)
+    half = (len(rows) + 1) // 2
+    for i, (num, title, pg) in enumerate(rows):
+        col, row = (i // half, i % half) if two_col else (0, i)
+        x, y = 60 + 270 * col, 160 + 15 * row
+        font = "tiit" if italic_all else "tiro"
+        page.insert_text((x, y), num, fontname="tiro", fontsize=10)
+        page.insert_text((x + 25, y), title, fontname=font, fontsize=10)
+        w = pymupdf.get_text_length(title, fontname=font, fontsize=10)
+        page.insert_text((x + 25 + w + 14, y), pg, fontname="tiro", fontsize=10)
+        if links:
+            page.insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(x, y - 9, x + 25 + w + 25, y + 2), "page": 2, "to": pymupdf.Point(0, 0)})  # trỏ tới trang xa, như mục lục thật
+    return doc
+
+
+def vi_state(mapping):
+    def complete(messages, **_):
+        items = json.loads(messages[0]["content"].split("## Here is the input:", 1)[1])
+        return json.dumps([{"id": it["id"], "output": mapping.get(it["input"], it["input"])} for it in items], ensure_ascii=False), {}
+    return SimpleNamespace(llm=SimpleNamespace(complete=complete), review=False)
+
+
+def check_edge_cases() -> None:
+    from pdf_translate.tocpage.detect import Cell, Entry, _style  # noqa: E402
+    rows = [(str(i + 1), name, str(3 + 4 * i)) for i, name in enumerate(["Foundations", "Methods", "Gradients", "Descent", "Momentum", "Constraints", "Duality", "Algorithms"])]
+    mapping = {"Foundations": "Nền tảng", "Methods": "Phương pháp", "Gradients": "Gradient", "Descent": "Xuống dốc", "Momentum": "Động lượng", "Constraints": "Ràng buộc", "Duality": "Đối ngẫu", "Algorithms": "Thuật toán"}
+
+    print("ký hiệu mà font Noto không vẽ được")
+    src = plain_toc(rows, "Contents")
+    toc = parse_page(src[0], 0)
+    translate_page(toc, vi_state({**mapping, "Methods": "Gradient ∇f và ∂f"}), None, "S")
+    text = build_pages(src, [toc])[0].get_text()
+    check("Methods" in text and "∇" not in text and "Nền tảng" in text, "mục có ∇ ∂ giữ tiếng Anh, các mục khác vẫn được dịch")
+
+    print("liên kết bấm được")
+    src = plain_toc(rows, "Contents", links=True)
+    toc = parse_page(src[0], 0)
+    translate_page(toc, vi_state(mapping), None, "S")
+    work = build_pages(src, [toc])
+    with tempfile.TemporaryDirectory() as tmp:
+        mono, dual = Path(tmp, "x.vi.mono.pdf"), Path(tmp, "x.vi.dual.pdf")
+        for path, width in ((mono, 576), (dual, 1152)):
+            d = pymupdf.open()
+            for _ in range(4):
+                d.new_page(width=width, height=648)
+            d.save(str(path))
+        apply_to_mono(mono, work, [toc])
+        apply_to_dual(dual, src, work, [toc])
+        check(len(pymupdf.open(str(mono))[0].get_links()) == len(rows), "mono giữ đủ liên kết")
+        check(len(pymupdf.open(str(dual))[0].get_links()) == 2 * len(rows), "song ngữ có liên kết ở cả hai nửa")
+
+    print("thứ tự PDF song ngữ")
+    src = plain_toc(rows, "Contents")
+    toc = parse_page(src[0], 0)
+    translate_page(toc, vi_state(mapping), None, "S")
+    work = build_pages(src, [toc])
+    with tempfile.TemporaryDirectory() as tmp:
+        for first in ("dịch", "gốc"):
+            dual = Path(tmp, f"{first}.vi.dual.pdf")
+            d = pymupdf.open(); page = d.new_page(width=1152, height=648)
+            babel_translated = pymupdf.open(); bp = babel_translated.new_page(width=576, height=648); bp.insert_text((60, 100), "Nền tảng Phương pháp Gradient", fontname="tiro", fontsize=10)
+            halves = [(pymupdf.Rect(0, 0, 576, 648), babel_translated if first == "dịch" else src), (pymupdf.Rect(576, 0, 1152, 648), src if first == "dịch" else babel_translated)]
+            for rect, doc_ in halves:
+                page.show_pdf_page(rect, doc_, 0)
+            d.save(str(dual))
+            apply_to_dual(dual, src, work, [toc])
+            out = pymupdf.open(str(dual))[0]
+            left, right = out.get_text(clip=pymupdf.Rect(0, 0, 576, 648)), out.get_text(clip=pymupdf.Rect(576, 0, 1152, 648))
+            ok = ("Nền tảng" in left and "Foundations" in right) if first == "dịch" else ("Foundations" in left and "Nền tảng" in right)
+            check(ok, f"bản {first} đứng trước thì vẫn giữ nguyên thứ tự đó")
+        alt = Path(tmp, "alt.vi.dual.pdf")
+        d = pymupdf.open()
+        d.insert_pdf(src)
+        tr = d.new_page(width=576, height=648)
+        tr.insert_text((60, 100), "Nền tảng Phương pháp Gradient", fontname="tiro", fontsize=10)
+        d.save(str(alt))
+        apply_to_dual(alt, src, work, [toc])
+        a = pymupdf.open(str(alt))
+        check(len(a) == 2 and "Foundations" in a[0].get_text() and "Nền tảng" in a[1].get_text(), "dual xen kẽ: thay đúng trang bản dịch")
+
+    print("trang ngắn")
+    short = plain_toc(rows[:3], "Contents")
+    check(parse_page(short[0], 0) is not None, "3 mục có tiêu đề Contents thì nhận ra")
+    check(parse_page(plain_toc(rows[:3])[0], 0) is None, "3 mục không có tiêu đề thì không nhận (tránh nhầm)")
+    book = pymupdf.open()
+    book.insert_pdf(plain_toc(rows * 2, "Contents"))
+    book.insert_pdf(plain_toc([(str(i), f"Tail {i}", str(60 + 3 * i)) for i in range(1, 4)]))
+    tmp_pdf = Path(tempfile.gettempdir()) / "toc-check-book.pdf"
+    book.save(str(tmp_pdf))
+    check([t.index for t in find_toc_pages(tmp_pdf)] == [0, 1], "trang cuối 3 mục sát một trang mục lục thì nhận ra")
+    tmp_pdf.unlink(missing_ok=True)
+
+    print("hai cột")
+    two = plain_toc(rows * 2, "Contents", two_col=True)
+    toc = parse_page(two[0], 0)
+    check(toc is not None and len(toc.entries) == 16, "mục lục hai cột nhận ra đủ 16 mục")
+    if toc:
+        longer = {k: v + " rất dài thêm nữa để thử cột" for k, v in mapping.items()}
+        translate_page(toc, vi_state(longer), None, "S")
+        page = build_pages(two, [toc])[0]
+        ws = page.get_text("words")
+        left_words = [w for w in ws if w[0] < 320 and w[1] > 150]
+        check(all(w[2] <= 330 for w in left_words), "chữ cột trái không tràn sang cột phải")
+        check(not any(a is not b and abs(a[1] - b[1]) < 3 and a[0] < b[2] - 0.5 and b[0] < a[2] - 0.5 for a in ws for b in ws), "hai cột không có chữ đè nhau")
+
+    print("chữ đầu trang canh lề phải")
+    rt = plain_toc(rows, "Contents")
+    rp = rt[0]
+    rp.insert_text((475, 46), "contents", fontname="tiro", fontsize=10)  # đầu trang lẻ: sát mép phải, sau đó là số trang
+    rp.insert_text((532, 46), "ix", fontname="tiro", fontsize=10)
+    toc = parse_page(rt[0], 0)
+    translate_page(toc, vi_state({**mapping, "contents": "mục lục của sách"}), None, "S")
+    pg = build_pages(rt, [toc])[0]
+    hw = [w for w in pg.get_text("words") if w[1] < 60 and w[0] > 300 and w[4] not in ("ix",)]
+    check(bool(hw) and max(w[2] for w in hw) <= 523 and min(w[0] for w in hw) > 400, "chữ đầu trang canh phải vẫn dừng đúng mép phải, không đè số trang")
+
+    print("số trang phụ lục")
+    app = plain_toc([("A.1", "Proofs", "A-1"), ("A.2", "Tables", "A-3"), ("A.3", "Notes", "A-7"), ("B.1", "Data", "B-1"), ("B.2", "Code", "B-4"), ("B.3", "Misc", "B-9")], "Contents")
+    check(parse_page(app[0], 0) is not None, "số trang kiểu A-1, B-4 nhận ra")
+    check(parse_page(plain_toc([(str(i), f"Part {i}", str(p)) for i, p in enumerate([5, 12, 3, 9, 1, 20, 2, 18], 1)])[0], 0) is None, "số trang lộn xộn (giống bảng số liệu) vẫn không bị nhận")
+
+    print("kiểu chữ và nối dòng")
+    check(_style({"flags": 0, "font": "MyriadPro-Regular", "color": 0})[0] is False and _style({"flags": 4, "font": "X", "color": 0})[0] is True, "font không báo serif được coi là sans, có cờ serif là serif")
+    c = lambda t: Cell(t, 0, 1, 0, 1, 1, 10, True, False, False, (0, 0, 0))
+    check(Entry(None, [c("A state-of-the-"), c("art survey")], c("5")).title == "A state-of-the-art survey", "dòng kết thúc bằng gạch nối trong từ ghép được nối liền")
+    check(Entry(None, [c("Gradient"), c("descent methods")], c("5")).title == "Gradient descent methods", "dòng thường vẫn nối bằng khoảng trắng")
+    mix = pymupdf.open(); mp = mix.new_page(width=576, height=648)
+    for i in range(7):
+        y = 160 + 15 * i
+        mp.insert_text((60, y), str(i + 1), fontname="tiro", fontsize=10)
+        mp.insert_text((85, y), "The ", fontname="tiit", fontsize=10)
+        w0 = pymupdf.get_text_length("The ", fontname="tiit", fontsize=10)
+        mp.insert_text((85 + w0, y), "norm", fontname="tiit", fontsize=10)
+        w1 = w0 + pymupdf.get_text_length("norm", fontname="tiit", fontsize=10)
+        mp.insert_text((85 + w1, y), "s", fontname="tiro", fontsize=10)
+        mp.insert_text((85 + w1 + 20, y), str(3 + 4 * i), fontname="tiro", fontsize=10)
+    mt = parse_page(mix[0], 0)
+    check(mt is not None and all(e.lines[0].italic for e in mt.entries), "tên mục nghiêng gần hết thì giữ kiểu nghiêng (kiểu của đoạn dài nhất)")
+
+
+def check_scan() -> None:
+    print("PDF scan (chữ gốc nằm trong ảnh, vị trí chữ lấy từ lớp OCR)")
+    from pdf_translate.tocpage import retouch_contents
+    text_pdf = build_source("ragged")
+    toc0 = parse_page(text_pdf[0], 0)
+    longest = max(toc0.entries, key=lambda e: e.lines[-1].x1)  # mục có chữ gốc dài nhất, để thử xóa sạch
+    with tempfile.TemporaryDirectory() as tmp:
+        scan = pymupdf.open()
+        sp = scan.new_page(width=576, height=648)
+        sp.insert_image(sp.rect, pixmap=text_pdf[0].get_pixmap(dpi=200))
+        scan_path, ocr_path = Path(tmp, "scan.pdf"), Path(tmp, "scan.ocr.pdf")
+        scan.save(str(scan_path))
+        text_pdf.save(str(ocr_path))  # lớp chữ OCR giả: cùng vị trí chữ với ảnh
+        mono, dual = Path(tmp, "scan.ocr.vi.mono.pdf"), Path(tmp, "scan.ocr.vi.dual.pdf")
+        for path, width in ((mono, 576), (dual, 1152)):
+            d = pymupdf.open(); d.new_page(width=width, height=648).insert_text((60 if width == 576 else 640, 100), "English merged paragraph", fontname="tiro", fontsize=10); d.save(str(path))  # song ngữ: nửa phải là bản dịch có chữ
+        short = {e.title: "Ngắn" for e in toc0.entries} | {"Contents": "Mục lục", "contents": "nội dung"}
+        report = retouch_contents(scan_path, [mono, dual], None, vi_state(short), None, "S", lambda *_: None, ocr=ocr_path)
+        check(report["pages"] == [1] and report["scanned"], "nhận ra trang mục lục từ lớp chữ OCR")
+        m = pymupdf.open(str(mono))
+        check("Ngắn" in m[0].get_text() and "Optimization" not in m[0].get_text() and bool(m[0].get_images(full=True)), "mono: chữ Việt đã vẽ lại trên nền ảnh scan")
+        pix = m[0].get_pixmap(dpi=200)
+        import numpy as np
+        img = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3].mean(axis=2)
+        k = 200 / 72
+        t = longest.lines[-1]
+        band = img[int((t.base - 8) * k): int((t.base + 2) * k), int((t.x0 + 70) * k): int((longest.page.x1 + 2) * k)]
+        check((band < 160).mean() < 0.003, f"chữ Anh cũ đã bị xóa khỏi ảnh (điểm mực còn lại {(band < 160).mean():.4f})")
+        d = pymupdf.open(str(dual))
+        right = d[0].get_text(clip=pymupdf.Rect(576, 0, 1152, 648))
+        check("Ngắn" in right and d[0].rect.width == 1152, "song ngữ: nửa phải là trang đã vẽ lại")
+        # BabelDOC với scan: nửa gốc chỉ là ảnh (không có chữ), nửa dịch có chữ trùng số trang với lớp OCR
+        real = Path(tmp, "scan2.ocr.vi.dual.pdf")
+        bd = pymupdf.open(); bp = bd.new_page(width=1152, height=648)
+        bp.show_pdf_page(pymupdf.Rect(0, 0, 576, 648), scan, 0)
+        bp.insert_text((600, 100), "Giới thiệu 1 2 4 5 7 10 14 23", fontname="tiro", fontsize=10)
+        bd.save(str(real))
+        retouch_contents(scan_path, [real], None, vi_state(short), None, "S", lambda *_: None, ocr=ocr_path)
+        r = pymupdf.open(str(real))[0]
+        check("Ngắn" in r.get_text(clip=pymupdf.Rect(576, 0, 1152, 648)) and not r.get_text(clip=pymupdf.Rect(0, 0, 576, 648)).strip(), "song ngữ scan: nửa không có chữ vẫn là bản gốc dù nửa dịch trùng số với OCR")
+    # OCR hay đọc sai số mục ("3.1" thành "3-1", "4.1" thành "4a"): vẫn nhận ra
+    ocr_rows = [("3.", "Bracketing", "43"), ("3-1", "Unimodality", "43"), ("3.2", "Finding Brackets", "44"), ("33", "Fibonacci Search", "45"), ("3-4", "Golden Section", "47"), ("4a", "Descent Directions", "61"), ("4.2", "Step Factors", "62"), ("43", "Line Search", "64"), ("4.4", "Approximate Search", "65"), ("4.5", "Trust Regions", "71")]
+    check(parse_page(plain_toc(ocr_rows, "Contents")[0], 0) is not None, "số mục bị OCR đọc sai không làm mất nhận diện")
+
+
+def check_scan_measure_and_tilt() -> None:
+    print("PDF scan: đo từ ảnh, nghiêng")
+    import shutil
+    import numpy as np
+    from pdf_translate.tocpage import scan as scan_mod
+    from pdf_translate.tocpage.render import Fonts
+    text_pdf = build_source("ragged")
+    toc = parse_page(text_pdf[0], 0)
+    for e in toc.entries:  # lớp OCR đo sai cỡ và kiểu chữ: gán bậy để chứng minh giá trị cuối là đo từ ảnh
+        for c in [*e.lines, e.page]:
+            c.size, c.italic = 6.0, False
+    sc = pymupdf.open(); sp = sc.new_page(width=576, height=648)
+    sp.insert_image(sp.rect, pixmap=text_pdf[0].get_pixmap(dpi=300))
+    scan_mod.measure(sc[0], toc, Fonts())
+    chapters = [e for e in toc.entries if e.number is not None and "." not in e.number.text]
+    sections = [e for e in toc.entries if e.number is not None and "." in e.number.text]
+    check(chapters and all(e.lines[0].italic for e in chapters), "tên chương (chữ nghiêng trong ảnh) được nhận là nghiêng")
+    check(sections and not any(e.lines[0].italic for e in sections), "tên mục con (chữ đứng) không bị nhận là nghiêng")
+    numbered = [e for e in toc.entries if e.number is not None]  # Noto rộng hơn Times nên cỡ khớp bề rộng nhỏ hơn cỡ thật vài chục phần trăm
+    check(all(0.75 < e.lines[0].size / (10 if e in chapters else 9) < 1.1 for e in numbered) and len({e.lines[0].size for e in sections}) == 1, "cỡ chữ đo từ bề rộng mực (không phải 6,0 của OCR giả) và đồng đều trong cùng cấp")
+    if not shutil.which("tesseract"):
+        print("  (bỏ qua phần scan nghiêng: máy không có tesseract)")
+        return
+    import cv2
+    from pdf_translate.ocr import ocr_pdf
+    from pdf_translate.tocpage import retouch_contents
+    pix = text_pdf[0].get_pixmap(dpi=300)
+    img = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, 3)
+    h, w = img.shape[:2]
+    tilt = cv2.warpAffine(img, cv2.getRotationMatrix2D((w / 2, h / 2), 1.0, 1.0), (w, h), borderValue=(255, 255, 255), flags=cv2.INTER_CUBIC)
+    ok, jpg = cv2.imencode(".jpg", cv2.cvtColor(tilt, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 80])
+    with tempfile.TemporaryDirectory() as tmp:
+        scan_path, ocr_path = Path(tmp, "tilt.pdf"), Path(tmp, "tilt.ocr.pdf")
+        d = pymupdf.open(); q = d.new_page(width=576, height=648); q.insert_image(q.rect, stream=jpg.tobytes()); d.save(str(scan_path))
+        try:
+            import contextlib, os
+            with open(os.devnull, "w") as quiet, contextlib.redirect_stderr(quiet):
+                ocr_pdf(scan_path, ocr_path)
+        except Exception as e:  # noqa: BLE001
+            print(f"  (bỏ qua phần scan nghiêng: OCR không chạy được: {e})")
+            return
+        found = find_toc_pages(ocr_path, deskew=True)
+        check(len(found) == 1 and len(found[0].entries) >= 8 and abs(found[0].frame.angle + math.radians(1.0)) < 0.006, "scan nghiêng 1 độ vẫn nhận ra trang mục lục và đo đúng góc nghiêng")
+        mono = Path(tmp, "tilt.ocr.vi.mono.pdf")
+        m = pymupdf.open(); m.new_page(width=576, height=648); m.save(str(mono))
+        names = {e.title: "Ngắn" for e in found[0].entries}
+        report = retouch_contents(scan_path, [mono], None, vi_state(names | {"Contents": "Mục lục", "contents": "nội dung"}), None, "S", lambda *_: None, ocr=ocr_path)
+        check(report["pages"] == [1], "dựng lại được trang scan nghiêng")
+        out = pymupdf.open(str(mono))[0]
+        dirs = [l["dir"] for b in out.get_text("dict")["blocks"] if b["type"] == 0 for l in b["lines"] if "Ngắn" in "".join(sp["text"] for sp in l["spans"])]
+        check(bool(dirs) and all(abs(math.atan2(d[1], d[0]) - found[0].frame.angle) < 0.004 for d in dirs), "chữ Việt vẽ lại nghiêng đúng như dòng chữ của trang")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("pdf", nargs="?", type=Path, help="PDF thật để in danh sách trang mục lục được nhận ra")
@@ -238,6 +484,9 @@ def main() -> int:
     for kind in ("ragged", "aligned", "wrapped", "merged", "bottom", "leaders", "leadersame", "vdots", "vdash"):
         check_scenario(kind)
     check_overflow()
+    check_edge_cases()
+    check_scan()
+    check_scan_measure_and_tilt()
     print("trang không phải mục lục")
     check(parse_page(build_prose()[0], 0) is None, "trang văn xuôi không bị nhận nhầm")
     check(parse_page(build_table()[0], 0) is None, "trang bảng số liệu không bị nhận nhầm")

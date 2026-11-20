@@ -237,15 +237,15 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
             logging.getLogger().removeHandler(handler)
             result["proxy_stats"] = dict(state.stats)
             timing["translate_s"] = round(time.monotonic() - translate_start, 1)
-    if opts.toc and source == pdf:
+    if opts.toc:
         toc_start = time.monotonic()
-        outputs = sorted(out_dir.glob(f"{name}.vi.*.pdf"))
+        outputs = sorted(out_dir.glob(f"{source.stem}.vi.*.pdf"))  # trước khi bỏ đuôi .ocr khỏi tên kết quả
         if outputs:
             try:  # không phát sự kiện stage riêng: hợp đồng giai đoạn của app là ocr, glossary, translate
                 from .tocpage import retouch_contents
 
                 page_indexes = parse_pages(opts.pages, result["total_pages"])
-                result["toc"] = retouch_contents(pdf, outputs, page_indexes, state, glossary, resource_path("prompts", "system-vi.txt").read_text(encoding="utf-8"), log)
+                result["toc"] = retouch_contents(pdf, outputs, page_indexes, state, glossary, resource_path("prompts", "system-vi.txt").read_text(encoding="utf-8"), log, ocr=source if source != pdf else None)
                 if result["toc"]["pages"]:
                     log(f"== Mục lục: đã dựng lại trang {', '.join(map(str, result['toc']['pages']))}")
             except Exception as e:  # noqa: BLE001 - lỗi ở bước này không được làm mất bản dịch BabelDOC đã có

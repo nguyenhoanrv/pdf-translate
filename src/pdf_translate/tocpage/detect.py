@@ -5,6 +5,7 @@ chính vị trí chữ: mỗi trang được chia thành các "ô" (đoạn ch�
 dòng, rồi ghép dòng thành mục dạng [số mục] tên mục [số trang]. Một trang là mục lục khi gần như mọi dòng có dạng đó và
 số trang tăng dần từ trên xuống.
 """
+import math
 import re
 import statistics
 from dataclasses import dataclass, field
@@ -13,18 +14,44 @@ MERGE_GAP = 0.9  # hai đoạn chữ cùng dòng cách nhau dưới mức này (
 ROW_TOLERANCE = 0.5  # hai ô cùng dòng khi đường cơ sở lệch dưới mức này (theo cỡ chữ)
 CONTINUATION_PITCH = 1.8  # dòng tiếp của một tên mục xuống dòng cách dòng trước dưới mức này (theo cỡ chữ)
 MIN_ENTRIES = 6
+COLUMN_START = 0.5  # cột phải bắt đầu ở nửa phải của trang, bằng một số mục hoặc tên mục (không phải số trang)
 MAX_HEADING_SHARE = 0.25  # dòng tiêu đề (không có số trang) tối đa bấy nhiêu so với số mục
 MONOTONIC_SHARE = 0.9
+OCR_MONOTONIC_SHARE = 0.75  # lớp chữ OCR đọc sai vài số trang
 MARGIN_BAND = 0.1  # dòng nằm trong dải này (theo chiều cao trang) ở đầu hoặc cuối trang là chữ đầu cuối trang
 ALIGNED_SPREAD = 3.0  # số trang canh lề phải khi mép phải của chúng lệch dưới mức này (pt)
 
-NUMBER_RE = re.compile(r"^(?:[A-Z]|\d{1,3})(?:\.\d{1,3})*\.?$")
-PAGE_RE = re.compile(r"^(?:\d{1,4}|[ivxlcdm]{1,8}|[IVXLCDM]{1,8})$")
+NUMBER_RE = re.compile(r"^(?:[A-Z]|\d{1,3})(?:[.\-–,:]\d{1,3})*[.,]?$")  # 1, 1.1, A.1; OCR hay đọc "3.1" thành "3-1" hoặc "3,1"
+PAGE_RE = re.compile(r"^(?:\d{1,4}|[ivxlcdm]{1,8}|[IVXLCDM]{1,8}|[A-Z]{1,2}[-–.]?\d{1,4})$")  # 23, xv, A-1
+APPENDIX_PAGE_RE = re.compile(r"^([A-Z]{1,2})[-–.]?(\d{1,4})$")
+TITLE_RE = re.compile(r"\b(?:contents|table of contents|list of (?:figures|tables|algorithms|illustrations|exercises))\b", re.I)
+SHORT_ENTRIES = 3  # trang có tiêu đề "Contents" hay "List of Figures" chỉ cần bấy nhiêu mục
+NEIGHBOR_ENTRIES = 2  # trang sát một trang mục lục đã nhận ra (trang cuối ngắn) chỉ cần bấy nhiêu mục
+SERIF_HINTS = ("times", "garamond", "palatino", "pagella", "georgia", "minion", "charter", "bookman", "century", "cambria", "roman", "cmr", "cmbx", "cmti", "cmsl", "lmroman", "glyphless")  # glyphless: font lớp chữ OCR, sách thường là chữ có chân
+LOOSE_NUMBER_RE = re.compile(r"^(?=.*\d)[0-9A-Za-z.\-,:]{1,5}$")  # số mục bị OCR đọc sai ("4.1" thành "4a"): chấp nhận khi dòng có đủ số mục, tên và số trang
 LETTERS_RE = re.compile(r"[^\W\d_]{2,}")
+ALNUM_RE = re.compile(r"[0-9A-Za-z\u00c0-\u1ef9]")
 LEADER_RE = re.compile(r"^[.…·\s]{3,}$")  # ô chỉ gồm chấm dẫn
 DOTRUN_RE = re.compile(r"[.…·](?:[.…·\s]*[.…·])?")  # một dãy chấm, có thể cách nhau bằng khoảng trắng
 DOT_WORD_RE = re.compile(r"^[.…·]+$")
 ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
+
+
+@dataclass(frozen=True)
+class Frame:
+    """Khung tọa độ đã chỉnh nghiêng của một trang scan: `angle` là hướng dòng chữ (rad, trục y hướng xuống), quay quanh (cx, cy).
+    Phân tích và xếp chữ làm trong khung thẳng; chỉ khi xóa chữ và vẽ mới đổi về tọa độ trang."""
+    angle: float = 0.0
+    cx: float = 0.0
+    cy: float = 0.0
+
+    def to_straight(self, x: float, y: float) -> tuple[float, float]:
+        c, s, dx, dy = math.cos(self.angle), math.sin(self.angle), x - self.cx, y - self.cy
+        return self.cx + dx * c + dy * s, self.cy - dx * s + dy * c
+
+    def to_page(self, x: float, y: float) -> tuple[float, float]:
+        c, s, dx, dy = math.cos(self.angle), math.sin(self.angle), x - self.cx, y - self.cy
+        return self.cx + dx * c - dy * s, self.cy + dx * s + dy * c
 
 
 @dataclass
@@ -44,6 +71,7 @@ class Cell:
     vector: bool = False  # chấm dẫn là hình vẽ (chấm tròn, nét đứt) chứ không phải chữ
     pitch: float = 0.0  # bước giữa hai chấm khi đo được từ hình vẽ; 0 là suy ra từ chữ
     radius: float = 0.0  # bán kính chấm khi đo được từ hình vẽ
+    style_len: int = 0  # độ dài đoạn chữ đang quyết định kiểu chữ của ô (đoạn dài nhất thắng)
 
     @property
     def rect(self) -> tuple[float, float, float, float]:
@@ -57,16 +85,24 @@ class Entry:
     lines: list[Cell]
     page: Cell
     leader: Cell | None = None
+    limit: float = 0.0  # mép phải tối đa của cột chứa mục này; 0 là mép phải của trang
+    aligned: bool = False  # số trang canh lề phải thẳng cột với các mục khác cùng cột
 
     @property
     def title(self) -> str:
-        return " ".join(c.text.strip() for c in self.lines)
+        """Các dòng ghép lại. Dòng kết thúc bằng gạch nối trong từ ghép thì nối liền, không thêm khoảng trắng."""
+        out = self.lines[0].text.strip()
+        for c in self.lines[1:]:
+            t = c.text.strip()
+            out += t if out.endswith("-") and out[-2:-1].isalpha() and t[:1].islower() else " " + t
+        return out
 
 
 @dataclass
 class Heading:
     """Dòng chỉ có tên (ví dụ "Contents"), không số trang."""
     line: Cell
+    limit: float = 0.0
 
     @property
     def title(self) -> str:
@@ -80,10 +116,12 @@ class TocPage:
     height: float
     entries: list[Entry]
     headings: list[Heading]
-    aligned: bool  # số trang canh lề phải thẳng cột; sai thì số trang đi liền sau tên mục (bám khoảng cách `gap`)
+    aligned: bool  # mọi cột có số trang canh lề phải thẳng cột; sai thì số trang đi liền sau tên mục (bám khoảng cách `gap`)
     gap: float  # khoảng cách tên mục tới số trang ở trang gốc (trung vị)
     right_limit: float  # mép phải tối đa của chữ (đối xứng với mép trái của vùng chữ)
     texts: dict[str, str] = field(default_factory=dict)  # bản dịch theo khóa của `keyed`
+    links: list[dict] = field(default_factory=list)  # liên kết của trang gốc (get_links), để gắn lại sau khi dựng lại
+    frame: Frame = field(default_factory=Frame)  # trang scan nghiêng: tọa độ của mọi ô đã được chỉnh thẳng theo khung này
 
     def keyed(self) -> list[tuple[str, str]]:
         """Danh sách (khóa, văn bản nguồn) của mọi thứ cần dịch, theo thứ tự đọc."""
@@ -98,7 +136,7 @@ def _style(span: dict) -> tuple[bool, bool, bool, tuple[float, float, float]]:
     color = (((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255)
     bold = bool(flags & 16) or "bold" in name
     italic = bool(flags & 2) or "ital" in name or "oblique" in name
-    serif = bool(flags & 4) or not any(k in name for k in ("sans", "arial", "helvet", "calibri", "verdana"))
+    serif = bool(flags & 4) or ("sans" not in name and any(k in name for k in SERIF_HINTS))
     return serif, bold, italic, color
 
 
@@ -131,18 +169,51 @@ def _pieces(span: dict, words) -> list[tuple[str, float, float, bool]]:
     return out
 
 
-def read_cells(page) -> list[Cell]:
+MAX_TILT = 0.2  # rad (khoảng 11 độ): lệch hơn mức này so với hướng chung của trang là chữ dọc hay chữ chéo, bỏ qua
+MIN_SKEW = 0.003  # rad (khoảng 0,17 độ): nhỏ hơn thì coi là thẳng
+
+
+def page_frame(page) -> Frame:
+    """Khung thẳng của trang: hướng dòng chữ trung vị (scan hay bị nghiêng chừng 0,2 đến 2 độ)."""
+    angles = [math.atan2(line["dir"][1], line["dir"][0]) for b in page.get_text("dict").get("blocks", []) if b.get("type") == 0
+              for line in b["lines"] if len("".join(sp["text"] for sp in line["spans"]).strip()) >= 4 and line["dir"][0] > 0.9]
+    angle = statistics.median(angles) if angles else 0.0
+    if abs(angle) < MIN_SKEW:
+        return Frame(0.0, page.rect.width / 2, page.rect.height / 2)
+    return Frame(angle, page.rect.width / 2, page.rect.height / 2)
+
+
+def read_cells(page, deskew: bool = False) -> list[Cell]:
+    """Các ô chữ của trang. `deskew`: trang scan, chỉnh thẳng theo hướng dòng chữ chung (khung `page_frame`); tọa độ ô là tọa độ thẳng."""
+    frame = page_frame(page) if deskew else Frame(0.0, page.rect.width / 2, page.rect.height / 2)
+    tilted = frame.angle != 0.0
     spans = []
     for block in page.get_text("dict").get("blocks", []):
         if block.get("type") != 0:
             continue
         for line in block["lines"]:
-            if line.get("dir", (1, 0))[1] != 0:  # chữ dọc
+            dx, dy = line.get("dir", (1, 0))
+            if tilted:
+                if abs(math.atan2(dy, dx) - frame.angle) > MAX_TILT:  # chữ dọc hoặc chéo
+                    continue
+            elif dy != 0:  # chữ dọc
                 continue
             for s in line["spans"]:
                 if s["text"].strip() and s["size"] > 1:
+                    if deskew and not ALNUM_RE.search(s["text"]) and not (LEADER_RE.match(s["text"]) and dot_count(s["text"]) >= 3):
+                        continue  # lớp chữ OCR hay chen ký tự rác ("—_", "=.") giữa tên mục và số trang
                     spans.append(s)
-    spans.sort(key=lambda s: (round(s["origin"][1] / 2), s["bbox"][0]))
+
+    def geometry(s: dict) -> tuple[float, float, float, float, float]:
+        """(x0, y0, x1, y1, đường cơ sở) trong khung thẳng."""
+        if not tilted:
+            return (*s["bbox"], s["origin"][1])
+        ox, oy = frame.to_straight(*s["origin"])
+        width = (s["bbox"][2] - s["bbox"][0]) / math.cos(frame.angle)
+        return ox, oy - s.get("ascender", 0.9) * s["size"], ox + width, oy - s.get("descender", -0.25) * s["size"], oy
+
+    geo = {id(s): geometry(s) for s in spans}
+    spans.sort(key=lambda s: (round(geo[id(s)][4] / 2), geo[id(s)][0]))
     cache: list = []
 
     def words():  # từ và vị trí của cả trang, chỉ đọc khi có đoạn chữ cần tách chấm dẫn
@@ -152,16 +223,18 @@ def read_cells(page) -> list[Cell]:
 
     cells: list[Cell] = []
     for s in spans:
-        _, y0, _, y1 = s["bbox"]
+        x0s, y0s, x1s, y1s, base = geo[id(s)]
         serif, bold, italic, color = _style(s)
-        for text, x0, x1, leader in _pieces(s, words):
+        for text, x0, x1, leader in (_pieces(s, words) if not tilted else [(s["text"], x0s, x1s, bool(LEADER_RE.match(s["text"]) and dot_count(s["text"]) >= 3))]):
             last = cells[-1] if cells else None
-            if last and last.leader == leader and abs(last.base - s["origin"][1]) < ROW_TOLERANCE * s["size"] and -0.3 * s["size"] <= x0 - last.x1 < MERGE_GAP * s["size"]:
+            if last and last.leader == leader and abs(last.base - base) < ROW_TOLERANCE * s["size"] and -0.3 * s["size"] <= x0 - last.x1 < MERGE_GAP * s["size"]:
                 joiner = " " if x0 - last.x1 > 0.12 * s["size"] and not last.text.endswith(" ") and not text.startswith(" ") else ""
                 last.text += joiner + text
-                last.x1, last.y0, last.y1 = max(last.x1, x1), min(last.y0, y0), max(last.y1, y1)
+                last.x1, last.y0, last.y1 = max(last.x1, x1), min(last.y0, y0s), max(last.y1, y1s)
+                if len(text.strip()) > last.style_len:  # chữ nghiêng/đậm xen một vài ký tự không đổi kiểu của cả tên mục
+                    last.serif, last.bold, last.italic, last.color, last.style_len = serif, bold, italic, color, len(text.strip())
                 continue
-            cells.append(Cell(text, x0, x1, y0, y1, s["origin"][1], s["size"], serif, bold, italic, color, leader))
+            cells.append(Cell(text, x0, x1, y0s, y1s, base, s["size"], serif, bold, italic, color, leader, style_len=len(text.strip())))
     return cells
 
 
@@ -235,10 +308,18 @@ def rows_of(cells: list[Cell]) -> list[list[Cell]]:
     return [sorted(r, key=lambda c: c.x0) for r in rows]
 
 
+def clean_page(text: str) -> str:
+    """Số trang không có dấu câu thừa ở cuối ("7." do OCR)."""
+    return text.strip().rstrip(".,;:")
+
+
 def page_value(text: str) -> int | None:
     """Giá trị để so thứ tự số trang: số La Mã (trang đầu sách) đứng trước mọi số Ả Rập."""
     if text.isdigit():
         return int(text)
+    m = APPENDIX_PAGE_RE.match(text)
+    if m:  # trang phụ lục (A-1, B-4) đứng sau mọi số Ả Rập, theo chữ cái rồi số
+        return 100000 * (ord(m.group(1)[0]) - 64) + int(m.group(2))
     s = text.lower()
     if not all(ch in ROMAN for ch in s):
         return None
@@ -249,17 +330,18 @@ def page_value(text: str) -> int | None:
     return total - 10000
 
 
-def _parse_row(row: list[Cell]) -> tuple[str, Cell | None, Cell | None, Cell | None, Cell | None]:
-    """(loại, số mục, ô tên, số trang, chấm dẫn). Loại: entry | title | folio | bad."""
+def _parse_row(row: list[Cell], tolerant: bool = False) -> tuple[str, Cell | None, Cell | None, Cell | None, Cell | None]:
+    """(loại, số mục, ô tên, số trang, chấm dẫn). Loại: entry | title | folio | bad.
+    `tolerant` (lớp chữ OCR): số mục là ô ngắn bất kỳ đứng trước tên khi dòng có đủ ba phần, vì OCR hay đọc "1.2" thành "Ie"."""
     leader = next((c for c in row if c.leader), None)
     cells = [c for c in row if not c.leader]
     if leader and len(cells) < 2:
         return "bad", None, None, None, None
     page = None
-    if len(cells) >= 2 and PAGE_RE.match(cells[-1].text.strip()):
+    if len(cells) >= 2 and (PAGE_RE.match(clean_page(cells[-1].text)) or (tolerant and len(cells) >= 3 and len(cells[-1].text.strip()) <= 4)):
         page = cells.pop()
     number = None
-    if len(cells) >= 2 and NUMBER_RE.match(cells[0].text.strip()):
+    if len(cells) >= 2 and (NUMBER_RE.match(cells[0].text.strip()) or (page is not None and len(cells) == 2 and (LOOSE_NUMBER_RE.match(cells[0].text.strip()) or (tolerant and len(cells[0].text.strip()) <= 4)))):
         number = cells.pop(0)
     if not cells and page is not None and number is None:
         return "folio", None, None, None, None
@@ -268,32 +350,48 @@ def _parse_row(row: list[Cell]) -> tuple[str, Cell | None, Cell | None, Cell | N
     return ("entry" if page else "title"), number, cells[0], page, leader
 
 
-def parse_page(page, index: int) -> TocPage | None:
-    """TocPage nếu trang là mục lục, ngược lại None."""
-    cells = read_cells(page)
-    if len(cells) < MIN_ENTRIES * 2:
-        return None
+def _columns(cells: list[Cell], width: float) -> list[tuple[list[Cell], float]]:
+    """Các cột của trang: [(ô trong cột, mép phải tối đa)]. Hai cột khi nhiều dòng có từ hai ô trở lên nằm ở nửa phải
+    (số mục và tên, hoặc tên và số trang); mục lục một cột chỉ có số trang ở nửa phải."""
+    left_margin = min(c.x0 for c in cells)
+    mid = COLUMN_START * width
+    by_row: dict[int, list[Cell]] = {}
+    for c in cells:
+        if c.x0 >= mid and not c.leader:
+            by_row.setdefault(round(c.base), []).append(c)
+    starts = [min(c.x0 for c in row) for row in by_row.values() if len(row) >= 2]
+    if len(starts) >= 4:
+        boundary = min(starts) - 1
+        left = [c for c in cells if c.x0 < boundary]
+        right = [c for c in cells if c.x0 >= boundary]
+        if left and right:
+            return [(left, boundary - 6), (right, width - left_margin)]
+    return [(cells, width - left_margin)]
+
+
+def _scan(cells: list[Cell], page, limit: float, tolerant: bool = False):
+    """Duyệt các dòng của một cột: (mục, tiêu đề, chữ đầu cuối trang, số dòng không hiểu được)."""
     entries: list[Entry] = []
     headings: list[Heading] = []
+    running: list[Heading] = []  # chữ đầu trang và cuối trang: dịch phần chữ, số trang đi kèm giữ nguyên
     pending: list[tuple[Cell | None, Cell]] = []  # dòng chỉ có tên đang chờ dòng tiếp hoặc số trang
     bad = 0
 
     def flush():
         for _, line in pending:
-            headings.append(Heading(line))
+            headings.append(Heading(line, limit))
         pending.clear()
 
     def near(prev: Cell, nxt: Cell) -> bool:
         return 0 < nxt.base - prev.base <= CONTINUATION_PITCH * max(prev.size, nxt.size) and nxt.x0 >= prev.x0 - 1
 
-    running: list[Heading] = []  # chữ đầu trang và cuối trang: dịch phần chữ, số trang đi kèm giữ nguyên
     for row in rows_of(cells):
-        kind, number, title, page_cell, leader = _parse_row(row)
+        kind, number, title, page_cell, leader = _parse_row(row, tolerant)
         top = row[0].base < MARGIN_BAND * page.rect.height
         bottom = row[0].base > (1 - MARGIN_BAND) * page.rect.height and kind != "entry"  # mục cuối trang có thể nằm sát dải dưới
         if top or bottom:
             flush()
-            running += [Heading(c) for c in row if LETTERS_RE.search(c.text) and not PAGE_RE.match(c.text.strip())]
+            running += [Heading(c, limit) for c in row if LETTERS_RE.search(c.text) and not PAGE_RE.match(c.text.strip())]
             continue
         if kind == "folio":
             continue
@@ -303,34 +401,59 @@ def parse_page(page, index: int) -> TocPage | None:
             continue
         if pending and number is None and near(pending[-1][1], title):
             if kind == "entry":
-                entries.append(Entry(pending[0][0], [t for _, t in pending] + [title], page_cell, leader))
+                entries.append(Entry(pending[0][0], [t for _, t in pending] + [title], page_cell, leader, limit))
                 pending.clear()
             else:
                 pending.append((None, title))
             continue
         flush()
         if kind == "entry":
-            entries.append(Entry(number, [title], page_cell, leader))
+            entries.append(Entry(number, [title], page_cell, leader, limit))
         else:
             pending.append((number, title))
     flush()
+    return entries, headings, running, bad
 
-    if bad > 1 or len(entries) < MIN_ENTRIES or len(headings) > max(3, MAX_HEADING_SHARE * len(entries)):
+
+def parse_page(page, index: int, min_entries: int | None = None, deskew: bool = False) -> TocPage | None:
+    """TocPage nếu trang là mục lục, ngược lại None. `min_entries` hạ ngưỡng số mục (trang sát một trang mục lục đã nhận ra).
+    `deskew`: trang scan (lớp chữ OCR), chỉnh thẳng theo hướng dòng chữ chung."""
+    cells = read_cells(page, deskew)
+    if len(cells) < 4:
         return None
-    values = [page_value(e.page.text.strip()) for e in entries]
-    if any(v is None for v in values):
+    entries: list[Entry] = []
+    headings: list[Heading] = []
+    running: list[Heading] = []
+    bad = 0
+    columns = _columns(cells, page.rect.width)
+    for col_cells, limit in columns:
+        e, h, r, b = _scan(col_cells, page, limit, deskew)
+        col_aligned = len(e) >= 4 and max(x.page.x1 for x in e) - min(x.page.x1 for x in e) <= ALIGNED_SPREAD
+        for x in e:
+            x.aligned = col_aligned
+        entries += e
+        headings += h
+        running += r
+        bad += b
+
+    need = min_entries or (SHORT_ENTRIES if any(TITLE_RE.search(h.title) for h in headings + running) else MIN_ENTRIES)
+    if bad > max(1, len(entries) // (4 if deskew else 10)) or len(entries) < need or len(headings) > max(3, MAX_HEADING_SHARE * len(entries)):
+        return None
+    values = [page_value(clean_page(e.page.text)) for e in entries]
+    if deskew:  # OCR đọc sai vài số trang: bỏ những số không đọc được thay vì loại cả trang
+        values = [v for v in values if v is not None]
+    if any(v is None for v in values) or len(values) < need:
         return None
     steps = list(zip(values, values[1:]))
-    if sum(b >= a for a, b in steps) < MONOTONIC_SHARE * len(steps) or len(set(values)) < 3:
+    if sum(b >= a for a, b in steps) < (OCR_MONOTONIC_SHARE if deskew else MONOTONIC_SHARE) * len(steps) or len(set(values)) < min(3, len(entries)):
         return None
 
     headings += running
-    if any(e.leader is None for e in entries):
+    frame = page_frame(page) if deskew else Frame()
+    if frame.angle == 0.0 and any(e.leader is None for e in entries):
         drawings = page.get_drawings()
         for e in entries:
             if e.leader is None:
                 e.leader = vector_leader(drawings, e)
-    left = min(c.x0 for c in cells)
-    aligned = len(entries) >= 4 and max(e.page.x1 for e in entries) - min(e.page.x1 for e in entries) <= ALIGNED_SPREAD
     gap = statistics.median(e.page.x0 - e.lines[-1].x1 for e in entries)
-    return TocPage(index, page.rect.width, page.rect.height, entries, headings, aligned, max(gap, 2.0), page.rect.width - left)
+    return TocPage(index, page.rect.width, page.rect.height, entries, headings, all(e.aligned for e in entries), max(gap, 2.0), columns[-1][1], frame=frame)
