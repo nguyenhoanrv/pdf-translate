@@ -75,7 +75,7 @@ Số liệu chấm mù và các quyết định nằm trong `plans/reports/`.
 
 ## Trạng thái
 
-Đang ở giai đoạn đầu, dùng được qua dòng lệnh và qua trình đọc song song chạy từ mã nguồn (chưa đóng gói). Đã thử trên hai bài báo học thuật (Attention Is All You Need, BERT) và một bản scan mẫu; sách scan thật chưa thử. Lỗi ngắt dòng giữa từ và chữ co nhỏ ở một số đoạn là hạn chế của BabelDOC (font Noto Serif rộng hơn Times và cơ chế ngắt theo ký tự), không sửa được bằng prompt. Giấy phép dự kiến AGPL-3.0 vì BabelDOC là AGPL.
+Đang ở giai đoạn đầu, dùng được qua dòng lệnh và qua trình đọc song song chạy từ mã nguồn (chưa đóng gói). Đã thử trên hai bài báo học thuật (Attention Is All You Need, BERT) và một bản scan mẫu; sách scan thật chưa thử. Lỗi ngắt dòng giữa từ và chữ co nhỏ ở một số đoạn là hạn chế của BabelDOC (font Noto Serif rộng hơn Times và cơ chế ngắt theo ký tự), không sửa được bằng prompt. Giấy phép AGPL-3.0-or-later (xem `LICENSE`) vì BabelDOC là AGPL; áp cho cả lõi Python lẫn ứng dụng trong `app/`.
 
 ## Phát triển
 
