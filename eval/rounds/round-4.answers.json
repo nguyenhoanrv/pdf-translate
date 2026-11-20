@@ -1,0 +1,12 @@
+{
+  "att-abstract": {"vote": "tie", "note": "trống"},
+  "att-intro": {"vote": "tie", "note": "trống"},
+  "att-selfattn": {"vote": "tie", "note": "trống"},
+  "att-encoder": {"vote": "tie", "note": "trống"},
+  "att-multihead": {"vote": "tie", "note": "trống"},
+  "bert-abstract": {"vote": "B", "note": "'đồng thời' sát 'jointly'; B có lỗi gạch nối 'Rad-ford' nhưng nhẹ"},
+  "bert-strategies": {"vote": "A", "note": "ELMo đúng, dùng 'tham số' chuẩn; B viết 'EL Mo', 'thông số', vỡ chữ nhiều hơn"},
+  "bert-argue": {"vote": "B", "note": "giữ 'lựa chọn kiến trúc', 'rất bất lợi', 'trong OpenAI GPT, tác giả'; A bỏ 'very' và 'authors'"},
+  "bert-arch": {"vote": "tie", "note": "A 'giới thiệu độc giả tham khảo' gượng, B 'tầng' kém chuẩn hơn 'lớp'; ngang nhau"},
+  "bert-sizes": {"vote": "tie", "note": "gần như giống hệt"}
+}
