@@ -12,6 +12,7 @@ Các bước:
 import csv
 import json
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -188,7 +189,8 @@ def write_glossary_csv(path: Path, core: dict, entries: list[dict]) -> int:
     return len(seen)
 
 
-def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print) -> dict:
+def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print, progress=None) -> dict:
+    """`progress(current, total)` được gọi sau mỗi khối rút xong (từ nhiều luồng, đã khóa)."""
     pages = page_texts(pdf)
     full_text = " ".join(pages)
     chunks = chunks_of(pages)
@@ -201,7 +203,11 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
     summary = summary_obj.get("summary") or ""
     log(f"ngành: {domain}\ntóm tắt: {summary}")
 
+    done_chunks = 0
+    done_lock = threading.Lock()
+
     def extract(chunk: str):
+        nonlocal done_chunks
         prompt = EXTRACT_PROMPT.format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk)
         pairs = []
         for it in parse_json_array(llm.ask(prompt)) or []:
@@ -209,10 +215,19 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
                 src, tgt = str(it["src"]).strip(), str(it["tgt"]).strip()
                 if 0 < len(src) < 100 and tgt:
                     pairs.append((src, tgt))
+        if progress:
+            with done_lock:
+                done_chunks += 1
+                progress(done_chunks, len(chunks))
         return pairs
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    pool = ThreadPoolExecutor(max_workers=workers)
+    try:
         raw = [p for lst in pool.map(extract, chunks) for p in lst]
+    except BaseException:  # hủy (KeyboardInterrupt) hoặc lỗi: bỏ các khối chưa chạy thay vì chờ hết rồi mới thoát
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    pool.shutdown()
     log(f"rút được {len(raw)} cặp thô từ {len(chunks)} khối")
 
     low_text = full_text.lower()

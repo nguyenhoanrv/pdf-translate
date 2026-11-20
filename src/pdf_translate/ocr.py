@@ -39,7 +39,7 @@ def ocr_pdf(src: Path, dst: Path, lang: str = "eng") -> int:
     """OCR src thành dst (lớp chữ nằm trên ảnh). Trả về số trang được đảo lớp chữ."""
     with tempfile.TemporaryDirectory(prefix="pdf-translate-ocr-") as tmp:
         raw = Path(tmp) / "ocr.pdf"
-        subprocess.run([ocrmypdf_executable(), "-l", lang, "--skip-text", str(src), str(raw)], check=True)
+        subprocess.run([ocrmypdf_executable(), "-l", lang, "--skip-text", str(src), str(raw)], check=True, stdout=sys.stderr)  # stdout để dành cho JSONL của --progress-json
         return text_on_top(raw, dst)
 
 

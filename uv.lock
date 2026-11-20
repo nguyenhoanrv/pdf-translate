@@ -1806,7 +1806,7 @@ dependencies = [
 requires-dist = [
     { name = "litellm", specifier = ">=1.70" },
     { name = "ocrmypdf", specifier = ">=17" },
-    { name = "pdf2zh-next", specifier = ">=2.10.2,<3" },
+    { name = "pdf2zh-next", specifier = ">=2.10.2,<2.11" },
     { name = "pikepdf", specifier = ">=9" },
     { name = "pypdfium2", specifier = ">=4.30" },
 ]

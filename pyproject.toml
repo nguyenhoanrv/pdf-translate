@@ -6,7 +6,8 @@ readme = "README.md"
 requires-python = ">=3.12,<3.14"
 license = "AGPL-3.0-or-later"
 dependencies = [
-    "pdf2zh-next>=2.10.2,<3",
+    # pipeline.py dựng settings qua ConfigManager và gọi do_translate_async_stream: API này chưa ổn định giữa các bản, nâng cấp phải chạy lại tests/progress-json-smoke.py
+    "pdf2zh-next>=2.10.2,<2.11",
     "litellm>=1.70",
     "pypdfium2>=4.30",
     "pikepdf>=9",

@@ -1,6 +1,6 @@
 """Lệnh `pdf-translate`.
 
-  pdf-translate translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] ...
+  pdf-translate translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] [--progress-json] ...
   pdf-translate glossary  <file.pdf> --out <glossary.csv> [--core CSV] [--no-review]
   pdf-translate ocr       <scan.pdf> <out.pdf> [--lang eng]
   pdf-translate proxy     [--port 8765] [--log FILE] [--dump FILE] [--no-review]
@@ -9,11 +9,14 @@ Key và model đọc từ biến môi trường hoặc file .env trong thư mụ
 """
 import argparse
 import json
+import os
+import signal
 import sys
 from pathlib import Path
 
 from . import __version__, resource_path
 from .config import Settings
+from .events import Progress, cancel_requested
 
 
 def add_llm_args(p: argparse.ArgumentParser):
@@ -29,15 +32,43 @@ def settings_of(args) -> Settings:
     return Settings.from_env(args.env_file, model=args.model, review_model=args.review_model, glossary_model=args.glossary_model, api_base=args.api_base, qps=args.qps)
 
 
+def isolate_stdout():
+    """Giữ stdout thật cho JSONL: mọi thứ khác ghi vào fd 1 (kể cả tiến trình con) bị đổi hướng sang stderr."""
+    events = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+    os.dup2(2, 1)
+    return events
+
+
+def raise_on_sigterm(signum, frame):
+    # `uv run` chuyển tiếp SIGTERM và app cũng gửi cho cả group: bỏ qua tín hiệu thứ hai để dọn dẹp không bị ngắt giữa chừng.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    cancel_requested.set()
+    raise KeyboardInterrupt
+
+
 def cmd_translate(args):
     from .pipeline import TranslateOptions, translate
 
+    progress = Progress(jsonl=args.progress_json, out=isolate_stdout() if args.progress_json else None)
+    signal.signal(signal.SIGTERM, raise_on_sigterm)  # app hủy bằng SIGTERM: dọn tiến trình con rồi thoát mã 130
     opts = TranslateOptions(
         out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, ocr_lang=args.ocr_lang,
         pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, port=args.port,
         timeout=args.timeout, extra_args=args.pdf2zh_args,
     )
-    translate(args.pdf, settings_of(args), opts)
+    try:
+        translate(args.pdf, settings_of(args), opts, progress)
+    except KeyboardInterrupt:
+        progress.error("Đã hủy", cancelled=True)
+        progress.log("đã hủy")
+        os._exit(130)  # không chờ các luồng LLM đang dở
+    except (Exception, SystemExit) as e:  # SystemExit: argparse của pdf2zh_next thoát khi nhận tham số thêm sai
+        if not args.progress_json:
+            raise
+        run_log = (args.out or args.pdf.resolve().parent / f"{args.pdf.stem}-vi") / "run.log"
+        progress.error(str(e) or type(e).__name__, log_path=run_log if run_log.exists() else None)
+        progress.log(f"lỗi: {e}")
+        sys.exit(1)
 
 
 def cmd_glossary(args):
@@ -90,6 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--ignore-cache", action="store_true", help="dịch lại dù BabelDOC đã có cache")
     t.add_argument("--port", type=int, default=8765, help="cổng proxy soát (mặc định 8765)")
     t.add_argument("--timeout", type=int, default=600, help="timeout mỗi request dịch, giây")
+    t.add_argument("--progress-json", action="store_true", help="stdout chỉ in JSON mỗi dòng một sự kiện (stage, progress, done, error); log người đọc đi stderr")
     t.add_argument("pdf2zh_args", nargs="*", help="tham số thêm cho pdf2zh_next, đặt sau `--`")
     add_llm_args(t)
     t.set_defaults(func=cmd_translate)
