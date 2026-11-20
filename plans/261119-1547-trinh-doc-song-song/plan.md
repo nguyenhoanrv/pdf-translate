@@ -54,7 +54,7 @@ Lệnh: `pdf-translate translate <pdf> --progress-json [--out DIR] [--env-file F
 
 ## Success Criteria
 
-- [ ] Spike đạt mọi tiêu chí trong phase 1, có ghi nhận số đo (thời gian mở, bộ nhớ, độ lệch cuộn). *Một phần: mọi số đo đã ghi trong `plans/reports/spike-261120-tauri-pdfjs-sync-scroll.md`; bộ nhớ sau ba lượt cuộn tài liệu 320 trang là 0,6 đến 0,8 GB (nhỉnh hơn mốc 600 MB, không tăng đều) và chưa thử cuộn bằng chuột/trackpad thật.*
+- [x] Spike đạt mọi tiêu chí trong phase 1, có ghi nhận số đo (thời gian mở, bộ nhớ, độ lệch cuộn). *Một phần: mọi số đo đã ghi trong `plans/reports/spike-261120-tauri-pdfjs-sync-scroll.md`; bộ nhớ sau ba lượt cuộn tài liệu 320 trang là 0,6 đến 0,8 GB (nhỉnh hơn mốc 600 MB, không tăng đều) và chưa thử cuộn bằng trackpad vật lý. Người dùng đã chấp nhận mức bộ nhớ này cho v1 (2026-11-20); nếu sau này thấy nặng thì giảm kích thước canvas.*
 - [x] Từ app, dịch `samples/bert/bert.pdf` trang 1-2 qua máy chủ LLM giả lập `tests/stub-llm.py`: thanh tiến độ chạy, kết quả mở tự động hai khung.
 - [x] Mở `samples/attention/attention-is-all-you-need.pdf` cùng bản mono: mục lục 22 mục nhảy đúng cả hai khung, tìm "chú ý" trong khung dịch có kết quả và tô sáng. *Kiểm trong ứng dụng thật: mục lục nhảy đúng cả hai khung, "chú ý" ra 76 kết quả có tô sáng.*
 - [x] Mở lại một bản đã dịch từ danh sách gần đây không gọi LLM.

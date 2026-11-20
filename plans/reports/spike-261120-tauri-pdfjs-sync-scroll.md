@@ -33,4 +33,6 @@ Bộ đo tự động (`app/src/spike/autotest.ts`) chạy bên trong WKWebView 
 
 ## Quyết định
 
+Người dùng đã chấp nhận mức bộ nhớ 0,6 đến 0,8 GB khi cuộn rất nhanh tài liệu 320 trang cho v1 (2026-11-20). Nếu sau này có phản hồi ứng dụng nặng, hướng giảm là hạ kích thước canvas hoặc đóng rồi mở lại viewer khi đổi tài liệu.
+
 Tiếp tục sang phase 3. Phương án dự phòng SwiftUI + PDFKit không cần dùng. Mã spike (`app/src/spike/`, `app/src-tauri/src/spike.rs`) được gỡ khi dọn ở phase 3, trừ khi cần đo lại.
