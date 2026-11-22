@@ -840,14 +840,9 @@ button.icon {
   background: var(--danger);
 }
 
-/* Nút "Sửa đoạn" cạnh chỗ bấm ở bên dịch */
-.edit-chip {
-  position: fixed;
-  z-index: 50;
-  padding: 4px 10px;
-  border-radius: 14px;
-  box-shadow: var(--shadow);
-  background: canvas;
+/* Thanh công cụ khi bấm vào đoạn/highlight dùng chung kiểu .sel-toolbar; nút "bỏ cả ghi chú" đang chờ xác nhận */
+.sel-toolbar button[data-armed="true"] {
+  color: #c0392b;
 }
 
 /* Thanh thay đổi chưa dựng lại */

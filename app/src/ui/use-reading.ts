@@ -141,6 +141,15 @@ export function useReading(reader: Reader | null, controller: Controller) {
     [reader, notes],
   );
 
+  /** Mở trình sửa đoạn (từ nút Sửa trên trang hay từ băng báo bản sửa bị từ chối). */
+  const openEditor = useCallback(
+    (id: string) => {
+      setClicked(null);
+      if (map?.byId(id)) setEditing(id);
+    },
+    [map],
+  );
+
   const highlightBlocked = !selection?.side
     ? "Highlight dùng ở chế độ hai khung (bản gốc và bản dịch)."
     : !notes
@@ -166,6 +175,19 @@ export function useReading(reader: Reader | null, controller: Controller) {
       setExplain({ key: newRequestId(), selection });
       setSelection(null);
     },
+    edit: () => {
+      const id = selection?.paragraph?.id;
+      if (!id) return;
+      dismissSelection();
+      openEditor(id);
+    },
+  };
+
+  /** Highlight dưới chỗ vừa bấm (nút Bỏ highlight / Mở ghi chú); null nếu highlight đã bị xóa từ chỗ khác. */
+  const clickedHighlight = clicked?.highlightId ? (notesSnap?.items.find((h) => h.id === clicked.highlightId) ?? null) : null;
+  const removeHighlight = (id: string) => {
+    notes?.remove(id);
+    setClicked(null);
   };
 
   const followUp = (sel: PaneSelection, explanation: string) => {
@@ -181,17 +203,10 @@ export function useReading(reader: Reader | null, controller: Controller) {
     if (assistDown) chat?.failLive(assistDown);
   }, [assistDown, chat]);
 
-  /** Mở trình sửa đoạn (từ nút Sửa trên trang hay từ băng báo bản sửa bị từ chối). */
-  const openEditor = useCallback(
-    (id: string) => {
-      setClicked(null);
-      if (map?.byId(id)) setEditing(id);
-    },
-    [map],
-  );
-
   const editParagraph = editing ? (map?.byId(editing) ?? null) : null;
   // Nút Sửa chỉ hiện cho đoạn bên dịch, khi có bản đồ và chỗ lưu bản sửa.
+  /** Sửa từ thanh công cụ: vùng chọn ở bên dịch, chạm một đoạn, và có chỗ lưu bản sửa. */
+  const selectionEditable = !!(selection && selection.side === "dst" && mode === "split" && selection.paragraph && map?.byId(selection.paragraph.id) && overrides);
   const editTarget = clicked && clicked.side === "dst" && mode === "split" && map?.byId(clicked.id) && overrides ? clicked : null;
 
   return {
@@ -206,6 +221,9 @@ export function useReading(reader: Reader | null, controller: Controller) {
     outDir,
     map,
     editTarget,
+    selectionEditable,
+    clickedHighlight: clickedHighlight ? { highlight: clickedHighlight, x: clicked!.x, y: clicked!.y } : null,
+    removeHighlight,
     openEditor,
     editParagraph,
     closeEditor: () => setEditing(null),

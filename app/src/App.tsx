@@ -14,6 +14,7 @@ import { LogPanel } from "./ui/LogPanel";
 import { ExplainCard } from "./ui/ExplainCard";
 import { CoreMissing, ErrorBanner, InfoBar, NoticeBanner, ParmapHint } from "./ui/Notices";
 import { Panes } from "./ui/Panes";
+import { ClickToolbar } from "./ui/ClickToolbar";
 import { SelectionToolbar } from "./ui/SelectionToolbar";
 import { Sidebar } from "./ui/Sidebar";
 import { useShortcuts } from "./ui/shortcuts";
@@ -136,19 +137,22 @@ function App() {
             onHighlight={reading.toolbar.highlight}
             onAsk={reading.toolbar.ask}
             onExplain={reading.toolbar.explain}
+            edit={
+              reading.selectionEditable
+                ? { blocked: locked ? LOCKED : reading.overrides.status === "broken" ? (reading.overrides.error ?? "Không đọc được overrides.json.") : null, onEdit: reading.toolbar.edit }
+                : undefined
+            }
           />
         )}
-        {editTarget && !reading.selection && (
-          <button
-            className="edit-chip pt-ui"
-            style={{ left: Math.min(editTarget.x + 8, window.innerWidth - 120), top: Math.min(editTarget.y + 12, window.innerHeight - 40) }}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => reading.openEditor(editTarget.id)}
-            disabled={locked}
-            title={locked ? LOCKED : "Sửa bản dịch của đoạn này"}
-          >
-            Sửa đoạn
-          </button>
+        {!reading.selection && (editTarget || reading.clickedHighlight) && (
+          <ClickToolbar
+            x={(editTarget ?? reading.clickedHighlight!).x}
+            y={(editTarget ?? reading.clickedHighlight!).y}
+            edit={editTarget ? { blocked: locked ? LOCKED : null, onEdit: () => reading.openEditor(editTarget.id) } : null}
+            highlight={reading.clickedHighlight?.highlight ?? null}
+            onRemove={reading.removeHighlight}
+            onList={() => dispatch({ type: "set_sidebar", open: true, tab: "notes" })}
+          />
         )}
         {editing && controller.overrides && (
           <EditParagraph

@@ -36,6 +36,8 @@ export interface ParagraphClick {
   /** Điểm bấm trên màn hình (px, theo viewport của cửa sổ), để đặt nút "Sửa". */
   x: number;
   y: number;
+  /** Điểm bấm nằm trên highlight này (highlight của chính bên đó): giao diện cho bỏ highlight hay mở ghi chú. */
+  highlightId?: string;
 }
 
 /** Dấu nhỏ trên đoạn ở bên dịch: edited là đoạn đã sửa tay, rejected là bản sửa bị chốt chặn của lõi từ chối. */
@@ -396,10 +398,11 @@ export class Overlay {
     const view = this.panes[side].viewer.getPageView(page - 1);
     const rotation = normalizeRotation(view?.viewport?.rotation ?? 0);
     const [x, y] = this.pointOnPage(pageDiv, e.clientX, e.clientY);
-    const hit = this.map.hitTest(side, page, x, y, rotation);
+    const highlight = hitHighlight(this.highlights, side, page, x, y);
+    const hit = this.map.hitTest(side, page, x, y, rotation) ?? (highlight ? this.map.byId(highlight.paragraph_id) : null);
     if (hit) this.activate(hit.id, ["src", "dst"], [otherSide(side)]);
     else this.clearActive();
-    const click = hit ? { id: hit.id, side, x: e.clientX, y: e.clientY } : null;
+    const click = hit ? { id: hit.id, side, x: e.clientX, y: e.clientY, highlightId: highlight?.id } : null;
     this.clickListeners.forEach((fn) => fn(click));
   }
 
@@ -447,6 +450,18 @@ export class Overlay {
     }
     return cached;
   }
+}
+
+const HIGHLIGHT_HIT_PAD = 0.002;
+
+/** Highlight của bên `side` trên trang `page` nằm dưới điểm (x, y) chuẩn hóa ở khung hiển thị; cái tạo sau cùng nằm trên cùng. */
+export function hitHighlight(list: readonly Highlight[], side: Side, page: number, x: number, y: number): Highlight | null {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const h = list[i]!;
+    if (h.side !== side || h.page !== page) continue;
+    if (h.rects.some((r) => x >= r[0] - HIGHLIGHT_HIT_PAD && x <= r[2] + HIGHLIGHT_HIT_PAD && y >= r[1] - HIGHLIGHT_HIT_PAD && y <= r[3] + HIGHLIGHT_HIT_PAD)) return h;
+  }
+  return null;
 }
 
 /**

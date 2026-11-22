@@ -32,6 +32,15 @@ export function Toolbar({ reader, onOpen, onTranslate, onCancel, onSettings, onL
       <button onClick={() => dispatch({ type: "set_sidebar", open: !sidebar.open })} aria-pressed={sidebar.open} disabled={!doc} title="Mục lục, tìm kiếm, thuật ngữ, ghi chú, chat">
         Thanh bên
       </button>
+      {translation && (
+        <button
+          onClick={() => dispatch({ type: "set_sidebar", open: sidebar.open && sidebar.tab === "notes" ? false : true, tab: "notes" })}
+          aria-pressed={sidebar.open && sidebar.tab === "notes"}
+          title="Danh sách highlight và ghi chú"
+        >
+          Ghi chú
+        </button>
+      )}
       {doc && (
         <button onClick={onLibrary} title="Thư viện và hàng đợi dịch">
           Thư viện{inQueue > 0 ? ` · ${inQueue}` : ""}

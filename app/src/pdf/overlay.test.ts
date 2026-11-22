@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Highlight } from "../translate/sidecar";
-import { Overlay, type PaneSelection } from "./overlay";
+import { hitHighlight, Overlay, type PaneSelection } from "./overlay";
 import { ParagraphMap, parseParagraphMap, rotateBox, type Rotation } from "./parmap";
 import type { SyncScroll } from "./sync-scroll";
 import type { PdfPane } from "./viewer";
@@ -183,6 +183,30 @@ describe("Overlay interaction", () => {
     off();
     click(dst.views[0].div.querySelector(".textLayer")!, 0.3 * PAGE_W, 0.272 * PAGE_H);
     expect(clicks).toHaveLength(3);
+  });
+
+  it("bấm vào highlight báo kèm mã highlight của đúng bên; bấm chỗ không có highlight thì không", () => {
+    const { src, dst, overlay } = setup();
+    overlay.setHighlights([hl()]);
+    const clicks: (import("./overlay").ParagraphClick | null)[] = [];
+    overlay.onParagraphClick((c) => clicks.push(c));
+    click(src.views[0].div.querySelector(".textLayer")!, 0.3 * PAGE_W, 0.272 * PAGE_H);
+    expect(clicks[0]).toMatchObject({ side: "src", highlightId: "h1" });
+    // cùng đoạn nhưng ngoài khung highlight: có đoạn, không có highlight
+    click(src.views[0].div.querySelector(".textLayer")!, 0.5 * PAGE_W, 0.272 * PAGE_H);
+    expect(clicks[1]?.highlightId).toBeUndefined();
+    // highlight của bên gốc không bắt cú bấm bên dịch
+    click(dst.views[0].div.querySelector(".textLayer")!, 0.3 * PAGE_W, 0.272 * PAGE_H);
+    expect(clicks[2]?.highlightId).toBeUndefined();
+  });
+
+  it("hitHighlight: cái tạo sau nằm trên, khác trang hay khác bên thì bỏ qua", () => {
+    const a = hl({ id: "a" });
+    const b = hl({ id: "b" });
+    expect(hitHighlight([a, b], "src", 1, 0.3, 0.272)?.id).toBe("b");
+    expect(hitHighlight([a, b], "src", 2, 0.3, 0.272)).toBeNull();
+    expect(hitHighlight([a, b], "dst", 1, 0.3, 0.272)).toBeNull();
+    expect(hitHighlight([], "src", 1, 0.3, 0.272)).toBeNull();
   });
 
   it("vẽ dấu nhỏ ở góc trên phải của đoạn đã sửa, chỉ bên dịch; bản bị từ chối có lớp riêng", () => {

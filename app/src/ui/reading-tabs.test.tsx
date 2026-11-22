@@ -11,6 +11,7 @@ import { fakeAssist, settle } from "../test/fake-assist";
 import type { ChatFile, Highlight, NotesFile } from "../translate/sidecar";
 import { ChatTab } from "./ChatTab";
 import { NotesTab } from "./NotesTab";
+import { ClickToolbar } from "./ClickToolbar";
 import { SelectionToolbar, toolbarPosition } from "./SelectionToolbar";
 
 afterEach(cleanup);
@@ -46,6 +47,20 @@ describe("SelectionToolbar", () => {
     for (const b of screen.getAllByRole("button")) expect(b.getAttribute("title")).toBeTruthy();
   });
 
+  it("nút Sửa chỉ có khi được cấp; bị khóa thì nêu lý do và không gọi", () => {
+    const on = { onHighlight: vi.fn(), onAsk: vi.fn(), onExplain: vi.fn() };
+    const { rerender } = render(<SelectionToolbar selection={sel} highlightBlocked={null} {...on} />);
+    expect(screen.queryByRole("button", { name: "Sửa đoạn" })).toBeNull();
+    const onEdit = vi.fn();
+    rerender(<SelectionToolbar selection={sel} highlightBlocked={null} {...on} edit={{ blocked: null, onEdit }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sửa đoạn" }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    rerender(<SelectionToolbar selection={sel} highlightBlocked={null} {...on} edit={{ blocked: "Lõi đang dịch", onEdit }} />);
+    const b = screen.getByRole("button", { name: "Sửa đoạn" });
+    expect(b.hasAttribute("disabled")).toBe(true);
+    expect(b.getAttribute("title")).toBe("Lõi đang dịch");
+  });
+
   it("keeps the page selection when pressed (mousedown is cancelled)", () => {
     render(<SelectionToolbar selection={sel} highlightBlocked={null} onHighlight={vi.fn()} onAsk={vi.fn()} onExplain={vi.fn()} />);
     const ev = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
@@ -58,6 +73,72 @@ describe("SelectionToolbar", () => {
     expect(toolbarPosition(anchor, vp)).toEqual({ top: 256, left: 200, below: false });
     expect(toolbarPosition({ top: 60, bottom: 80, left: 100, right: 300 }, vp)).toMatchObject({ top: 88, below: true });
     expect(toolbarPosition({ top: 300, bottom: 320, left: 990, right: 1000 }, vp).left).toBe(910);
+  });
+});
+
+describe("ClickToolbar", () => {
+  const h = (note?: string): Highlight => ({ id: "h", paragraph_id: "p", side: "dst", page: 1, rects: [], text: "t", offset: 0, created_at: "", ...(note ? { note } : {}) });
+
+  it("mọi nút nằm chung một thanh công cụ (một tooltip)", () => {
+    const { container } = render(<ClickToolbar x={400} y={400} edit={{ blocked: null, onEdit: vi.fn() }} highlight={h()} onRemove={vi.fn()} onList={vi.fn()} />);
+    expect(container.querySelectorAll("[role=toolbar]")).toHaveLength(1);
+    expect(container.querySelectorAll("[role=toolbar] > button")).toHaveLength(3);
+  });
+
+  it("mọi nút nằm chung một thanh công cụ (một tooltip)", () => {
+    const { container } = render(<ClickToolbar x={400} y={400} edit={{ blocked: null, onEdit: vi.fn() }} highlight={h()} onRemove={vi.fn()} onList={vi.fn()} />);
+    expect(container.querySelectorAll("[role=toolbar]")).toHaveLength(1);
+    expect(container.querySelectorAll("[role=toolbar] > button")).toHaveLength(3);
+  });
+
+  it("không vẽ gì khi không có việc để làm", () => {
+    const { container } = render(<ClickToolbar x={10} y={10} edit={null} highlight={null} onRemove={vi.fn()} onList={vi.fn()} />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("highlight không ghi chú: bấm một lần là bỏ; Danh sách mở tab ghi chú", () => {
+    const onRemove = vi.fn();
+    const onList = vi.fn();
+    render(<ClickToolbar x={10} y={10} edit={null} highlight={h()} onRemove={onRemove} onList={onList} />);
+    fireEvent.click(screen.getByText("Bỏ highlight"));
+    expect(onRemove).toHaveBeenCalledWith("h");
+    fireEvent.click(screen.getByText("Danh sách"));
+    expect(onList).toHaveBeenCalled();
+  });
+
+  it("highlight có ghi chú: phải bấm hai lần, và đổi sang highlight khác thì xác nhận lại", () => {
+    const onRemove = vi.fn();
+    const props = { x: 10, y: 10, edit: null, onRemove, onList: vi.fn() };
+    const { rerender } = render(<ClickToolbar {...props} highlight={h("quan trọng")} />);
+    fireEvent.click(screen.getByText("Bỏ highlight"));
+    expect(onRemove).not.toHaveBeenCalled();
+    rerender(<ClickToolbar {...props} highlight={{ ...h("khác"), id: "h2" }} />);
+    expect(screen.getByText("Bỏ highlight")).toBeTruthy(); // đã reset
+    fireEvent.click(screen.getByText("Bỏ highlight"));
+    fireEvent.click(screen.getByText("Bỏ cả ghi chú?"));
+    expect(onRemove).toHaveBeenCalledWith("h2");
+  });
+
+  it("ghi chú chỉ có khoảng trắng coi như không có ghi chú", () => {
+    const onRemove = vi.fn();
+    render(<ClickToolbar x={10} y={10} edit={null} highlight={{ ...h(), note: "  " }} onRemove={onRemove} onList={vi.fn()} />);
+    fireEvent.click(screen.getByText("Bỏ highlight"));
+    expect(onRemove).toHaveBeenCalled();
+  });
+
+  it("Sửa đoạn bị khóa nêu lý do; không nằm ngoài cửa sổ; giữ vùng chọn khi bấm", () => {
+    const onEdit = vi.fn();
+    const { container } = render(<ClickToolbar x={5000} y={5000} edit={{ blocked: "Lõi đang dịch", onEdit }} highlight={null} onRemove={vi.fn()} onList={vi.fn()} />);
+    const b = screen.getByRole("button", { name: /Sửa đoạn/ });
+    expect(b.hasAttribute("disabled")).toBe(true);
+    expect(b.getAttribute("title")).toBe("Lõi đang dịch");
+    const box = container.firstChild as HTMLElement;
+    expect(box.getAttribute("role")).toBe("toolbar");
+    expect(parseFloat(box.style.left)).toBeLessThanOrEqual(window.innerWidth - 170);
+    expect(parseFloat(box.style.top)).toBeLessThanOrEqual(window.innerHeight);
+    const ev = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    b.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
   });
 });
 
@@ -174,13 +255,14 @@ describe("ChatTab", () => {
     expect(a.requests).toHaveLength(0);
   });
 
-  it("says when no model is chosen", async () => {
+  it("với model trống vẫn gửi câu hỏi (lõi lấy model của file env)", async () => {
     const { store, a } = await chatStore();
     render(withState(<ChatTab store={store} reader={null} />));
     fireEvent.change(screen.getByRole("textbox", { name: "Câu hỏi" }), { target: { value: "hỏi" } });
     fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
-    expect(screen.getByRole("alert").textContent).toContain("Chưa chọn model");
-    expect(a.requests).toHaveLength(0);
+    await act(() => settle());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(a.requests).toHaveLength(1);
   });
 
   it("a quote in the history jumps to its paragraph", async () => {
