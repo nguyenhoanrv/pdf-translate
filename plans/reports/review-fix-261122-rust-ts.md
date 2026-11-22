@@ -114,3 +114,11 @@ Không chạy test tích hợp dịch (`translate_integration_tests`). Chúng ch
 Status: DONE_WITH_CONCERNS
 Summary: Đã sửa các mục 8, 9, 11, 12, 13, 14, 16 và thêm cảnh báo cho mục 10, kèm test. npm test (297), tsc, build, cargo test (82) và 6 test tích hợp trợ lý đều xanh.
 Concerns/Blockers: Chưa flush lúc thoát app (cần đổi capability). Không chạy được clippy. Thư mục bản dịch bị dời giờ không vào được thư viện.
+
+
+## Cập nhật sau đó (2026-11-22)
+
+- Flush lúc thoát app: đã làm không cần thêm quyền cửa sổ. Rust bắt `ExitRequested` và `CloseRequested` của cửa sổ chính, giữ app lại, phát `app://exit-requested`; controller ghi nốt mọi bộ đang mở và các lần ghi của bộ đã đóng rồi gọi `exit_after_flush`. Sau 4 giây giao diện không trả lời thì Rust vẫn thoát. Test: `ExitGate` (Rust) và hai test controller.
+- Mục cũ trong `recents.json`: `list_recents` giờ lọc bằng phép kiểm như lúc thêm; mục không đạt bị ẩn, file không bị sửa.
+- Clippy đã cài, chạy sạch (sửa các cảnh báo kiểu và đánh dấu `too_many_arguments` cho lệnh `export_notes`).
+- Thư mục bản dịch đã dời vẫn không vào được thư viện: giữ nguyên, vì các phần khác của app cũng không dùng được thư mục đó.

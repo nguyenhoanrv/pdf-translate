@@ -41,5 +41,5 @@ Review độc lập tìm ra 5 lỗi High ở lõi (số trang của bản đồ 
 
 ## Câu hỏi chưa giải
 
-1. Chỗ sửa áp cho mọi đoạn có chữ nguồn giống hệt nhau (chân trang lặp lại); hiện giao diện chỉ cảnh báo. Có muốn tách theo đoạn không?
-2. Kéo thả một file khi đang dịch thì vào hàng đợi; có muốn mở luôn để đọc nếu file đã có bản dịch không?
+1. Chỗ sửa áp cho mọi đoạn có chữ nguồn giống hệt nhau (chân trang lặp lại); giao diện chỉ cảnh báo. Không tách theo đoạn được: BabelDOC gửi cho proxy từng đoạn với cùng một chữ nguồn thì proxy không phân biệt được đoạn nào, nên chỗ sửa khóa theo chữ nguồn.
+2. Đã quyết: kéo thả một file khi đang dịch thì mở luôn để đọc nếu file đã có bản dịch, chưa có thì vào hàng đợi.
