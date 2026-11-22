@@ -297,7 +297,7 @@ mod tests {
         fake_core(&bin, "uv", true);
         let custom = fake_core(&dir, "custom", true);
         let repo = dir.join("repo");
-        let list = candidates_from(Some(&custom), &[bin.clone()], Some(repo.clone()));
+        let list = candidates_from(Some(&custom), std::slice::from_ref(&bin), Some(repo.clone()));
         let sources: Vec<CoreSource> = list.iter().map(|c| c.source).collect();
         assert_eq!(sources, [CoreSource::Custom, CoreSource::Repo, CoreSource::Installed]);
         assert_eq!(list[1].cwd.as_deref(), Some(repo.as_path()));

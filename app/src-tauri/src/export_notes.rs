@@ -8,6 +8,7 @@
 //!     phải symlink hay thư mục, và không đè lên bản gốc hay bản dịch. APFS mặc định không phân biệt hoa thường và dạng
 //!     Unicode (NFC/NFD), nên `Paper.pdf` và `paper.pdf` có thể là một file: so tên không phân biệt hoa thường, và nếu
 //!     file đích đã có thì so `(dev, ino)` với bản gốc và mọi bản mono/dual (bắt được cả tên khác dạng Unicode, hard link).
+//!
 //! Lõi in một dòng JSON `{annotations, skipped: [{id, reason}]}` ra stdout; lỗi thì thoát khác 0 với `lỗi: …` ở stderr.
 //! File đã xuất trong phiên được nhớ (`ExportedFiles`); `open_exported` chỉ mở bằng Preview đúng những file đó, nên
 //! webview không cần quyền mở đường dẫn tùy ý.
@@ -139,11 +140,10 @@ pub fn check_export(dir: &Path, pdf: &str, side: Side, out_path: &str) -> Result
     }
     let parent = out.parent().and_then(|p| fs::canonicalize(p).ok()).filter(|p| p.is_dir()).ok_or_else(|| format!("Thư mục để lưu {out_path} không tồn tại."))?;
     let out_real = parent.join(name);
-    if let Ok(meta) = fs::symlink_metadata(&out_real) {
-        if !meta.file_type().is_file() {
+    if let Ok(meta) = fs::symlink_metadata(&out_real)
+        && !meta.file_type().is_file() {
             return Err(format!("{} đã có và không phải file thường.", out_real.display()));
         }
-    }
     if clobbers_protected(&out_real, dir, &pdf_real, original.as_deref()) {
         return Err("Không ghi đè lên bản gốc hay bản dịch. Hãy chọn tên file khác.".into());
     }
@@ -232,6 +232,8 @@ pub fn open_exported(exported: State<'_, ExportedFiles>, path: String) -> Result
     Ok(())
 }
 
+// Tham số do Tauri chèn vào theo từng lệnh; không gộp được thành struct mà không đổi hợp đồng với giao diện.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn export_notes(app: AppHandle, known: State<'_, KnownDirs>, exported: State<'_, ExportedFiles>, pdf: String, out_dir: String, side: Side, out_path: String, core_path: Option<String>) -> Result<ExportReport, String> {
     let snapshot = known.snapshot();

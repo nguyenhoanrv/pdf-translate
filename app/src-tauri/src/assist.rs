@@ -146,11 +146,10 @@ pub fn prepare_ask(id: &str, req: &AskRequest, resolve_out_dir: impl FnOnce(&str
     if too_long(selection, MAX_SELECTION_CHARS) {
         return Err(format!("Đoạn đang chọn dài quá {MAX_SELECTION_CHARS} ký tự; hãy chọn ngắn hơn."));
     }
-    if let Some(pid) = req.paragraph_id.as_deref() {
-        if pid.is_empty() || too_long(pid, MAX_PARAGRAPH_ID_CHARS) {
+    if let Some(pid) = req.paragraph_id.as_deref()
+        && (pid.is_empty() || too_long(pid, MAX_PARAGRAPH_ID_CHARS)) {
             return Err("Mã đoạn không hợp lệ.".into());
         }
-    }
     let messages = req.messages.as_deref().unwrap_or(&[]);
     if messages.len() > MAX_MESSAGES {
         return Err(format!("Cuộc trò chuyện dài quá {MAX_MESSAGES} tin nhắn."));
@@ -670,17 +669,16 @@ impl AssistHost {
                 }
             };
             let kind = event.get("type").and_then(Value::as_str).unwrap_or_default().to_string();
-            if kind == "ready" {
-                if let Some(tx) = ready_tx.take() {
+            if kind == "ready"
+                && let Some(tx) = ready_tx.take() {
                     let _ = tx.send(());
                 }
-            }
             if retired.load(Ordering::SeqCst) {
                 continue;
             }
             let mut event = event;
-            if matches!(kind.as_str(), "done" | "error" | "cancelled") {
-                if let Some(id) = event.get("id").and_then(Value::as_str).map(String::from) {
+            if matches!(kind.as_str(), "done" | "error" | "cancelled")
+                && let Some(id) = event.get("id").and_then(Value::as_str).map(String::from) {
                     let mut inner = self.0.inner.lock().await;
                     if inner.proc.as_ref().is_some_and(|p| p.generation == generation) {
                         inner.pending.remove(&id);
@@ -692,7 +690,6 @@ impl AssistHost {
                         }
                     }
                 }
-            }
             self.0.sink.event(event);
         }
     }

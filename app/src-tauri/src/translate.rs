@@ -221,11 +221,10 @@ pub fn normalize_model(model: Option<&str>) -> Result<Option<String>, String> {
 
 /// File env người dùng chọn (nếu có) phải còn trên đĩa. Dùng chung cho dịch và trợ lý.
 pub fn validate_env_file(env_file: Option<&str>) -> Result<(), String> {
-    if let Some(env) = env_file.filter(|s| !s.is_empty()) {
-        if !Path::new(env).is_file() {
+    if let Some(env) = env_file.filter(|s| !s.is_empty())
+        && !Path::new(env).is_file() {
             return Err(format!("File cấu hình {env} không còn tồn tại. Hãy chọn lại file chứa key và model trong Cài đặt."));
         }
-    }
     Ok(())
 }
 
