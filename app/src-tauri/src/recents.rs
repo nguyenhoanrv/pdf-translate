@@ -64,11 +64,10 @@ pub fn probe(pdf: &Path) -> Option<Probe> {
     let out_dir = pdf.parent()?.join(format!("{stem}-vi"));
     let result_path = out_dir.join("result.json");
     let result: serde_json::Value = serde_json::from_str(&fs::read_to_string(&result_path).ok()?).ok()?;
-    if let Some(status) = result.get("status").and_then(|s| s.as_str()) {
-        if status != "ok" {
+    if let Some(status) = result.get("status").and_then(|s| s.as_str())
+        && status != "ok" {
             return None;
         }
-    }
     let existing = |suffix: &str| {
         let p = out_dir.join(format!("{stem}.vi.{suffix}.pdf"));
         p.is_file().then(|| p.to_string_lossy().into_owned())
@@ -174,7 +173,14 @@ pub async fn probe_translation(app: AppHandle, pdf_path: String) -> Result<Optio
 #[tauri::command]
 pub async fn list_recents(app: AppHandle) -> Result<Vec<RecentView>, String> {
     let path = recents_path(&app)?;
-    blocking(move || Ok(read_recents(&path).into_iter().map(view_of).collect())).await
+    let known = app.state::<KnownDirs>().snapshot();
+    blocking(move || Ok(trusted(read_recents(&path), &known).into_iter().map(view_of).collect())).await
+}
+
+/// Chỉ giữ các mục qua được phép kiểm như lúc thêm (thư mục bản dịch phải là thư mục suy ra từ PDF hoặc thư mục đã biết).
+/// Mục cũ trong `recents.json` do sửa tay hay ghi trước khi có phép kiểm này bị ẩn khỏi thư viện nhưng không bị xóa khỏi file.
+pub fn trusted(list: Vec<RecentEntry>, known: &[PathBuf]) -> Vec<RecentEntry> {
+    list.into_iter().filter(|e| check_recent_entry(e, known.iter().cloned()).is_ok()).collect()
 }
 
 #[tauri::command]
@@ -286,6 +292,28 @@ mod tests {
         let list: Vec<RecentEntry> = (0..500).map(|i| entry(&format!("/thư viện/{i}.pdf"))).collect();
         write_recents(&path, &list).unwrap();
         assert_eq!(read_recents(&path), list);
+    }
+
+    #[test]
+    fn listing_hides_old_entries_that_fail_the_check_without_deleting_them() {
+        let dir = scratch("trusted");
+        let pdf = translated(&dir, Some("ok"), &["bài báo.vi.mono.pdf"]);
+        let mut good = entry(&pdf.to_string_lossy());
+        good.out_dir = dir.join("bài báo-vi").to_string_lossy().into_owned();
+        let mut planted = entry(&dir.join("khác.pdf").to_string_lossy());
+        planted.out_dir = "/".into();
+        let mut moved = entry(&dir.join("đã dời.pdf").to_string_lossy());
+        moved.out_dir = dir.join("nơi khác").to_string_lossy().into_owned();
+        let kept = trusted(vec![planted.clone(), good.clone(), moved.clone()], &[]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].pdf, good.pdf);
+        // thư mục đã biết trong phiên này thì được giữ
+        assert_eq!(trusted(vec![moved.clone()], &[dir.join("nơi khác")]).len(), 1);
+        // file recents.json không bị sửa bởi việc liệt kê
+        let path = dir.join("recents.json");
+        write_recents(&path, &[planted, good, moved]).unwrap();
+        let _ = trusted(read_recents(&path), &[]);
+        assert_eq!(read_recents(&path).len(), 3);
     }
 
     #[test]
