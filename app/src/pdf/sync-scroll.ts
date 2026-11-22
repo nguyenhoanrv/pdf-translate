@@ -43,6 +43,11 @@ export interface SyncScroll {
   setEnabled(on: boolean): void;
   /** Kéo `follower` về đúng vị trí của `leader` ngay lập tức (dùng sau khi mở tài liệu hoặc đổi zoom). */
   align(leader: PdfPane, follower: PdfPane): void;
+  /**
+   * Cuộn một khung tới `top` bằng chương trình (ví dụ đưa đoạn tương ứng vào màn hình) mà KHÔNG kéo khung kia theo:
+   * scroll của chính lần đặt này được nhận là dội lại và bỏ qua, nên không có vòng phản hồi.
+   */
+  scrollPane(pane: PdfPane, top: number): void;
   destroy(): void;
 }
 
@@ -62,6 +67,11 @@ export function createSyncScroll(a: PdfPane, b: PdfPane): SyncScroll {
     },
     align(leader, follower) {
       expected.set(follower, setPosition(follower, getPosition(leader)));
+    },
+    scrollPane(pane, top) {
+      const before = pane.container.scrollTop;
+      pane.container.scrollTop = Math.max(0, top);
+      if (Math.abs(pane.container.scrollTop - before) >= 1) expected.set(pane, pane.container.scrollTop);
     },
     destroy() {
       for (const pane of [a, b]) pane.container.removeEventListener("scroll", handlers.get(pane)!);

@@ -1,5 +1,6 @@
+import { Overlay } from "./overlay";
 import { Search } from "./search";
-import { createSyncScroll, type SyncScroll } from "./sync-scroll";
+import { createSyncScroll, getPosition, setPosition, type SyncScroll } from "./sync-scroll";
 import { createPane, type PdfPane } from "./viewer";
 
 export interface ReaderSnapshot {
@@ -13,6 +14,12 @@ export interface ReaderSnapshot {
 }
 
 const ZOOM_STEP = 1.1;
+
+/** Đợi `n` khung hình (bố cục của PDF.js ổn định sau khi đổi tài liệu hay tỉ lệ). */
+const frames = (n: number) => new Promise<void>((resolve) => {
+  const step = (left: number) => (left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
+  step(n);
+});
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 5;
 
@@ -25,6 +32,10 @@ export class Reader {
   readonly right: PdfPane;
   readonly sync: SyncScroll;
   readonly search: Search;
+  /** Lớp sáng chéo và highlight, sự kiện bấm và chọn chữ (khung trái là bản gốc, khung phải là bản dịch). */
+  readonly overlay: Overlay;
+  /** Nhãn của tài liệu đang mở ở khung phải (do bên gọi đặt), để biết khung phải đã là bản dịch mới chưa. */
+  rightTag: string | null = null;
   private zoomValue = "page-width";
   private docs = 0;
   private listeners = new Set<() => void>();
@@ -37,6 +48,7 @@ export class Reader {
     this.right = createPane(rightEl);
     this.sync = createSyncScroll(this.left, this.right);
     this.search = new Search({ left: this.left, right: this.right });
+    this.overlay = new Overlay({ src: this.left, dst: this.right }, this.sync);
     this.left.eventBus.on("pagechanging", () => this.refresh());
     this.left.eventBus.on("scalechanging", () => this.refresh());
     this.left.eventBus.on("pagesinit", () => this.refresh());
@@ -73,11 +85,31 @@ export class Reader {
     });
   }
 
-  /** Mở bản dịch vào khung phải, hoặc đóng khung phải khi `bytes` là null. */
-  openRight(bytes: Uint8Array | null): Promise<void> {
+  /** Mở bản dịch vào khung phải, hoặc đóng khung phải khi `bytes` là null. `tag` gắn nhãn cho tài liệu vừa mở. */
+  openRight(bytes: Uint8Array | null, tag: string | null = null): Promise<void> {
     return this.enqueue(async () => {
-      if (bytes) await this.right.load(bytes, this.zoomValue);
-      else await this.right.close();
+      this.rightTag = null;
+      // Đóng rồi mở lại khung phải (dịch lại, dựng lại) làm nó cuộn về đầu, và PDF.js giữ tỉ lệ cũ dù giá trị vẫn là
+      // "page-width". Trong lúc nạp, đồng bộ cuộn bị tắt để khung trái không bị kéo theo; tỉ lệ được áp lại khi bố cục đã
+      // ổn định, khung trái giữ chỗ đang đọc, khung phải căn theo nó, rồi mới bật lại đồng bộ.
+      const keep = this.left.doc ? getPosition(this.left) : null;
+      const syncOn = this.sync.enabled;
+      this.sync.enabled = false;
+      try {
+        if (bytes) {
+          await this.right.load(bytes, this.zoomValue);
+          await frames(2);
+          // cả hai khung cùng một mức zoom (khung trái có thể còn tỉ lệ tính theo bề rộng cũ, ví dụ trước khi mở thanh bên)
+          for (const pane of [this.left, this.right]) if (pane.doc) pane.viewer.currentScaleValue = this.zoomValue;
+          await frames(1);
+        } else await this.right.close();
+        if (keep && this.left.doc) setPosition(this.left, keep);
+        this.alignIfBoth();
+        await frames(1); // sự kiện cuộn do việc nạp gây ra tới khi đồng bộ còn tắt
+      } finally {
+        this.sync.enabled = syncOn;
+      }
+      this.rightTag = bytes ? tag : null;
       this.alignIfBoth();
       this.docs++;
       this.refresh();
@@ -112,5 +144,10 @@ export class Reader {
   setSync(on: boolean): void {
     this.sync.setEnabled(on);
     this.refresh();
+  }
+
+  destroy(): void {
+    this.overlay.destroy();
+    this.sync.destroy();
   }
 }
