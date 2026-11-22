@@ -118,7 +118,6 @@ export class ChatStore extends SidecarList<ChatEntry, ChatSnapshot> {
   send(content: string, context: ChatContext | null, model: string): string | null {
     const text = content.trim().slice(0, MAX_MESSAGE_CHARS);
     if (!text) return "Hãy nhập câu hỏi.";
-    if (!model.trim()) return "Chưa chọn model. Mở Cài đặt (Cmd+,) để chọn model cho trợ lý.";
     if (this.snap.status !== "ready") return this.snap.status === "broken" ? (this.snap.error ?? "Không đọc được lịch sử chat.") : "Đang nạp lịch sử chat…";
     if (this.answering) return "Đợi câu trả lời hiện tại xong, hoặc bấm Dừng.";
     const entry: ChatEntry = {

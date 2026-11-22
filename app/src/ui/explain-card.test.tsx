@@ -108,11 +108,11 @@ describe("ExplainCard", () => {
     expect(a.cancels).toHaveLength(1);
   });
 
-  it("does not send when no model is chosen", async () => {
+  it("với model trống vẫn gửi (model rỗng để lõi dùng PDF_TRANSLATE_MODEL của file env)", async () => {
     const { a } = setup({ model: "  " });
     await flush();
-    expect(a.requests).toHaveLength(0);
-    expect(screen.getByRole("alert").textContent).toContain("Chưa chọn model");
+    expect(a.requests).toHaveLength(1);
+    expect(a.requests[0].request.model).toBe("");
   });
 
   it("opening a new card cancels the old request; closing cancels too", async () => {

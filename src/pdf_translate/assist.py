@@ -177,7 +177,7 @@ class Assistant:
         try:
             model = req.get("model") or os.environ.get("PDF_TRANSLATE_MODEL", "")
             if not isinstance(model, str) or not model.strip() or len(model) > 200:
-                raise BadRequest("chưa chọn model")
+                raise BadRequest("Chưa có model: chọn model trong Cài đặt (Cmd+,) hoặc đặt PDF_TRANSLATE_MODEL trong file env.")
             messages = await asyncio.to_thread(build_messages, req)  # đọc bản đồ đoạn (có thể hàng chục MB) ngoài vòng lặp sự kiện
             llm = self.llm_for(model.strip())
             async with asyncio.timeout(REQUEST_TIMEOUT):

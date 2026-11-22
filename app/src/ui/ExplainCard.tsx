@@ -48,10 +48,7 @@ export function ExplainCard({ selection, outDir, model, assistDown, onClose, onS
   const handle = useRef<AskHandle | null>(null);
 
   useEffect(() => {
-    if (!model.trim()) {
-      dispatch({ type: "fail", message: "Chưa chọn model. Mở Cài đặt (Cmd+,) để chọn model cho trợ lý." });
-      return;
-    }
+    // Model rỗng thì lõi dùng PDF_TRANSLATE_MODEL của file env; không có cả hai thì lõi báo lỗi rõ ràng.
     const h = ask({
       mode: "explain",
       model: model.trim(),

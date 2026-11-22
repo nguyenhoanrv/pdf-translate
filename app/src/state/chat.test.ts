@@ -95,9 +95,15 @@ describe("ChatStore", () => {
     ]);
   });
 
-  it("refuses to send without a model, empty text, or while answering", async () => {
+  it("model trống vẫn gửi đi để lõi tự lấy PDF_TRANSLATE_MODEL của file env", async () => {
     const { store, a } = await ready();
-    expect(store.send("hỏi", null, "  ")).toContain("Chưa chọn model");
+    expect(store.send("hỏi", null, "  ")).toBeNull();
+    await settle();
+    expect(a.requests[0].request.model).toBe("");
+  });
+
+  it("refuses to send empty text or while answering", async () => {
+    const { store, a } = await ready();
     expect(store.send("   ", null, "m")).toContain("nhập câu hỏi");
     expect(a.requests).toHaveLength(0);
     store.send("một", null, "m");
