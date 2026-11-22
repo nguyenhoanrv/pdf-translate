@@ -13,6 +13,7 @@ Biến riêng của pdf-translate:
   PDF_TRANSLATE_QPS           số request mỗi giây tới nhà cung cấp, cũng là số request dịch chạy song song (mặc định 8)
   PDF_TRANSLATE_WORKERS       số luồng song song của lượt 0 rút thuật ngữ (mặc định 8)
 """
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -28,6 +29,51 @@ PROVIDER_KEY_VARS = {
 }
 # Tên biến của các script spike cũ: chấp nhận làm nguồn key dự phòng cho OpenRouter
 LEGACY_KEY_VARS = ("PDF2ZH_OPENAI_COMPATIBLE_API_KEY", "PDF2ZH_TERM_OPENAI_COMPATIBLE_API_KEY")
+
+
+SECRET_NAME_RE = re.compile(r"(?:API_KEY|API_TOKEN|ACCESS_KEY|SECRET|TOKEN)$", re.I)
+KEY_PATTERN_RE = re.compile(r"\b(?:sk-[A-Za-z0-9_\-]{8,}|Bearer\s+[A-Za-z0-9._\-]{12,})")
+MIN_SECRET_LEN = 6
+
+
+def secret_values() -> list[str]:
+    """Giá trị các biến môi trường có tên kiểu `*_API_KEY`, dài nhất trước (để thay giá trị dài trước khi thay giá trị là đoạn của nó)."""
+    found = {v.strip() for k, v in os.environ.items() if SECRET_NAME_RE.search(k) and len(v.strip()) >= MIN_SECRET_LEN and PLACEHOLDER not in v}
+    return sorted(found, key=len, reverse=True)
+
+
+def redact(text: str, patterns: bool = True) -> str:
+    """Che mọi giá trị `*_API_KEY` và (khi `patterns`) chuỗi giống key (`sk-...`, `Bearer ...`) trong `text`: lỗi 401 hay 402 của nhà cung cấp có thể chứa một phần key.
+
+    Dạng đã thoát JSON của key cũng bị che, vì `text` có thể là một dòng JSON. `patterns=False` cho chữ hợp lệ như câu trả lời của trợ lý
+    (giải thích một đoạn mã có `sk-...` không được biến thành `***`)."""
+    for value in secret_values():
+        text = text.replace(value, "***")
+        escaped = json.dumps(value)[1:-1]
+        if escaped != value:
+            text = text.replace(escaped, "***")
+    return KEY_PATTERN_RE.sub("***", text) if patterns else text
+
+
+class RedactingStream:
+    """Bọc một luồng văn bản (stderr) để mọi thứ ghi ra đều đã che key."""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def write(self, data):
+        return self._inner.write(redact(data) if isinstance(data, str) else data)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def install_redaction() -> None:
+    """Che key trong stderr của tiến trình này. (Log của pipeline và sự kiện JSONL tự che ở chỗ ghi.)"""
+    import sys
+
+    if not isinstance(sys.stderr, RedactingStream):
+        sys.stderr = RedactingStream(sys.stderr)
 
 
 def real_value(name: str) -> str | None:

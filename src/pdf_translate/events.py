@@ -16,6 +16,8 @@ import sys
 import threading
 from typing import Any, Callable
 
+from .config import redact
+
 STAGES = ("ocr", "glossary", "translate")
 
 # Đặt khi nhận SIGTERM. pdf2zh_next nuốt KeyboardInterrupt trong luồng sự kiện của nó, nên pipeline cần cờ này để biết luồng kết thúc vì bị hủy.
@@ -30,12 +32,12 @@ class Progress:
 
     def log(self, message: object = "") -> None:
         """Log cho người đọc: stdout ở chế độ thường, stderr ở chế độ JSONL."""
-        print(message, file=sys.stderr if self.jsonl else sys.stdout, flush=True)
+        print(redact(str(message)), file=sys.stderr if self.jsonl else sys.stdout, flush=True)
 
     def _emit(self, event: dict[str, Any]) -> None:
         if not self.jsonl:
             return
-        line = json.dumps(event, ensure_ascii=False)
+        line = redact(json.dumps(event, ensure_ascii=False))
         with self._lock:
             try:
                 self._out.write(line + "\n")

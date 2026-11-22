@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, resource_path
-from .config import Settings
+from .config import Settings, install_redaction
 from .events import Progress, cancel_requested
 
 
@@ -168,3 +168,5 @@ def main(argv: list[str] | None = None):
 
 if __name__ == "__main__":
     main()
+    os.environ["LITELLM_MODE"] = "PRODUCTION"  # ở chế độ DEV, litellm tự nạp file .env của thư mục hiện tại: cấu hình chỉ được đến từ --env-file
+    install_redaction()
