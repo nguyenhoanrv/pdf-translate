@@ -4,6 +4,8 @@
   pdf-translate glossary  <file.pdf> --out <glossary.csv> [--core CSV] [--no-review] [--pages 1-3]
   pdf-translate ocr       <scan.pdf> <out.pdf> [--lang eng]
   pdf-translate proxy     [--port 8765] [--log FILE] [--dump FILE] [--no-review]
+  pdf-translate annotate  <file.pdf> --notes <out>/notes.json --side src|dst --out <annotated.pdf>   (xuất highlight và ghi chú thành annotation PDF)
+  pdf-translate assist    --stdio [--env-file FILE] [--api-base URL]   (trợ lý đọc: request JSONL vào stdin, sự kiện JSONL ra stdout)
 
 Key và model đọc từ biến môi trường hoặc file .env trong thư mục hiện tại (xem .env.example).
 """
@@ -54,7 +56,7 @@ def cmd_translate(args):
     signal.signal(signal.SIGTERM, raise_on_sigterm)  # app hủy bằng SIGTERM: dọn tiến trình con rồi thoát mã 130
     opts = TranslateOptions(
         out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, ocr_lang=args.ocr_lang, image_mode=args.image_mode,
-        pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, toc=not args.no_toc, port=args.port,
+        pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, toc=not args.no_toc, rebuild=args.rebuild, port=args.port,
         timeout=args.timeout, extra_args=args.pdf2zh_args,
     )
     try:
@@ -107,8 +109,6 @@ def cmd_proxy(args):
     print("stats:", json.dumps(state.stats))
 
 
-def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="pdf-translate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 def cmd_annotate(args):
     from .annotate import AnnotateError, run
 
@@ -124,6 +124,8 @@ def cmd_assist(args):
     sys.exit(run(args))
 
 
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="pdf-translate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"pdf-translate {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
 
@@ -140,6 +142,7 @@ def cmd_assist(args):
     t.add_argument("--no-dual", action="store_true", help="không xuất PDF song ngữ")
     t.add_argument("--no-mono", action="store_true", help="không xuất PDF chỉ tiếng Việt")
     t.add_argument("--ignore-cache", action="store_true", help="dịch lại dù BabelDOC đã có cache")
+    t.add_argument("--rebuild", action="store_true", help="dựng lại bản dịch đã có trong --out từ bộ nhớ dịch (translations.json) cộng chỗ sửa tay (overrides.json, glossary-user.csv); chỉ các đoạn thiếu hoặc bị sửa thuật ngữ mới gọi LLM; hỏng thì bản cũ còn nguyên")
     t.add_argument("--no-toc", action="store_true", help="không dựng lại trang mục lục theo cột của trang gốc (giữ nguyên kết quả BabelDOC)")
     t.add_argument("--port", type=int, default=8765, help="cổng proxy soát (mặc định 8765)")
     t.add_argument("--timeout", type=int, default=600, help="timeout mỗi request dịch, giây")
@@ -170,9 +173,6 @@ def cmd_assist(args):
     p.add_argument("--no-review", action="store_true")
     add_llm_args(p)
     p.set_defaults(func=cmd_proxy)
-    return ap
-
-
 
     n = sub.add_parser("annotate", help="xuất highlight và ghi chú (notes.json của app) ra PDF dạng annotation để mở bằng Preview")
     n.add_argument("pdf", type=Path, help="PDF để gắn annotation (bản gốc hoặc bản dịch)")
@@ -187,7 +187,12 @@ def cmd_assist(args):
     a.add_argument("--env-file", type=Path, default=Path(".env"), help="file biến môi trường chứa key (mặc định .env trong thư mục hiện tại)")
     a.add_argument("--api-base", help="base URL máy chủ OpenAI-compatible tự chọn")
     a.set_defaults(func=cmd_assist)
+    return ap
+
+
 def main(argv: list[str] | None = None):
+    os.environ["LITELLM_MODE"] = "PRODUCTION"  # ở chế độ DEV, litellm tự nạp file .env của thư mục hiện tại: cấu hình chỉ được đến từ --env-file
+    install_redaction()
     args = build_parser().parse_args(argv)
     try:
         args.func(args)
@@ -197,5 +202,3 @@ def main(argv: list[str] | None = None):
 
 if __name__ == "__main__":
     main()
-    os.environ["LITELLM_MODE"] = "PRODUCTION"  # ở chế độ DEV, litellm tự nạp file .env của thư mục hiện tại: cấu hình chỉ được đến từ --env-file
-    install_redaction()

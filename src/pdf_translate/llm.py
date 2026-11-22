@@ -3,10 +3,14 @@
 Giới hạn tốc độ theo QPS (an toàn với nhiều luồng), thử lại khi lỗi mạng, đếm token và tiền đã dùng.
 Tiền lấy từ nhà cung cấp (OpenRouter trả `usage.cost` mặc định), nếu không có thì từ bảng giá của LiteLLM.
 """
+import asyncio
 import logging
 import sys
 import threading
 import time
+from collections.abc import AsyncIterator
+
+from .config import redact
 
 
 class LLMError(RuntimeError):
@@ -27,6 +31,8 @@ class LLM:
         self.min_interval = 1.0 / qps if qps > 0 else 0.0
         self._last = 0.0
         self._lock = threading.Lock()
+        self._alock: asyncio.Lock | None = None  # tạo ở lần dùng đầu để thuộc về vòng lặp đang chạy
+        self._alast = 0.0
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0.0}
         self.failed_calls = 0  # số lần `ask` bỏ qua vì lỗi nhà cung cấp
         self.cost_known = True  # false khi có ít nhất một lần gọi không biết giá
@@ -37,6 +43,76 @@ class LLM:
             if wait > 0:
                 time.sleep(wait)
             self._last = time.monotonic()
+
+    async def _athrottle(self) -> None:
+        """Giới hạn tốc độ cho đường bất đồng bộ: ngủ bằng asyncio.sleep, không chặn vòng lặp như `_throttle`."""
+        if self._alock is None:
+            self._alock = asyncio.Lock()
+        async with self._alock:
+            wait = self.min_interval - (time.monotonic() - self._alast)
+            if wait > 0:
+                await asyncio.sleep(wait)
+            self._alast = time.monotonic()
+
+    async def astream(self, messages: list[dict], temperature: float = 0.2, max_tokens: int | None = None) -> AsyncIterator[dict]:
+        """Stream câu trả lời. Phát {"delta": chữ} cho mỗi đoạn chữ, rồi {"usage": {...}} ở cuối (tiền là None nếu không biết giá).
+
+        Thử lại chỉ khi chưa có chữ nào ra (lỗi mạng ở lúc mở kết nối). Hủy task thì stream bị đóng, nên token không bị tính tiền thêm."""
+        last_error: Exception | None = None
+        for attempt in range(self.retries):
+            await self._athrottle()
+            started = False
+            response = None
+            usage_chunk = None
+            try:
+                response = await self._litellm.acompletion(
+                    model=self.model, messages=messages, temperature=temperature, api_base=self.api_base, stream=True,
+                    stream_options={"include_usage": True}, **({"max_tokens": max_tokens} if max_tokens else {}),
+                )
+                async for chunk in response:
+                    if getattr(chunk, "usage", None):
+                        usage_chunk = chunk
+                    for choice in getattr(chunk, "choices", None) or []:
+                        text = getattr(getattr(choice, "delta", None), "content", None)
+                        if text:
+                            started = True
+                            yield {"delta": text}
+                break
+            except Exception as e:  # noqa: BLE001 - mọi lỗi nhà cung cấp đều thử lại (nếu chưa có chữ ra), trừ lỗi xác thực/thanh toán
+                last_error = e
+                if started or _is_fatal(e) or attempt == self.retries - 1:
+                    raise LLMError(redact(str(e))) from e
+                await asyncio.sleep(2 * (attempt + 1))
+            finally:
+                closer = getattr(response, "aclose", None)
+                if closer is not None:  # đóng kết nối HTTP kể cả khi bị hủy giữa chừng
+                    try:
+                        await asyncio.shield(closer())
+                    except Exception:  # noqa: BLE001
+                        pass
+        else:
+            raise LLMError(redact(str(last_error)))
+        usage = {"prompt_tokens": 0, "completion_tokens": 0, "cost_usd": None}
+        if usage_chunk is not None:
+            u = usage_chunk.usage
+            usage["prompt_tokens"] = getattr(u, "prompt_tokens", 0) or 0
+            usage["completion_tokens"] = getattr(u, "completion_tokens", 0) or 0
+            cost = getattr(u, "cost", None)
+            if not isinstance(cost, (int, float)):
+                try:
+                    cost = sum(self._litellm.cost_per_token(model=self.model, prompt_tokens=usage["prompt_tokens"], completion_tokens=usage["completion_tokens"]))
+                except Exception:  # noqa: BLE001 - model không có trong bảng giá
+                    cost = None
+            usage["cost_usd"] = None if cost is None else round(float(cost), 6)
+        with self._lock:
+            self.usage["calls"] += 1
+            self.usage["prompt_tokens"] += usage["prompt_tokens"]
+            self.usage["completion_tokens"] += usage["completion_tokens"]
+            if usage["cost_usd"] is None:
+                self.cost_known = False
+            else:
+                self.usage["cost_usd"] = round(self.usage["cost_usd"] + usage["cost_usd"], 6)
+        yield {"usage": usage}
 
     def complete(self, messages: list[dict], temperature: float = 0.0, **kwargs) -> tuple[str, dict]:
         """Trả về (nội dung, usage). Ném LLMError sau khi hết số lần thử."""

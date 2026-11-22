@@ -1,0 +1,116 @@
+"""Xuất highlight và ghi chú của app ra PDF dạng annotation (mở bằng Preview), dùng PyMuPDF.
+
+  pdf-translate annotate <pdf> --notes <out>/notes.json --side src|dst --out <file> [--map <out>/paragraphs.json]
+
+`notes.json`: {"version": 1, "highlights": [{"id", "paragraph_id", "side": "src|dst", "page", "rects": [[x0, y0, x1, y1]], "text", "offset",
+"note", "created_at", "needs_review"}]}, tọa độ chuẩn hóa 0..1 gốc trên trái.
+
+Highlight làm ở đúng bên `--side` được vẽ theo từng hình chữ nhật đã lưu, trừ highlight "cần xem lại" (chữ không còn tìm thấy sau khi dựng lại)
+thì vẽ cả đoạn. Highlight làm ở bên kia được quy đổi thành highlight cả đoạn tương ứng (khung lấy từ `paragraphs.json`).
+Ghi chú (`note`) thành nội dung của annotation.
+"""
+import json
+from pathlib import Path
+
+import pymupdf
+
+from .memory import atomic_write_text
+
+MAX_RECTS = 500
+
+
+class AnnotateError(RuntimeError):
+    pass
+
+
+def _load(path: Path, what: str) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as e:
+        raise AnnotateError(f"không đọc được {what} {path}: {e}") from e
+    except ValueError as e:
+        raise AnnotateError(f"{what} {path} không phải JSON: {e}") from e
+    if not isinstance(data, dict):
+        raise AnnotateError(f"{what} {path} sai dạng")
+    return data
+
+
+def _valid_box(box) -> bool:
+    return isinstance(box, (list, tuple)) and len(box) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box) and box[2] > box[0] and box[3] > box[1]
+
+
+def _to_page(page: pymupdf.Page, box, unrotated: bool = False) -> pymupdf.Rect:
+    """Khung chuẩn hóa → hình chữ nhật trong tọa độ chưa xoay của trang (annotation của PyMuPDF dùng khung này).
+
+    Hình chữ nhật của highlight do app lưu theo khung nhìn đã xoay của trang (`unrotated=False`); khung đoạn trong
+    `paragraphs.json` do lõi ghi theo CropBox chưa xoay (`unrotated=True`)."""
+    x0, y0, x1, y1 = (min(max(float(v), 0.0), 1.0) for v in box)
+    if unrotated:
+        base = page.rect * page.derotation_matrix  # trang chưa xoay
+        return pymupdf.Rect(base.x0 + x0 * base.width, base.y0 + y0 * base.height, base.x0 + x1 * base.width, base.y0 + y1 * base.height)
+    w, h = page.rect.width, page.rect.height
+    return pymupdf.Rect(x0 * w, y0 * h, x1 * w, y1 * h) * page.derotation_matrix
+
+
+def annotate(pdf: Path, notes_path: Path, side: str, out: Path, map_path: Path | None = None) -> dict:
+    """Ghi PDF có annotation vào `out`. Trả về {"annotations": số đã thêm, "skipped": [{"id", "reason"}]}."""
+    if side not in ("src", "dst"):
+        raise AnnotateError("--side phải là src hoặc dst")
+    notes = _load(notes_path, "file ghi chú")
+    highlights = notes.get("highlights")
+    if not isinstance(highlights, list):
+        raise AnnotateError("file ghi chú không có danh sách highlights")
+    paragraphs: dict[str, dict] = {}
+    map_file = map_path or notes_path.with_name("paragraphs.json")
+    if map_file.is_file():
+        try:
+            paragraphs = {str(p.get("id")): p for p in _load(map_file, "bản đồ đoạn").get("paragraphs", []) if isinstance(p, dict)}
+        except AnnotateError:
+            paragraphs = {}
+    skipped: list[dict] = []
+    added = 0
+    with pymupdf.open(str(pdf)) as doc:
+        for i, h in enumerate(highlights):
+            hid = str(h.get("id", f"#{i}")) if isinstance(h, dict) else f"#{i}"
+            if not isinstance(h, dict):
+                skipped.append({"id": hid, "reason": "mục sai dạng"})
+                continue
+            page_no = h.get("page")
+            if not isinstance(page_no, int) or isinstance(page_no, bool) or not 1 <= page_no <= len(doc):
+                skipped.append({"id": hid, "reason": f"trang {page_no!r} ngoài tài liệu"})
+                continue
+            rects = [r for r in (h.get("rects") or [])[:MAX_RECTS] if _valid_box(r)]
+            whole = h.get("side") != side or bool(h.get("needs_review")) or not rects
+            if whole:
+                para = paragraphs.get(str(h.get("paragraph_id")))
+                boxes = (para or {}).get("src_box") and ([para["src_box"]] if side == "src" else para.get("dst_boxes") or [para["src_box"]])
+                rects = [b for b in (boxes or []) if _valid_box(b)]
+                if not rects:
+                    skipped.append({"id": hid, "reason": "không có hình chữ nhật hay đoạn tương ứng"})
+                    continue
+                if para and para.get("page") != page_no and isinstance(para.get("page"), int) and 1 <= para["page"] <= len(doc):
+                    page_no = para["page"]
+            page = doc[page_no - 1]
+            quads = [_to_page(page, r, unrotated=whole) for r in rects]
+            annot = page.add_highlight_annot(quads=[q.quad for q in quads])
+            if annot is None:
+                skipped.append({"id": hid, "reason": "không thêm được annotation"})
+                continue
+            note = h.get("note")
+            info = {"title": "pdf-translate"}
+            if isinstance(note, str) and note.strip():
+                info["content"] = note.strip()
+            annot.set_info(**info)
+            annot.update()
+            added += 1
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_name(out.name + ".tmp")
+        doc.save(str(tmp), garbage=3, deflate=True)
+    tmp.replace(out)
+    return {"annotations": added, "skipped": skipped}
+
+
+def run(args) -> int:
+    report = annotate(args.pdf, args.notes, args.side, args.out, args.map)
+    print(json.dumps(report, ensure_ascii=False))
+    return 0
