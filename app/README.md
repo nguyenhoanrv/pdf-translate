@@ -8,13 +8,58 @@
 |---|---|
 | `src/pdf/` | `viewer.ts` bọc PDF.js; `sync-scroll.ts` đồng bộ cuộn theo (trang, phần lẻ trang); `reader.ts` điều phối hai khung, zoom chung, nhảy trang; `outline.ts`, `search.ts`, `glossary-csv.ts` |
 | `src/translate/` | `client.ts`: nơi duy nhất định nghĩa hợp đồng với lõi (kiểu sự kiện JSONL, lệnh Rust, tên kênh sự kiện) |
-| `src/state/` | `store.ts` (reducer, có test), `controller.ts` (luồng mở, dịch, hủy, gần đây), `settings.ts` (lưu bằng plugin store) |
-| `src/ui/` | Các thành phần giao diện: thanh công cụ, tiến độ, nhật ký, tùy chọn dịch, thanh bên, màn hình đầu, phím tắt |
-| `src-tauri/src/` | `core_locator.rs` tìm lõi; `translate.rs` chạy lõi như tiến trình con trong process group riêng; `recents.rs` dò bản dịch có sẵn và danh sách gần đây |
+| `src/state/` | `store.ts` (reducer, có test), `controller.ts` (luồng mở, hàng đợi, dịch, dựng lại, hủy, thư viện, xuất ghi chú, kiểm file cấu hình), `queue.ts` (hàng đợi dịch, máy trạng thái thuần), `edits.ts` (bản sửa đoạn, thuật ngữ người dùng, chốt chặn bản TS của lõi, đếm thay đổi chưa dựng lại), `library.ts` (tìm không dấu), `settings.ts` (lưu bằng plugin store, luật model và thông báo của Cài đặt, có test) |
+| `src/ui/` | Các thành phần giao diện: thanh công cụ, Cài đặt (`SettingsDialog.tsx`), tiến độ, nhật ký, tùy chọn dịch, thanh bên (tab Thuật ngữ sửa được, tab Ghi chú có Xuất ghi chú), thư viện và hàng đợi (`Library.tsx`), sửa đoạn (`EditParagraph.tsx`), thanh thay đổi chưa dựng lại (`ChangesBar.tsx`), phím tắt |
+| `src-tauri/src/` | `core_locator.rs` tìm lõi (đường dẫn đặt tay, rồi `uv run` của repo, rồi bản cài trên PATH; phải có `--progress-json`, `assist` và `annotate`); `translate.rs` chạy lõi như tiến trình con trong process group riêng, dọn môi trường và luôn truyền `--env-file`; `env_check.rs` kiểm file cấu hình có key cho model chưa (chỉ trả có hay không, không trả giá trị key); `recents.rs` dò bản dịch có sẵn và thư viện (`recents.json`, không giới hạn số mục); `export_notes.rs` xuất ghi chú qua `pdf-translate annotate`; `assist.rs` giữ tiến trình trợ lý `assist --stdio` (request có kiểu, bảng id đang chờ, khởi động lại có giãn cách); `sidecar_files.rs` là cách duy nhất để ghi file cạnh bản dịch |
+| `scripts/` | `install-local.sh`: build bản release và cài vào `/Applications/PDF Translate.app` |
 
 ## Hợp đồng với lõi
 
-App chạy `pdf-translate translate <pdf> --progress-json [--env-file F] [--pages P] [--no-review] [--ignore-cache]` và đọc JSON mỗi dòng trên stdout: `stage`, `progress`, `done`, `error`. Mô tả đầy đủ ở README gốc và `src/pdf_translate/events.py`. Rust chuyển sự kiện cho giao diện qua ba kênh `translate://event`, `translate://stderr`, `translate://exit`.
+App chạy `pdf-translate translate <pdf> --progress-json --env-file <F hoặc /dev/null> [--model M] [--pages P] [--no-review] [--ignore-cache]` (dựng lại: `--rebuild --out <thư mục bản dịch>`, không kèm `--pages` hay `--ignore-cache`; lõi dùng lại trang của lần trước) với môi trường đã xóa các biến `*_API_KEY`, `*_API_BASE`, `*_BASE_URL`, `PDF_TRANSLATE_*`, `LITELLM_*`, `UV_ENV_FILE`, và đọc JSON mỗi dòng trên stdout: `stage`, `progress`, `done`, `error`. Mô tả đầy đủ ở README gốc và `src/pdf_translate/events.py`. Rust chuyển sự kiện cho giao diện qua ba kênh, payload nào cũng mang `job_id` do giao diện đặt khi gọi `start_translate(jobId, input, options)`: `translate://event` (`{job_id, event}`), `translate://stderr` (`{job_id, line}`), `translate://exit` (`{job_id, code, cancelled}`). Mỗi lúc chỉ một lõi dịch chạy; `start_translate` từ chối khi đang có job khác, `cancel_translate(jobId)` chỉ dừng đúng job đó. Hàng đợi nằm ở webview (`state/queue.ts`), không giữ lại sau khi tắt app; sự kiện của job không còn chạy bị bỏ. Dựng lại chỉ nhận thư mục bản dịch đã biết và đã dịch xong.
+
+Xuất ghi chú: `export_notes({pdf, outDir, side, outPath, corePath})` chạy `pdf-translate annotate <pdf> --notes <outDir>/notes.json --side src|dst --out <outPath>`; lõi tự ghi file và in `{annotations, skipped}`. `open_exported(path)` mở bằng Preview, chỉ với file vừa xuất trong phiên. Mốc để đếm thay đổi chưa dựng lại: `load_rebuild_baseline(outDir)` đọc (chỉ đọc) `glossary-user.applied.json` và `translations.json`.
+
+Trợ lý đọc chạy `pdf-translate assist --stdio --env-file <F hoặc /dev/null>` với cùng môi trường đã dọn, ở lần hỏi đầu tiên. Lệnh `assist_ask(id, request)`, `assist_cancel(id)`, `assist_configure({envFile, corePath})`; sự kiện của lõi đi qua `assist://event`, trạng thái tiến trình (`starting`, `ready`, `restarting`, `failed`, `stopped`) qua `assist://state`. Hợp đồng kiểu ở `src/translate/assist.ts`.
+
+- Giới hạn Rust kiểm trước khi gửi: id 1-100 ký tự, vùng chọn tối đa 20 000 ký tự, tối đa 200 tin nhắn (role `user` hoặc `assistant`, mỗi tin 20 000 ký tự), cả dòng JSON dưới 4 MB, tối đa 8 câu chạy cùng lúc, id đang chờ không dùng lại được.
+- Tiến trình dừng bất ngờ: mọi id đang chờ nhận `error`, rồi khởi động lại sau 0,5, 1, 2 giây. Lần dừng thứ 4 trong 1 phút thì báo `failed`, và câu hỏi bị từ chối tới khi gọi `assist_configure` hoặc qua 1 phút.
+- Đổi file env hoặc lõi thì tiến trình cũ dừng, lần hỏi sau chạy với cấu hình mới. Đổi model thì không cần, vì model đi kèm từng câu hỏi.
+
+## Bảo mật
+
+**File cạnh bản dịch.** Webview chỉ có quyền đọc file, không có `fs:write`; PDF có annotation do lõi ghi, nơi lưu đến từ hộp thoại lưu (`dialog:allow-save`) và được Rust kiểm (đuôi `.pdf`, thư mục có thật, không đè bản gốc hay bản dịch; PDF nguồn phải là bản gốc ghi trong `result.json` hoặc bản mono trong `outDir`). Mọi lần ghi đi qua lệnh Rust có kiểu trong `sidecar_files.rs` (`load_*`/`save_*` cho `notes.json`, `chat.json`, `overrides.json`, `glossary-user.csv`; `load_paragraph_map` chỉ đọc `paragraphs.json`).
+
+- Tên file cố định, không lấy từ webview.
+- Dữ liệu được Rust kiểm kiểu (trường lạ bị từ chối, `version` phải là 1) rồi tự serialize.
+- Ghi nguyên tử: file tạm cùng thư mục, rồi đổi tên.
+- File lớn hơn 8 MB bị từ chối. Riêng `paragraphs.json` do lõi ghi được tới 64 MB.
+- Đọc file hỏng thì báo lỗi và không sửa file. Lưu đè lên file hỏng thì file cũ được giữ lại thành `<tên>.hong-<giây>-<n>.bak`.
+
+`out_dir` chỉ được nhận khi là thư mục bản dịch đã biết. So sánh sau `canonicalize`, nên symlink và `..` không lách được. Thư mục phải:
+
+- trùng một thư mục app đã thấy trong phiên này (qua `probe_translation` có kết quả, hoặc qua `start_translate`), hoặc `out_dir` của một mục trong recents;
+- có `result.json` là file thường với `status` là `ok`. Bản lõi cũ không ghi `status` được coi là `ok`, như lõi vẫn làm.
+
+**CSP** (`tauri.conf.json`):
+
+```
+default-src 'self'; img-src 'self' blob: data:; connect-src ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:
+```
+
+Câu trả lời của LLM chỉ được hiện dạng chữ, không qua `innerHTML`; CSP là lớp chặn thứ hai. Lý do của từng nguồn ngoài `'self'`, đã kiểm trong mã `pdfjs-dist` 6.5.438:
+
+| Nguồn | Lý do |
+|---|---|
+| `connect-src ipc: http://ipc.localhost` | IPC của Tauri (lệnh Rust, plugin fs đọc PDF). PDF được đưa cho PDF.js dạng byte (`getDocument({ data })`), nên PDF.js không `fetch` gì. |
+| `script-src 'wasm-unsafe-eval'` | Worker của PDF.js dùng `WebAssembly.instantiate` cho bộ giải mã JPX, JBIG2 và màu ICC (qcms). Không có `eval` hay `new Function` trong `pdf.mjs`, `pdf.worker.min.mjs`, `pdf_viewer.mjs`. |
+| `worker-src blob:` | Worker được nạp từ file cùng nguồn (`'self'`). `getWorkerSrc` của PDF.js bọc worker khác nguồn trong một URL `blob:`; nguồn này giữ cho trường hợp đó. |
+| `style-src 'unsafe-inline'` | PDF.js tạo stylesheet lúc chạy cho font nhúng (`#getStyleSheet`, `insertRule`); Vite ở chế độ dev cũng chèn CSS bằng thẻ `<style>`. Tauri chỉ thêm nonce vào `style-src` khi `index.html` có thẻ `<style>`; nếu có nonce, trình duyệt sẽ bỏ qua `'unsafe-inline'`. Vì vậy đừng thêm `<style>` vào `index.html`. |
+| `font-src data: blob:` | Font nhúng trong PDF nạp bằng `FontFace` từ byte. Bước kiểm font của PDF.js dùng `@font-face` với `url(data:font/opentype;base64,...)`. |
+| `img-src blob: data:` | `pdf_viewer.css` dùng ảnh SVG `data:`. Ảnh của annotation và XFA được PDF.js tạo bằng `URL.createObjectURL`. |
+
+CSP chỉ áp cho bản build: Tauri gắn header vào tài nguyên trong `dist/`. `npm run tauri dev` nạp thẳng máy chủ Vite, nên không có CSP.
+
+Quyền thêm duy nhất là `dialog:allow-save` (hộp thoại lưu của Xuất ghi chú). Lệnh của app không cần khai báo quyền; `listen` sự kiện nằm trong `core:default`.
 
 ## Lệnh
 
@@ -22,5 +67,10 @@ App chạy `pdf-translate translate <pdf> --progress-json [--env-file F] [--page
 npm install
 npm run tauri dev      # chạy thử
 npm test               # kiểm thử logic giao diện
+(cd .. && uv run python app/scripts/gen-override-guard-cases.py)   # sinh lại bộ ca đối chiếu chốt chặn bản sửa với lõi
 npm run tauri build    # tạo .app không ký để thử, không phân phối
+scripts/install-local.sh            # build rồi cài vào /Applications; sau khi cài, bản `.app` trong thư mục build bị xóa để Launchpad không hiện nhiều biểu tượng
+cd src-tauri && cargo test          # test Rust
+cargo test translate_integration -- --ignored --nocapture --test-threads=1   # tích hợp với lõi thật và stub LLM (dịch, dựng lại, hàng đợi, hủy, xuất ghi chú), cổng 9931-9934, 9941-9943
+cargo test assist_integration -- --ignored --nocapture --test-threads=1      # trợ lý với lõi thật và stub LLM, cổng 9921-9927
 ```
