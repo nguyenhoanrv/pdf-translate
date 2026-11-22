@@ -10,6 +10,7 @@ Rồi:   OPENAI_API_KEY=stub uv run pdf-translate translate <pdf> --model openai
 """
 import argparse
 import json
+import socket
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,7 +20,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, parse_json_array, source_of_single, sources_of_batch  # noqa: E402
 
 
+ASSIST_MARKER = "TRỢ LÝ ĐỌC TÀI LIỆU"
+
+
 def answer(text: str) -> str:
+    if ASSIST_MARKER in text:  # lệnh assist: trả lời thử nghiệm, có đánh dấu để test thấy đúng phần ngữ cảnh đã gửi
+        last = text.rsplit("\n\n", 1)[-1].strip().splitlines()[-1] if text.strip() else ""
+        return "Trả lời thử nghiệm cho: " + last[:80] + ". " + " ".join(f"ý{i}" for i in range(1, 9))
     if "=== BẢN NHÁP (JSON) ===" in text or "=== BẢN NHÁP ===" in text:
         return text.rsplit("===", 1)[1].strip()
     if BATCH_MARKER in text:
@@ -34,6 +41,46 @@ def answer(text: str) -> str:
     return "[]"
 
 
+FAIL401_ALL = False  # --fail401: mọi request đều báo 401 có chứa key
+LOG_PATH: str | None = None  # --log: ghi mỗi request nhận được (JSON một dòng) để test xem nội dung
+
+
+def sse(handler, req: dict, text: str, content: str) -> None:
+    """Trả lời dạng stream (text/event-stream). "[SLOW]" trong request làm mỗi chunk chậm 0,3 s; "[CUT]" ngắt kết nối giữa chừng."""
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.send_header("Transfer-Encoding", "chunked")
+    handler.end_headers()
+    words = content.split(" ")
+    delay = 0.3 if "[SLOW]" in text else 0.0
+
+    def send(obj):
+        data = ("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8")
+        handler.wfile.write(f"{len(data):X}\r\n".encode() + data + b"\r\n")
+        handler.wfile.flush()
+
+    base = {"id": "chatcmpl-stub", "object": "chat.completion.chunk", "created": int(time.time()), "model": "stub"}
+    try:
+        for i, w in enumerate(words):
+            send({**base, "choices": [{"index": 0, "delta": {"content": w + (" " if i < len(words) - 1 else "")}, "finish_reason": None}]})
+            if "[CUT]" in text and i == 2:
+                handler.wfile.flush()
+                handler.connection.shutdown(socket.SHUT_RDWR)  # ngắt hẳn kết nối (đóng đơn thuần không đủ vì còn tham chiếu từ rfile, wfile)
+                return
+            if delay:
+                time.sleep(delay)
+        send({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+        if (req.get("stream_options") or {}).get("include_usage"):
+            send({**base, "choices": [], "usage": {"prompt_tokens": len(text) // 4, "completion_tokens": len(content) // 4, "total_tokens": (len(text) + len(content)) // 4, "cost": 0.0001}})
+        done = b"data: [DONE]\n\n"
+        handler.wfile.write(f"{len(done):X}\r\n".encode() + done + b"\r\n0\r\n\r\n")
+        handler.wfile.flush()
+    except (BrokenPipeError, ConnectionResetError):
+        if LOG_PATH:
+            with open(LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"event": "client-disconnected"}) + "\n")
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -43,7 +90,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
         text = "\n\n".join(str(m.get("content", "")) for m in req.get("messages", []))
+        if LOG_PATH:
+            with open(LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"event": "request", "auth": self.headers.get("Authorization", ""), "body": req}, ensure_ascii=False) + "\n")
+        if FAIL401_ALL or "[FAIL401]" in text:  # lỗi xác thực có chứa key, như nhà cung cấp thật hay làm
+            key = self.headers.get("Authorization", "").replace("Bearer ", "")
+            body = json.dumps({"error": {"message": f"Incorrect API key provided: {key}. You can find your API key at https://example.test/keys.", "type": "invalid_request_error", "code": "invalid_api_key"}}).encode()
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         content = answer(text)
+        if req.get("stream"):
+            sse(self, req, text, content)
+            return
         body = json.dumps({
             "id": "chatcmpl-stub", "object": "chat.completion", "created": int(time.time()), "model": "stub",
             "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
@@ -60,6 +122,10 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=9911)
+    ap.add_argument("--fail401", action="store_true", help="mọi request trả 401 kèm key (để test che key)")
+    ap.add_argument("--log", help="ghi mỗi request nhận được vào file này (JSONL)")
     args = ap.parse_args()
+    LOG_PATH = args.log
+    FAIL401_ALL = args.fail401
     print(f"stub LLM tại http://127.0.0.1:{args.port}/v1", flush=True)
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()

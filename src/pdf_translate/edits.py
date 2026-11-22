@@ -1,0 +1,112 @@
+"""Chỗ người dùng sửa, được áp ở MỌI lần chạy: bản dịch của từng đoạn (`overrides.json`) và thuật ngữ (`glossary-user.csv`).
+
+App chỉ ghi hai file này (qua lệnh Rust có kiểu); lõi đọc chúng. Hai file nằm cạnh bản dịch nên không bị lượt 0 hay `--ignore-cache` ghi đè.
+
+  overrides.json     {"version": 1, "items": {paragraph_id: {"source_key", "src_text", "translation"}}}
+                     `source_key` là khóa của chữ nguồn proxy nhận (xem memory.source_key); `src_text` chỉ để người đọc file hiểu.
+  glossary-user.csv  source,target,tgt_lng (cùng dạng bảng thuật ngữ của lượt 0); mỗi dòng là một thuật ngữ người dùng đã sửa hoặc thêm.
+  glossary-user.applied.json  ảnh chụp bảng người dùng ở lần chạy thành công gần nhất, để lần dựng lại sau biết thuật ngữ nào đã đổi.
+"""
+import csv
+import json
+from pathlib import Path
+
+from .glossary import norm
+from .memory import atomic_write_text
+from .review import override_problem  # noqa: F401 - chốt chặn bản sửa tay nằm ở review.py vì proxy cũng dùng
+
+OVERRIDES_FILE = "overrides.json"
+USER_GLOSSARY_FILE = "glossary-user.csv"
+APPLIED_FILE = "glossary-user.applied.json"
+
+
+def load_overrides(out_dir: Path, sources: dict[str, str] | None = None) -> tuple[dict[str, str], list[dict]]:
+    """(source_key -> bản dịch, các mục bị từ chối). `sources` (key -> chữ nguồn có placeholder, lấy từ bộ nhớ dịch) để kiểm chốt chặn;
+    không có chữ nguồn thì mục được nhận mà chưa kiểm (app đã kiểm trước khi lưu). File thiếu hoặc hỏng thì không có ghi đè nào."""
+    try:
+        data = json.loads((out_dir / OVERRIDES_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}, []
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(items, dict):
+        return {}, []
+    accepted: dict[str, str] = {}
+    rejected: list[dict] = []
+    for pid, it in items.items():
+        if not isinstance(it, dict) or not isinstance(it.get("source_key"), str) or not isinstance(it.get("translation"), str):
+            rejected.append({"id": str(pid), "reason": "mục sai dạng"})
+            continue
+        key, text = it["source_key"], it["translation"].strip()
+        reason = override_problem((sources or {}).get(key), text)
+        if reason:
+            rejected.append({"id": str(pid), "reason": reason})
+        else:
+            accepted[key] = text
+    return accepted, rejected
+
+
+def ids_by_key(out_dir: Path) -> dict[str, str]:
+    """source_key -> mã đoạn trong overrides.json, để báo bản sửa bị từ chối theo mã đoạn mà người dùng thấy."""
+    try:
+        items = json.loads((out_dir / OVERRIDES_FILE).read_text(encoding="utf-8")).get("items", {})
+        return {it["source_key"]: str(pid) for pid, it in items.items() if isinstance(it, dict) and isinstance(it.get("source_key"), str)}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def load_user_glossary(out_dir: Path) -> dict[str, tuple[str, str]]:
+    """norm(source) -> (source, target) từ `glossary-user.csv`; thiếu hoặc hỏng thì rỗng."""
+    path = out_dir / USER_GLOSSARY_FILE
+    terms: dict[str, tuple[str, str]] = {}
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                src, tgt = (row.get("source") or "").strip(), (row.get("target") or "").strip()
+                if src and tgt:
+                    terms[norm(src)] = (src, tgt)
+    except (OSError, csv.Error, UnicodeDecodeError):
+        return {}
+    return terms
+
+
+def merge_glossary(base_csv: Path, user: dict[str, tuple[str, str]], out_csv: Path) -> int:
+    """Ghi bảng hiệu lực = bảng của lượt 0 (`base_csv`) với các dòng người dùng đè lên cùng thuật ngữ và thêm các thuật ngữ mới. Trả về số dòng."""
+    rows: dict[str, tuple[str, str]] = {}
+    try:
+        with open(base_csv, encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                src, tgt = (row.get("source") or "").strip(), (row.get("target") or "").strip()
+                if src and tgt:
+                    rows[norm(src)] = (src, tgt)
+    except OSError:
+        pass
+    rows.update(user)
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_csv, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["source", "target", "tgt_lng"])
+        for src, tgt in rows.values():
+            w.writerow([src, tgt, "vi"])
+    return len(rows)
+
+
+def changed_terms(current: dict[str, tuple[str, str]], applied: dict[str, tuple[str, str]]) -> list[str]:
+    """Thuật ngữ nguồn đã đổi so với lần chạy trước: thêm mới, đổi bản dịch hoặc bị xóa khỏi bảng người dùng."""
+    changed = [src for key, (src, tgt) in current.items() if key not in applied or applied[key][1] != tgt]
+    removed = [src for key, (src, _) in applied.items() if key not in current]
+    return changed + removed
+
+
+def load_applied(out_dir: Path) -> dict[str, tuple[str, str]]:
+    """Bảng người dùng của lần chạy thành công gần nhất: norm(source) -> (source, target)."""
+    try:
+        data = json.loads((out_dir / APPLIED_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): (str(v["source"]), str(v["target"])) for k, v in data.items() if isinstance(v, dict) and "source" in v and "target" in v}
+
+
+def save_applied(out_dir: Path, current: dict[str, tuple[str, str]]) -> None:
+    atomic_write_text(out_dir / APPLIED_FILE, json.dumps({k: {"source": s, "target": t} for k, (s, t) in current.items()}, ensure_ascii=False, indent=1))

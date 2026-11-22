@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..glossary import load_core
 from ..llm import LLMError
+from ..memory import source_key
 from ..review import ProxyState, parse_json_array
 from .detect import TocPage
 
@@ -20,6 +21,12 @@ Trả về MỘT mảng JSON cùng độ dài và cùng "id", mỗi phần tử 
 """
 MAX_GLOSSARY = 80
 PREFIX_RE = re.compile(r"^(\d{1,3}(?:\.\d{1,3})*\.?|[A-Z](?:\.\d{1,3})+\.?)\s+(?=\S)")  # "10 ", "2.1 ", "A.1 "; "A History" không phải số mục
+
+
+def split_prefix(text: str) -> tuple[str, str]:
+    """(số mục kèm khoảng trắng, phần tên mục). Phần tên mục là chữ nguồn mà proxy và bộ nhớ dịch khóa theo."""
+    m = PREFIX_RE.match(text)
+    return (m.group(1) + " ", text[m.end():]) if m else ("", text)
 
 
 def glossary_lines(glossary: Path | None, texts: list[str]) -> str:
@@ -52,25 +59,41 @@ def outputs_by_id(raw: str, count: int) -> dict[int, str] | None:
 
 
 def translate_page(toc: TocPage, state: ProxyState, glossary: Path | None, system_prompt: str) -> bool:
-    """Điền `toc.texts` (khóa -> bản dịch). False nếu LLM lỗi hoặc trả về sai khuôn: giữ nguyên bản dịch của BabelDOC."""
+    """Điền `toc.texts` (khóa -> bản dịch). False nếu LLM lỗi hoặc trả về sai khuôn: giữ nguyên bản dịch của BabelDOC.
+
+    Mỗi tên mục đi qua `state.lookup` như mọi đoạn khác (chỗ người dùng sửa, bộ nhớ dịch); chỉ các tên còn thiếu mới gửi cho LLM."""
     keyed = toc.keyed()
     if not keyed:
         return False
-    prefixes = {key: m.group(1) + " " if (m := PREFIX_RE.match(text)) else "" for key, text in keyed}  # số mục dính trong ô tên: tách ra, dịch xong gắn lại
-    items = [(key, text[len(prefixes[key]):]) for key, text in keyed]
-    request = build_request(system_prompt, glossary, items)
-    try:
-        draft = state.llm.complete([{"role": "user", "content": request}])[0]
-        final = draft
-        if state.review and outputs_by_id(draft, len(items)):
-            try:
-                final, _ = state.review_batch(request, draft)
-            except Exception:  # noqa: BLE001 - lỗi lượt soát không được làm mất bản nháp
-                final = draft
-    except LLMError:
-        return False
-    outputs = outputs_by_id(final, len(items)) or outputs_by_id(draft, len(items))
-    if outputs is None:
-        return False
+    prefixes = {key: split_prefix(text)[0] for key, text in keyed}  # số mục dính trong ô tên: tách ra, dịch xong gắn lại
+    items = [(key, split_prefix(text)[1]) for key, text in keyed]
+    outputs: dict[int, str] = {}
+    for i, (_, name) in enumerate(items):
+        hit = state.lookup(source_key(name), name.strip())
+        if hit:
+            outputs[i] = " ".join(unicodedata.normalize("NFC", hit[0]).split())
+            state.bump(hit[1])
+    pending = [i for i in range(len(items)) if i not in outputs]
+    if pending:
+        sub = [items[i] for i in pending]
+        request = build_request(system_prompt, glossary, sub)
+        state.bump("llm_items", len(sub))
+        try:
+            draft = state.llm.complete([{"role": "user", "content": request}])[0]
+            final = draft
+            if state.review and outputs_by_id(draft, len(sub)):
+                try:
+                    final, _ = state.review_batch(request, draft)
+                except Exception:  # noqa: BLE001 - lỗi lượt soát không được làm mất bản nháp
+                    final = draft
+        except LLMError:
+            return False
+        got = outputs_by_id(final, len(sub)) or outputs_by_id(draft, len(sub))
+        if got is None:
+            return False
+        for j, i in enumerate(pending):
+            outputs[i] = got[j]
+            state.remember(items[i][1], got[j])
+        state.memory.save()
     toc.texts = {key: prefixes[key] + outputs[i] for i, (key, _) in enumerate(items)}
     return True

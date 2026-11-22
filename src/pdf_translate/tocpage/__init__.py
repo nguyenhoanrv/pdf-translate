@@ -8,10 +8,11 @@ from pathlib import Path
 
 import pymupdf
 
+from ..memory import source_key
 from ..review import ProxyState
 from .detect import NEIGHBOR_ENTRIES, TocPage, parse_page
 from .render import apply_to_dual, apply_to_mono, build_pages
-from .translate import translate_page
+from .translate import split_prefix, translate_page
 
 log = logging.getLogger(__name__)
 
@@ -29,10 +30,36 @@ def find_toc_pages(pdf: Path, pages: list[int] | None = None, deskew: bool = Fal
         return [found[i] for i in sorted(found)]
 
 
+def _union(cells, toc: TocPage) -> list[float]:
+    """Khung bao các ô (tọa độ đã chỉnh thẳng của trang scan nghiêng được quay về tọa độ trang)."""
+    xs, ys = [], []
+    for c in cells:
+        for x, y in ((c.x0, c.y0), (c.x1, c.y0), (c.x0, c.y1), (c.x1, c.y1)):
+            px, py = toc.frame.to_page(x, y)
+            xs.append(px)
+            ys.append(py)
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def paragraph_rows(toc: TocPage) -> list[dict]:
+    """Các hàng của trang mục lục đã dịch cho bản đồ đoạn: chữ nguồn là tên mục (không có số mục), như proxy khóa."""
+    rows = []
+    for key, text in toc.keyed():
+        dst = toc.texts.get(key)
+        if not dst:
+            continue
+        item = toc.headings[int(key[1:])] if key[0] == "h" else toc.entries[int(key[1:])]
+        cells = [item.line] if key[0] == "h" else [c for c in (item.number, *item.lines, item.page) if c is not None]
+        prefix, name = split_prefix(text)
+        rows.append({"page": toc.index, "box": _union(cells, toc), "page_w": toc.width, "page_h": toc.height, "src": text, "dst": dst, "source_key": source_key(name),
+                     "src_raw": name, "dst_raw": dst[len(prefix):] if dst.startswith(prefix) else dst})
+    return rows
+
+
 def retouch_contents(source: Path, outputs: list[Path], pages: list[int] | None, state: ProxyState, glossary: Path | None, system_prompt: str, progress_log=print, ocr: Path | None = None) -> dict:
     """Thay các trang mục lục trong `outputs` (PDF mono hoặc song ngữ của BabelDOC) bằng bản vẽ lại. Trả về báo cáo cho result.json.
     `ocr`: PDF scan đã OCR; vị trí chữ lấy từ lớp chữ OCR, còn chữ gốc trên ảnh `source` được tô nền rồi vẽ lại."""
-    report: dict = {"pages": [], "skipped": [], "scanned": ocr is not None}
+    report: dict = {"pages": [], "skipped": [], "scanned": ocr is not None, "rows": []}
     tocs = find_toc_pages(ocr or source, pages, deskew=ocr is not None)
     translated = []
     for toc in tocs:
@@ -55,4 +82,5 @@ def retouch_contents(source: Path, outputs: list[Path], pages: list[int] | None,
             else:
                 apply_to_mono(path, work, translated)
     report["pages"] = [t.index + 1 for t in translated]
+    report["rows"] = [row for t in translated for row in paragraph_rows(t)]
     return report

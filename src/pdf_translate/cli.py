@@ -1,6 +1,6 @@
 """Lệnh `pdf-translate`.
 
-  pdf-translate translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] [--image-mode auto|overlay|babeldoc] [--progress-json] ...
+  pdf-translate translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] [--image-mode auto|overlay|babeldoc] [--rebuild] [--progress-json] ...
   pdf-translate glossary  <file.pdf> --out <glossary.csv> [--core CSV] [--no-review] [--pages 1-3]
   pdf-translate ocr       <scan.pdf> <out.pdf> [--lang eng]
   pdf-translate proxy     [--port 8765] [--log FILE] [--dump FILE] [--no-review]
@@ -109,6 +109,21 @@ def cmd_proxy(args):
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="pdf-translate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def cmd_annotate(args):
+    from .annotate import AnnotateError, run
+
+    try:
+        sys.exit(run(args))
+    except AnnotateError as e:
+        sys.exit(f"lỗi: {e}")
+
+
+def cmd_assist(args):
+    from .assist import run
+
+    sys.exit(run(args))
+
+
     ap.add_argument("--version", action="version", version=f"pdf-translate {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
 
@@ -158,6 +173,20 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+
+    n = sub.add_parser("annotate", help="xuất highlight và ghi chú (notes.json của app) ra PDF dạng annotation để mở bằng Preview")
+    n.add_argument("pdf", type=Path, help="PDF để gắn annotation (bản gốc hoặc bản dịch)")
+    n.add_argument("--notes", type=Path, required=True, help="notes.json của app")
+    n.add_argument("--side", choices=["src", "dst"], required=True, help="bên của PDF này: src là bản gốc, dst là bản dịch")
+    n.add_argument("--out", type=Path, required=True, help="file PDF ghi ra")
+    n.add_argument("--map", type=Path, help="paragraphs.json (mặc định nằm cạnh notes.json)")
+    n.set_defaults(func=cmd_annotate)
+
+    a = sub.add_parser("assist", help="trợ lý đọc chạy thường trực: nhận câu hỏi JSONL ở stdin, stream câu trả lời tiếng Việt ở stdout")
+    a.add_argument("--stdio", action="store_true", required=True, help="giao tiếp qua stdin/stdout (cách duy nhất hiện có)")
+    a.add_argument("--env-file", type=Path, default=Path(".env"), help="file biến môi trường chứa key (mặc định .env trong thư mục hiện tại)")
+    a.add_argument("--api-base", help="base URL máy chủ OpenAI-compatible tự chọn")
+    a.set_defaults(func=cmd_assist)
 def main(argv: list[str] | None = None):
     args = build_parser().parse_args(argv)
     try:

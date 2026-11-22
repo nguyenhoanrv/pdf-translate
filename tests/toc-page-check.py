@@ -19,6 +19,7 @@ import pymupdf
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+from pdf_translate.review import ProxyState  # noqa: E402
 from pdf_translate.tocpage import find_toc_pages  # noqa: E402
 from pdf_translate.tocpage.detect import parse_page  # noqa: E402
 from pdf_translate.tocpage.render import apply_to_dual, apply_to_mono, build_pages  # noqa: E402
@@ -129,7 +130,7 @@ def fake_state():
         request = messages[0]["content"]
         items = json.loads(request.split("## Here is the input:", 1)[1])
         return json.dumps([{"id": it["id"], "output": VI.get(it["input"], it["input"])} for it in items], ensure_ascii=False), {}
-    return SimpleNamespace(llm=SimpleNamespace(complete=complete), review=False)
+    return ProxyState(SimpleNamespace(complete=complete, model="fake"), review=False)
 
 
 def words(page) -> list[tuple]:
@@ -256,7 +257,7 @@ def vi_state(mapping):
     def complete(messages, **_):
         items = json.loads(messages[0]["content"].split("## Here is the input:", 1)[1])
         return json.dumps([{"id": it["id"], "output": mapping.get(it["input"], it["input"])} for it in items], ensure_ascii=False), {}
-    return SimpleNamespace(llm=SimpleNamespace(complete=complete), review=False)
+    return ProxyState(SimpleNamespace(complete=complete, model="fake"), review=False)
 
 
 def check_edge_cases() -> None:

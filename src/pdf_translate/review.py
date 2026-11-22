@@ -12,6 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .llm import LLM, LLMError
+from .memory import TranslationMemory, source_key
 
 REVIEW_PROMPT = """Bạn là biên tập viên bản dịch kỹ thuật Anh→Việt. Dưới đây là yêu cầu dịch gốc (gồm luật, glossary và đoạn nguồn) và bản dịch nháp.
 
@@ -60,6 +61,7 @@ SINGLE_MARKER = "Now translate the following text:"
 
 STRICT_RE = re.compile(r"\{v?\d+\}|\[\[.*?\]\]|%%.*?%%|<[^>]+>")
 NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
+SEPARATOR_RE = re.compile(r"(?<=\d)[.,](?=\d)")
 
 # Mục tham khảo. BabelDOC gửi số thứ tự "[1]" thành placeholder {v1}, gộp nhiều mục vào một đoạn, chèn thẻ <style>,
 # và một mục có thể bị cắt ngang cột thành mảnh không có tên tác giả. Nhận dạng theo nội dung sau khi bỏ thẻ/placeholder:
@@ -112,6 +114,23 @@ def acceptable(source_text: str, draft_text: str, edited_text: str) -> str | Non
     return None
 
 
+def override_problem(source: str | None, text: str) -> str | None:
+    """Chốt chặn cho bản sửa tay: None nếu dùng được, ngược lại là lý do.
+
+    Placeholder và thẻ (`{v1}`, `<style id='2'>`) phải giữ đúng như chữ nguồn, vì BabelDOC dùng chúng để dựng công thức và kiểu chữ.
+    Số phải giữ nguyên chữ số (dấu phân cách thập phân hay hàng nghìn được đổi tự do: 3.5 hay 3,5)."""
+    if not text.strip():
+        return "bản dịch rỗng"
+    if source is None:
+        return None
+    if sorted(STRICT_RE.findall(text)) != sorted(STRICT_RE.findall(source)):
+        return "placeholder hoặc thẻ khác chữ nguồn"
+    digits = lambda s: sorted(SEPARATOR_RE.sub("", n) for n in NUMBER_RE.findall(STRICT_RE.sub(" ", s)))  # noqa: E731
+    if digits(text) != digits(source):
+        return "số khác chữ nguồn"
+    return None
+
+
 def source_of_single(request_text: str) -> str:
     return request_text.split(SINGLE_MARKER, 1)[1].strip() if SINGLE_MARKER in request_text else ""
 
@@ -132,15 +151,78 @@ def request_kind(request_text: str) -> str | None:
     return None
 
 
+def is_connectivity_probe(request_text: str) -> bool:
+    """Lời gọi thử kết nối của pdf2zh_next: dịch đúng chữ "Hello" bằng khuôn "machine translation engine"."""
+    return "machine translation engine" in request_text and request_text.rstrip().endswith("Hello")
+
+
+def split_batch(request_text: str) -> tuple[str, list[dict], str] | None:
+    """Tách chữ của request theo lô thành (phần trước mảng, các mục, phần sau mảng); None nếu không đọc được mảng."""
+    if BATCH_MARKER not in request_text:
+        return None
+    head, rest = request_text.split(BATCH_MARKER, 1)
+    body = rest.lstrip()
+    try:
+        items, end = json.JSONDecoder().raw_decode(body)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(items, list) or not all(isinstance(it, dict) and "id" in it for it in items):
+        return None
+    return head + BATCH_MARKER + rest[: len(rest) - len(body)], items, body[end:]
+
+
+def _with_batch_items(messages: list[dict], items: list[dict]) -> list[dict]:
+    """Bản sao `messages` trong đó mảng đầu vào của lô (ở message có BATCH_MARKER) chỉ còn `items`."""
+    out = []
+    for m in messages:
+        content = str(m.get("content", ""))
+        parts = split_batch(content)
+        if parts is not None:
+            head, _, tail = parts
+            m = {**m, "content": head + json.dumps(items, ensure_ascii=False, indent=1) + tail}
+        out.append(m)
+    return out
+
+
 class ProxyState:
-    def __init__(self, llm: LLM, review_llm: LLM | None = None, review: bool = True, log_path=None, dump_path=None):
+    """Trạng thái của proxy: model, bộ nhớ dịch, chỗ người dùng sửa và các bộ đếm.
+
+    `lookup(key)` là chỗ tra duy nhất cho mọi đường (BabelDOC, trang ảnh, trang mục lục): chỗ người dùng sửa
+    (`overrides`) luôn thắng; bộ nhớ dịch chỉ được dùng khi `replay` bật (dựng lại và lượt lấy bản đồ đoạn); còn
+    lại mới gọi LLM. `token` khác None thì mọi request phải mang `Authorization: Bearer <token>`."""
+
+    def __init__(self, llm: LLM, review_llm: LLM | None = None, review: bool = True, log_path=None, dump_path=None,
+                 memory: TranslationMemory | None = None, overrides: dict[str, str] | None = None, replay: bool = False, token: str | None = None):
         self.llm = llm
         self.review_llm = review_llm or llm
         self.review = review
         self.log_path = log_path
         self.dump = open(dump_path, "a", encoding="utf-8") if dump_path else None
         self.lock = threading.Lock()
-        self.stats = {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0}
+        self.memory = memory if memory is not None else TranslationMemory()
+        self.overrides = overrides or {}
+        self.replay = replay
+        self.token = token
+        self.rejected: dict[str, str] = {}  # source_key -> lý do chỗ sửa bị chốt chặn từ chối
+        self.stats = {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "llm_items": 0}
+
+    def lookup(self, key: str, source_text: str | None = None) -> tuple[str, str] | None:
+        """(bản dịch, nguồn) nếu đã có chỗ sửa hoặc (khi `replay`) bộ nhớ dịch; nguồn là "override" hoặc "memory".
+
+        Chỗ sửa qua được chốt chặn (placeholder, số) so với `source_text` thì mới dùng; không thì bị ghi vào `rejected` và coi như không có."""
+        if key in self.overrides:
+            reason = override_problem(source_text, self.overrides[key])
+            if not reason:
+                return self.overrides[key], "override"
+            self.rejected.setdefault(key, reason)
+        if self.replay:
+            hit = self.memory.get(key)
+            if hit is not None:
+                return hit, "memory"
+        return None
+
+    def remember(self, source: str, final: str) -> None:
+        self.memory.put(source_key(source), source.strip(), final)
 
     def log(self, record: dict):
         if not self.log_path:
@@ -206,17 +288,9 @@ class ProxyState:
             return draft, "rejected"
         return edited, "changed"
 
-    def handle(self, req: dict) -> tuple[int, dict]:
-        """Xử lý một request chat/completions. Trả về (mã HTTP, payload JSON)."""
-        self.bump("requests")
-        messages = req.get("messages", [])
-        try:
-            draft, usage = self.llm.complete(messages, temperature=req.get("temperature") or 0.0, max_tokens=req.get("max_tokens"), top_p=req.get("top_p"))
-        except LLMError as e:
-            self.bump("errors")
-            return 502, {"error": {"message": str(e), "type": "upstream_error"}}
-        request_text = "\n\n".join(str(m.get("content", "")) for m in messages)
-        kind = request_kind(request_text)
+    def _draft_and_review(self, messages: list[dict], req: dict, request_text: str, kind: str | None) -> tuple[str, str, dict]:
+        """Gọi LLM lấy bản nháp rồi soát. Trả về (bản cuối, trạng thái, usage). Ném LLMError nếu nhà cung cấp lỗi."""
+        draft, usage = self.llm.complete(messages, temperature=req.get("temperature") or 0.0, max_tokens=req.get("max_tokens"), top_p=req.get("top_p"))
         final, status = draft, "passthrough"
         if self.review and draft.strip() and kind:
             try:
@@ -237,6 +311,9 @@ class ProxyState:
             with self.lock:
                 self.dump.write(json.dumps({"ts": time.time(), "kind": kind, "status": status, "sources": sources, "draft": draft, "final": final}, ensure_ascii=False) + "\n")
                 self.dump.flush()
+        return final, status, usage
+
+    def _answer(self, final: str, status: str, usage: dict) -> tuple[int, dict]:
         return 200, {
             "id": f"chatcmpl-proxy-{self.stats['requests']}",
             "object": "chat.completion",
@@ -246,6 +323,78 @@ class ProxyState:
             "usage": {**usage, "total_tokens": usage["prompt_tokens"] + usage["completion_tokens"]},
             "vilayer": {"review": status},
         }
+
+    def _handle_single(self, messages: list[dict], req: dict, request_text: str) -> tuple[int, dict]:
+        source = source_of_single(request_text)
+        hit = self.lookup(source_key(source), source.strip())
+        zero = {"prompt_tokens": 0, "completion_tokens": 0}
+        if hit:
+            self.bump(hit[1])
+            return self._answer(hit[0], hit[1], zero)
+        self.bump("llm_items")
+        final, status, usage = self._draft_and_review(messages, req, request_text, "single")
+        self.remember(source, final)
+        return self._answer(final, status, usage)
+
+    def _handle_batch(self, messages: list[dict], req: dict, request_text: str) -> tuple[int, dict]:
+        """Request theo lô: đoạn đã có chỗ sửa hoặc bộ nhớ được trả thẳng, chỉ các đoạn còn thiếu mới gửi cho LLM."""
+        zero = {"prompt_tokens": 0, "completion_tokens": 0}
+        parts = split_batch(request_text)
+        if parts is None:  # không đọc được mảng: đi đường cũ, không có bộ nhớ
+            self.bump("llm_items")
+            final, status, usage = self._draft_and_review(messages, req, request_text, "batch")
+            return self._answer(final, status, usage)
+        _, items, _ = parts
+        resolved: dict[str, str] = {}
+        for it in items:
+            hit = self.lookup(source_key(str(it.get("input", ""))), str(it.get("input", "")).strip())
+            if hit:
+                resolved[str(it["id"])] = hit[0]
+                self.bump(hit[1])
+        missing = [it for it in items if str(it["id"]) not in resolved]
+        if not missing:
+            return self._answer(json.dumps([{"id": it["id"], "output": resolved[str(it["id"])]} for it in items], ensure_ascii=False), "memory", zero)
+        self.bump("llm_items", len(missing))
+        sub_text, sub_messages = request_text, messages
+        if resolved:  # thay mảng đầu vào bằng các mục còn thiếu, giữ nguyên id để ghép lại
+            sub_messages = _with_batch_items(messages, missing)
+            sub_text = "\n\n".join(str(m.get("content", "")) for m in sub_messages)
+        final, status, usage = self._draft_and_review(sub_messages, req, sub_text, "batch")
+        final_items = parse_json_array(final)
+        valid = bool(final_items) and all(isinstance(it, dict) and "id" in it and "output" in it for it in final_items)
+        if valid:
+            by_id = {str(it["id"]): str(it["output"]) for it in final_items}
+            for it in missing:
+                out = by_id.get(str(it["id"]))
+                if out is not None:
+                    self.remember(str(it.get("input", "")), out)
+            if resolved and all(str(it["id"]) in by_id for it in missing):
+                merged = [{"id": it["id"], "output": resolved.get(str(it["id"]), by_id.get(str(it["id"]), ""))} for it in items]
+                final = json.dumps(merged, ensure_ascii=False)
+            # LLM bỏ sót id: không ghép (sẽ có đoạn rỗng). Trả nguyên câu trả lời thiếu để BabelDOC thử lại từng đoạn, đường đó cũng tra bộ nhớ
+        return self._answer(final, status, usage)
+
+    def handle(self, req: dict) -> tuple[int, dict]:
+        """Xử lý một request chat/completions. Trả về (mã HTTP, payload JSON)."""
+        self.bump("requests")
+        messages = req.get("messages", [])
+        request_text = "\n\n".join(str(m.get("content", "")) for m in messages)
+        kind = request_kind(request_text)
+        try:
+            if kind == "single":
+                code, payload = self._handle_single(messages, req, request_text)
+            elif kind == "batch":
+                code, payload = self._handle_batch(messages, req, request_text)
+            elif self.replay and is_connectivity_probe(request_text):  # dựng lại không được tốn tiền, kể cả lời gọi thử "Hello" mà pdf2zh_next gửi mỗi lần khởi động
+                code, payload = self._answer("Xin chào", "probe", {"prompt_tokens": 0, "completion_tokens": 0})
+            else:
+                final, status, usage = self._draft_and_review(messages, req, request_text, None)
+                code, payload = self._answer(final, status, usage)
+        except LLMError as e:
+            self.bump("errors")
+            return 502, {"error": {"message": str(e), "type": "upstream_error"}}
+        self.memory.save()
+        return code, payload
 
     def close(self):
         if self.dump is not None:
@@ -268,13 +417,23 @@ def make_handler(state: ProxyState):
             self.end_headers()
             self.wfile.write(body)
 
+        def _authorized(self) -> bool:
+            if state.token is None or self.headers.get("Authorization", "") == f"Bearer {state.token}":
+                return True
+            self._json(401, {"error": {"message": "invalid proxy token", "type": "auth_error"}})
+            return False
+
         def do_GET(self):
+            if not self._authorized():
+                return
             if self.path.rstrip("/").endswith("/models"):
                 self._json(200, {"object": "list", "data": [{"id": state.llm.model, "object": "model"}]})
             else:
                 self._json(200, {"status": "ok", "stats": state.stats})
 
         def do_POST(self):
+            if not self._authorized():
+                return
             if not self.path.rstrip("/").endswith("/chat/completions"):
                 self._json(404, {"error": "unsupported path"})
                 return

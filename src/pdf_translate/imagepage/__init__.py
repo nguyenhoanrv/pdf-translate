@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..events import cancel_requested
+from ..memory import source_key
 from .layout import analyze, debug_dir_for
 from .render import OverlayWriter
 from .translate import PageTranslator
@@ -74,7 +75,7 @@ def translate_and_render(
 
     Mỗi lượt giữ tối đa `parallel` trang (ảnh và vật chứa) trong bộ nhớ. Trả về {"warnings", "untranslated", "unchanged", "render_s", "pages"}."""
     debug = debug_dir_for(out_dir) if out_dir else None
-    report: dict = {"warnings": [], "untranslated": [], "unchanged": [], "render_s": 0.0, "pages": {}}
+    report: dict = {"warnings": [], "untranslated": [], "unchanged": [], "render_s": 0.0, "pages": {}, "blocks": []}
 
     def prepare(scan, index: int):
         """Dựng khối và dịch trong luồng phụ. Không đụng PyMuPDF hay pdfium (không an toàn đa luồng): ảnh trang nạp ở luồng chính."""
@@ -103,6 +104,10 @@ def translate_and_render(
                 blocks = {b.id: b for b in layout.blocks}
                 report["untranslated"] += [{"page": index + 1, "text": blocks[k].text} for k in result.missing]
                 report["unchanged"] += [{"page": index + 1, "text": blocks[k].text} for k in result.unchanged]
+                report["blocks"] += [  # cho bản đồ đoạn: khối đã dịch, chữ nguồn đúng như proxy nhận (`marked`)
+                    {"page": index, "box": list(b.bbox_pt), "page_w": scan.page_w, "page_h": scan.page_h, "src": b.text, "dst": result.outputs[b.id], "source_key": source_key(b.marked), "src_raw": b.marked, "dst_raw": result.outputs[b.id]}
+                    for b in layout.blocks if b.translate and b.id in result.outputs and b.id not in result.missing
+                ]
                 report["pages"][index + 1] = {"blocks": len(layout.blocks), "drawn": len(page_report.drawn), "min_scale": round(min((d.scale for d in page_report.drawn), default=1.0), 2), "cached": result.cached}
                 done += 1
                 if progress:

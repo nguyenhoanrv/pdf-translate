@@ -98,14 +98,14 @@ def full_run(pdf: Path, out: Path, scan: bool) -> None:
     check(on_disk["model"] == "openai/stub" and on_disk["total_pages"] > 2 and on_disk["finished_at"], "result.json có model, total_pages, finished_at")
 
 
-def cancel_run(pdf: Path, out: Path, stage: str, extra: list[str], result_file: str = "result.json", pages: str | None = "1-2") -> None:
+def cancel_run(pdf: Path, out: Path, stage: str, extra: list[str], result_file: str = "result.json", pages: str | None = "1-2", delay: float | None = None) -> None:
     print(f"cancel giữa giai đoạn {stage}")
     proc = spawn(pdf, out, extra, pages)
     tree: set[int] = set()
     sent = 0.0
     for event in read_events(proc):
         if not sent and event["type"] == "progress" and event["stage"] == stage:
-            time.sleep(0.5 if stage == "glossary" else 1.5)  # để tiến trình con kịp sinh ra
+            time.sleep(delay if delay is not None else 0.5 if stage == "glossary" else 1.5)  # để tiến trình con kịp sinh ra
             tree = descendants(proc.pid)
             os.kill(proc.pid, signal.SIGTERM)
             sent = time.monotonic()
@@ -176,7 +176,7 @@ def image_runs(tmp_dir: Path) -> None:
 
     print("6. hủy ở đường vẽ lại")
     cancel_run(slides, tmp_dir / "cancel-vision", "ocr", ["--ignore-cache"], pages=None)
-    cancel_run(slides, tmp_dir / "cancel-image", "translate", ["--ignore-cache"], pages=None)
+    cancel_run(slides, tmp_dir / "cancel-image", "translate", ["--ignore-cache"], pages=None, delay=0.1)  # 3 trang ảnh dịch xong trong khoảng 1,5 s sau tiến độ đầu tiên: gửi sớm để tiến trình còn chạy
 
 
 def main() -> None:
