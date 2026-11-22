@@ -9,8 +9,10 @@ import {
   coreInfo,
   defaultOutDir,
   dirName,
+  exitAfterFlush,
   exportNotes as exportNotesCmd,
   listRecents,
+  onExitRequested,
   onTranslate,
   probeTranslation,
   removeRecent,
@@ -53,7 +55,7 @@ export interface Controller {
   pickPdf(): Promise<void>;
   forgetRecent(pdf: string): Promise<void>;
   openPdf(path: string): void;
-  /** Kéo thả hay chọn nhiều file: khi đang dịch hoặc có nhiều file thì thêm vào hàng đợi, không thì mở file đó. */
+  /** Kéo thả hay chọn nhiều file: nhiều file thì thêm vào hàng đợi; một file thì mở nó, trừ khi đang dịch file khác và file này chưa có bản dịch (thêm vào hàng đợi). */
   openOrQueue(paths: string[]): Promise<void>;
   /** Thêm tài liệu đang mở vào hàng đợi dịch (theo tùy chọn trong Cài đặt). */
   translate(): Promise<void>;
@@ -239,6 +241,22 @@ export function useController(): Controller {
     };
   }, [outDir]);
 
+  // Thoát app: ghi nốt mọi thứ còn dở (bộ đang mở và các lần ghi của bộ đã đóng) rồi mới cho Rust thoát.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    onExitRequested(() => {
+      const open = Object.values(storesRef.current ?? {});
+      void Promise.allSettled([...flushing.current.values(), ...open.map((s) => s.flush())]).then(() => exitAfterFlush().catch(() => undefined));
+    })
+      .then((fn) => (disposed ? fn() : (unlisten = fn)))
+      .catch((error) => console.warn("Không nghe được yêu cầu thoát app:", error));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   // Sự kiện từ tiến trình lõi; mỗi sự kiện mang `job_id`, hàng đợi bỏ sự kiện của job không còn chạy.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -404,6 +422,7 @@ export function useController(): Controller {
         return;
       }
       if (pdfs.length === 1 && !activeJob(latest.current.queue)) openPdf(pdfs[0]);
+      else if (pdfs.length === 1 && (await probeTranslation(pdfs[0]).catch(() => null))) openPdf(pdfs[0]); // đã có bản dịch: mở để đọc ngay trong lúc máy dịch file khác
       else await enqueue(pdfs);
     },
     [enqueue, openPdf],

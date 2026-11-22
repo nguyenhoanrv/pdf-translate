@@ -204,3 +204,11 @@ export function pickOutputs(outputs: string[]): { mono: string | null; dual: str
 
 /** Mở bằng Preview một file `exportNotes` vừa ghi trong phiên này (Rust từ chối đường dẫn khác). */
 export const openExported = (path: string) => invoke<void>("open_exported", { path });
+
+/**
+ * Người dùng thoát app (Cmd+Q, đóng cửa sổ cuối): Rust giữ app lại và phát sự kiện này để giao diện ghi nốt ghi chú,
+ * chat và chỗ sửa trước khi thoát. Rust tự thoát sau vài giây dù giao diện không trả lời.
+ */
+export const onExitRequested = (fn: () => void): Promise<UnlistenFn> => listen("app://exit-requested", () => fn());
+/** Báo Rust rằng mọi thứ đã ghi xong, thoát được. */
+export const exitAfterFlush = () => invoke<void>("exit_after_flush");

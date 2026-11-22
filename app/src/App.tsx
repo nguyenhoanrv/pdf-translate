@@ -126,7 +126,7 @@ function App() {
                   onRemoveJob={controller.removeJob}
                 />
               )}
-              {dragging && <div className="drop-overlay">{activeJob(state.queue) ? "Thả PDF để thêm vào hàng đợi" : "Thả PDF để mở (nhiều file: thêm vào hàng đợi)"}</div>}
+              {dragging && <div className="drop-overlay">{activeJob(state.queue) ? "Thả PDF: đã có bản dịch thì mở, chưa thì vào hàng đợi" : "Thả PDF để mở (nhiều file: thêm vào hàng đợi)"}</div>}
             </div>
           </div>
         </div>

@@ -194,6 +194,26 @@ describe("controller: hàng đợi", () => {
   });
 });
 
+describe("controller: kéo thả", () => {
+  it("đang dịch file khác: thả một file đã có bản dịch thì mở để đọc; chưa có thì vào hàng đợi", async () => {
+    const { result: h } = await setup();
+    await act(async () => h.current.openPdf("/d/a.pdf"));
+    await act(async () => void h.current.translate());
+    await flush();
+    expect(starts()).toHaveLength(1);
+    tauri.probes.set("/d/doneb.pdf", { result: result("/d/doneb.pdf"), out_dir: "/d/doneb-vi", mono: "/d/doneb-vi/doneb.vi.mono.pdf", dual: "/d/doneb-vi/doneb.vi.dual.pdf", mtime_s: 1 });
+    await act(async () => h.current.openOrQueue(["/d/doneb.pdf"]));
+    await flush();
+    expect(h.current.state.doc?.path).toBe("/d/doneb.pdf");
+    expect(h.current.state.translation).not.toBeNull();
+    expect(starts()).toHaveLength(1); // không thêm job
+    await act(async () => h.current.openOrQueue(["/d/chua.pdf"]));
+    await flush();
+    expect(h.current.state.queue.jobs.some((j) => j.pdf === "/d/chua.pdf")).toBe(true);
+    expect(h.current.state.doc?.path).toBe("/d/doneb.pdf"); // vẫn đang đọc file trước
+  });
+});
+
 describe("controller: dựng lại", () => {
   async function opened() {
     tauri.probes.set("/d/doc.pdf", { result: result("/d/doc.pdf"), out_dir: "/d/doc-vi", mono: "/d/doc-vi/doc.vi.mono.pdf", dual: "/d/doc-vi/doc.vi.dual.pdf", mtime_s: 1 });
@@ -273,6 +293,29 @@ describe("controller: dựng lại", () => {
     release();
     await flush();
     expect(loads()).toBe(before + 1);
+  });
+
+  it("thoát app: đợi ghi nốt ghi chú đang dở rồi mới báo Rust thoát", async () => {
+    const { result: h } = await opened();
+    let release = () => {};
+    tauri.holdNotesSave(new Promise<void>((r) => (release = r)));
+    await act(async () => void h.current.notes!.add({ paragraph_id: "p1", side: "src", page: 1, rects: [[0.1, 0.1, 0.2, 0.2]], text: "x", offset: 0 }));
+    await flush();
+    const exits = () => tauri.calls.filter((c) => c.cmd === "exit_after_flush").length;
+    act(() => tauri.emit("app://exit-requested", null));
+    await flush();
+    expect(exits()).toBe(0); // lần ghi còn treo
+    release();
+    await flush();
+    expect(exits()).toBe(1);
+  });
+
+  it("thoát app khi không có gì đang ghi: báo Rust thoát ngay; không có tài liệu cũng được", async () => {
+    const { result: h } = await setup();
+    expect(h.current.notes).toBeNull();
+    act(() => tauri.emit("app://exit-requested", null));
+    await flush();
+    expect(tauri.calls.filter((c) => c.cmd === "exit_after_flush")).toHaveLength(1);
   });
 
   it("xuất ghi chú: hộp thoại lưu rồi export_notes với bản gốc hoặc bản mono", async () => {
