@@ -1,11 +1,12 @@
 //! Nhận ra bản dịch có sẵn cạnh một PDF và quản lý danh sách các bản dịch gần đây (`recents.json` trong thư mục dữ liệu của app).
 
+use crate::sidecar_files::KnownDirs;
+use crate::translate::expected_out_dir;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
-
-const MAX_RECENTS: usize = 50;
 
 /// Kết quả của `probe_translation`: nội dung `result.json` và đường dẫn các bản dịch còn trên đĩa.
 #[derive(Debug, Serialize, PartialEq)]
@@ -104,11 +105,11 @@ fn write_recents(path: &Path, list: &[RecentEntry]) -> Result<(), String> {
     fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-/// Đưa mục lên đầu, bỏ mục trùng đường dẫn gốc, giữ tối đa `MAX_RECENTS`.
+/// Đưa mục lên đầu, bỏ mục trùng đường dẫn gốc. Không giới hạn số mục: danh sách này là thư viện của app (mọi tài liệu
+/// đã dịch hoặc đã mở trong app), người dùng tự bỏ mục bằng nút Quên.
 pub fn upsert(list: &mut Vec<RecentEntry>, entry: RecentEntry) {
     list.retain(|e| e.pdf != entry.pdf);
     list.insert(0, entry);
-    list.truncate(MAX_RECENTS);
 }
 
 fn view_of(entry: RecentEntry) -> RecentView {
@@ -116,34 +117,81 @@ fn view_of(entry: RecentEntry) -> RecentView {
     RecentView { pdf_exists: pdf.is_file(), outputs_exist: probe(&pdf).is_some(), entry }
 }
 
-fn recents_path(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn recents_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("recents.json"))
 }
 
+/// `out_dir` của một mục thư viện đến từ webview: chỉ nhận thư mục Rust tự suy ra từ `pdf` (`<tên>-vi/` cạnh file
+/// gốc, như lõi) hoặc một thư mục đã biết của phiên này (`known`, không tính chính `recents.json`). Mục thư viện làm
+/// thư mục thành "đã biết" ở các phiên sau (`sidecar_files::recent_dirs`), nên không được để webview tự chọn.
+pub fn check_recent_entry(entry: &RecentEntry, known: impl IntoIterator<Item = PathBuf>) -> Result<(), String> {
+    let out = Path::new(&entry.out_dir);
+    if !Path::new(&entry.pdf).is_absolute() || !out.is_absolute() {
+        return Err("Mục thư viện có đường dẫn không hợp lệ.".into());
+    }
+    let expected = expected_out_dir(&entry.pdf, None);
+    if expected.is_some_and(|e| same_dir(&e, out)) || known.into_iter().any(|k| same_dir(&k, out)) {
+        return Ok(());
+    }
+    Err(format!("{} không phải thư mục bản dịch của {}.", entry.out_dir, entry.pdf))
+}
+
+/// Cùng một thư mục: so đường dẫn đã canonicalize nếu cả hai còn trên đĩa (`/tmp` và `/private/tmp`, dấu `/` cuối),
+/// không thì so nguyên văn.
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Mỗi lần đọc-sửa-ghi `recents.json` đi qua khóa này: các lệnh chạy song song trên luồng nền, không được ghi đè lẫn
+/// nhau hay dùng chung file tạm cùng lúc.
+static RECENTS_LOCK: Mutex<()> = Mutex::new(());
+
+fn update_recents(path: &Path, change: impl FnOnce(&mut Vec<RecentEntry>)) -> Result<(), String> {
+    let _guard = RECENTS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut list = read_recents(path);
+    change(&mut list);
+    write_recents(path, &list)
+}
+
+/// Lệnh dò đĩa chạy ở luồng nền: ổ mạng hay ổ ngoài đang ngủ không làm đơ cửa sổ.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
+}
+
+/// Bản dịch dò được trở thành thư mục "đã biết" của phiên này, để các lệnh file cạnh bản dịch nhận nó.
 #[tauri::command]
-pub fn probe_translation(pdf_path: String) -> Option<Probe> {
-    probe(Path::new(&pdf_path))
+pub async fn probe_translation(app: AppHandle, pdf_path: String) -> Result<Option<Probe>, String> {
+    let found = blocking(move || Ok(probe(Path::new(&pdf_path)))).await?;
+    if let Some(found) = &found {
+        app.state::<KnownDirs>().remember(Path::new(&found.out_dir));
+    }
+    Ok(found)
 }
 
 #[tauri::command]
-pub fn list_recents(app: AppHandle) -> Result<Vec<RecentView>, String> {
-    Ok(read_recents(&recents_path(&app)?).into_iter().map(view_of).collect())
-}
-
-#[tauri::command]
-pub fn add_recent(app: AppHandle, entry: RecentEntry) -> Result<(), String> {
+pub async fn list_recents(app: AppHandle) -> Result<Vec<RecentView>, String> {
     let path = recents_path(&app)?;
-    let mut list = read_recents(&path);
-    upsert(&mut list, entry);
-    write_recents(&path, &list)
+    blocking(move || Ok(read_recents(&path).into_iter().map(view_of).collect())).await
 }
 
 #[tauri::command]
-pub fn remove_recent(app: AppHandle, pdf: String) -> Result<(), String> {
+pub async fn add_recent(app: AppHandle, entry: RecentEntry) -> Result<(), String> {
     let path = recents_path(&app)?;
-    let mut list = read_recents(&path);
-    list.retain(|e| e.pdf != pdf);
-    write_recents(&path, &list)
+    let known = app.state::<KnownDirs>().snapshot();
+    blocking(move || {
+        check_recent_entry(&entry, known)?;
+        update_recents(&path, |list| upsert(list, entry))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn remove_recent(app: AppHandle, pdf: String) -> Result<(), String> {
+    let path = recents_path(&app)?;
+    blocking(move || update_recents(&path, |list| list.retain(|e| e.pdf != pdf))).await
 }
 
 #[cfg(test)]
@@ -217,16 +265,74 @@ mod tests {
     }
 
     #[test]
-    fn upsert_moves_to_front_dedupes_and_caps_at_fifty() {
+    fn upsert_moves_to_front_dedupes_and_keeps_everything() {
         let mut list = Vec::new();
-        for i in 0..60 {
+        for i in 0..300 {
             upsert(&mut list, entry(&format!("/{i}.pdf")));
         }
-        assert_eq!(list.len(), 50);
-        assert_eq!(list[0].pdf, "/59.pdf");
+        assert_eq!(list.len(), 300, "thư viện không giới hạn số mục");
+        assert_eq!(list[0].pdf, "/299.pdf");
+        assert_eq!(list[299].pdf, "/0.pdf", "mục cũ nhất vẫn còn");
         upsert(&mut list, entry("/30.pdf"));
         assert_eq!(list[0].pdf, "/30.pdf");
+        assert_eq!(list.len(), 300);
         assert_eq!(list.iter().filter(|e| e.pdf == "/30.pdf").count(), 1);
+    }
+
+    #[test]
+    fn large_library_round_trips_through_the_file() {
+        let dir = scratch("large");
+        let path = dir.join("recents.json");
+        let list: Vec<RecentEntry> = (0..500).map(|i| entry(&format!("/thư viện/{i}.pdf"))).collect();
+        write_recents(&path, &list).unwrap();
+        assert_eq!(read_recents(&path), list);
+    }
+
+    #[test]
+    fn recent_entry_only_accepts_the_derived_or_a_known_out_dir() {
+        let dir = scratch("check");
+        let pdf = translated(&dir, Some("ok"), &["bài báo.vi.mono.pdf"]);
+        let mut e = entry(&pdf.to_string_lossy());
+        e.out_dir = dir.join("bài báo-vi").to_string_lossy().into_owned();
+        assert!(check_recent_entry(&e, vec![]).is_ok(), "thư mục suy ra từ pdf");
+        // Cùng thư mục, viết khác (dấu `/` cuối; `/tmp` là symlink của `/private/tmp` trên macOS).
+        e.out_dir = format!("{}/", dir.join("bài báo-vi").display());
+        assert!(check_recent_entry(&e, vec![]).is_ok());
+        // Thư mục tùy ý của webview (ví dụ thư mục nhà của người dùng): bị từ chối, dù có result.json ok.
+        let other = dir.join("thư mục lạ");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("result.json"), r#"{"status":"ok"}"#).unwrap();
+        e.out_dir = other.to_string_lossy().into_owned();
+        assert!(check_recent_entry(&e, vec![]).unwrap_err().contains("không phải thư mục bản dịch"));
+        e.out_dir = "/".into();
+        assert!(check_recent_entry(&e, vec![]).is_err());
+        // Thư mục đã biết của phiên này (ví dụ đã dò hoặc đã dịch xong) thì nhận.
+        e.out_dir = other.to_string_lossy().into_owned();
+        assert!(check_recent_entry(&e, vec![other.clone()]).is_ok());
+        // Đường dẫn tương đối: từ chối.
+        e.out_dir = "bài báo-vi".into();
+        assert!(check_recent_entry(&e, vec![PathBuf::from("bài báo-vi")]).is_err());
+        let mut rel = entry("bài báo.pdf");
+        rel.out_dir = "bài báo-vi".into();
+        assert!(check_recent_entry(&rel, vec![]).is_err());
+    }
+
+    #[test]
+    fn concurrent_updates_do_not_lose_entries() {
+        let dir = scratch("concurrent");
+        let path = dir.join("recents.json");
+        let threads: Vec<_> = (0..16)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || update_recents(&path, |list| upsert(list, entry(&format!("/{i}.pdf")))).unwrap())
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(read_recents(&path).len(), 16);
+        update_recents(&path, |list| list.retain(|e| e.pdf != "/3.pdf")).unwrap();
+        assert_eq!(read_recents(&path).len(), 15);
     }
 
     #[test]

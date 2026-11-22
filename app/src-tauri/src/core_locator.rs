@@ -4,10 +4,12 @@
 //! PATH mở rộng và truyền cho tiến trình con để `uv`, `tesseract`, `ocrmypdf` cũng được tìm thấy. (Crate `fix-path-env`
 //! chỉ có trên GitHub, không có trên crates.io, nên không kéo dependency git cho việc này.)
 //!
-//! Thứ tự tìm: đường dẫn người dùng đặt, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, PATH, rồi chế độ dev:
-//! `uv run pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng `pyproject.toml` có `name = "pdf-translate"` ở
-//! thư mục cha của `app/`). Mỗi ứng viên phải qua kiểm tra `translate --help` có `--progress-json`, nên một bản lõi
-//! cũ đã cài sẵn không chặn đường của bản trong repo.
+//! Thứ tự tìm: đường dẫn người dùng đặt; rồi `uv run pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng
+//! `pyproject.toml` có `name = "pdf-translate"` ở thư mục cha của `app/`, đường dẫn biên dịch sẵn nên vẫn đúng khi app
+//! chạy từ /Applications, miễn repo còn ở chỗ cũ); cuối cùng bản cài trên `~/.local/bin`, `/opt/homebrew/bin`,
+//! `/usr/local/bin`, PATH. Repo đứng trước bản cài vì bản cài thường cũ hơn mã nguồn. Mỗi ứng viên phải qua kiểm tra
+//! `translate --help` có `--progress-json`, `assist --help` và `annotate --help` thoát 0, nên một bản lõi cũ thiếu lệnh không
+//! được chọn.
 
 use serde::Serialize;
 use std::ffi::OsString;
@@ -16,8 +18,21 @@ use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// Lõi đến từ đâu, để giao diện báo rõ đã chọn lõi nào.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CoreSource {
+    /// Đường dẫn người dùng đặt trong Cài đặt.
+    Custom,
+    /// `uv run pdf-translate` trong repo mã nguồn.
+    Repo,
+    /// Bản cài trên PATH (ví dụ `uv tool install`).
+    Installed,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct CoreCommand {
+    pub source: CoreSource,
     pub program: PathBuf,
     /// Tham số đứng trước `translate` (ví dụ `run pdf-translate` khi gọi qua `uv`).
     pub prefix: Vec<String>,
@@ -31,6 +46,8 @@ pub struct CoreCommand {
 pub struct CoreInfo {
     pub command: CoreCommand,
     pub version: String,
+    /// Các ứng viên đứng trước lõi đã chọn nhưng bị loại, kèm lý do.
+    pub skipped: Vec<String>,
 }
 
 fn home() -> Option<PathBuf> {
@@ -115,11 +132,24 @@ fn output_within_timeout(mut cmd: Command) -> Option<(bool, String)> {
     }
 }
 
-/// Lõi dùng được khi `translate --help` thoát 0 và nhắc tới `--progress-json`.
-fn supports_progress_json(c: &CoreCommand) -> bool {
+/// Lõi dùng được khi `translate --help` thoát 0 và nhắc tới `--progress-json`, và `assist --help`, `annotate --help` thoát 0.
+/// Lỗi là lý do loại, người đọc được.
+fn check_core(c: &CoreCommand) -> Result<(), &'static str> {
     let mut cmd = command_of(c);
     cmd.args(["translate", "--help"]);
-    output_within_timeout(cmd).map(|(ok, out)| ok && out.contains("--progress-json")).unwrap_or(false)
+    match output_within_timeout(cmd) {
+        None => return Err("không chạy được"),
+        Some((ok, out)) if !(ok && out.contains("--progress-json")) => return Err("quá cũ, thiếu --progress-json"),
+        Some(_) => {}
+    }
+    for (sub, reason) in [("assist", "quá cũ, thiếu lệnh assist"), ("annotate", "quá cũ, thiếu lệnh annotate")] {
+        let mut cmd = command_of(c);
+        cmd.args([sub, "--help"]);
+        if !matches!(output_within_timeout(cmd), Some((true, _))) {
+            return Err(reason);
+        }
+    }
+    Ok(())
 }
 
 fn version_of(c: &CoreCommand) -> String {
@@ -132,42 +162,48 @@ fn version_of(c: &CoreCommand) -> String {
         .unwrap_or_else(|| "không rõ phiên bản".into())
 }
 
-fn direct(program: PathBuf) -> CoreCommand {
-    CoreCommand { display: program.display().to_string(), program, prefix: vec![], cwd: None }
+fn direct(source: CoreSource, program: PathBuf) -> CoreCommand {
+    let label = match source {
+        CoreSource::Custom => "đường dẫn đã đặt",
+        _ => "bản cài",
+    };
+    CoreCommand { display: format!("{} ({label})", program.display()), source, program, prefix: vec![], cwd: None }
 }
 
-/// Danh sách ứng viên theo thứ tự ưu tiên.
-fn candidates(custom: Option<&Path>) -> Vec<CoreCommand> {
+/// Danh sách ứng viên theo thứ tự ưu tiên: đường dẫn người dùng đặt, lõi `uv run` của repo, bản cài trên PATH.
+fn candidates_from(custom: Option<&Path>, dirs: &[PathBuf], repo: Option<PathBuf>) -> Vec<CoreCommand> {
     let mut list = Vec::new();
     if let Some(p) = custom.filter(|p| p.is_file()) {
-        list.push(direct(p.to_path_buf()));
+        list.push(direct(CoreSource::Custom, p.to_path_buf()));
     }
-    if let Some(p) = find_in_dirs("pdf-translate", &path_dirs()) {
-        list.push(direct(p));
-    }
-    if let (Some(root), Some(uv)) = (repo_root(), find_in_dirs("uv", &path_dirs())) {
+    if let (Some(root), Some(uv)) = (repo, find_in_dirs("uv", dirs)) {
         list.push(CoreCommand {
-            display: format!("uv run pdf-translate (trong {})", root.display()),
+            source: CoreSource::Repo,
+            display: format!("uv run pdf-translate (repo {})", root.display()),
             program: uv,
             prefix: vec!["run".into(), "pdf-translate".into()],
             cwd: Some(root),
         });
+    }
+    if let Some(p) = find_in_dirs("pdf-translate", dirs) {
+        list.push(direct(CoreSource::Installed, p));
     }
     list
 }
 
 pub const INSTALL_HINT: &str = "Không tìm thấy lõi dịch pdf-translate. Cài bằng lệnh: uv tool install --from /đường/dẫn/pdf-translate pdf-translate (cần cài uv trước: brew install uv), hoặc mở ứng dụng này từ chính thư mục mã nguồn pdf-translate để dùng `uv run`.";
 
-/// Tìm lõi dùng được đầu tiên. Lỗi nêu từng ứng viên đã thử và lý do loại.
-pub fn locate(custom: Option<&Path>) -> Result<CoreInfo, String> {
-    let list = candidates(custom);
+/// Chọn ứng viên dùng được đầu tiên. Lỗi nêu từng ứng viên đã thử và lý do loại.
+fn pick(list: Vec<CoreCommand>) -> Result<CoreInfo, String> {
     let mut rejected = Vec::new();
     for command in list {
-        if supports_progress_json(&command) {
-            let version = version_of(&command);
-            return Ok(CoreInfo { command, version });
+        match check_core(&command) {
+            Ok(()) => {
+                let version = version_of(&command);
+                return Ok(CoreInfo { command, version, skipped: rejected });
+            }
+            Err(reason) => rejected.push(format!("{} ({reason})", command.display)),
         }
-        rejected.push(format!("{} (không chạy được hoặc quá cũ, thiếu --progress-json)", command.display));
     }
     if rejected.is_empty() {
         Err(INSTALL_HINT.into())
@@ -176,9 +212,101 @@ pub fn locate(custom: Option<&Path>) -> Result<CoreInfo, String> {
     }
 }
 
+/// Tìm lõi theo thứ tự ưu tiên của `candidates_from`.
+pub fn locate(custom: Option<&Path>) -> Result<CoreInfo, String> {
+    pick(candidates_from(custom, &path_dirs(), repo_root()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Lõi giả: một script trả lời `translate --help`, `--version` và (nếu `with_assist`) `assist --help`.
+    fn fake_core(dir: &Path, name: &str, with_assist: bool) -> PathBuf {
+        fake_core_with(dir, name, with_assist, true)
+    }
+
+    /// Như `fake_core`, chọn thêm có lệnh `annotate` không.
+    fn fake_core_with(dir: &Path, name: &str, with_assist: bool, with_annotate: bool) -> PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join(name);
+        let assist_exit = if with_assist { 0 } else { 2 };
+        let annotate_exit = if with_annotate { 0 } else { 2 };
+        let script = format!(
+            "#!/bin/sh\ncase \"$1 $2\" in\n  \"translate --help\") echo 'usage: --progress-json'; exit 0;;\n  \"assist --help\") echo 'usage: --stdio'; exit {assist_exit};;\n  \"annotate --help\") echo 'usage: --notes'; exit {annotate_exit};;\n  \"--version \") echo 'pdf-translate 0.0-{name}'; exit 0;;\nesac\nexit 2\n"
+        );
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("pdf-translate-core-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn core_without_assist_is_skipped_with_reason() {
+        let dir = scratch("assist");
+        let old = direct(CoreSource::Installed, fake_core(&dir, "old", false));
+        let new = direct(CoreSource::Custom, fake_core(&dir, "new", true));
+        let info = pick(vec![old, new]).expect("lõi có assist phải được chọn");
+        assert_eq!(info.version, "pdf-translate 0.0-new");
+        assert_eq!(info.command.source, CoreSource::Custom);
+        assert_eq!(info.skipped.len(), 1);
+        assert!(info.skipped[0].contains("thiếu lệnh assist"), "{:?}", info.skipped);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn core_without_annotate_is_skipped_with_reason() {
+        let dir = scratch("annotate");
+        let old = direct(CoreSource::Installed, fake_core_with(&dir, "old", true, false));
+        let new = direct(CoreSource::Custom, fake_core_with(&dir, "new", true, true));
+        let info = pick(vec![old.clone(), new]).expect("lõi có annotate phải được chọn");
+        assert_eq!(info.version, "pdf-translate 0.0-new");
+        assert!(info.skipped[0].contains("thiếu lệnh annotate"), "{:?}", info.skipped);
+        assert!(pick(vec![old]).unwrap_err().contains("thiếu lệnh annotate"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_core_without_assist_is_rejected() {
+        let dir = scratch("only-old");
+        let old = direct(CoreSource::Installed, fake_core(&dir, "old", false));
+        let err = pick(vec![old]).unwrap_err();
+        assert!(err.contains("thiếu lệnh assist"), "{err}");
+        assert!(err.starts_with(INSTALL_HINT));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_program_is_rejected_not_panicking() {
+        let ghost = direct(CoreSource::Custom, PathBuf::from("/khong/co/pdf-translate"));
+        assert!(pick(vec![ghost]).unwrap_err().contains("không chạy được"));
+        assert_eq!(pick(vec![]).unwrap_err(), INSTALL_HINT);
+    }
+
+    #[test]
+    fn repo_core_comes_before_installed_core() {
+        let dir = scratch("order");
+        let bin = dir.join("bin");
+        let installed = fake_core(&bin, "pdf-translate", true);
+        fake_core(&bin, "uv", true);
+        let custom = fake_core(&dir, "custom", true);
+        let repo = dir.join("repo");
+        let list = candidates_from(Some(&custom), &[bin.clone()], Some(repo.clone()));
+        let sources: Vec<CoreSource> = list.iter().map(|c| c.source).collect();
+        assert_eq!(sources, [CoreSource::Custom, CoreSource::Repo, CoreSource::Installed]);
+        assert_eq!(list[1].cwd.as_deref(), Some(repo.as_path()));
+        assert_eq!(list[2].program, installed);
+        // Không có repo (repo đã bị dời đi): chỉ còn bản cài.
+        let list = candidates_from(None, &[bin], None);
+        assert_eq!(list.iter().map(|c| c.source).collect::<Vec<_>>(), [CoreSource::Installed]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn extended_path_has_homebrew_and_no_duplicates() {
@@ -201,5 +329,6 @@ mod tests {
     fn locate_finds_the_repo_core_via_uv() {
         let info = locate(None).expect("lõi trong repo phải dùng được qua uv run");
         assert!(info.version.contains("pdf-translate"));
+        assert_eq!(info.command.source, CoreSource::Repo, "repo phải được ưu tiên hơn bản cài trên PATH");
     }
 }
