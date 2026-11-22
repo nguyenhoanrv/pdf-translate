@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, parmap, resource_path
-from .config import ensure_provider_key, load_env_file, redact
+from .config import DEFAULT_MODEL, ensure_provider_key, load_env_file, redact
 from .llm import LLM, LLMError
 
 MAX_LINE = 4 * 1024 * 1024
@@ -175,9 +175,10 @@ class Assistant:
     async def run_ask(self, req: dict) -> None:
         rid = req["id"]
         try:
-            model = req.get("model") or os.environ.get("PDF_TRANSLATE_MODEL", "")
+            # model của request, rồi PDF_TRANSLATE_MODEL của file env, rồi model mặc định: cùng thứ tự với lượt dịch
+            model = req.get("model") or os.environ.get("PDF_TRANSLATE_MODEL") or DEFAULT_MODEL
             if not isinstance(model, str) or not model.strip() or len(model) > 200:
-                raise BadRequest("Chưa có model: chọn model trong Cài đặt (Cmd+,) hoặc đặt PDF_TRANSLATE_MODEL trong file env.")
+                raise BadRequest("model không hợp lệ")
             messages = await asyncio.to_thread(build_messages, req)  # đọc bản đồ đoạn (có thể hàng chục MB) ngoài vòng lặp sự kiện
             llm = self.llm_for(model.strip())
             async with asyncio.timeout(REQUEST_TIMEOUT):
