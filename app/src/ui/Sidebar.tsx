@@ -1,25 +1,42 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { readTextFile } from "@tauri-apps/plugin-fs";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { parseGlossary, type GlossaryRow } from "../pdf/glossary-csv";
+import { mergeGlossary, type MergedTerm, type UserGlossaryStore } from "../state/edits";
 import { activeNode, loadOutlineWithFallback, type OutlineNode } from "../pdf/outline";
 import type { Reader } from "../pdf/reader";
 import type { SearchPane } from "../pdf/search";
-import { useAppState, useDispatch, type SidebarTab } from "../state/store";
+import type { ChatStore } from "../state/chat";
+import type { NotesStore } from "../state/notes";
+import { editsLocked, useAppState, useDispatch, type SidebarTab } from "../state/store";
+import type { ExportReport } from "../translate/client";
+import { ChatTab } from "./ChatTab";
+import { NotesTab } from "./NotesTab";
 import { useReaderSnapshot, useSearchSnapshot } from "./use-reader";
 
 const TABS: { id: SidebarTab; label: string }[] = [
   { id: "outline", label: "Mục lục" },
   { id: "search", label: "Tìm kiếm" },
   { id: "glossary", label: "Thuật ngữ" },
+  { id: "notes", label: "Ghi chú" },
+  { id: "chat", label: "Chat" },
 ];
 
-export function Sidebar({ reader }: { reader: Reader | null }) {
+interface Props {
+  reader: Reader | null;
+  notes: NotesStore | null;
+  chat: ChatStore | null;
+  glossary: UserGlossaryStore | null;
+  onExport(side: "src" | "dst"): Promise<ExportReport | null>;
+  onOpenExported(path: string): Promise<void>;
+}
+
+export function Sidebar({ reader, notes, chat, glossary, onExport, onOpenExported }: Props) {
   const { sidebar } = useAppState();
   const dispatch = useDispatch();
   if (!sidebar.open) return null;
   return (
-    <aside className="sidebar" aria-label="Thanh bên">
+    <aside className="app-sidebar" aria-label="Thanh bên">
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
           <button key={t.id} role="tab" aria-selected={sidebar.tab === t.id} className={sidebar.tab === t.id ? "active" : ""} onClick={() => dispatch({ type: "set_sidebar", tab: t.id })}>
@@ -27,10 +44,12 @@ export function Sidebar({ reader }: { reader: Reader | null }) {
           </button>
         ))}
       </div>
-      <div className="tab-body">
+      <div className={sidebar.tab === "chat" ? "tab-body tab-body-chat" : "tab-body"}>
         {sidebar.tab === "outline" && <OutlineTab reader={reader} />}
         {sidebar.tab === "search" && <SearchTab reader={reader} />}
-        {sidebar.tab === "glossary" && <GlossaryTab />}
+        {sidebar.tab === "glossary" && <GlossaryTab store={glossary} />}
+        {sidebar.tab === "notes" && <NotesTab store={notes} reader={reader} onExport={onExport} onOpenExported={onOpenExported} />}
+        {sidebar.tab === "chat" && <ChatTab store={chat} reader={reader} />}
       </div>
     </aside>
   );
@@ -154,54 +173,158 @@ function SearchTab({ reader }: { reader: Reader | null }) {
   );
 }
 
-function GlossaryTab() {
-  const { translation } = useAppState();
+const NO_TERMS = { status: "loading" as const, items: [], error: null };
+const noSub = () => () => undefined;
+
+/**
+ * Tab Thuật ngữ: bảng gộp = bảng của lượt 0 (`<tên>.glossary.csv`) với chỗ người dùng sửa đè lên. Sửa cột bản dịch ngay
+ * tại chỗ (Enter lưu, Esc hủy); chỉ các dòng đã sửa hoặc thêm được ghi vào `glossary-user.csv`. Bỏ chỗ sửa thì dòng quay
+ * về bản của lượt 0.
+ */
+export function GlossaryTab({ store }: { store: UserGlossaryStore | null }) {
+  const state = useAppState();
+  const { translation } = state;
+  const locked = editsLocked(state);
   const path = translation?.result.glossary ?? null;
-  const [rows, setRows] = useState<GlossaryRow[] | null>(null);
+  const [base, setBase] = useState<GlossaryRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const user = useSyncExternalStore(store?.subscribe ?? noSub, store?.getSnapshot ?? (() => NO_TERMS));
 
   useEffect(() => {
-    setRows(null);
+    setBase(null);
     setError(null);
     if (!path) return;
     let current = true;
     readTextFile(path)
-      .then((text) => current && setRows(parseGlossary(text)))
+      .then((text) => current && setBase(parseGlossary(text)))
       .catch((e) => current && setError(`Không đọc được bảng thuật ngữ: ${String(e)}`));
     return () => {
       current = false;
     };
   }, [path]);
 
+  const rows = useMemo(() => (base ? mergeGlossary(base, user.items) : []), [base, user.items]);
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    return rows ? (q ? rows.filter((r) => r.source.toLowerCase().includes(q) || r.target.toLowerCase().includes(q)) : rows) : [];
+    return q ? rows.filter((r) => r.source.toLowerCase().includes(q) || r.target.toLowerCase().includes(q)) : rows;
   }, [rows, filter]);
 
   if (!path) return <p className="muted pad">Dịch tài liệu để có bảng thuật ngữ đã dùng.</p>;
   if (error) return <p className="pad">{error}</p>;
-  if (!rows) return <p className="muted pad">Đang đọc…</p>;
+  if (!base) return <p className="muted pad">Đang đọc…</p>;
+  const editable = !!store && user.status === "ready" && !locked;
+  const commit = (source: string, target: string) => {
+    if (store?.setTarget(base, source, target)) setEditing(null);
+  };
   return (
     <div className="glossary pad">
       <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Lọc thuật ngữ" aria-label="Lọc thuật ngữ" />
       <div className="row">
         <span className="muted" role="status">
-          {filter ? `${shown.length}/${rows.length}` : rows.length} thuật ngữ
+          {filter ? `${shown.length}/${rows.length}` : rows.length} thuật ngữ{user.items.length ? ` · ${user.items.length} đã sửa` : ""}
         </span>
         <button onClick={() => void revealItemInDir(path)}>Mở file CSV</button>
       </div>
-      <p className="muted small">Chỉ xem. Muốn sửa, mở file CSV bằng trình soạn thảo rồi dịch lại.</p>
+      {user.status === "broken" && <p className="warn small">{user.error}</p>}
+      {locked ? (
+        <p className="muted small">Đang dịch hoặc dựng lại tài liệu này; chờ xong rồi sửa thuật ngữ.</p>
+      ) : (
+        <p className="muted small">Bấm vào bản dịch để sửa (Enter lưu, Esc hủy), rồi bấm Dựng lại: chỉ các đoạn chứa thuật ngữ đã sửa được dịch lại.</p>
+      )}
       <table>
         <tbody>
-          {shown.map((r, i) => (
-            <tr key={i}>
-              <td>{r.source}</td>
-              <td>{r.target}</td>
-            </tr>
+          {shown.map((r) => (
+            <TermRow
+              key={r.source.toLowerCase()}
+              row={r}
+              editable={editable}
+              editing={editing === r.source}
+              onEdit={() => setEditing(r.source)}
+              onCancel={() => setEditing(null)}
+              onCommit={(target) => commit(r.source, target)}
+              onReset={() => store?.remove(r.source)}
+            />
           ))}
         </tbody>
       </table>
+      {editable && <AddTerm onAdd={(s, t) => store?.setTarget(base, s, t) ?? false} />}
     </div>
+  );
+}
+
+function TermRow({ row, editable, editing, onEdit, onCancel, onCommit, onReset }: { row: MergedTerm; editable: boolean; editing: boolean; onEdit(): void; onCancel(): void; onCommit(target: string): void; onReset(): void }) {
+  const [draft, setDraft] = useState(row.target);
+  return (
+    <tr className={row.edited ? "term-edited" : undefined}>
+      <td>{row.source}</td>
+      <td>
+        {editing ? (
+          <input
+            autoFocus
+            value={draft}
+            aria-label={`Bản dịch của ${row.source}`}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => (draft.trim() && draft.trim() !== row.target ? onCommit(draft) : onCancel())}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onCommit(draft);
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setDraft(row.target);
+                onCancel();
+              }
+            }}
+          />
+        ) : (
+          <button
+            className="term-target"
+            disabled={!editable}
+            onClick={() => {
+              setDraft(row.target);
+              onEdit();
+            }}
+            title={editable ? "Bấm để sửa bản dịch" : undefined}
+          >
+            {row.target}
+          </button>
+        )}
+        {row.edited && !editing && (
+          <span className="term-meta">
+            <span className="badge" title={row.base ? `Bản của lượt 0: ${row.base}` : "Thuật ngữ bạn thêm"}>
+              {row.base ? "đã sửa" : "đã thêm"}
+            </span>
+            {editable && (
+              <button onClick={onReset} aria-label={`Bỏ chỗ sửa của ${row.source}`} title={row.base ? `Quay về bản của lượt 0: ${row.base}` : "Xóa thuật ngữ đã thêm"}>
+                ↺
+              </button>
+            )}
+          </span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function AddTerm({ onAdd }: { onAdd(source: string, target: string): boolean }) {
+  const [source, setSource] = useState("");
+  const [target, setTarget] = useState("");
+  return (
+    <form
+      className="add-term"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (onAdd(source, target)) {
+          setSource("");
+          setTarget("");
+        }
+      }}
+    >
+      <input value={source} onChange={(e) => setSource(e.target.value)} placeholder="Thuật ngữ gốc" aria-label="Thuật ngữ gốc mới" />
+      <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="Bản dịch" aria-label="Bản dịch của thuật ngữ mới" />
+      <button type="submit" disabled={!source.trim() || !target.trim()}>
+        Thêm
+      </button>
+    </form>
   );
 }

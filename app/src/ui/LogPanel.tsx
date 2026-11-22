@@ -1,6 +1,6 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef } from "react";
-import { useAppState } from "../state/store";
+import { docJob, useAppState } from "../state/store";
 import { defaultOutDir } from "../translate/client";
 
 /** Mở thư mục chứa nhật ký trong Finder (chọn sẵn file run.log nếu có). */
@@ -10,10 +10,16 @@ export async function revealLog(logPath: string | null, pdfPath: string | null):
 }
 
 export function LogPanel() {
-  const { job, doc } = useAppState();
+  const state = useAppState();
+  const { doc } = state;
+  const job = docJob(state);
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [job.stderr.length]);
-  if (job.phase === "idle" || job.stderr.length === 0) return null;
+  const lines = job?.stderr.length ?? 0;
+  // không trả kết quả của scrollIntoView: Chrome mới trả về Promise, React coi đó là hàm dọn và sập
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [lines]);
+  if (!job || lines === 0) return null;
   return (
     <details className="log-panel">
       <summary>Nhật ký ({job.stderr.length} dòng)</summary>

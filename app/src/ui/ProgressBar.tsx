@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useAppState } from "../state/store";
+import { docJob, useAppState } from "../state/store";
 import { STAGE_LABELS } from "../translate/client";
 
 function formatElapsed(ms: number): string {
@@ -9,18 +9,29 @@ function formatElapsed(ms: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+/** Tiến độ của lõi đang chạy trên tài liệu đang mở (dịch hoặc dựng lại). Job của tài liệu khác hiện trong Thư viện. */
 export function ProgressBar() {
-  const { job } = useAppState();
+  const job = docJob(useAppState());
   const [now, setNow] = useState(Date.now());
+  const active = job !== null;
   useEffect(() => {
-    if (job.phase === "idle") return;
+    if (!active) return;
     const id = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(id);
-  }, [job.phase]);
-  if (job.phase === "idle") return null;
+  }, [active]);
+  if (!job) return null;
 
+  const rebuild = job.kind === "rebuild";
   const label =
-    job.phase === "cancelling" ? "Đang dừng việc dịch…" : job.phase === "starting" || !job.stage ? "Đang khởi động lõi dịch…" : STAGE_LABELS[job.stage];
+    job.phase === "cancelling"
+      ? rebuild
+        ? "Đang dừng dựng lại…"
+        : "Đang dừng việc dịch…"
+      : job.phase === "starting" || !job.stage
+        ? "Đang khởi động lõi dịch…"
+        : rebuild
+          ? `Dựng lại: ${STAGE_LABELS[job.stage]}`
+          : STAGE_LABELS[job.stage];
   const percent = Math.round(job.percent);
   const known = job.stage !== null && job.phase === "running";
   return (

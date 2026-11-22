@@ -55,6 +55,17 @@ export function summarizeCost(result: TranslateResult): string {
   return parts.join(" · ");
 }
 
+/**
+ * Đoạn lấy từ đâu ở lần chạy này (`proxy_stats` của lõi): sửa tay, bộ nhớ dịch hay gọi LLM, ví dụ
+ * "2 sửa tay · 61 bộ nhớ dịch · 0 gọi LLM". Chuỗi rỗng với result.json cũ chưa có các bộ đếm này.
+ */
+export function paragraphSources(result: TranslateResult): string {
+  const s = result.proxy_stats;
+  if (!s || typeof s.llm_items !== "number") return "";
+  const n = (v: number | undefined) => number.format(typeof v === "number" ? v : 0);
+  return `${n(s.override)} sửa tay · ${n(s.memory)} bộ nhớ dịch · ${n(s.llm_items)} gọi LLM`;
+}
+
 /** Một hàng cho mỗi lượt có lời gọi, rồi các dòng thời gian. Lượt bị bỏ qua (dùng lại bảng thuật ngữ, không soát) không có hàng. */
 export function costRows(result: TranslateResult): CostRow[] {
   const rows: CostRow[] = passes(result)
@@ -68,6 +79,8 @@ export function costRows(result: TranslateResult): CostRow[] {
         typeof u.cost_usd === "number" ? formatUsd(u.cost_usd) : UNKNOWN_PRICE,
       ].join(" · "),
     }));
+  const sources = paragraphSources(result);
+  if (sources) rows.push({ label: "Nguồn của đoạn", value: sources });
   if (rows.length === 0) return [];
   const timing = result.timing ?? {};
   const timed: [string, number | undefined][] = [

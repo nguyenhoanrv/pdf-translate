@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TranslateResult } from "../translate/client";
-import { costRows, formatDuration, formatUsd, summarizeCost } from "./run-cost";
+import { costRows, formatDuration, formatUsd, paragraphSources, summarizeCost } from "./run-cost";
 
 const base: TranslateResult = { input: "/a/b.pdf", out_dir: "/a/b-vi", outputs: [] };
 const full: TranslateResult = {
@@ -65,5 +65,21 @@ describe("formatting", () => {
     expect(formatDuration(45)).toBe("45 giây");
     expect(formatDuration(120)).toBe("2 phút");
     expect(formatDuration(3720)).toBe("1 giờ 2 phút");
+  });
+});
+
+describe("paragraphSources", () => {
+  it("đếm nguồn của đoạn khi lõi có proxy_stats, kể cả lần dựng lại không có lời gọi nào", () => {
+    const rebuild: TranslateResult = { input: "/a.pdf", out_dir: "/a-vi", outputs: [], rebuild: true, usage: { draft: { prompt_tokens: 0, completion_tokens: 0, calls: 0, cost_usd: 0 } }, proxy_stats: { override: 2, memory: 1234, llm_items: 0 }, elapsed_s: 40 };
+    expect(paragraphSources(rebuild)).toBe("2 sửa tay · 1.234 bộ nhớ dịch · 0 gọi LLM");
+    const rows = costRows(rebuild);
+    expect(rows[0]).toEqual({ label: "Nguồn của đoạn", value: "2 sửa tay · 1.234 bộ nhớ dịch · 0 gọi LLM" });
+    expect(rows.slice(-1)[0]?.label).toBe("Tổng thời gian");
+  });
+
+  it("result.json cũ không có bộ đếm: không có dòng", () => {
+    expect(paragraphSources({ input: "/a.pdf", out_dir: "/a-vi", outputs: [] })).toBe("");
+    expect(paragraphSources({ input: "/a.pdf", out_dir: "/a-vi", outputs: [], proxy_stats: { requests: 3 } })).toBe("");
+    expect(costRows({ input: "/a.pdf", out_dir: "/a-vi", outputs: [] })).toEqual([]);
   });
 });

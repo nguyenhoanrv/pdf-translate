@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 export interface ShortcutHandlers {
   open(): void;
+  settings(): void;
   find(): void;
   findNext(): void;
   findPrev(): void;
@@ -15,6 +16,7 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey"
   if (!(e.metaKey || e.ctrlKey) || e.altKey) return null;
   const key = e.key.toLowerCase();
   if (key === "o" && !e.shiftKey) return "open";
+  if (key === "," && !e.shiftKey) return "settings";
   if (key === "f" && !e.shiftKey) return "find";
   if (key === "g") return e.shiftKey ? "findPrev" : "findNext";
   if (key === "=" || key === "+") return "zoomIn";
@@ -23,7 +25,7 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey"
   return null;
 }
 
-/** Cmd+O mở, Cmd+F tìm, Cmd+G / Cmd+Shift+G kết quả sau/trước, Cmd+= / Cmd+- zoom, Cmd+0 vừa chiều rộng. */
+/** Cmd+O mở, Cmd+, Cài đặt, Cmd+F tìm, Cmd+G / Cmd+Shift+G kết quả sau/trước, Cmd+= / Cmd+- zoom, Cmd+0 vừa chiều rộng. */
 export function useShortcuts(handlers: ShortcutHandlers): void {
   const ref = useRef(handlers);
   ref.current = handlers;

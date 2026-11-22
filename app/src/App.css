@@ -5,6 +5,11 @@
   --line: color-mix(in srgb, currentColor 18%, transparent);
   --accent: #2f6fed;
   --danger: #c0392b;
+  /* highlight: một màu vàng; bên kia sáng nhạt cả đoạn */
+  --hl: rgba(255, 214, 10, 0.45);
+  --hl-soft: rgba(255, 214, 10, 0.18);
+  --cross: rgba(47, 111, 237, 0.16);
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
 html,
@@ -325,8 +330,9 @@ dialog.options h2 {
   display: flex;
 }
 
-.sidebar {
-  width: 300px;
+/* Không dùng tên lớp .sidebar: pdf_viewer.css của pdf.js 6 có lớp .sidebar riêng (rộng 239px, viền tròn) và nạp sau. */
+.app-sidebar {
+  width: 320px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -343,6 +349,9 @@ dialog.options h2 {
   border: 0;
   border-radius: 0;
   background: transparent;
+  padding: 6px 2px;
+  font-size: 12.5px;
+  white-space: nowrap;
 }
 
 .tabs button.active {
@@ -413,4 +422,666 @@ dialog.options h2 {
   width: 3.5em;
   font: inherit;
   text-align: center;
+}
+
+.banner-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+button.icon {
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  line-height: 1.4;
+}
+
+.badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+/* Lớp sáng trên text layer của PDF.js: không nhận chuột để không chặn việc chọn chữ hay bấm link. */
+.pdfViewer .page .pt-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.pt-layer > div {
+  position: absolute;
+  border-radius: 2px;
+  mix-blend-mode: multiply;
+}
+
+.pt-layer .pt-hl {
+  background: var(--hl);
+}
+
+.pt-layer .pt-hl-soft {
+  background: var(--hl-soft);
+}
+
+.pt-layer .pt-review {
+  outline: 1.5px dashed rgba(192, 57, 43, 0.7);
+  outline-offset: 1px;
+}
+
+.pt-layer .pt-active {
+  background: var(--cross);
+  box-shadow: 0 0 0 1.5px rgba(47, 111, 237, 0.55);
+}
+
+.pt-layer .pt-flash {
+  animation: pt-flash 0.5s ease-in-out 3;
+}
+
+@keyframes pt-flash {
+  50% {
+    background: rgba(255, 160, 0, 0.7);
+  }
+}
+
+/* Thanh công cụ khi bôi đen */
+.sel-toolbar {
+  position: fixed;
+  z-index: 50;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: canvas;
+  box-shadow: var(--shadow);
+}
+
+.sel-toolbar button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.sel-toolbar button:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.sel-toolbar svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Thẻ Explain */
+.explain-card {
+  position: fixed;
+  z-index: 60;
+  width: 380px;
+  max-height: min(60vh, 520px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: canvas;
+  box-shadow: var(--shadow);
+}
+
+.explain-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 4px;
+}
+
+.explain-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 12px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--hl);
+  background: color-mix(in srgb, canvas 92%, currentColor);
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.explain-quote-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explain-quote.open .explain-quote-text {
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow: auto;
+}
+
+.explain-body {
+  flex: 1;
+  min-height: 2em;
+  overflow: auto;
+  padding: 4px 12px;
+  user-select: text;
+}
+
+.explain-error,
+.chat-error {
+  color: var(--danger);
+}
+
+.explain-foot {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px 10px;
+}
+
+.explain-foot:empty {
+  display: none;
+}
+
+/* Ba chấm khi chờ chữ đầu tiên */
+.dots {
+  display: inline-flex;
+  gap: 4px;
+  padding: 6px 0;
+}
+
+.dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.3;
+  animation: dots 1.2s infinite ease-in-out;
+}
+
+.dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes dots {
+  40% {
+    opacity: 0.9;
+  }
+}
+
+/* Câu trả lời dạng markdown an toàn */
+.md p,
+.md ul,
+.md ol,
+.md blockquote {
+  margin: 0 0 8px;
+}
+
+.md ul,
+.md ol {
+  padding-left: 20px;
+}
+
+.md blockquote {
+  padding-left: 8px;
+  border-left: 3px solid var(--line);
+  opacity: 0.85;
+}
+
+.md code {
+  font-size: 12px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, canvas 88%, currentColor);
+}
+
+.md-h1 {
+  font-size: 15px;
+}
+
+/* Tab Ghi chú */
+.notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.note-item {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.note-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.note-meta {
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+.note-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-left: 6px;
+  border-left: 3px solid var(--hl);
+}
+
+.note-body {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.note-body .md p:last-child {
+  margin-bottom: 0;
+}
+
+.note-actions {
+  margin-top: 6px;
+}
+
+.note-actions button {
+  font-size: 12px;
+  padding: 2px 8px;
+}
+
+.note-edit textarea,
+.chat-input textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 4px 8px;
+  resize: vertical;
+}
+
+.note-edit textarea {
+  min-height: 4.5em;
+  margin-top: 6px;
+}
+
+/* Tab Chat */
+.tab-body-chat {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-head {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chat-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  user-select: text;
+}
+
+.chat-msg.user {
+  align-items: flex-end;
+}
+
+.chat-msg.user .chat-text {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 14%, canvas);
+  white-space: pre-wrap;
+}
+
+.chat-quote,
+.chat-context {
+  max-width: 100%;
+  font-size: 12px;
+  padding: 4px 8px;
+  border: 0;
+  border-left: 3px solid var(--hl);
+  border-radius: 4px;
+  background: color-mix(in srgb, canvas 92%, currentColor);
+  text-align: left;
+}
+
+.chat-quote-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.chat-copy {
+  font-size: 11px;
+  padding: 1px 6px;
+}
+
+.chat-input {
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-context {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.chat-context-text {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Dấu nhỏ ở góc trên phải của đoạn bên dịch đã sửa tay (vàng cam) hoặc bản sửa bị lõi từ chối (đỏ). */
+.pt-layer > .pt-mark {
+  width: 8px;
+  height: 8px;
+  margin: 1px 0 0 -10px;
+  border-radius: 50%;
+  mix-blend-mode: normal;
+  box-shadow: 0 0 0 1.5px #fff;
+}
+
+.pt-layer > .pt-mark-edited {
+  background: #e08a00;
+}
+
+.pt-layer > .pt-mark-rejected {
+  background: var(--danger);
+}
+
+/* Nút "Sửa đoạn" cạnh chỗ bấm ở bên dịch */
+.edit-chip {
+  position: fixed;
+  z-index: 50;
+  padding: 4px 10px;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  background: canvas;
+}
+
+/* Thanh thay đổi chưa dựng lại */
+.changes-bar {
+  border-color: #e08a00;
+  background: color-mix(in srgb, #e08a00 10%, canvas);
+}
+
+.rejected-banner ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.rejected-banner li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 2px 0;
+}
+
+/* Hộp thoại sửa đoạn */
+.edit-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.edit-paragraph {
+  width: min(680px, 92vw);
+  max-height: 88vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: canvas;
+  box-shadow: var(--shadow);
+}
+
+.edit-paragraph h3 {
+  margin: 4px 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  opacity: 0.7;
+}
+
+.edit-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.edit-head button {
+  margin-left: auto;
+}
+
+.edit-src {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--line);
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.edit-paragraph textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.edit-preview {
+  padding: 6px 8px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.ph-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+code.ph,
+button.ph {
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: ui-monospace, Menlo, monospace;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.ph-ok {
+  opacity: 0.85;
+}
+
+button.ph-missing {
+  border: 1px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.error-text {
+  margin: 4px 0 0;
+  color: var(--danger);
+}
+
+.edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Thư viện và hàng đợi */
+.library-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.library-head input {
+  width: min(280px, 50%);
+}
+
+.queue {
+  width: min(720px, 90%);
+  margin-top: 24px;
+}
+
+.queue ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.queue-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.queue-item progress {
+  width: 260px;
+  margin-top: 4px;
+}
+
+.queue-done strong,
+.queue-cancelled strong {
+  opacity: 0.75;
+}
+
+/* Thuật ngữ sửa được */
+.glossary .term-target {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: text;
+}
+
+.glossary .term-target:hover:not(:disabled) {
+  text-decoration: underline dotted;
+}
+
+.glossary .term-target:disabled {
+  color: inherit;
+  cursor: default;
+}
+
+.glossary td input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.term-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.term-meta .badge {
+  background: color-mix(in srgb, #e08a00 18%, transparent);
+  color: #b36b00;
+}
+
+.term-meta button {
+  padding: 0 4px;
+  font-size: 12px;
+}
+
+.add-term {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.add-term input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Xuất ghi chú */
+.export-notes {
+  border-bottom: 1px solid var(--line);
+}
+
+.export-result ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+/* Mục thư viện mất file gốc: mờ, vẫn bấm Quên được */
+.recents li.gone .recent-main {
+  opacity: 0.5;
 }

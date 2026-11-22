@@ -1,5 +1,5 @@
-import { useAppState, useDispatch } from "../state/store";
-import { describeRecent, formatDate } from "./Home";
+import { docJob, useAppState, useDispatch } from "../state/store";
+import { describeRecent, formatDate } from "./Library";
 import { revealLog } from "./LogPanel";
 import { costRows, summarizeCost } from "./run-cost";
 
@@ -32,11 +32,35 @@ export function ErrorBanner() {
 
 export function NoticeBanner() {
   const { notice } = useAppState();
+  const dispatch = useDispatch();
   return notice ? (
-    <div className="banner" role="status">
-      {notice}
+    <div className="banner banner-inline" role="status">
+      <span>{notice}</span>
+      <button onClick={() => dispatch({ type: "dismiss_notice" })} aria-label="Đóng thông báo">
+        Đóng
+      </button>
     </div>
   ) : null;
+}
+
+/** Bản dịch cũ chưa có bản đồ đoạn: làm sáng chéo tắt; gợi ý dịch lại để bật. */
+export function ParmapHint() {
+  const state = useAppState();
+  const { parmap, translation, view } = state;
+  const dispatch = useDispatch();
+  if (!translation?.mono || view !== "split" || docJob(state) || parmap.hintHidden) return null;
+  if (parmap.status !== "missing" && parmap.status !== "error") return null;
+  return (
+    <div className="banner banner-inline" role="status">
+      <span>
+        {parmap.status === "missing" ? "Bản dịch này làm từ phiên bản cũ, chưa có bản đồ đoạn nên chưa làm sáng chéo được giữa hai bên." : "Không đọc được bản đồ đoạn (paragraphs.json), nên làm sáng chéo đang tắt."} Dịch lại để
+        bật. Highlight, Explain và Chat vẫn dùng được.
+      </span>
+      <button onClick={() => dispatch({ type: "parmap_hint_hidden" })} aria-label="Đóng gợi ý">
+        Đóng
+      </button>
+    </div>
+  );
 }
 
 /** Hiện khi không tìm thấy lõi dịch: giải thích và lệnh cài để sao chép. */
@@ -66,8 +90,9 @@ export function CoreMissing({ onRecheck }: { onRecheck(): void }) {
 
 /** Thanh thông tin về bản dịch đang mở: ngày dịch, model, các trang đã dịch, tiền và token (bấm để xem từng lượt). */
 export function InfoBar() {
-  const { translation, job } = useAppState();
-  if (!translation || job.phase !== "idle") return null;
+  const state = useAppState();
+  const { translation } = state;
+  if (!translation || docJob(state)) return null;
   const { result, date } = translation;
   const detail = describeRecent({ model: result.model ?? null, pages: result.pages ?? null, total_pages: result.total_pages ?? null });
   const cost = summarizeCost(result);

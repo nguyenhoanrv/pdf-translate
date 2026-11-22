@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Reader } from "../pdf/reader";
-import { useAppState, useDispatch } from "../state/store";
+import { docJob, docWaiting, useAppState, useDispatch } from "../state/store";
+import { activeJob, waitingCount } from "../state/queue";
 import { baseName } from "../translate/client";
 import { useReaderSnapshot } from "./use-reader";
 
@@ -9,28 +10,43 @@ interface Props {
   onOpen(): void;
   onTranslate(): void;
   onCancel(): void;
+  onSettings(): void;
+  onLibrary(): void;
+  onUnqueue(id: string): void;
 }
 
-export function Toolbar({ reader, onOpen, onTranslate, onCancel }: Props) {
-  const { doc, translation, job, view, core, sidebar } = useAppState();
+export function Toolbar({ reader, onOpen, onTranslate, onCancel, onSettings, onLibrary, onUnqueue }: Props) {
+  const state = useAppState();
+  const { doc, translation, view, core, sidebar, queue } = state;
   const dispatch = useDispatch();
   const snap = useReaderSnapshot(reader);
   const [pageText, setPageText] = useState("");
   useEffect(() => setPageText(snap.page ? String(snap.page) : ""), [snap.page]);
-  const busy = job.phase !== "idle";
+  const job = docJob(state);
+  const waiting = docWaiting(state);
+  const inQueue = waitingCount(queue) + (activeJob(queue) ? 1 : 0);
   const hasPair = translation?.mono != null;
 
   return (
     <header className="toolbar">
-      <button onClick={() => dispatch({ type: "set_sidebar", open: !sidebar.open })} aria-pressed={sidebar.open} disabled={!doc} title="Mục lục, tìm kiếm, thuật ngữ">
+      <button onClick={() => dispatch({ type: "set_sidebar", open: !sidebar.open })} aria-pressed={sidebar.open} disabled={!doc} title="Mục lục, tìm kiếm, thuật ngữ, ghi chú, chat">
         Thanh bên
       </button>
-      <button onClick={onOpen} disabled={busy}>
+      {doc && (
+        <button onClick={onLibrary} title="Thư viện và hàng đợi dịch">
+          Thư viện{inQueue > 0 ? ` · ${inQueue}` : ""}
+        </button>
+      )}
+      <button onClick={onOpen} title="Chọn nhiều file để dịch lần lượt">
         Mở PDF…
       </button>
-      {busy ? (
+      {job ? (
         <button className="danger" onClick={onCancel} disabled={job.phase === "cancelling"}>
           {job.phase === "cancelling" ? "Đang dừng…" : "Dừng"}
+        </button>
+      ) : waiting ? (
+        <button onClick={() => onUnqueue(waiting.id)} title="Tài liệu này đang chờ trong hàng đợi">
+          Đang chờ · Bỏ khỏi hàng đợi
         </button>
       ) : (
         <button className="primary" onClick={onTranslate} disabled={!doc || core.status !== "ok"} title={core.status === "ok" ? undefined : "Chưa tìm thấy lõi dịch"}>
@@ -82,6 +98,9 @@ export function Toolbar({ reader, onOpen, onTranslate, onCancel }: Props) {
           </button>
         </>
       )}
+      <button onClick={onSettings} title="Cài đặt (Cmd+,)">
+        Cài đặt
+      </button>
     </header>
   );
 }

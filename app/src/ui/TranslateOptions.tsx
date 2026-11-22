@@ -1,22 +1,24 @@
 import { useEffect, useRef } from "react";
+import { translateBlocker } from "../state/settings";
 import type { Settings } from "../state/store";
-import type { CoreInfo } from "../translate/client";
+import type { EnvCheck } from "../translate/client";
 import { baseName } from "../translate/client";
 
 interface Props {
   open: boolean;
   settings: Settings;
-  core: CoreInfo | undefined;
+  envCheck: EnvCheck | null;
   hasTranslation: boolean;
+  /** Đang dịch file khác: bấm dịch thì tài liệu này được xếp vào hàng đợi. */
+  queueBusy?: boolean;
   onChange(patch: Partial<Settings>): void;
-  onPickEnv(): void;
-  onPickCore(): void;
+  onOpenSettings(): void;
   onStart(): void;
   onClose(): void;
 }
 
-/** Hộp thoại tùy chọn trước khi dịch. Không có màn hình nhập key: key và model nằm trong file cấu hình người dùng chọn. */
-export function TranslateOptions({ open, settings, core, hasTranslation, onChange, onPickEnv, onPickCore, onStart, onClose }: Props) {
+/** Hộp thoại tùy chọn trước khi dịch. File cấu hình, model và lượt soát nằm trong Cài đặt; ở đây chỉ tóm tắt. */
+export function TranslateOptions({ open, settings, envCheck, hasTranslation, queueBusy = false, onChange, onOpenSettings, onStart, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -24,6 +26,9 @@ export function TranslateOptions({ open, settings, core, hasTranslation, onChang
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
+
+  const blocker = translateBlocker(settings, envCheck);
+  const model = settings.model.trim() || envCheck?.model || "theo file cấu hình";
 
   return (
     <dialog ref={ref} onClose={onClose} className="options">
@@ -42,51 +47,31 @@ export function TranslateOptions({ open, settings, core, hasTranslation, onChang
         </label>
 
         <label className="check">
-          <input type="checkbox" checked={!settings.noReview} onChange={(e) => onChange({ noReview: !e.target.checked })} />
-          Soát lại bản dịch bằng lượt biên tập (chậm và tốn hơn, chính xác hơn)
-        </label>
-        <label className="check">
           <input type="checkbox" checked={settings.ignoreCache} onChange={(e) => onChange({ ignoreCache: e.target.checked })} />
           Dịch lại từ đầu, bỏ qua bản dịch đã lưu tạm
         </label>
 
         <div className="field">
-          <span>File cấu hình chứa key và model</span>
+          <span>Theo Cài đặt</span>
+          <span className="small">
+            Model {model}, lượt soát {settings.noReview ? "tắt" : "bật"}, file cấu hình {settings.envFile ? baseName(settings.envFile) : "chưa chọn"}.
+          </span>
+          {blocker && <span className="warn">{blocker}</span>}
           <div className="row">
-            <code className="path" title={settings.envFile ?? undefined}>
-              {settings.envFile ? baseName(settings.envFile) : "Chưa chọn (dùng file .env trong thư mục dự án nếu chạy từ mã nguồn)"}
-            </code>
-            <button type="button" onClick={onPickEnv}>
-              Chọn file…
+            <button type="button" onClick={onOpenSettings}>
+              Mở Cài đặt…
             </button>
           </div>
         </div>
 
-        <details>
-          <summary>Nâng cao</summary>
-          <div className="field">
-            <span>Lõi dịch đang dùng</span>
-            <code className="path">{core ? `${core.command.display} — ${core.version}` : "Chưa tìm thấy"}</code>
-            <div className="row">
-              <code className="path">{settings.corePath ?? "Tự tìm"}</code>
-              <button type="button" onClick={onPickCore}>
-                Đặt đường dẫn…
-              </button>
-              {settings.corePath && (
-                <button type="button" onClick={() => onChange({ corePath: null })}>
-                  Về tự tìm
-                </button>
-              )}
-            </div>
-          </div>
-        </details>
-
+        {hasTranslation && <p className="muted small">Chỗ bạn sửa (đoạn và thuật ngữ) vẫn được áp khi dịch lại, kể cả với model khác.</p>}
+        {queueBusy && <p className="muted small">Đang dịch file khác: tài liệu này được xếp vào hàng đợi.</p>}
         <div className="actions">
           <button type="button" onClick={onClose}>
             Hủy
           </button>
-          <button type="submit" className="primary">
-            Bắt đầu dịch
+          <button type="submit" className="primary" disabled={blocker !== null}>
+            {queueBusy ? "Thêm vào hàng đợi" : "Bắt đầu dịch"}
           </button>
         </div>
       </form>
