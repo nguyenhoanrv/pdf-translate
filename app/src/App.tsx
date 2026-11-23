@@ -108,7 +108,7 @@ function App() {
   return (
     <StateContext.Provider value={state}>
       <DispatchContext.Provider value={dispatch}>
-        <div className="shell flex h-screen flex-col">
+        <div className="flex h-screen flex-col">
           <Toolbar
             reader={reader}
             onOpen={() => void controller.pickPdf()}
@@ -133,7 +133,7 @@ function App() {
           <BookRevWarning />
           <ProgressBar />
           <LogPanel />
-          <div className="body flex min-h-0 flex-1">
+          <div className="flex min-h-0 flex-1">
             <Sidebar
               reader={reader}
               notes={controller.notes}
@@ -142,7 +142,7 @@ function App() {
               onExport={controller.exportNotes}
               onOpenExported={openExported}
             />
-            <div className="stage relative min-w-0 flex-1">
+            <div className="relative min-w-0 flex-1">
               <Panes onReader={setReader} />
               {!state.doc && (
                 <Library
@@ -153,7 +153,7 @@ function App() {
                   onRemoveJob={controller.removeJob}
                 />
               )}
-              {dragging && <div className="drop-overlay">{activeJob(state.queue) ? "Thả PDF: đã có bản dịch thì mở, chưa thì vào hàng đợi" : "Thả PDF để mở (nhiều file: thêm vào hàng đợi)"}</div>}
+              {dragging && <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center border-2 border-dashed border-primary bg-background/80 text-lg font-medium">{activeJob(state.queue) ? "Thả PDF: đã có bản dịch thì mở, chưa thì vào hàng đợi" : "Thả PDF để mở (nhiều file: thêm vào hàng đợi)"}</div>}
             </div>
           </div>
         </div>

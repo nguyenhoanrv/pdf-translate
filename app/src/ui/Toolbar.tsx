@@ -1,4 +1,13 @@
-import { useEffect, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { FolderOpen, Languages, Library, NotebookPen, PanelLeft, Settings, Square, ZoomIn, ZoomOut } from "lucide-react";
+import { useMemo } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import type { Reader } from "../pdf/reader";
 import { docJob, docWaiting, useAppState, useDispatch } from "../state/store";
 import { activeJob, waitingCount } from "../state/queue";
@@ -15,101 +24,147 @@ interface Props {
   onUnqueue(id: string): void;
 }
 
+/** Ô "Trang": số nguyên từ 1 đến tổng số trang của khung trái. */
+const pageSchema = (pages: number) =>
+  z.object({
+    page: z.string().superRefine((value, ctx) => {
+      const n = Number(value.trim());
+      if (!value.trim() || !Number.isInteger(n) || n < 1 || n > pages) ctx.addIssue({ code: "custom", message: `Nhập số từ 1 đến ${pages}` });
+    }),
+  });
+
+/** Nhảy tới trang: đồng bộ với trang đang đọc (`values`), Enter để nhảy, rời ô thì trả về trang hiện tại. */
+function PageJump({ reader, page, pages }: { reader: Reader | null; page: number; pages: number }) {
+  const schema = useMemo(() => pageSchema(pages), [pages]);
+  const current = String(page);
+  const { control, handleSubmit, reset } = useForm<{ page: string }>({
+    resolver: zodResolver(schema),
+    values: { page: current },
+    resetOptions: { keepDirtyValues: true },
+  });
+  return (
+    <form className="flex items-center gap-1.5" onSubmit={handleSubmit((v) => reader?.goToPage(Number(v.page)), () => reset({ page: current }))}>
+      <Controller
+        name="page"
+        control={control}
+        render={({ field, fieldState }) => (
+          <Field orientation="horizontal" data-invalid={fieldState.invalid} className="w-auto">
+            <Label htmlFor="page-jump">Trang</Label>
+            <Input
+              id="page-jump"
+              inputMode="numeric"
+              className="h-7 w-14 text-center tabular-nums"
+              aria-label="Số trang"
+              aria-invalid={fieldState.invalid}
+              {...field}
+              onBlur={() => {
+                field.onBlur();
+                reset({ page: current });
+              }}
+            />
+          </Field>
+        )}
+      />
+      <span className="text-sm text-muted-foreground tabular-nums">/ {pages}</span>
+    </form>
+  );
+}
+
 export function Toolbar({ reader, onOpen, onTranslate, onCancel, onSettings, onLibrary, onUnqueue }: Props) {
   const state = useAppState();
   const { doc, translation, view, core, sidebar, queue } = state;
   const dispatch = useDispatch();
   const snap = useReaderSnapshot(reader);
-  const [pageText, setPageText] = useState("");
-  useEffect(() => setPageText(snap.page ? String(snap.page) : ""), [snap.page]);
   const job = docJob(state);
   const waiting = docWaiting(state);
   const inQueue = waitingCount(queue) + (activeJob(queue) ? 1 : 0);
   const hasPair = translation?.mono != null;
 
   return (
-    <header className="toolbar">
-      <button onClick={() => dispatch({ type: "set_sidebar", open: !sidebar.open })} aria-pressed={sidebar.open} disabled={!doc} title="Mục lục, tìm kiếm, thuật ngữ, ghi chú, chat">
+    <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+      <Button
+        variant={sidebar.open ? "secondary" : "ghost"}
+        size="sm"
+        onClick={() => dispatch({ type: "set_sidebar", open: !sidebar.open })}
+        aria-pressed={sidebar.open}
+        disabled={!doc}
+        title="Mục lục, tìm kiếm, thuật ngữ, ghi chú, chat"
+      >
+        <PanelLeft />
         Thanh bên
-      </button>
+      </Button>
       {translation && (
-        <button
+        <Button
+          variant={sidebar.open && sidebar.tab === "notes" ? "secondary" : "ghost"}
+          size="sm"
           onClick={() => dispatch({ type: "set_sidebar", open: sidebar.open && sidebar.tab === "notes" ? false : true, tab: "notes" })}
           aria-pressed={sidebar.open && sidebar.tab === "notes"}
           title="Danh sách highlight và ghi chú"
         >
+          <NotebookPen />
           Ghi chú
-        </button>
+        </Button>
       )}
       {doc && (
-        <button onClick={onLibrary} title="Thư viện và hàng đợi dịch">
+        <Button variant="ghost" size="sm" onClick={onLibrary} title="Thư viện và hàng đợi dịch">
+          <Library />
           Thư viện{inQueue > 0 ? ` · ${inQueue}` : ""}
-        </button>
+        </Button>
       )}
-      <button onClick={onOpen} title="Chọn nhiều file để dịch lần lượt">
+      <Button variant="outline" size="sm" onClick={onOpen} title="Chọn nhiều file để dịch lần lượt">
+        <FolderOpen />
         Mở PDF…
-      </button>
+      </Button>
       {job ? (
-        <button className="danger" onClick={onCancel} disabled={job.phase === "cancelling"}>
+        <Button variant="destructive" size="sm" onClick={onCancel} disabled={job.phase === "cancelling"}>
+          <Square />
           {job.phase === "cancelling" ? "Đang dừng…" : "Dừng"}
-        </button>
+        </Button>
       ) : waiting ? (
-        <button onClick={() => onUnqueue(waiting.id)} title="Tài liệu này đang chờ trong hàng đợi">
+        <Button variant="outline" size="sm" onClick={() => onUnqueue(waiting.id)} title="Tài liệu này đang chờ trong hàng đợi">
           Đang chờ · Bỏ khỏi hàng đợi
-        </button>
+        </Button>
       ) : (
-        <button className="primary" onClick={onTranslate} disabled={!doc || core.status !== "ok"} title={core.status === "ok" ? undefined : "Chưa tìm thấy lõi dịch"}>
+        <Button size="sm" onClick={onTranslate} disabled={!doc || core.status !== "ok"} title={core.status === "ok" ? undefined : "Chưa tìm thấy lõi dịch"}>
+          <Languages />
           {translation ? "Dịch lại…" : "Dịch…"}
-        </button>
+        </Button>
       )}
-      <span className="doc-name" title={doc?.path}>
+      <span className="max-w-[28ch] truncate text-sm text-muted-foreground" title={doc?.path}>
         {doc ? baseName(doc.path) : "Chưa mở tài liệu"}
       </span>
 
-      <span className="spacer" />
+      <span className="flex-1" />
 
       {translation?.dual && (
-        <button onClick={() => dispatch({ type: "set_view", view: view === "dual" ? "split" : "dual", page: snap.page || null })}>
+        <Button variant="outline" size="sm" onClick={() => dispatch({ type: "set_view", view: view === "dual" ? "split" : "dual", page: snap.page || null })}>
           {view === "dual" ? "Xem gốc và bản dịch" : "Mở bản song ngữ"}
-        </button>
+        </Button>
       )}
       {hasPair && view === "split" && (
-        <label className="check">
-          <input type="checkbox" checked={snap.syncOn} onChange={(e) => reader?.setSync(e.target.checked)} />
-          Cuộn đồng bộ
-        </label>
+        <div className="flex items-center gap-1.5">
+          <Checkbox id="sync-scroll" checked={snap.syncOn} onCheckedChange={(checked) => reader?.setSync(checked)} />
+          <Label htmlFor="sync-scroll">Cuộn đồng bộ</Label>
+        </div>
       )}
       {snap.pages > 0 && (
         <>
-          <form
-            className="page-jump"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const n = Number.parseInt(pageText, 10);
-              if (Number.isFinite(n)) reader?.goToPage(n);
-              else setPageText(String(snap.page));
-            }}
-          >
-            <label>
-              Trang{" "}
-              <input inputMode="numeric" value={pageText} onChange={(e) => setPageText(e.target.value)} onBlur={() => setPageText(String(snap.page))} aria-label="Số trang" />
-            </label>{" "}
-            <span className="page-indicator">/ {snap.pages}</span>
-          </form>
-          <button onClick={() => reader?.zoomBy(-1)} aria-label="Thu nhỏ">
-            −
-          </button>
-          <button onClick={() => reader?.setZoom("page-width")} title="Vừa chiều rộng">
+          <PageJump reader={reader} page={snap.page} pages={snap.pages} />
+          <Button variant="ghost" size="icon-sm" onClick={() => reader?.zoomBy(-1)} aria-label="Thu nhỏ">
+            <ZoomOut />
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => reader?.setZoom("page-width")} title="Vừa chiều rộng">
             {Math.round(snap.scale * 100)}%
-          </button>
-          <button onClick={() => reader?.zoomBy(1)} aria-label="Phóng to">
-            +
-          </button>
+          </Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => reader?.zoomBy(1)} aria-label="Phóng to">
+            <ZoomIn />
+          </Button>
         </>
       )}
-      <button onClick={onSettings} title="Cài đặt (Cmd+,)">
+      <Button variant="ghost" size="sm" onClick={onSettings} title="Cài đặt (Cmd+,)">
+        <Settings />
         Cài đặt
-      </button>
+      </Button>
     </header>
   );
 }
