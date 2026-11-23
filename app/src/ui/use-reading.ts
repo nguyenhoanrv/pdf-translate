@@ -98,7 +98,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
-      if (t?.closest("input, textarea, select, dialog, [contenteditable='true']")) return;
+      if (t?.closest("input, textarea, select, dialog, [role='dialog'], [contenteditable='true']")) return;
       setSelection(null);
       setClicked(null);
       reader?.overlay.clearActive();
