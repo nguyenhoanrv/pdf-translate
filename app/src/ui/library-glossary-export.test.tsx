@@ -205,7 +205,7 @@ describe("Xuất ghi chú", () => {
     const onExport = vi.fn().mockRejectedValueOnce("Không xuất được ghi chú: lỗi lõi").mockResolvedValueOnce(null);
     render(withState(<ExportNotes onExport={onExport} />, { translation: { ...translation(), mono: null } }));
     fireEvent.click(screen.getByRole("button", { name: "Xuất ghi chú…" }));
-    expect((screen.getByRole("radio", { name: "Bản dịch" }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByRole("radio", { name: "Bản dịch" }).getAttribute("aria-disabled")).toBe("true");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Chọn nơi lưu…" })));
     expect(onExport).toHaveBeenCalledWith("src");
     expect(screen.getByRole("alert").textContent).toContain("lỗi lõi");

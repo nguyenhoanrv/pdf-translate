@@ -181,7 +181,9 @@ describe("NotesTab", () => {
     const reader = fakeReader();
     render(<NotesTab store={store} reader={reader} />);
     const items = screen.getAllByRole("listitem");
-    expect(items.map((li) => li.querySelector(".note-text")?.textContent)).toEqual(["chữ a", "chữ b"]);
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain("chữ a");
+    expect(items[1].textContent).toContain("chữ b");
     expect(screen.getByText("Cần xem lại")).toBeTruthy();
     fireEvent.click(screen.getByText("chữ b"));
     expect(reader.overlay.revealHighlight).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
@@ -261,7 +263,7 @@ describe("ChatTab", () => {
     });
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(screen.getAllByText("Sao chép")).toHaveLength(1);
-    expect(document.querySelector(".chat-msg.assistant strong")?.textContent).toBe("chú ý");
+    expect(screen.getByText("chú ý").tagName).toBe("STRONG");
     fireEvent.click(screen.getByRole("button", { name: "Bỏ trích dẫn" }));
     expect(dispatch).toHaveBeenCalledWith({ type: "set_chat_context", context: null });
   });
@@ -295,7 +297,7 @@ describe("ChatTab", () => {
     render(withState(<ChatTab store={store} reader={reader} />));
     fireEvent.click(screen.getByRole("button", { name: "BERT" }));
     expect(reader.overlay.revealParagraph).toHaveBeenCalledWith("p1-01");
-    expect(document.querySelector(".chat-list img")).toBeNull();
+    expect(document.querySelector("img")).toBeNull();
     expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
   });
 

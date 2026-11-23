@@ -1,6 +1,17 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Download, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { z } from "zod";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldError } from "@/components/ui/field";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Textarea } from "@/components/ui/textarea";
 import type { Reader } from "../pdf/reader";
-import { sortHighlights, type NotesStore } from "../state/notes";
+import { MAX_NOTE, sortHighlights, type NotesStore } from "../state/notes";
 import { useAppState } from "../state/store";
 import type { ExportReport } from "../translate/client";
 import type { Highlight } from "../translate/sidecar";
@@ -24,15 +35,15 @@ export function NotesTab({ store, reader, onExport, onOpenExported }: NotesTabPr
   const list = useMemo(() => sortHighlights(snap.items), [snap.items]);
   const [editing, setEditing] = useState<string | null>(null);
 
-  if (!store) return <p className="muted pad">Dịch tài liệu để highlight và ghi chú.</p>;
-  if (snap.status === "loading") return <p className="muted pad">Đang đọc…</p>;
-  if (snap.status === "broken") return <p className="pad">{snap.error}</p>;
-  if (!list.length) return <p className="muted pad">Chưa có highlight. Bôi đen chữ ở bản gốc hoặc bản dịch rồi bấm Highlight.</p>;
+  if (!store) return <p className="p-3 text-sm text-muted-foreground">Dịch tài liệu để highlight và ghi chú.</p>;
+  if (snap.status === "loading") return <p className="p-3 text-sm text-muted-foreground">Đang đọc…</p>;
+  if (snap.status === "broken") return <p className="p-3 text-sm">{snap.error}</p>;
+  if (!list.length) return <p className="p-3 text-sm text-muted-foreground">Chưa có highlight. Bôi đen chữ ở bản gốc hoặc bản dịch rồi bấm Highlight.</p>;
 
   return (
     <>
     {onExport && <ExportNotes onExport={onExport} onOpenExported={onOpenExported} />}
-    <ul className="notes" aria-label="Highlight và ghi chú">
+    <ul className="flex flex-col divide-y" aria-label="Highlight và ghi chú">
       {list.map((h) => (
         <NoteItem
           key={h.id}
@@ -60,6 +71,8 @@ export function NotesTab({ store, reader, onExport, onOpenExported }: NotesTabPr
 
 type ExportState = { kind: "idle" } | { kind: "busy" } | { kind: "done"; report: ExportReport } | { kind: "error"; message: string };
 
+const exportSchema = z.object({ side: z.enum(["src", "dst"]) });
+
 /**
  * "Xuất ghi chú…": chọn bên (bản gốc hay bản dịch), rồi nơi lưu bằng hộp thoại của macOS; lõi ghi PDF có highlight và
  * ghi chú dạng annotation. Hiện số annotation, các highlight bị bỏ qua kèm lý do, và nút mở file bằng Preview.
@@ -67,10 +80,10 @@ type ExportState = { kind: "idle" } | { kind: "busy" } | { kind: "done"; report:
 export function ExportNotes({ onExport, onOpenExported }: { onExport(side: "src" | "dst"): Promise<ExportReport | null>; onOpenExported?(path: string): Promise<void> }) {
   const { translation } = useAppState();
   const [open, setOpen] = useState(false);
-  const [side, setSide] = useState<"src" | "dst">("src");
   const [st, setSt] = useState<ExportState>({ kind: "idle" });
+  const { control, handleSubmit } = useForm({ resolver: zodResolver(exportSchema), defaultValues: { side: "src" as const } });
   const hasMono = !!translation?.mono;
-  const run = async () => {
+  const run = handleSubmit(async ({ side }) => {
     setSt({ kind: "busy" });
     try {
       const report = await onExport(side);
@@ -78,71 +91,91 @@ export function ExportNotes({ onExport, onOpenExported }: { onExport(side: "src"
     } catch (error) {
       setSt({ kind: "error", message: error instanceof Error ? error.message : String(error) });
     }
-  };
+  });
   if (!open)
     return (
-      <div className="row pad export-notes">
-        <button onClick={() => setOpen(true)} title="Lưu highlight và ghi chú vào một PDF để mở bằng Preview">
+      <div className="flex p-3">
+        <Button variant="outline" size="sm" onClick={() => setOpen(true)} title="Lưu highlight và ghi chú vào một PDF để mở bằng Preview">
+          <Download />
           Xuất ghi chú…
-        </button>
+        </Button>
       </div>
     );
   return (
-    <div className="export-notes pad" role="group" aria-label="Xuất ghi chú">
-      <div className="row" role="radiogroup" aria-label="Xuất lên bản nào">
-        <label className="check">
-          <input type="radio" name="export-side" checked={side === "src"} onChange={() => setSide("src")} />
-          Bản gốc
-        </label>
-        <label className="check" title={hasMono ? undefined : "Bản dịch này không có PDF chỉ tiếng Việt"}>
-          <input type="radio" name="export-side" checked={side === "dst"} disabled={!hasMono} onChange={() => setSide("dst")} />
-          Bản dịch
-        </label>
-      </div>
-      <p className="muted small">Highlight làm ở bên kia được xuất thành highlight cả đoạn tương ứng.</p>
-      <div className="row">
-        <button className="primary" onClick={() => void run()} disabled={st.kind === "busy"}>
+    <form className="flex flex-col gap-2 border-b p-3" role="group" aria-label="Xuất ghi chú" onSubmit={run}>
+      <Controller
+        name="side"
+        control={control}
+        render={({ field }) => (
+          <Field>
+            <RadioGroup className="flex w-auto gap-4" aria-label="Xuất lên bản nào" value={field.value} onValueChange={field.onChange}>
+              <div className="flex items-center gap-1.5">
+                <RadioGroupItem id="export-side-src" value="src" />
+                <Label htmlFor="export-side-src">Bản gốc</Label>
+              </div>
+              <div className="flex items-center gap-1.5" title={hasMono ? undefined : "Bản dịch này không có PDF chỉ tiếng Việt"}>
+                <RadioGroupItem id="export-side-dst" value="dst" disabled={!hasMono} />
+                <Label htmlFor="export-side-dst">Bản dịch</Label>
+              </div>
+            </RadioGroup>
+            <FieldDescription>Highlight làm ở bên kia được xuất thành highlight cả đoạn tương ứng.</FieldDescription>
+          </Field>
+        )}
+      />
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={st.kind === "busy"}>
           {st.kind === "busy" ? "Đang xuất…" : "Chọn nơi lưu…"}
-        </button>
-        <button
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
           onClick={() => {
             setOpen(false);
             setSt({ kind: "idle" });
           }}
         >
           Đóng
-        </button>
+        </Button>
       </div>
       {st.kind === "error" && (
-        <p className="error-text" role="alert">
-          {st.message}
-        </p>
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{st.message}</AlertDescription>
+        </Alert>
       )}
       {st.kind === "done" && (
-        <div role="status" className="export-result">
-          <p>
-            Đã xuất {st.report.annotations} annotation
-            {st.report.skipped.length > 0 ? `, bỏ qua ${st.report.skipped.length}` : ""}.
-          </p>
-          {st.report.skipped.length > 0 && (
-            <ul className="small">
-              {st.report.skipped.slice(0, 10).map((s) => (
-                <li key={s.id}>{s.reason}</li>
-              ))}
-            </ul>
-          )}
-          {onOpenExported && (
-            <button
-              onClick={() =>
-                void onOpenExported(st.report.out_path).catch((error) => setSt({ kind: "error", message: error instanceof Error ? error.message : String(error) }))
-              }
-            >
-              Mở trong Preview
-            </button>
-          )}
-        </div>
+        <Alert role="status">
+          <AlertDescription className="flex flex-col gap-1">
+            <p>
+              Đã xuất {st.report.annotations} annotation
+              {st.report.skipped.length > 0 ? `, bỏ qua ${st.report.skipped.length}` : ""}.
+            </p>
+            {st.report.skipped.length > 0 && (
+              <ul className="list-disc pl-4 text-xs">
+                {st.report.skipped.slice(0, 10).map((s) => (
+                  <li key={s.id}>{s.reason}</li>
+                ))}
+              </ul>
+            )}
+            {onOpenExported && (
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() =>
+                    void onOpenExported(st.report.out_path).catch((error) => setSt({ kind: "error", message: error instanceof Error ? error.message : String(error) }))
+                  }
+                >
+                  <ExternalLink />
+                  Mở trong Preview
+                </Button>
+              </div>
+            )}
+          </AlertDescription>
+        </Alert>
       )}
-    </div>
+    </form>
   );
 }
 
@@ -156,73 +189,82 @@ interface ItemProps {
   onDelete(): void;
 }
 
-function NoteItem({ h, editing, onGo, onEdit, onSave, onCancel, onDelete }: ItemProps) {
-  const [draft, setDraft] = useState(h.note ?? "");
+/** Ghi chú của một highlight: tối đa MAX_NOTE ký tự; rỗng nghĩa là bỏ ghi chú. */
+const noteSchema = z.object({ note: z.string().max(MAX_NOTE, `Ghi chú dài tối đa ${MAX_NOTE} ký tự`) });
+
+/** Sửa ghi chú tại chỗ: Cmd+Enter hoặc nút Lưu để lưu, Esc hoặc nút Hủy để bỏ. */
+function NoteEditor({ h, onSave, onCancel }: { h: Highlight; onSave(note: string): void; onCancel(): void }) {
+  const { control, handleSubmit } = useForm({ resolver: zodResolver(noteSchema), defaultValues: { note: h.note ?? "" } });
+  const save = handleSubmit((v) => onSave(v.note));
   return (
-    <li className="note-item">
-      <button className="note-quote" onClick={onGo} title="Nhảy tới chỗ này">
-        <span className="note-meta">
+    <form className="flex flex-col gap-2" onSubmit={save}>
+      <Controller
+        name="note"
+        control={control}
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <Textarea
+              autoFocus
+              aria-label="Ghi chú"
+              placeholder="Ghi chú"
+              aria-invalid={fieldState.invalid}
+              {...field}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void save();
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  onCancel();
+                }
+              }}
+            />
+            <FieldError errors={[fieldState.error]} />
+          </Field>
+        )}
+      />
+      <div className="flex items-center gap-2">
+        <Button type="submit" size="sm">
+          Lưu
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+          Hủy
+        </Button>
+        <span className="text-xs text-muted-foreground">Cmd+Enter để lưu</span>
+      </div>
+    </form>
+  );
+}
+
+function NoteItem({ h, editing, onGo, onEdit, onSave, onCancel, onDelete }: ItemProps) {
+  return (
+    <li className="flex flex-col gap-2 p-3">
+      <Button variant="ghost" className="h-auto flex-col items-start gap-0.5 p-1 text-left whitespace-normal" onClick={onGo} title="Nhảy tới chỗ này">
+        <span className="flex items-center gap-2 text-xs text-muted-foreground">
           Tr. {h.page} · {h.side === "src" ? "Bản gốc" : "Bản dịch"}
           {h.needs_review && (
-            <span className="badge" title="Bản dịch đã đổi và không còn tìm thấy chữ này; highlight đã chuyển thành cả đoạn.">
+            <Badge variant="secondary" title="Bản dịch đã đổi và không còn tìm thấy chữ này; highlight đã chuyển thành cả đoạn.">
               Cần xem lại
-            </span>
+            </Badge>
           )}
         </span>
-        <span className="note-text">{h.text || "(không có chữ)"}</span>
-      </button>
+        <span className="line-clamp-3 text-sm">{h.text || "(không có chữ)"}</span>
+      </Button>
       {editing ? (
-        <div className="note-edit">
-          <textarea
-            autoFocus
-            value={draft}
-            maxLength={20000}
-            aria-label="Ghi chú"
-            placeholder="Ghi chú"
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) onSave(draft);
-              if (e.key === "Escape") {
-                e.stopPropagation();
-                setDraft(h.note ?? "");
-                onCancel();
-              }
-            }}
-          />
-          <div className="row">
-            <button className="primary" onClick={() => onSave(draft)}>
-              Lưu
-            </button>
-            <button
-              onClick={() => {
-                setDraft(h.note ?? "");
-                onCancel();
-              }}
-            >
-              Hủy
-            </button>
-            <span className="muted small">Cmd+Enter để lưu</span>
-          </div>
-        </div>
+        <NoteEditor h={h} onSave={onSave} onCancel={onCancel} />
       ) : (
         <>
           {h.note && (
-            <div className="note-body" onDoubleClick={onEdit}>
+            <div className="text-sm" onDoubleClick={onEdit}>
               <SafeMarkdown text={h.note} />
             </div>
           )}
-          <div className="row note-actions">
-            <button
-              onClick={() => {
-                setDraft(h.note ?? "");
-                onEdit();
-              }}
-            >
+          <div className="flex gap-2">
+            <Button variant="outline" size="xs" onClick={onEdit}>
+              <Pencil />
               {h.note ? "Sửa ghi chú" : "Thêm ghi chú"}
-            </button>
-            <button onClick={onDelete} aria-label={`Xóa highlight trang ${h.page}`}>
-              Xóa
-            </button>
+            </Button>
+            <Button variant="ghost" size="icon-xs" onClick={onDelete} aria-label={`Xóa highlight trang ${h.page}`}>
+              <Trash2 />
+            </Button>
           </div>
         </>
       )}

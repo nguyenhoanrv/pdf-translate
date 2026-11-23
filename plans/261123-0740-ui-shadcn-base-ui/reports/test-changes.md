@@ -12,3 +12,9 @@
 Bốn bộ test cũ `settings`, `notes`, `chat`, `edits` chạy không sửa một dòng.
 | `src/ui/info-bar.test.tsx` (3 ca) | (c) khẳng định HTML tĩnh theo thẻ của code cũ | `renderToStaticMarkup` rồi `toContain("<details")`, `"<dt>Nháp</dt>"`, `not.toContain("<details")` | Render trong happy-dom: nút mở rộng có tên "≈ 0,020 USD" (`aria-expanded` false rồi true sau khi bấm), dòng "Nháp" hiện khi mở; ca "chưa rõ giá" kiểm trên tên nút; ca không có usage kiểm không có nút nào và dải trạng thái vẫn hiện "Đã dịch" |
 | `src/ui/library-glossary-export.test.tsx` ca "liệt kê tên, ngày dịch…" | (a) truy vấn theo class CSS cũ | `expect(items[2].className).toBe("gone")` | `expect(items[2].getAttribute("data-missing")).toBe("true")`: cùng trạng thái (mục mất file gốc) |
+| `src/ui/reading-tabs.test.tsx` ca ChatTab "sends with the quote card…" | (a) truy vấn theo class CSS cũ | `document.querySelector(".chat-msg.assistant strong")?.textContent` bằng `chú ý` | `screen.getByText("chú ý").tagName` bằng `STRONG`: cùng chữ, cùng thẻ đậm |
+| `src/ui/reading-tabs.test.tsx` ca ChatTab "a quote in the history jumps…" | (a) | `document.querySelector(".chat-list img")` là null | `document.querySelector("img")` là null (phạm vi rộng hơn, không yếu đi) |
+| `src/ui/reading-tabs.test.tsx` ca NotesTab "lists highlights by page…" | (a) | Đọc chữ highlight qua `.note-text` | Hai mục `listitem`, `textContent` của mục đầu chứa `chữ a`, mục hai chứa `chữ b` (cùng thứ tự theo trang) |
+| `src/ui/library-glossary-export.test.tsx` ca "lỗi hiện rõ; đóng hộp thoại lưu…" | (d) đọc `.disabled` trên `<input>` | `(radio "Bản dịch" as HTMLInputElement).disabled` là true | `aria-disabled` của radio "Bản dịch" là `"true"` (Base UI Radio không phải `<input>`) |
+
+Các ca gửi tin và lưu ghi chú qua React Hook Form (`reading-tabs`, `library-glossary-export`) chạy được không cần thêm `await` vì bản thân test đã `await act(...)` sau lúc bấm; không phải sửa theo ngoại lệ (h).
