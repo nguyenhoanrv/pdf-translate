@@ -1,6 +1,6 @@
 ---
 title: "Phase 7: Ghi chú và Chat"
-status: todo
+status: done
 priority: P1
 effort: 6h
 dependencies: [3, 6]

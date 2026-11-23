@@ -1,6 +1,6 @@
 ---
 title: "Phase 10: Rà soát CSS cuối"
-status: todo
+status: done
 priority: P2
 effort: 1h
 dependencies: [4, 5, 6, 7, 8, 9]

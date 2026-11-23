@@ -1,6 +1,6 @@
 ---
 title: "Phase 2: Nền tảng shadcn và Tailwind, xóa App.css"
-status: todo
+status: done
 priority: P1
 effort: 6h
 dependencies: [1]

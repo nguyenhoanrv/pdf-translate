@@ -32,3 +32,12 @@ Chạy trên trang thử (Chromium, `react-resizable-panels` 4.24.1; tên prop t
 - Thẻ Explain: mở xuống dưới theo khoảng trống chốt một lần; Esc và bấm ra ngoài **không** đóng (hợp đồng giữ nguyên).
 - **Chưa kiểm trong WKWebView của Tauri** (khác Chromium về cách xử lý focus và vùng chọn). Phải kiểm lại ở phase 11 bằng `tauri dev` nếu điều khiển được cửa sổ thật.
 - Chưa kiểm bằng mắt: thanh sát mép trên (lật xuống), sát mép dưới, bấm vào highlight (`ClickToolbar`), và câu trả lời Explain dài dần (không có mô hình thật; thẻ đã chốt hướng mở và `max-h` + `ScrollArea` nên không có lý do để nhảy).
+
+## Phase 11 (2026-11-23): bản build debug trong WKWebView
+
+Bản `PDF Translate.app` build debug (`npm run tauri build -- --debug`), mở bằng computer-use. Cách điều khiển: nền không nhận chuột, nên dùng quyền điều khiển toàn màn hình; hộp thoại chọn file native không nhận phím, nên mở tài liệu bằng nút "Mở" trong Thư viện.
+- Mở được `Opus-5.5-Effort-Levels.pdf` từ Thư viện, chế độ song ngữ hiện hai khung (gốc và bản dịch), thanh thông tin chạy đúng ("Đã dịch ... 3 trang ...").
+- **Gate (f) đạt trong WKWebView:** bôi đen ở khung bản dịch thì thanh công cụ nổi (Highlight, Ghi chú, Hỏi, Explain, Sửa) hiện ngay phía trên vùng chọn, vùng chọn và màu bôi đen còn nguyên, highlight chéo sang khung gốc hiện đúng chỗ.
+- Cả hai khung hiện thanh cuộn của PDF.js (không phải `ScrollArea`; `ScrollArea` chỉ dùng trong thẻ Explain và Cài đặt nên chưa có dịp xem ở bản build).
+- Người dùng ngắt lượt kéo thanh chia trong app thật; từ đó **không điều khiển thêm GUI native**. Debug app đã tắt (đúng tiến trình do phiên này mở), quyền điều khiển toàn màn hình đã thả.
+- **Không kiểm được trong bản build:** console (WKWebView không cho đọc console từ ngoài), nên lỗi CSP và cảnh báo React chỉ có bằng chứng tĩnh (bundle không có thẻ `<style>` tạo lúc chạy, font cùng gốc). Console của trang thử (Chromium) đã đọc trong các phase trước nhưng không lưu lại kết quả nên phase 11 không dùng làm bằng chứng.

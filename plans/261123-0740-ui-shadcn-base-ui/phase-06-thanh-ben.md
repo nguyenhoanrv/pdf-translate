@@ -1,6 +1,6 @@
 ---
 title: "Phase 6: Thanh bên"
-status: todo
+status: done
 priority: P2
 effort: 4h
 dependencies: [4]

@@ -1,6 +1,6 @@
 ---
 title: "Phase 3: Thay code tự viết bằng thư viện"
-status: todo
+status: done
 priority: P1
 effort: 6h
 dependencies: [2]

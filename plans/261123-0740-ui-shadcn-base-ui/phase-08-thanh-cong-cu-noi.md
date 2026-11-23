@@ -1,6 +1,6 @@
 ---
 title: "Phase 8: Thanh công cụ nổi"
-status: todo
+status: done
 priority: P1
 effort: 7h
 dependencies: [3, 4]

@@ -1,6 +1,6 @@
 ---
 title: "Phase 11: Nghiệm thu"
-status: todo
+status: done
 priority: P1
 effort: 4h
 dependencies: [10]

@@ -1,6 +1,6 @@
 ---
 title: "Phase 4: Vỏ ứng dụng"
-status: todo
+status: done
 priority: P1
 effort: 9h
 dependencies: [2, 3]

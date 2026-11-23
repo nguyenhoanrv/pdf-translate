@@ -1,7 +1,7 @@
 ---
 title: "Dựng lại toàn bộ UI của app bằng shadcn/ui (Base UI) và thư viện chuẩn"
 description: "Thay giao diện tự viết của app đọc PDF song song bằng shadcn/ui mặc định trên Base UI và Tailwind v4, đồng thời đổi các đoạn code tự viết sang thư viện chuẩn, dùng phiên bản mới nhất của mọi gói."
-status: pending
+status: done
 priority: P1
 effort: 54h
 branch: feat/ui-shadcn-base-ui
@@ -99,11 +99,11 @@ Mười một phase là cần thiết: mỗi màn là một commit theo yêu c�
 
 ## Tiêu chí hoàn thành
 
-- [ ] `App.css` bị xóa (từ phase 2); chỉ còn `src/index.css` và `src/pdf/pdf-layer.css`.
-- [ ] Mọi form nhập dữ liệu dùng React Hook Form + shadcn `Field` (trừ các công tắc điều khiển `Reader` đã nêu).
-- [ ] Không còn `safe-markdown.tsx` tự viết, `glossary-csv.ts` tự viết, kiểm kiểu thủ công ở các loader sidecar.
-- [ ] `npm test`, `npm run build` qua; `npm outdated` rỗng; `tsc --noEmit` sạch trên TypeScript 7.
-- [ ] Chạy thử app thật: mở PDF đã dịch, bôi đen, highlight, ghi chú, chat (giao diện), sửa đoạn, đổi sáng/tối, không lỗi CSP trong console.
+- [x] `App.css` bị xóa (từ phase 2); chỉ còn `src/index.css` và `src/pdf/pdf-layer.css`.
+- [x] Mọi form nhập dữ liệu dùng React Hook Form + shadcn `Field` (trừ các công tắc điều khiển `Reader` đã nêu).
+- [x] Không còn `safe-markdown.tsx` tự viết, `glossary-csv.ts` tự viết, kiểm kiểu thủ công ở các loader sidecar.
+- [x] `npm test`, `npm run build` qua; `npm outdated` rỗng; `tsc --noEmit` sạch trên TypeScript 7.
+- [~] Chạy thử app thật: mở PDF đã dịch, bôi đen, highlight, ghi chú, chat (giao diện), sửa đoạn, đổi sáng/tối, không lỗi CSP trong console. (một phần: xem reports/acceptance.md, mục "Chưa kiểm được")
 
 ## Chưa kiểm chứng
 

@@ -1,6 +1,6 @@
 ---
 title: "Phase 1: Chuẩn bị và nâng phiên bản"
-status: todo
+status: done
 priority: P1
 effort: 2h
 dependencies: []
