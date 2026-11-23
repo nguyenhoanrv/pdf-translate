@@ -246,5 +246,18 @@ describe("TokenEditor", () => {
       expect(doc().getAttribute("aria-labelledby")).toBe("y");
       expect(doc().getAttribute("aria-invalid")).toBe("true");
     });
+
+    it("known: chỉ thẻ trong tập mới thành chip; `<` gõ tay rồi `>` ở sau không gói chữ vào chip", () => {
+      render(<TokenEditor value="nếu x < y thì <b>đậm</b>" onChange={() => {}} known={["<b>", "</b>"]} />);
+      expect(chips()).toEqual(["</b>"]); // `< y thì <b>` là một chỗ khớp luật thẻ nhưng không phải thẻ hợp lệ: hiện nguyên văn
+      expect(doc().textContent).toContain("nếu x < y thì <b>đậm");
+    });
+
+    it("known đổi (sang đoạn khác) thì chip dựng lại theo tập mới", () => {
+      const { rerender } = render(<TokenEditor value="a {v1} <b>x</b>" onChange={() => {}} known={["{v1}"]} />);
+      expect(chips()).toEqual(["{v1}"]);
+      rerender(<TokenEditor value="a {v1} <b>x</b>" onChange={() => {}} known={["{v1}", "<b>", "</b>"]} />);
+      expect(chips()).toEqual(["{v1}", "<b>", "</b>"]);
+    });
   });
 });

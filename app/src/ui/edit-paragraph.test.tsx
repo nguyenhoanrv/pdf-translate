@@ -239,6 +239,25 @@ describe("EditParagraph", () => {
       await waitFor(() => expect(props.onSave).toHaveBeenCalledWith("X < 3\nvà y > 2 {v1}"));
     });
 
+    it("gõ `<` giữa câu rồi `>` ở sau: chữ gõ tay hiện nguyên văn (không bị chip nuốt), báo thiếu và thừa thẻ để sửa được", () => {
+      const raw = "A <b>x</b>";
+      open({ paragraph: { ...p, src_raw: raw, dst_raw: raw } });
+      typeInEditor("nếu a < b thì <b>x</b>");
+      expect(tokens()).toEqual(["</b>"]);
+      expect(content().textContent).toContain("nếu a < b thì <b>x");
+      expect(screen.getByRole("alert").textContent).toContain("thiếu <b>");
+    });
+
+    it("bản dịch có xuống dòng kiểu Windows: mở ra vẫn là chưa đổi (nút Lưu khóa), gõ rồi trả về như cũ cũng là chưa đổi", () => {
+      const raw = "Giá trị {v1} là 3,5\r\n<style id='2'>đây</style>";
+      const { save } = open({ paragraph: { ...p, dst_raw: raw } });
+      expect(save.disabled).toBe(true);
+      typeInEditor("Giá trị {v1} là 3,5\n<style id='2'>đây!</style>");
+      expect(save.disabled).toBe(false);
+      typeInEditor("Giá trị {v1} là 3,5\n<style id='2'>đây</style>");
+      expect(save.disabled).toBe(true);
+    });
+
     it("đoạn chỉ có `<b>` và không có placeholder: danh sách giữ nguyên có đủ cặp thẻ, xóa một thẻ thì có nút chèn lại", () => {
       open({ paragraph: { ...p, src_raw: "<b>Chưa hiểu đủ:</b> có ngữ cảnh", dst_raw: "<b>Chưa hiểu đủ:</b> có ngữ cảnh" } });
       expect(screen.getByLabelText("Placeholder và thẻ phải giữ").querySelectorAll("code")).toHaveLength(2);

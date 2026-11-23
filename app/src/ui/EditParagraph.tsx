@@ -46,7 +46,8 @@ const textSchema = z.object({ text: z.string() });
 
 /** Sửa chữ dịch của một đoạn: chữ gốc chỉ đọc, ô sửa chữ dịch thô (còn placeholder và thẻ), Lưu, Hủy, Khôi phục bản máy dịch. */
 export function EditParagraph({ paragraph, current, rejected, locked, sameSource = 0, onSave, onRestore, onClose, onRebuild }: Props) {
-  const initial = current?.translation ?? paragraph.dst_raw;
+  // CodeMirror (như `<textarea>` trước đây) chuẩn hóa xuống dòng về \n; so "chưa đổi" trên cùng dạng chuẩn hóa.
+  const initial = (current?.translation ?? paragraph.dst_raw).replace(/\r\n?/g, "\n");
   const { control, handleSubmit, setError, clearErrors, formState } = useForm({ resolver: zodResolver(textSchema), defaultValues: { text: initial } });
   const text = useWatch({ control, name: "text" });
   const editor = useRef<TokenEditorHandle>(null);
@@ -155,6 +156,7 @@ export function EditParagraph({ paragraph, current, rejected, locked, sameSource
                   value={field.value}
                   labelledBy="edit-dst-label"
                   invalid={!!problem}
+                  known={required}
                   autoFocus
                   onChange={(next) => {
                     field.onChange(next);

@@ -81,4 +81,32 @@ describe("lớp pt-ui của thành phần nổi và hộp thoại", () => {
     // Esc đến từ trong hộp thoại thì không xóa vùng chọn của trang
     expect(dialog.querySelector("button")!.closest(ESC_OWNERS)).toBe(dialog);
   });
+
+  describe("Esc khi một thành phần nổi đang mở", () => {
+    // `use-reading` nghe Esc trên window để ẩn thanh công cụ, xóa chọn và tắt làm sáng chéo. Base UI nghe trên document và
+    // mặc định chặn (preventDefault + stopPropagation) nên window không bao giờ thấy phím: `Floating` phải để nó đi tiếp.
+    const anchor = { top: 100, bottom: 120, left: 100, right: 160 };
+    const escOnWindow = async (ui: React.ReactElement) => {
+      render(ui);
+      await screen.findByText("nội dung");
+      const seen: boolean[] = [];
+      const listener = (e: KeyboardEvent) => seen.push(e.defaultPrevented);
+      window.addEventListener("keydown", listener);
+      act(() => {
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+      window.removeEventListener("keydown", listener);
+      return seen;
+    };
+
+    it("thanh công cụ (không có onOpenChange): window vẫn nhận Esc và Esc chưa bị preventDefault", async () => {
+      expect(await escOnWindow(<Floating anchor={anchor}>nội dung</Floating>)).toEqual([false]);
+    });
+
+    it("thẻ chỉ đóng bằng nút ✕ (onOpenChange luôn cancel): Esc vẫn tới window", async () => {
+      const onOpenChange = vi.fn((_open: boolean, _reason: string, cancel: () => void) => cancel());
+      expect(await escOnWindow(<Floating anchor={anchor} onOpenChange={onOpenChange}>nội dung</Floating>)).toEqual([false]);
+      expect(onOpenChange).toHaveBeenCalledWith(false, "escape-key", expect.any(Function));
+    });
+  });
 });

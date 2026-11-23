@@ -1,4 +1,4 @@
-import { useMemo, type ComponentProps, type ReactNode } from "react";
+import { useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
@@ -28,10 +28,29 @@ interface FloatingProps extends PopupProps {
  */
 export function Floating({ anchor, children, onOpenChange, takeFocus = false, className, side = "top", align = "center", sideOffset = 8, collisionPadding = { top: 56, left: 8, right: 8, bottom: 8 }, ...popup }: FloatingProps) {
   const { top, bottom, left, right } = anchor;
+  const handledEsc = useRef<Event | null>(null);
   // Anchor ảo: Floating UI đọc lại hình chữ nhật mỗi lần cần tính vị trí.
   const virtual = useMemo(() => ({ getBoundingClientRect: () => new DOMRect(left, top, right - left, bottom - top) }), [top, bottom, left, right]);
   return (
-    <Popover open modal={false} onOpenChange={(open, details) => onOpenChange?.(open, details.reason, details.cancel)}>
+    <Popover
+      open
+      modal={false}
+      onOpenChange={(open, details) => {
+        // Base UI nghe Esc trên document và mặc định chặn phím (preventDefault, stopPropagation), nên `useReading` (nghe trên
+        // window: ẩn thanh công cụ, xóa chọn, tắt làm sáng chéo) sẽ không bao giờ thấy nó. Để phím đi tiếp; cha vẫn quyết đóng hay không.
+        if (details.reason === "escape-key") {
+          details.allowPropagation();
+          if (!onOpenChange) details.cancel();
+          // Không còn bị chặn nên cùng một phím Esc có thể tới Base UI hai lần (popup rồi document): báo cha một lần.
+          if (handledEsc.current === details.event) {
+            details.cancel();
+            return;
+          }
+          handledEsc.current = details.event;
+        }
+        onOpenChange?.(open, details.reason, details.cancel);
+      }}
+    >
       <PopoverContent
         anchor={virtual}
         side={side}

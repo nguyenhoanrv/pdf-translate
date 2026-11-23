@@ -1,5 +1,5 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { Annotation, Compartment, EditorState, StateField } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
 import { cn } from "cn";
@@ -42,8 +42,10 @@ class ChipWidget extends WidgetType {
 const bold = Decoration.mark({ class: "font-bold" });
 
 /** Chip cho mọi placeholder/thẻ (nguyên khối: con trỏ nhảy qua, Backspace xóa cả chip) và chữ đậm giữa `<b>` và `</b>`. */
-function build(text: string): { chips: DecorationSet; all: DecorationSet } {
-  const ranges = tokenRanges(text);
+function build(text: string, known: ReadonlySet<string> | null): { chips: DecorationSet; all: DecorationSet } {
+  // Có `known` thì chỉ thẻ nằm trong tập đó mới thành chip; chữ khác khớp regex (người dùng gõ `<` rồi `>` sau đó) hiện nguyên văn
+  // để thấy và sửa được, thay vì bị gói vào một chip nuốt chữ.
+  const ranges = tokenRanges(text).filter((r) => !known || known.has(r.text));
   const widgets = ranges.map((r) => Decoration.replace({ widget: new ChipWidget(r.text) }).range(r.from, r.to));
   const marks = [];
   const open: number[] = []; // `<b>` lồng nhau ghép theo ngăn xếp; `</b>` thừa hay `<b>` không đóng thì không đậm
@@ -59,11 +61,12 @@ function build(text: string): { chips: DecorationSet; all: DecorationSet } {
 
 // StateField chứ không phải plugin: một thẻ có thể kéo qua nhiều dòng (`<` … `>` ở hai dòng), và chỉ trang trí từ
 // state mới được thay chỗ xuống dòng. Chỉ chip là nguyên khối; vùng chữ đậm thì con trỏ vẫn đi vào được.
-const tokens = StateField.define<{ chips: DecorationSet; all: DecorationSet }>({
-  create: (state) => build(state.doc.toString()),
-  update: (value, tr) => (tr.docChanged ? build(tr.state.doc.toString()) : value),
-  provide: (f) => [EditorView.decorations.from(f, (v) => v.all), EditorView.atomicRanges.of((view) => view.state.field(f).chips)],
-});
+const tokens = (known: ReadonlySet<string> | null) =>
+  StateField.define<{ chips: DecorationSet; all: DecorationSet }>({
+    create: (state) => build(state.doc.toString(), known),
+    update: (value, tr) => (tr.docChanged ? build(tr.state.doc.toString(), known) : value),
+    provide: (f) => [EditorView.decorations.from(f, (v) => v.all), EditorView.atomicRanges.of((view) => view.state.field(f).chips)],
+  });
 
 const theme = EditorView.theme({
   "&": { fontSize: "inherit" },
@@ -91,6 +94,8 @@ interface Props {
   labelledBy?: string;
   invalid?: boolean;
   autoFocus?: boolean;
+  /** Các thẻ hợp lệ (đúng chữ). Có thì chỉ chúng thành chip; không có thì mọi chỗ khớp luật thẻ thành chip. */
+  known?: readonly string[];
   className?: string;
   ref?: Ref<TokenEditorHandle>;
 }
@@ -99,11 +104,13 @@ interface Props {
  * Ô sửa chữ có placeholder và thẻ (`{v1}`, `<b>`, `<style id='2'>`…): hiện chúng thành chip nguyên khối, giữ chuỗi thô làm giá trị.
  * Cmd+Enter và Esc không bị bắt: nổi bọt lên hộp thoại (lưu, đóng).
  */
-export function TokenEditor({ value, onChange, labelledBy, invalid, autoFocus, className, ref }: Props) {
+export function TokenEditor({ value, onChange, labelledBy, invalid, autoFocus, known, className, ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   const attrs = useRef(new Compartment());
+  const tokenExt = useRef(new Compartment());
+  const knownKey = known ? JSON.stringify(known) : null;
 
   const contentAttributes = (): Record<string, string> => ({
     role: "textbox",
@@ -127,7 +134,7 @@ export function TokenEditor({ value, onChange, labelledBy, invalid, autoFocus, c
           // Mod-Enter mặc định chèn dòng trống và Escape thu gọn vùng chọn (nuốt phím): cả hai phải nổi bọt lên hộp thoại.
           keymap.of([...defaultKeymap.filter((k) => k.key !== "Mod-Enter" && k.key !== "Escape"), ...historyKeymap]),
           EditorView.lineWrapping,
-          tokens,
+          tokenExt.current.of(tokens(known ? new Set(known) : null)),
           theme,
           attrs.current.of(EditorView.contentAttributes.of(contentAttributes())),
           EditorView.updateListener.of((u) => {
@@ -148,8 +155,14 @@ export function TokenEditor({ value, onChange, labelledBy, invalid, autoFocus, c
 
   useEffect(() => {
     const v = view.current;
-    if (v && v.state.doc.toString() !== value) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, annotations: External.of(true) });
+    if (v && v.state.doc.toString() !== value) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, annotations: [External.of(true), Transaction.addToHistory.of(false)] });
   }, [value]);
+
+  // Tập thẻ hợp lệ đổi (đoạn khác) thì dựng lại trang trí.
+  useEffect(() => {
+    view.current?.dispatch({ effects: tokenExt.current.reconfigure(tokens(known ? new Set(known) : null)) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [knownKey]);
 
   useEffect(() => {
     view.current?.dispatch({ effects: attrs.current.reconfigure(EditorView.contentAttributes.of(contentAttributes())) });

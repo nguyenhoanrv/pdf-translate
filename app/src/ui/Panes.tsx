@@ -108,7 +108,7 @@ export function Panes({ onReader }: { onReader: (reader: Reader | null) => void 
       <ResizableHandle className={`pt-ui ${split ? "" : "hidden"}`} disabled={!split} withHandle />
       {/* collapsedThreshold bằng minSize: kéo tay không bao giờ làm sập khung phải; chỉ collapse() trong code mới thu nó về 0 */}
       <ResizablePanel id="right" panelRef={rightPanel} collapsible collapsedSize="0%" minSize="20%" collapsedThreshold="20%" maxSize="80%" defaultSize="0%">
-        <section className="relative h-full min-w-0" aria-label="Bản dịch">
+        <section className="relative h-full min-w-0" aria-label="Bản dịch" inert={!split}>
           <div className="absolute inset-0 overflow-auto" ref={rightEl} />
         </section>
       </ResizablePanel>
