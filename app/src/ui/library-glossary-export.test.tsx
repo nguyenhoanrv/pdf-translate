@@ -53,7 +53,7 @@ describe("Library", () => {
     render(withState(<Library {...p} />, { recents }));
     const items = within(screen.getByRole("region", { name: "Thư viện" })).getAllByRole("listitem");
     expect(items.map((li) => li.querySelector("strong")!.textContent)).toEqual(["Đường đi.pdf", "Bài báo BERT.pdf", "mat.pdf"]);
-    expect(items[0].textContent).toContain("đã dịch trang 1-3 trên 16");
+    expect(items[0].textContent).toContain("3/16 trang đã dịch");
     expect(items[1].textContent).toContain("16 trang · openai/stub");
     expect(items[2].className).toBe("gone");
     expect(items[2].textContent).toContain("Không tìm thấy file gốc");

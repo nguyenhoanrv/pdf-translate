@@ -156,10 +156,15 @@ function onQueue(state: AppState, action: QueueAction): AppState {
   const ended = !!before && !isFinishedPhase(before.phase) && isFinishedPhase(job.phase);
   if (!ended) return next;
   const rebuild = job.kind === "rebuild";
-  if (job.phase === "done" && job.result) return { ...next, translation: translationOf(job.result) };
-  if (job.phase === "cancelled") return { ...next, notice: rebuild ? "Đã dừng dựng lại. Bản dịch cũ vẫn còn nguyên." : "Đã dừng việc dịch." };
+  const append = job.kind === "append";
+  if (job.phase === "done" && job.result) {
+    const translation = translationOf(job.result);
+    return append && job.result.appended ? { ...next, translation, notice: `Đã dịch thêm trang ${job.result.appended}.` } : { ...next, translation };
+  }
+  if (job.phase === "cancelled") return { ...next, notice: rebuild ? "Đã dừng dựng lại. Bản dịch cũ vẫn còn nguyên." : append ? "Đã dừng dịch thêm. Bản dịch cũ vẫn còn nguyên." : "Đã dừng việc dịch." };
   const err = job.error ?? { message: "Không rõ lỗi.", logPath: null, tail: [] };
-  return { ...next, error: rebuild ? { ...err, message: `Dựng lại không thành công: ${err.message} Bản dịch cũ vẫn còn nguyên.` } : err };
+  if (rebuild) return { ...next, error: { ...err, message: `Dựng lại không thành công: ${err.message} Bản dịch cũ vẫn còn nguyên.` } };
+  return { ...next, error: append ? { ...err, message: `Dịch thêm không thành công: ${err.message} Bản dịch cũ vẫn còn nguyên.` } : err };
 }
 
 export function reducer(state: AppState, action: Action): AppState {

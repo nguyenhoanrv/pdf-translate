@@ -333,3 +333,163 @@ describe("controller: dựng lại", () => {
     expect(tauri.calls.filter((c) => c.cmd === "export_notes")[1].args).toMatchObject({ pdf: "/d/doc.pdf", side: "src" });
   });
 });
+
+describe("controller: dịch thêm", () => {
+  const book = (extra: Partial<TranslateResult> = {}) => result("/d/book.pdf", { pages: "21-42", total_pages: 634, segments: [{ pages: "21-42", model: "openai/stub", finished_at: "lần 1", translate_s: 90, setup_s: 5, glossary_usd: 0.01, translate_usd: 0.04 }], ...extra });
+  async function opened(r: TranslateResult = book()) {
+    tauri.probes.set("/d/book.pdf", { result: r, out_dir: "/d/book-vi", mono: "/d/book-vi/book.vi.mono.pdf", dual: "/d/book-vi/book.vi.dual.pdf", mtime_s: 1 });
+    const hook = await setup();
+    await act(async () => hook.result.current.openPdf("/d/book.pdf"));
+    await flush();
+    return hook;
+  }
+
+  /** Đang dịch một file khác (a.pdf) rồi quay lại đọc book.pdf: job của book xếp sau job a. */
+  async function runOther(h: { current: ReturnType<typeof useController> }) {
+    await act(async () => h.current.openPdf("/d/a.pdf"));
+    await act(async () => void h.current.translate());
+    await flush();
+    await act(async () => h.current.openPdf("/d/book.pdf"));
+    await flush();
+  }
+
+  it("job dịch thêm: start_translate mang append, đúng dải trang, thư mục bản dịch; không mang cache của Cài đặt", async () => {
+    const { result: h } = await opened();
+    let ok = false;
+    await act(async () => void (ok = await h.current.appendPages("43-62", 634)));
+    await flush();
+    expect(ok).toBe(true);
+    const [s] = starts();
+    expect(s.input).toBe("/d/book.pdf");
+    expect(s.options).toMatchObject({ append: true, rebuild: false, pages: "43-62", out: "/d/book-vi" });
+    expect(h.current.state.queue.jobs[0]).toMatchObject({ kind: "append", pages: "43-62" });
+  });
+
+  it("dải trang của job dịch thêm là lúc xếp hàng, job dịch thường vẫn đọc Cài đặt lúc chạy", async () => {
+    const { result: h } = await setup();
+    await act(async () => h.current.openOrQueue(["/d/a.pdf", "/d/b.pdf"]));
+    await flush();
+    expect(starts().map((s) => s.input)).toEqual(["/d/a.pdf"]);
+    await act(async () => h.current.changeSettings({ pages: "1-2" })); // đổi trong lúc job a đang chạy, job b còn chờ
+    await act(async () => h.current.changeSettings({ pages: "9-10" }));
+    await finish(starts()[0].jobId, result("/d/a.pdf"));
+    expect(starts()[1].input).toBe("/d/b.pdf");
+    expect(starts()[1].options).toMatchObject({ pages: "9-10", append: false }); // dịch thường: đọc Cài đặt lúc chạy
+  });
+
+  it("job dịch thêm giữ dải trang chụp dù Cài đặt đổi sau đó", async () => {
+    const { result: h } = await opened();
+    await runOther(h);
+    await act(async () => void h.current.appendPages("43-62", 634)); // xếp sau job a đang chạy
+    await act(async () => h.current.changeSettings({ pages: "1-3" }));
+    await finish(starts()[0].jobId, result("/d/a.pdf"));
+    expect(starts()[1].options).toMatchObject({ append: true, pages: "43-62", out: "/d/book-vi" });
+  });
+
+  it("bỏ trang đã dịch và trang đã có trong hàng đợi; không còn gì thì báo, không xếp job", async () => {
+    const { result: h } = await opened();
+    let ok = true;
+    await act(async () => void (ok = await h.current.appendPages("21-42", 634)));
+    expect(ok).toBe(false);
+    expect(h.current.state.notice).toContain("đã được dịch rồi");
+    expect(h.current.state.queue.jobs).toHaveLength(0);
+    await act(async () => void (ok = await h.current.appendPages("30-50", 634))); // chỉ 43-50 là mới
+    await flush();
+    expect(h.current.state.queue.jobs[0]).toMatchObject({ kind: "append", pages: "43-50" });
+    await act(async () => void (ok = await h.current.appendPages("45-46", 634)));
+    expect(ok).toBe(false);
+    expect(h.current.state.notice).toContain("đã có trong hàng đợi");
+    await act(async () => void (ok = await h.current.appendPages("700-800", 634)));
+    expect(ok).toBe(false);
+    expect(h.current.state.notice).toContain("không có trang nào");
+    await act(async () => void (ok = await h.current.appendPages("a-b", 634)));
+    expect(ok).toBe(false);
+    expect(h.current.state.error?.message).toContain("chưa đúng");
+  });
+
+  it("dịch thêm khi job dịch thêm đang chờ: hợp trang và báo; khi đang chạy: xếp job mới", async () => {
+    const { result: h } = await opened();
+    await runOther(h); // job a đang chạy
+    await act(async () => void h.current.appendPages("43-50", 634));
+    await act(async () => void h.current.appendPages("60-62", 634));
+    expect(h.current.state.queue.jobs.filter((j) => j.pdf === "/d/book.pdf")).toHaveLength(1);
+    expect(h.current.state.queue.jobs.find((j) => j.pdf === "/d/book.pdf")?.pages).toBe("43-50,60-62");
+    expect(h.current.state.notice).toContain("Đã thêm vào lần dịch đang chờ");
+    await finish(starts()[0].jobId, result("/d/a.pdf"));
+    expect(starts()[1].options).toMatchObject({ append: true, pages: "43-50,60-62" }); // job book đang chạy
+    await act(async () => void h.current.appendPages("100-110", 634));
+    const jobs = h.current.state.queue.jobs.filter((j) => j.pdf === "/d/book.pdf");
+    expect(jobs.map((j) => [j.phase, j.pages])).toEqual([["running", "43-50,60-62"], ["waiting", "100-110"]]);
+  });
+
+  it("dựng lại không bị nuốt bởi job dịch thêm: xếp sau nó và báo", async () => {
+    const { result: h } = await opened();
+    await act(async () => void h.current.appendPages("43-62", 634));
+    await flush();
+    await act(async () => void h.current.rebuild());
+    await flush();
+    const jobs = h.current.state.queue.jobs.filter((j) => j.pdf === "/d/book.pdf");
+    expect(jobs.map((j) => j.kind)).toEqual(["append", "rebuild"]);
+    expect(h.current.state.notice).toContain("sau lần dịch thêm");
+    // xong dịch thêm thì dựng lại chạy, với thư mục bản dịch
+    await finish(starts()[0].jobId, book({ pages: "21-62", appended: "43-62" }));
+    expect(starts()[1].options).toMatchObject({ rebuild: true, out: "/d/book-vi" });
+  });
+
+  it("chưa có bản dịch: lần dịch đầu của cuốn sách là dịch thường với đúng dải trang; dịch thêm khi lần đầu còn chờ thì xếp job append", async () => {
+    const { result: h } = await setup();
+    await act(async () => h.current.openPdf("/d/new.pdf"));
+    await act(async () => void h.current.appendPages("21-42", 634));
+    await flush();
+    expect(starts()[0].options).toMatchObject({ append: false, pages: "21-42", out: null });
+    await act(async () => void h.current.appendPages("43-62", 634));
+    expect(h.current.state.queue.jobs.map((j) => [j.kind, j.pages])).toEqual([["translate", "21-42"], ["append", "43-62"]]);
+  });
+
+  it("\"Dịch lại cả bản\" của cuốn dịch nhiều phần chỉ dịch lại các trang đã dịch", async () => {
+    const twoParts = book({ pages: "21-62", segments: [...(book().segments ?? []), { pages: "43-62", model: "openai/stub", finished_at: "lần 2", translate_s: 80, setup_s: 5, glossary_usd: 0.01, translate_usd: 0.03 }] });
+    const { result: h } = await opened(twoParts);
+    await act(async () => h.current.changeSettings({ pages: "1-3" })); // ô trang của Cài đặt không được dùng
+    await act(async () => void h.current.translate());
+    await flush();
+    expect(starts()[0].options).toMatchObject({ append: false, rebuild: false, pages: "21-62", out: null }); // thư mục mặc định cạnh file gốc
+  });
+
+  it("dịch lại cuốn chỉ có một phần vẫn đọc Cài đặt như cũ", async () => {
+    const { result: h } = await opened();
+    await act(async () => h.current.changeSettings({ pages: "1-3" }));
+    await act(async () => void h.current.translate());
+    await flush();
+    expect(starts()[0].options).toMatchObject({ pages: "1-3", out: null });
+  });
+
+  it("kiểm cú pháp trang cho mọi loại job: dải hỏng không xếp được và job không chạy", async () => {
+    const { result: h } = await opened();
+    await act(async () => h.current.changeSettings({ pages: "x-y" }));
+    await act(async () => void h.current.translate());
+    expect(h.current.state.error?.message).toContain("chưa đúng");
+    expect(h.current.state.queue.jobs).toHaveLength(0);
+  });
+
+  it("dịch thêm xong: bản dịch mới, thông báo trang đã thêm, nạp lại bản đồ và mốc; hỏng thì báo bản cũ còn nguyên", async () => {
+    const { result: h } = await opened();
+    const mapLoads = () => tauri.calls.filter((c) => c.cmd === "load_paragraph_map").length;
+    const before = mapLoads();
+    await act(async () => void h.current.appendPages("43-62", 634));
+    await flush();
+    await finish(starts()[0].jobId, book({ pages: "21-62", appended: "43-62", finished_at: "lần 2" }));
+    expect(h.current.state.translation?.result.pages).toBe("21-62");
+    expect(h.current.state.translation?.date).toBe("lần 2");
+    expect(h.current.state.notice).toContain("Đã dịch thêm trang 43-62");
+    expect(mapLoads()).toBeGreaterThan(before);
+    await act(async () => void h.current.appendPages("63-80", 634));
+    await flush();
+    const id = starts()[1].jobId;
+    await event(id, { type: "error", message: "bản dịch làm trước khi có bộ nhớ", log_path: null });
+    await exit(id, 1);
+    await flush();
+    expect(h.current.state.error?.message).toContain("Dịch thêm không thành công");
+    expect(h.current.state.error?.message).toContain("Bản dịch cũ vẫn còn nguyên");
+    expect(h.current.state.translation?.result.pages).toBe("21-62");
+  });
+});

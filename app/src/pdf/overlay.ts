@@ -6,6 +6,7 @@
 // - Mọi khung của bản đồ đoạn được quy đổi sang khung hiển thị theo góc xoay của trang (`rotateBox`).
 import type { Side } from "../translate/assist";
 import type { Box, Highlight, ParagraphRecord } from "../translate/sidecar";
+import { has, type PageSet } from "./page-set";
 import { mergeRects, normalizeRotation, otherSide, rotateBox, type ParagraphMap, type Rotation, type SelectionPart } from "./parmap";
 import type { SyncScroll } from "./sync-scroll";
 import { cleanText, spansFromTextContent, type PageText } from "./text-locate";
@@ -46,6 +47,19 @@ export type ParagraphMark = "edited" | "rejected";
 /** split: hai khung gốc và dịch, có sáng chéo; single: một khung (chỉ chọn chữ); off: chưa có bản dịch, không làm gì. */
 export type OverlayMode = "split" | "single" | "off";
 
+/** Băng "chưa dịch" ở đầu mỗi trang chưa dịch của một bản dịch một phần (khung bản dịch). */
+export interface UntranslatedBanner {
+  /** Tên chương chứa trang; null khi sách không có mục lục (băng ghi "Trang này chưa dịch"). */
+  titleOf(page: number): string | null;
+  /** Trang đã nằm trong lần dịch thêm đang chờ hay đang chạy: băng ghi "Đang chờ dịch". */
+  queued(page: number): boolean;
+  /** Bấm nút của băng: mở hộp Dịch với chương (hay trang) này chọn sẵn. */
+  onTranslate(page: number): void;
+}
+
+/** PDF.js: `RenderingStates.FINISHED`. */
+const RENDER_FINISHED = 3;
+
 interface Active {
   id: string;
   /** Các bên được làm sáng. Bấm vào đoạn: cả hai; bôi đen: chỉ bên kia (bên này đã có vùng chọn). */
@@ -78,6 +92,9 @@ export class Overlay {
   private clickListeners = new Set<(c: ParagraphClick | null) => void>();
   private textCache: TextCache = new WeakMap();
   private cleanup: (() => void)[] = [];
+  private translated: PageSet | null = null;
+  private banner: UntranslatedBanner | null = null;
+  private bannered = new Set<number>();
 
   constructor(
     private readonly panes: Record<Side, PdfPane>,
@@ -153,6 +170,16 @@ export class Overlay {
 
   getMode(): OverlayMode {
     return this.mode;
+  }
+
+  /**
+   * Các trang đã dịch của bản dịch đang mở; `null` (cả cuốn, hay chưa có bản dịch) thì không vẽ băng nào. Trang ngoài tập này ở khung bản
+   * dịch hiện trang gốc kèm băng báo chưa dịch. Tập này thuộc về bản dịch đang mở: bên gọi đặt lại khi đổi tài liệu hay nạp lại bản dịch.
+   */
+  setTranslatedPages(pages: PageSet | null, banner: UntranslatedBanner | null = null): void {
+    this.translated = pages;
+    this.banner = banner;
+    this.redrawAll();
   }
 
   setMap(map: ParagraphMap | null): void {
@@ -272,6 +299,48 @@ export class Overlay {
       const drawn = this.drawn.get(pane)!;
       for (const p of new Set([...drawn, ...want])) this.drawPage(side, p);
     }
+    // băng chưa dịch: các trang đã có băng, và các trang đã dựng xong ở khung bản dịch
+    const pane = this.panes.dst;
+    const rendered = this.wantsBanner() && pane.doc ? Array.from({ length: pane.viewer.pagesCount }, (_, i) => i + 1).filter((p) => pane.viewer.getPageView(p - 1)?.renderingState === RENDER_FINISHED) : [];
+    for (const p of new Set([...this.bannered, ...rendered])) this.syncBanner(p);
+  }
+
+  private wantsBanner(): boolean {
+    return this.mode === "split" && this.translated !== null && this.banner !== null;
+  }
+
+  /** Vẽ, cập nhật hay bỏ băng "chưa dịch" của trang `page` ở khung bản dịch. */
+  private syncBanner(page: number): void {
+    const pane = this.panes.dst;
+    const div = (pane.doc ? pane.viewer.getPageView(page - 1)?.div : null) as HTMLDivElement | null | undefined;
+    if (!div) {
+      this.bannered.delete(page);
+      return;
+    }
+    const existing = div.querySelector<HTMLDivElement>(":scope > .pt-banner");
+    const banner = this.banner;
+    if (!banner || !this.wantsBanner() || has(this.translated as PageSet, page)) {
+      existing?.remove();
+      this.bannered.delete(page);
+      return;
+    }
+    const el = existing ?? document.createElement("div");
+    el.className = "pt-banner pt-ui";
+    const title = banner.titleOf(page);
+    const queued = banner.queued(page);
+    const text = document.createElement("span");
+    text.className = "pt-banner-text";
+    text.textContent = queued ? "Đang chờ dịch" : title ? `Chương này chưa dịch: ${title}` : "Trang này chưa dịch";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = title ? "Dịch chương này" : "Dịch trang này";
+    button.addEventListener("click", (e) => {
+      e.stopPropagation();
+      banner.onTranslate(page);
+    });
+    el.replaceChildren(text, button);
+    if (div.lastElementChild !== el) div.append(el);
+    this.bannered.add(page);
   }
 
   private pagesWithContent(side: Side): Set<number> {
@@ -332,6 +401,7 @@ export class Overlay {
     const drawn = this.drawn.get(pane)!;
     const view = pane.doc ? pane.viewer.getPageView(page - 1) : null;
     const div = view?.div as HTMLDivElement | undefined;
+    if (side === "dst") this.syncBanner(page);
     if (!div) {
       drawn.delete(page);
       return;

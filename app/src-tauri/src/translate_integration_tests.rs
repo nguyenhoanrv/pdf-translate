@@ -90,6 +90,7 @@ fn stub_options(dir: &Path, out: &Path, port: u16) -> TranslateOptions {
         out: Some(out.display().to_string()),
         core_path: None,
         rebuild: false,
+        append: false,
     }
 }
 
@@ -235,7 +236,7 @@ async fn without_env_file_parent_keys_do_not_leak_into_the_core() {
     let _parent = ParentEnv::set(&[("OPENAI_API_KEY", "sk-parent-openai-0123456789")]);
     let dir = fresh_dir("pdf-translate-rs-noenv");
     let out = dir.join("out");
-    let options = TranslateOptions { env_file: None, model: Some("openai/stub".into()), pages: Some("1".into()), no_review: true, ignore_cache: true, out: Some(out.display().to_string()), core_path: None, rebuild: false };
+    let options = TranslateOptions { env_file: None, model: Some("openai/stub".into()), pages: Some("1".into()), no_review: true, ignore_cache: true, out: Some(out.display().to_string()), core_path: None, rebuild: false, append: false };
     let (code, stdout, _) = run_to_end(command(&bert(), &options)).await;
     assert_ne!(code, Some(0));
     let error = stdout.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find(|e| e["type"] == "error").expect("phải có sự kiện error");
@@ -260,6 +261,7 @@ async fn wrong_key_does_not_leak_into_events_or_logs() {
         out: Some(out.display().to_string()),
         core_path: None,
         rebuild: false,
+        append: false,
     };
     let (code, stdout, stderr) = run_to_end(command(&bert(), &options)).await;
     assert_ne!(code, Some(0), "401 phải làm lần dịch thất bại");
@@ -276,9 +278,10 @@ async fn wrong_key_does_not_leak_into_events_or_logs() {
 const REBUILD_PORT: u16 = 9941;
 const QUEUE_PORT: u16 = 9942;
 const QUEUE_CANCEL_PORT: u16 = 9943;
+const APPEND_PORT: u16 = 9935;
 
 use crate::translate::test_sink::Collect;
-use crate::translate::{run_job, validate_rebuild, JobState, EVENT_CHANNEL, EXIT_CHANNEL, STDERR_CHANNEL};
+use crate::translate::{run_job, validate_append, validate_rebuild, JobState, EVENT_CHANNEL, EXIT_CHANNEL, STDERR_CHANNEL};
 
 fn stub_requests(log: &Path) -> usize {
     std::fs::read_to_string(log).map(|t| t.lines().filter(|l| l.contains("\"event\": \"request\"") || l.contains("\"event\":\"request\"")).count()).unwrap_or(0)
@@ -357,6 +360,43 @@ async fn rebuild_through_the_job_runner_applies_the_edit_without_llm() {
     // glossary-user.applied.json được lõi ghi sau mỗi lần chạy thành công.
     assert!(out.join("glossary-user.applied.json").is_file());
     assert!(!out.join("last-run.json").exists(), "dựng lại thành công không để lại last-run.json");
+    assert_eq!(jobs.current(), None);
+}
+
+/// Dịch thêm qua job runner: trang 1–2 rồi `append: true` với trang 3–4. Rust bỏ `--ignore-cache` của app, lõi ghép trang mới vào
+/// cuốn sách và báo `pages` là hợp chuẩn hóa của hai phần, kèm hai `segments` và `book_rev`; lần thêm không gửi lại chữ của trang cũ.
+#[tokio::test]
+#[ignore]
+async fn append_through_the_job_runner_merges_pages_into_the_book() {
+    let dir = fresh_dir("pdf-translate-rs-append");
+    let log = dir.join("requests.jsonl");
+    let _stub = start_stub(APPEND_PORT, &["--log", log.to_str().unwrap()]);
+    let pdf = dir.join("bert.pdf");
+    std::fs::copy(bert(), &pdf).unwrap();
+    let out = dir.join("bert-vi");
+    let (jobs, sink) = (JobState::default(), Collect::default());
+    start(&jobs, &sink, "dich-1", &pdf, stub_options(&dir, &out, APPEND_PORT)).await.unwrap();
+    assert_eq!(sink.wait_exit("dich-1").await["code"], 0, "{:?}", stderr_of(&sink, "dich-1"));
+    assert_eq!(read_json(&out.join("result.json"))["pages"], "1-2");
+    let before = stub_requests(&log);
+
+    // App truyền cache của Cài đặt (ignore_cache) và trang của job; Rust bỏ cache và đặt --append.
+    let append = TranslateOptions { append: true, pages: Some("3-4".into()), ignore_cache: true, ..stub_options(&dir, &out, APPEND_PORT) };
+    assert!(validate_append(&pdf.display().to_string(), &append, Vec::<PathBuf>::new()).is_err(), "thư mục chưa biết thì không dịch thêm");
+    validate_append(&pdf.display().to_string(), &append, [out.clone()]).unwrap();
+    start(&jobs, &sink, "them-1", &pdf, append).await.unwrap();
+    let exit = sink.wait_exit("them-1").await;
+    assert_eq!((exit["code"].as_i64(), exit["cancelled"].as_bool()), (Some(0), Some(false)), "{:?}", stderr_of(&sink, "them-1"));
+    let done = done_result(&sink, "them-1");
+    assert_eq!(done["pages"], "1-4", "pages là hợp chuẩn hóa của hai phần");
+    assert_eq!(done["appended"], "3-4");
+    assert_eq!(done["book_rev"], 1);
+    assert_eq!(done["segments"].as_array().unwrap().len(), 2);
+    let result = read_json(&out.join("result.json"));
+    assert_eq!(result["pages"], "1-4");
+    assert_eq!(read_json(&out.join("paragraphs.json"))["book_rev"], 1);
+    assert!(stub_requests(&log) > before, "trang mới có gọi LLM");
+    assert!(!dir.read_dir().unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".append-")), "không còn thư mục tạm");
     assert_eq!(jobs.current(), None);
 }
 

@@ -15,6 +15,19 @@ export interface PassUsage {
   cost_usd?: number | null;
 }
 
+/** Một phần của cuốn sách dịch dần (`segments` trong result.json). USD là null khi nhà cung cấp không báo giá. */
+export interface Segment {
+  /** Chuỗi trang chuẩn hóa của phần; null là cả cuốn. */
+  pages: string | null;
+  model: string | null;
+  finished_at: string;
+  /** Giây của các bước tỷ lệ với số chữ, và phần còn lại (không tỷ lệ). */
+  translate_s: number;
+  setup_s: number;
+  glossary_usd: number | null;
+  translate_usd: number | null;
+}
+
 export interface TranslateResult {
   version?: string;
   status?: "ok" | "cancelled" | "error";
@@ -34,6 +47,13 @@ export interface TranslateResult {
   timing?: { ocr_s?: number; glossary_s?: number; translate_s?: number };
   /** Bảng thuật ngữ hiệu lực (bảng lượt 0 gộp chỗ người dùng sửa) khi có `glossary-user.csv`. */
   glossary_effective?: string;
+  /** Cuốn sách dịch dần (`--append`): mỗi phần một mục; thiếu ở bản dịch cũ, khi đó coi là một phần duy nhất. */
+  segments?: Segment[];
+  /** sha256 của PDF gốc; số lần commit của cuốn sách (cũng nằm trong paragraphs.json). */
+  source_sha256?: string;
+  book_rev?: number;
+  /** Chuỗi trang của lần dịch thêm vừa xong. */
+  appended?: string;
   /** Lần dựng lại (`--rebuild`): `first_run` giữ thông tin lần dịch đầu. */
   rebuild?: boolean;
   first_run?: Partial<Pick<TranslateResult, "model" | "usage" | "cost_usd" | "elapsed_s" | "finished_at">>;
@@ -105,6 +125,8 @@ export interface TranslateOptions {
   corePath?: string | null;
   /** Dựng lại bản dịch đã có (`--rebuild`): Rust bỏ `pages` và `ignoreCache`, lõi dùng lại trang của lần trước. */
   rebuild?: boolean;
+  /** Dịch thêm (`--append`): `pages` là các trang cần thêm (bắt buộc, không rỗng), `out` là thư mục của bản dịch đã có; Rust bỏ `ignoreCache`. */
+  append?: boolean;
 }
 
 /** custom: đường dẫn người dùng đặt; repo: `uv run` trong mã nguồn; installed: bản cài trên PATH. */

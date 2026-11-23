@@ -147,6 +147,10 @@ pub struct TranslateOptions {
     /// `pages` và `ignore_cache` bị bỏ qua.
     #[serde(default)]
     pub rebuild: bool,
+    /// Dịch thêm (`--append`): `pages` là các trang cần dịch thêm (bắt buộc, không rỗng, không bị lọc bỏ) và `out` là thư mục
+    /// bản dịch đã có; không đi cùng `rebuild`. `ignore_cache` bị bỏ qua (dịch thêm không dùng cache của BabelDOC).
+    #[serde(default)]
+    pub append: bool,
 }
 pub(crate) fn signal_group(pid: i32, signal: i32) -> bool {
     // SAFETY: killpg chỉ gửi tín hiệu tới process group do chính ta tạo (pgid == pid của con).
@@ -231,7 +235,41 @@ pub fn validate_env_file(env_file: Option<&str>) -> Result<(), String> {
 /// Kiểm tham số đến từ webview trước khi spawn: model đúng cú pháp, file env (nếu chọn) còn tồn tại.
 pub fn validate_options(options: &TranslateOptions) -> Result<(), String> {
     normalize_model(options.model.as_deref())?;
-    validate_env_file(options.env_file.as_deref())
+    validate_env_file(options.env_file.as_deref())?;
+    if options.append && options.rebuild {
+        return Err("Không thể vừa dịch thêm vừa dựng lại trong cùng một lần chạy.".into());
+    }
+    match options.pages.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(pages) => validate_pages(pages)?,
+        None if options.append => return Err("Dịch thêm cần chọn các trang cần dịch: hãy chọn chương hoặc nhập khoảng trang.".into()),
+        None => {}
+    }
+    Ok(())
+}
+
+const MAX_PAGES_LEN: usize = 256;
+const MAX_PAGE_DIGITS: usize = 6;
+
+/// Cú pháp `--pages` của lõi: các mục cách nhau dấu phẩy, mỗi mục là `N`, `N-M`, `N-` hay `-M` với số tối đa 6 chữ số,
+/// cả chuỗi tối đa 256 ký tự. Việc so với số trang của PDF do lõi làm. Chuỗi sai bị từ chối thay vì bị lọc: một chuỗi rỗng
+/// đi tiếp xuống lõi sẽ thành "dịch cả cuốn".
+pub fn validate_pages(pages: &str) -> Result<(), String> {
+    let bad = || Err(format!("Khoảng trang \"{}\" chưa đúng. Hãy nhập số trang, khoảng trang hoặc nhiều mục cách nhau bằng dấu phẩy, ví dụ 1-3,7.", pages.chars().take(40).collect::<String>()));
+    if pages.len() > MAX_PAGES_LEN {
+        return bad();
+    }
+    let number = |t: &str| !t.is_empty() && t.len() <= MAX_PAGE_DIGITS && t.bytes().all(|b| b.is_ascii_digit());
+    for part in pages.split(',') {
+        let part = part.trim();
+        let ok = match part.split_once('-') {
+            None => number(part),
+            Some((a, b)) => (a.is_empty() || number(a.trim())) && (b.is_empty() || number(b.trim())) && !(a.is_empty() && b.is_empty()),
+        };
+        if !ok {
+            return bad();
+        }
+    }
+    Ok(())
 }
 
 /// Phần chung của mọi lần spawn lõi (dịch, trợ lý): môi trường đã dọn, PATH mở rộng, Python không đệm và UTF-8,
@@ -273,7 +311,9 @@ pub fn build_command(core: &CoreInfo, input: &str, options: &TranslateOptions) -
         if let Some(pages) = options.pages.as_deref().filter(|s| !s.trim().is_empty()) {
             cmd.arg("--pages").arg(pages.trim());
         }
-        if options.ignore_cache {
+        if options.append {
+            cmd.arg("--append");
+        } else if options.ignore_cache {
             cmd.arg("--ignore-cache");
         }
     }
@@ -337,6 +377,20 @@ pub fn validate_rebuild(input: &str, options: &TranslateOptions, known: impl Int
     sidecar_files::check_out_dir(&dir.to_string_lossy(), known).map(|_| ()).map_err(|e| format!("Không dựng lại được: {e}"))
 }
 
+/// Dịch thêm cũng chỉ nhận thư mục bản dịch đã biết và đã dịch xong: webview không chỉ được lõi ghép trang vào một thư mục tùy ý.
+/// `pages` rỗng bị từ chối (không bị lọc bỏ: lõi sẽ hiểu là dịch cả cuốn).
+pub fn validate_append(input: &str, options: &TranslateOptions, known: impl IntoIterator<Item = PathBuf>) -> Result<(), String> {
+    if !options.append {
+        return Ok(());
+    }
+    if options.pages.as_deref().map(str::trim).unwrap_or("").is_empty() {
+        return Err("Dịch thêm cần chọn các trang cần dịch.".into());
+    }
+    let out = options.out.as_deref().filter(|s| !s.is_empty()).ok_or("Dịch thêm cần thư mục của bản dịch đã có.")?;
+    let dir = expected_out_dir(input, Some(out)).ok_or("Không xác định được thư mục bản dịch để dịch thêm.")?;
+    sidecar_files::check_out_dir(&dir.to_string_lossy(), known).map(|_| ()).map_err(|e| format!("Không dịch thêm được: {e}"))
+}
+
 /// Chạy một job: giữ ô job, tìm lõi (`locate`), spawn, rồi chuyển sự kiện cho `sink` ở nền cho tới khi lõi thoát hẳn
 /// (sự kiện `exit` cuối cùng). Trả về khi đã spawn; lỗi (đang có job khác, không có lõi, đã bị hủy trước khi spawn) thì
 /// ô được trả lại và không có sự kiện nào được gửi.
@@ -398,11 +452,12 @@ pub async fn run_job<S: EventSink>(
 pub async fn start_translate(app: AppHandle, state: State<'_, JobState>, known: State<'_, KnownDirs>, job_id: String, input: String, options: TranslateOptions) -> Result<(), String> {
     validate_job_id(&job_id)?;
     validate_options(&options)?;
-    if options.rebuild {
-        let (app2, snapshot, input2, out2) = (app.clone(), known.snapshot(), input.clone(), options.out.clone());
+    if options.rebuild || options.append {
+        let (app2, snapshot, input2, check) = (app.clone(), known.snapshot(), input.clone(), TranslateOptions { rebuild: options.rebuild, append: options.append, pages: options.pages.clone(), out: options.out.clone(), ..Default::default() });
         tauri::async_runtime::spawn_blocking(move || {
-            let check = TranslateOptions { rebuild: true, out: out2, ..Default::default() };
-            validate_rebuild(&input2, &check, snapshot.into_iter().chain(sidecar_files::recent_dirs(&app2)))
+            let dirs: Vec<PathBuf> = snapshot.into_iter().chain(sidecar_files::recent_dirs(&app2)).collect();
+            validate_rebuild(&input2, &check, dirs.clone())?;
+            validate_append(&input2, &check, dirs)
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -635,6 +690,78 @@ mod tests {
         assert_eq!(jobs.current(), None);
         jobs.claim("b").unwrap();
         assert!(!jobs.release("b"));
+    }
+
+    #[test]
+    fn append_passes_append_pages_and_out_without_ignore_cache() {
+        let o = TranslateOptions { append: true, pages: Some(" 21-42,50 ".into()), ignore_cache: true, no_review: true, out: Some("/a/x-vi".into()), model: Some("openai/stub".into()), ..Default::default() };
+        let args = args_of(&build_command(&fake_core(), "/x.pdf", &o));
+        assert!(args.contains(&"--append".into()));
+        assert_eq!(value_after(&args, "--pages").as_deref(), Some("21-42,50"));
+        assert_eq!(value_after(&args, "--out").as_deref(), Some("/a/x-vi"));
+        assert!(!args.contains(&"--ignore-cache".into()), "dịch thêm không dùng --ignore-cache");
+        assert!(!args.contains(&"--rebuild".into()));
+        let plain = args_of(&build_command(&fake_core(), "/x.pdf", &TranslateOptions::default()));
+        assert!(!plain.contains(&"--append".into()), "dịch thường không có --append");
+    }
+
+    #[test]
+    fn append_payload_defaults_to_false() {
+        let o: TranslateOptions = serde_json::from_str(r#"{"envFile":null}"#).unwrap();
+        assert!(!o.append, "payload cũ không có append");
+        let o: TranslateOptions = serde_json::from_str(r#"{"envFile":null,"append":true,"pages":"1-2"}"#).unwrap();
+        assert!(o.append);
+    }
+
+    #[test]
+    fn append_is_refused_with_rebuild_or_without_pages() {
+        let ok = TranslateOptions { append: true, pages: Some("3-4".into()), out: Some("/a".into()), ..Default::default() };
+        assert!(validate_options(&ok).is_ok());
+        let both = TranslateOptions { rebuild: true, ..TranslateOptions { append: true, pages: Some("3".into()), ..Default::default() } };
+        assert!(validate_options(&both).unwrap_err().contains("vừa dịch thêm vừa dựng lại"));
+        for pages in [None, Some(""), Some("   ")] {
+            let o = TranslateOptions { append: true, pages: pages.map(String::from), out: Some("/a".into()), ..Default::default() };
+            assert!(validate_options(&o).unwrap_err().contains("chọn"), "{pages:?}");
+            assert!(validate_append("/x.pdf", &o, Vec::<PathBuf>::new()).is_err(), "{pages:?}");
+        }
+    }
+
+    #[test]
+    fn append_needs_a_known_finished_translation_dir() {
+        let root = std::env::temp_dir().join(format!("pdf-translate-append-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let out = root.join("sách-vi");
+        std::fs::create_dir_all(&out).unwrap();
+        let input = root.join("sách.pdf").display().to_string();
+        let append = TranslateOptions { append: true, pages: Some("3-4".into()), out: Some(out.display().to_string()), ..Default::default() };
+        assert!(validate_append(&input, &append, [out.clone()]).is_err(), "chưa có result.json");
+        std::fs::write(out.join("result.json"), r#"{"status":"ok","outputs":[]}"#).unwrap();
+        assert!(validate_append(&input, &append, Vec::<PathBuf>::new()).unwrap_err().contains("Không dịch thêm được"), "thư mục lạ");
+        assert!(validate_append(&input, &append, [out.clone()]).is_ok());
+        let no_out = TranslateOptions { out: None, ..TranslateOptions { append: true, pages: Some("3".into()), ..Default::default() } };
+        assert!(validate_append(&input, &no_out, [out.clone()]).is_err(), "thiếu --out");
+        let strange = TranslateOptions { out: Some("/etc".into()), ..TranslateOptions { append: true, pages: Some("3".into()), ..Default::default() } };
+        assert!(validate_append(&input, &strange, [out.clone()]).is_err(), "thư mục tùy ý");
+        std::fs::write(out.join("result.json"), r#"{"status":"error","outputs":[]}"#).unwrap();
+        assert!(validate_append(&input, &append, [out.clone()]).is_err(), "bản dịch hỏng không dịch thêm được");
+        assert!(validate_append(&input, &TranslateOptions::default(), Vec::<PathBuf>::new()).is_ok(), "không phải dịch thêm thì bỏ qua");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pages_syntax_is_checked_for_every_job() {
+        for good in ["1", "1-3", "1-3,7", "5-", "-3", " 1 - 3 , 7 ", "999999", "1-999999"] {
+            assert!(validate_pages(good).is_ok(), "{good}");
+            let o = TranslateOptions { pages: Some(good.into()), ..Default::default() };
+            assert!(validate_options(&o).is_ok(), "{good}");
+        }
+        let too_long = format!("1{}", ",2".repeat(130));
+        for bad in ["a", "1,,2", "1-2-3", "-", "1;2", ",", "1,", "1234567", "1-1234567", "١٢", "1 2", "--1", "1-a", &too_long] {
+            assert!(validate_pages(bad).is_err(), "{bad}");
+            let o = TranslateOptions { pages: Some(bad.into()), ..Default::default() };
+            assert!(validate_options(&o).is_err(), "{bad}");
+        }
+        assert!(validate_options(&TranslateOptions { pages: Some("   ".into()), ..Default::default() }).is_ok(), "ô trống là cả tài liệu với dịch thường");
     }
 
     #[test]

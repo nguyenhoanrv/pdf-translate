@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Highlight } from "../translate/sidecar";
-import { hitHighlight, Overlay, type PaneSelection } from "./overlay";
+import { hitHighlight, Overlay, type PaneSelection, type UntranslatedBanner } from "./overlay";
+import { fromRanges } from "./page-set";
 import { ParagraphMap, parseParagraphMap, rotateBox, type Rotation } from "./parmap";
 import type { SyncScroll } from "./sync-scroll";
 import type { PdfPane } from "./viewer";
@@ -33,7 +34,7 @@ function fakePane(pages: number, rotation: Rotation = 0) {
     text.className = "textLayer";
     div.append(text);
     container.append(div);
-    return { div, viewport: { rotation } };
+    return { div, viewport: { rotation }, renderingState: 3 };
   });
   Object.defineProperty(container, "clientHeight", { value: 700 });
   const pane = {
@@ -314,5 +315,72 @@ describe("Overlay interaction", () => {
     vi.advanceTimersByTime(2000);
     expect(src.views[1].div.querySelectorAll(".pt-flash")).toHaveLength(0);
     vi.useRealTimers();
+  });
+});
+
+describe("băng chưa dịch", () => {
+  const bannerOf = (div: HTMLElement) => div.querySelector<HTMLElement>(":scope > .pt-banner");
+  const info = (over: Partial<UntranslatedBanner> = {}): UntranslatedBanner => ({ titleOf: () => "Chương 2", queued: () => false, onTranslate: vi.fn(), ...over });
+
+  it("không vẽ băng nào khi null (cả cuốn hay chưa có bản dịch)", () => {
+    const { dst, overlay } = setup();
+    overlay.setTranslatedPages(null, info());
+    expect(dst.views.map((v) => bannerOf(v.div))).toEqual([null, null]);
+  });
+
+  it("vẽ băng đúng ở trang ngoài tập đã dịch, chỉ ở khung bản dịch, kèm tên chương", () => {
+    const { src, dst, overlay } = setup();
+    overlay.setTranslatedPages(fromRanges([[1, 1]]), info());
+    expect(bannerOf(dst.views[0].div)).toBeNull();
+    const banner = bannerOf(dst.views[1].div)!;
+    expect(banner.textContent).toContain("Chương này chưa dịch: Chương 2");
+    expect(banner.querySelector("button")!.textContent).toBe("Dịch chương này");
+    expect(banner.classList.contains("pt-ui")).toBe(true);
+    expect(src.views.map((v) => bannerOf(v.div))).toEqual([null, null]);
+  });
+
+  it("không có mục lục thì ghi Trang này chưa dịch; trang đang chờ thì ghi Đang chờ dịch", () => {
+    const { dst, overlay } = setup();
+    overlay.setTranslatedPages(fromRanges([[1, 1]]), info({ titleOf: () => null }));
+    expect(bannerOf(dst.views[1].div)!.textContent).toContain("Trang này chưa dịch");
+    expect(bannerOf(dst.views[1].div)!.querySelector("button")!.textContent).toBe("Dịch trang này");
+    overlay.setTranslatedPages(fromRanges([[1, 1]]), info({ queued: (p) => p === 2 }));
+    expect(bannerOf(dst.views[1].div)!.textContent).toContain("Đang chờ dịch");
+    expect(bannerOf(dst.views[1].div)!.querySelector("button")).not.toBeNull(); // vẫn bấm được để hợp vào lần chờ
+  });
+
+  it("nút gọi onTranslate đúng trang và không làm sáng đoạn nào", () => {
+    const { dst, overlay } = setup();
+    const onTranslate = vi.fn();
+    overlay.setTranslatedPages(fromRanges([[1, 1]]), info({ onTranslate }));
+    bannerOf(dst.views[1].div)!.querySelector("button")!.click();
+    expect(onTranslate).toHaveBeenCalledWith(2);
+    expect(overlay.getMode()).toBe("split");
+  });
+
+  it("bấm vào trang chưa dịch (không có đoạn trong bản đồ) không lỗi và không sáng gì", () => {
+    const { dst, overlay } = setup();
+    overlay.setTranslatedPages(fromRanges([[1, 1]]), info());
+    const clicks: unknown[] = [];
+    overlay.onParagraphClick((c) => clicks.push(c));
+    const page = dst.views[1].div;
+    expect(() => page.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 100, clientY: 100 }))).not.toThrow();
+    expect(page.querySelector(".pt-active")).toBeNull();
+    expect(clicks.every((c) => c === null)).toBe(true);
+  });
+
+  it("đặt lại tập thì băng cũ bị bỏ; chế độ một khung không vẽ băng; vẽ lại khi trang dựng lại", () => {
+    const { dst, overlay } = setup();
+    overlay.setTranslatedPages(fromRanges([[1, 1]]), info());
+    overlay.setTranslatedPages(fromRanges([[1, 2]]), info());
+    expect(bannerOf(dst.views[1].div)).toBeNull();
+    overlay.setTranslatedPages(fromRanges([[1, 1]]), info());
+    bannerOf(dst.views[1].div)!.remove(); // PDF.js xóa mọi lớp lạ khi dựng lại trang
+    dst.fire("pagerendered", 2);
+    expect(bannerOf(dst.views[1].div)).not.toBeNull();
+    overlay.setMode("single");
+    expect(bannerOf(dst.views[1].div)).toBeNull();
+    overlay.setTranslatedPages(null);
+    expect(dst.views.map((v) => bannerOf(v.div))).toEqual([null, null]);
   });
 });

@@ -124,6 +124,7 @@ export function parseParagraphMap(raw: unknown): ParagraphMapFile | null {
     version: 1,
     source_pdf: typeof file.source_pdf === "string" ? file.source_pdf : "",
     run_started_at: typeof file.run_started_at === "string" ? file.run_started_at : "",
+    book_rev: typeof file.book_rev === "number" ? file.book_rev : 0,
     paragraphs,
   };
 }

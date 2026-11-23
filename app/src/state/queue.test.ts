@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TranslateEvent, TranslateResult } from "../translate/client";
-import { activeJob, emptyQueue, MAX_FINISHED, newJobId, nextJob, pendingFor, queueReducer, waitingCount, type QueueAction, type QueueState } from "./queue";
+import { activeJob, appendPlan, emptyQueue, MAX_FINISHED, newJobId, nextJob, pendingFor, pendingNonAppendFor, pendingPagesFor, queueReducer, waitingCount, type QueueAction, type QueueState } from "./queue";
 
 const run = (actions: QueueAction[], from: QueueState = emptyQueue) => actions.reduce(queueReducer, from);
 const add = (id: string, pdf = `/d/${id}.pdf`): QueueAction => ({ type: "add", id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi") });
@@ -196,5 +196,81 @@ describe("hàng đợi: giới hạn và mã job", () => {
 
   it("hàng đợi bắt đầu rỗng (không giữ lại sau khi tắt app)", () => {
     expect(emptyQueue.jobs).toEqual([]);
+  });
+});
+
+describe("hàng đợi: dịch thêm", () => {
+  const append = (id: string, pdf: string, pages: string, numPages = 634): QueueAction => ({ type: "append", id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi"), pages, numPages });
+  const book = "/d/book.pdf";
+
+  it("job dịch thêm mang dải trang chụp lúc xếp hàng; job dịch thường không có dải trang", () => {
+    const q = run([append("a", book, "21-42"), add("b", "/d/other.pdf")]);
+    expect(q.jobs.map((j) => [j.kind, j.pages, j.numPages])).toEqual([["append", "21-42", 634], ["translate", null, null]]);
+    expect(appendPlan(q, book)).toBe("merge");
+    expect(appendPlan(q, "/d/other.pdf")).toBe("queue");
+    expect(pendingPagesFor(q, book).map((j) => j.id)).toEqual(["a"]);
+    expect(pendingPagesFor(q, "/d/other.pdf")).toEqual([]);
+  });
+
+  it("dịch thêm gặp dịch thêm đang chờ: hợp hai tập trang vào job đó, không thêm job", () => {
+    const q = run([append("a", book, "21-42"), append("b", book, "43-62"), append("c", book, "100,50-55")]);
+    expect(ids(q)).toEqual(["a"]);
+    expect(q.jobs[0].pages).toBe("21-62,100");
+    expect(run([append("a", book, "1")], q)).toBe(q);
+  });
+
+  it("dịch thêm gặp job đang chạy của cùng tài liệu: xếp job mới sau nó; sau đó dịch thêm nữa thì hợp vào job chờ đó", () => {
+    let q = run([append("a", book, "21-42"), ...startAll("a"), append("b", book, "43-62")]);
+    expect(ids(q)).toEqual(["a", "b"]);
+    expect(phases(q)).toEqual({ a: "running", b: "waiting" });
+    expect(appendPlan(q, book)).toBe("merge");
+    q = run([append("c", book, "63-80")], q);
+    expect(ids(q)).toEqual(["a", "b"]);
+    expect(q.jobs[1].pages).toBe("43-80");
+    expect(run(finishOk("a", book), q).jobs[0].phase).toBe("done");
+    expect(nextJob(run(finishOk("a", book), q))?.id).toBe("b");
+  });
+
+  it("dịch thêm gặp dịch thường hay dựng lại đang chờ: xếp sau, không gộp", () => {
+    const q1 = run([add("t", book), append("a", book, "21-42")]);
+    expect(q1.jobs.map((j) => [j.id, j.kind])).toEqual([["t", "translate"], ["a", "append"]]);
+    const q2 = run([rebuild("r", book), append("a", book, "21-42")]);
+    expect(q2.jobs.map((j) => [j.id, j.kind])).toEqual([["r", "rebuild"], ["a", "append"]]);
+  });
+
+  it("dịch thêm không thay job dịch thêm đã kết thúc của cùng tài liệu ở lại danh sách: lần cũ được thay", () => {
+    const q = run([append("a", book, "21-42"), ...startAll("a"), ...finishOk("a", book), append("b", book, "43-62")]);
+    expect(ids(q)).toEqual(["b"]);
+  });
+
+  it("dựng lại không bị nuốt bởi job dịch thêm: xếp sau job dịch thêm cuối cùng của tài liệu, dù chờ hay đang chạy", () => {
+    const waiting = run([add("x", "/d/x.pdf"), append("a", book, "21-42"), rebuild("r", book)]);
+    expect(ids(waiting)).toEqual(["x", "a", "r"]);
+    expect(waiting.jobs[2].kind).toBe("rebuild");
+    expect(pendingNonAppendFor(waiting, book)?.id).toBe("r");
+    const running = run([append("a", book, "21-42"), add("x", "/d/x.pdf"), ...startAll("a"), rebuild("r", book)]);
+    expect(ids(running)).toEqual(["a", "r", "x"]);
+    expect(phases(running)).toEqual({ a: "running", r: "waiting", x: "waiting" });
+    // sau đó dịch thêm lại: job dịch thêm mới xếp sau dựng lại (không hợp vào job đang chạy)
+    const again = run([append("b", book, "43-62")], running);
+    expect(ids(again)).toEqual(["a", "r", "x", "b"]);
+    // dựng lại lần hai gộp vào dựng lại đang chờ
+    expect(run([rebuild("r2", book)], again)).toBe(again);
+    // và dựng lại luôn nằm sau mọi job dịch thêm đang chờ hay chạy của tài liệu
+    const two = run([append("a", book, "21-42"), ...startAll("a"), append("b", book, "43-62"), rebuild("r", book)]);
+    expect(ids(two)).toEqual(["a", "b", "r"]);
+  });
+
+  it("dựng lại vẫn gộp vào dịch thường đang chờ hay chạy; dịch thường bị từ chối khi đang có dịch thêm", () => {
+    const t = run([add("t", book), rebuild("r", book)]);
+    expect(ids(t)).toEqual(["t"]);
+    const a = run([append("a", book, "21-42"), add("t", book)]);
+    expect(ids(a)).toEqual(["a"]);
+    expect(pendingFor(a, book)?.id).toBe("a");
+  });
+
+  it("dịch thường có thể mang dải trang riêng (dịch lại các trang đã dịch của cuốn sách)", () => {
+    const q = run([{ type: "add", id: "t", pdf: book, outDir: "/d/custom-vi", pages: "21-62" }]);
+    expect(q.jobs[0]).toMatchObject({ kind: "translate", pages: "21-62", outDir: "/d/custom-vi" });
   });
 });

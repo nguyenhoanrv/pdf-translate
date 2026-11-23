@@ -4,6 +4,7 @@ import fixture from "../pdf/fixtures/bert-paragraphs.json";
 import { settle } from "../test/fake-assist";
 import type { OverridesFile, ParagraphRecord, UserTerm } from "../translate/sidecar";
 import guard from "./fixtures/override-guard-cases.json";
+import pendingCases from "./fixtures/pending-changes-cases.json";
 import {
   changedTerms,
   editProblem,
@@ -287,5 +288,28 @@ describe("UserGlossaryStore", () => {
     expect(s.remove("TOKEN")).toBe(true);
     await s.flush();
     expect(saved.slice(-1)[0]).toEqual([]);
+  });
+});
+
+describe("pendingChanges: bộ ca dùng chung với lõi (tests/rebuild-check.py, edits.pending_keys)", () => {
+  const records = pendingCases.records;
+  it.each(pendingCases.cases)("$name", (c) => {
+    const paragraphs = records.map((r) => ({ ...para(), ...r, kind: "body" as const, dst_raw: (c as { records_override?: Record<string, string> }).records_override?.[r.id] ?? r.dst_raw, src_text: r.src_raw, dst_text: r.dst_raw }));
+    const file = { version: 1 as const, source_pdf: "x.pdf", run_started_at: "t", paragraphs };
+    const pmap = new ParagraphMap(file);
+    const overrides: OverrideEntry[] = Object.entries(c.overrides).map(([id, o]) => ({ id, source_key: o.source_key, src_text: "", translation: o.translation }));
+    const user: UserTerm[] = c.user_terms.map(([source, target]) => ({ source, target }));
+    const applied: UserTerm[] = c.applied_terms.map(([source, target]) => ({ source, target }));
+    const got = pendingChanges(pmap, overrides, user, { applied, memory: pendingCases.memory });
+    const keyOf = (id: string) => paragraphs.find((p) => p.id === id)!.source_key;
+    const expected = c.expected;
+    expect(got.edited.map((oid) => overrides.find((o) => o.id === oid)!.source_key).sort()).toEqual([...expected.edited_keys].sort());
+    expect(got.restored.map(keyOf).sort()).toEqual([...expected.restored_keys].sort());
+    expect([...got.terms].sort()).toEqual([...expected.terms].sort());
+    // các trang bị ảnh hưởng, theo cách lõi tính: đoạn sửa, đoạn khôi phục và đoạn chứa thuật ngữ đã đổi, cùng mọi đoạn cùng source_key
+    const keys = new Set([...got.edited.map((oid) => overrides.find((o) => o.id === oid)!.source_key), ...got.restored.map(keyOf)]);
+    const lowered = got.terms.map((t) => t.toLowerCase());
+    for (const p of paragraphs) if (lowered.some((t) => p.src_raw.toLowerCase().includes(t))) keys.add(p.source_key);
+    expect([...new Set(paragraphs.filter((p) => keys.has(p.source_key)).map((p) => p.page))].sort()).toEqual([...expected.pages].sort());
   });
 });

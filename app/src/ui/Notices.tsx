@@ -88,6 +88,22 @@ export function CoreMissing({ onRecheck }: { onRecheck(): void }) {
   );
 }
 
+/** Hai file của cuốn sách dịch dần không cùng một lần ghi (app hay máy bị tắt đột ngột lúc lõi đang đổi chỗ file): bản đồ đoạn có thể lệch với PDF. */
+export function bookRevMismatch(result: { book_rev?: number } | undefined, file: { book_rev?: number } | undefined): boolean {
+  return !!result && !!file && (result.book_rev ?? 0) !== (file.book_rev ?? 0);
+}
+
+export function BookRevWarning() {
+  const state = useAppState();
+  const { translation, parmap } = state;
+  if (!translation || docJob(state) || parmap.status !== "ready" || !bookRevMismatch(translation.result, parmap.map?.file)) return null;
+  return (
+    <div className="banner banner-inline" role="alert">
+      <span>Bản dịch và bản đồ đoạn không cùng một lần ghi (có thể app bị tắt đột ngột lúc đang dịch thêm), nên làm sáng chéo có thể lệch. Hãy bấm Dựng lại để đồng bộ lại; trước đó chưa dịch thêm được.</span>
+    </div>
+  );
+}
+
 /** Thanh thông tin về bản dịch đang mở: ngày dịch, model, các trang đã dịch, tiền và token (bấm để xem từng lượt). */
 export function InfoBar() {
   const state = useAppState();

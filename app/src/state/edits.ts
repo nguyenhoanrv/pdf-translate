@@ -184,28 +184,31 @@ export function sameSourceCount(map: ParagraphMap | null, paragraph: ParagraphRe
 
 /**
  * Đếm thay đổi chưa dựng lại, so với ảnh chụp lõi ghi ở lần chạy thành công gần nhất:
- * - bản sửa đoạn: so với `dst_raw` của `paragraphs.json` mới nhất (lõi ghi đúng bản sửa vào đó sau khi áp); bản sửa bị
+ * - bản sửa đoạn: so với `dst_raw` của mọi đoạn cùng chữ nguồn trong `paragraphs.json` mới nhất (lõi ghi đúng bản sửa vào đó sau khi áp); bản sửa bị
  *   chốt chặn chặn (sửa tay file) hay không còn đoạn nào có `source_key` đó thì không tính, dựng lại cũng không áp được;
  * - đoạn vừa khôi phục: đoạn không còn bản sửa mà `dst_raw` khác bộ nhớ dịch (lõi không ghi bản sửa vào bộ nhớ);
  * - thuật ngữ: `glossary-user.csv` so với `glossary-user.applied.json`, đúng cách lõi chọn đoạn cần dịch lại.
  */
 export function pendingChanges(map: ParagraphMap | null, overrides: readonly OverrideEntry[], user: readonly UserTerm[], baseline: RebuildBaseline | null): PendingChanges {
-  const byKey = new Map<string, ParagraphRecord>();
-  for (const p of map?.file.paragraphs ?? []) if (p.source_key && !byKey.has(p.source_key)) byKey.set(p.source_key, p);
+  const byKey = new Map<string, ParagraphRecord[]>();
+  for (const p of map?.file.paragraphs ?? []) if (p.source_key) byKey.set(p.source_key, [...(byKey.get(p.source_key) ?? []), p]);
   const edited: string[] = [];
   for (const o of overrides) {
-    const p = byKey.get(o.source_key);
-    if (!p || editProblem(p.src_raw, o.translation)) continue;
-    if (pyStrip(o.translation) !== pyStrip(p.dst_raw)) edited.push(o.id);
+    const rows = byKey.get(o.source_key);
+    if (!rows || editProblem(rows[0].src_raw, o.translation)) continue;
+    // còn đoạn nào của chữ nguồn này chưa mang đúng bản sửa
+    if (rows.some((p) => pyStrip(o.translation) !== pyStrip(p.dst_raw))) edited.push(o.id);
   }
   const overridden = new Set(overrides.map((o) => o.source_key));
   const restored: string[] = [];
   const memory = baseline?.memory;
   if (memory) {
-    for (const [key, p] of byKey) {
+    for (const [key, rows] of byKey) {
       if (overridden.has(key)) continue;
       const machine = memory[key];
-      if (typeof machine === "string" && pyStrip(machine) !== pyStrip(p.dst_raw)) restored.push(p.id);
+      // đã khôi phục: không đoạn nào còn mang bản máy dịch. Cùng chữ nguồn mà vài đoạn có bản máy dịch khác nhau (hai request trùng cùng
+      // lúc) thì không phải thay đổi của người dùng: chỉ cần một đoạn khớp bộ nhớ là đủ.
+      if (typeof machine === "string" && rows.every((p) => pyStrip(machine) !== pyStrip(p.dst_raw))) restored.push(rows[0].id);
     }
   }
   const terms = baseline ? changedTerms(user, baseline.applied) : [];

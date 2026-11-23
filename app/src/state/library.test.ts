@@ -1,3 +1,4 @@
+import { describeRecent } from "../ui/Library";
 import { describe, expect, it } from "vitest";
 import type { RecentView } from "../translate/client";
 import { filterLibrary, foldText } from "./library";
@@ -78,5 +79,15 @@ describe("filterLibrary", () => {
     const copy = [...list];
     filterLibrary(list, "");
     expect(list).toEqual(copy);
+  });
+});
+
+describe("describeRecent: bản dịch một phần", () => {
+  it("N/tổng trang đã dịch, đếm theo tập trang", () => {
+    expect(describeRecent({ model: "m", pages: "21-62", total_pages: 634 })).toBe("42/634 trang đã dịch · m");
+    expect(describeRecent({ model: null, pages: "1-2,5,9-10", total_pages: 16 })).toBe("5/16 trang đã dịch");
+    expect(describeRecent({ model: "m", pages: null, total_pages: 634 })).toBe("634 trang · m");
+    expect(describeRecent({ model: null, pages: "1-3", total_pages: null })).toBe("đã dịch trang 1-3");
+    expect(describeRecent({ model: null, pages: "x", total_pages: 10 })).toBe("đã dịch trang x trên 10");
   });
 });

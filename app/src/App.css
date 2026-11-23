@@ -1119,3 +1119,78 @@ button.ph-missing {
   align-items: center;
   gap: 6px;
 }
+
+/* Hộp Dịch: chọn chương và ước tính */
+.chapter-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.chapter-list .chapter-list {
+  max-height: none;
+  border: none;
+  margin-left: 20px;
+}
+.chapter-list li {
+  padding: 2px 8px;
+}
+.chapter label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  cursor: pointer;
+}
+.chapter.done label {
+  opacity: 0.6;
+  cursor: default;
+}
+.chapter-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.estimate {
+  margin: 8px 0;
+  min-height: 1.4em;
+  font-weight: 500;
+}
+dialog.options .retranslate {
+  margin: 12px 0;
+}
+
+/* Băng "chưa dịch" ở mép trên trang chưa dịch của khung bản dịch: không che chữ (nằm trong lề trên), không xoay theo trang */
+.pdfViewer .page .pt-banner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 24px;
+  padding: 0 8px;
+  font: 12px/1 system-ui, sans-serif;
+  color: var(--fg, #222);
+  background: color-mix(in srgb, var(--accent, #2a6df4) 14%, white);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent, #2a6df4) 35%, transparent);
+  pointer-events: none;
+}
+.pdfViewer .page .pt-banner button {
+  pointer-events: auto;
+  font: inherit;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.pdfViewer .page .pt-banner-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

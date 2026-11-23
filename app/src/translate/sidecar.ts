@@ -97,6 +97,8 @@ export interface ParagraphMapFile {
   version: 1;
   source_pdf: string;
   run_started_at: string;
+  /** Số lần commit của cuốn sách dịch dần; cùng giá trị với `result.json` khi hai file thuộc cùng một lần commit. Thiếu thì 0. */
+  book_rev?: number;
   paragraphs: ParagraphRecord[];
 }
 

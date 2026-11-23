@@ -21,16 +21,18 @@ export function ProgressBar() {
   }, [active]);
   if (!job) return null;
 
-  const rebuild = job.kind === "rebuild";
+  const verb = job.kind === "rebuild" ? "Dựng lại" : job.kind === "append" ? "Dịch thêm" : null;
   const label =
     job.phase === "cancelling"
-      ? rebuild
+      ? job.kind === "rebuild"
         ? "Đang dừng dựng lại…"
-        : "Đang dừng việc dịch…"
+        : job.kind === "append"
+          ? "Đang dừng dịch thêm…"
+          : "Đang dừng việc dịch…"
       : job.phase === "starting" || !job.stage
         ? "Đang khởi động lõi dịch…"
-        : rebuild
-          ? `Dựng lại: ${STAGE_LABELS[job.stage]}`
+        : verb
+          ? `${verb}: ${STAGE_LABELS[job.stage]}`
           : STAGE_LABELS[job.stage];
   const percent = Math.round(job.percent);
   const known = job.stage !== null && job.phase === "running";

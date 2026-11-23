@@ -1,5 +1,7 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useState } from "react";
+import { chapterOf } from "./pdf/chapters";
+import { has } from "./pdf/page-set";
 import "./App.css";
 import type { Reader } from "./pdf/reader";
 import { useController } from "./state/controller";
@@ -12,7 +14,7 @@ import { EditParagraph } from "./ui/EditParagraph";
 import { Library } from "./ui/Library";
 import { LogPanel } from "./ui/LogPanel";
 import { ExplainCard } from "./ui/ExplainCard";
-import { CoreMissing, ErrorBanner, InfoBar, NoticeBanner, ParmapHint } from "./ui/Notices";
+import { BookRevWarning, CoreMissing, ErrorBanner, InfoBar, NoticeBanner, ParmapHint } from "./ui/Notices";
 import { Panes } from "./ui/Panes";
 import { ClickToolbar } from "./ui/ClickToolbar";
 import { NoteComposer } from "./ui/NoteComposer";
@@ -23,6 +25,7 @@ import { ProgressBar } from "./ui/ProgressBar";
 import { SettingsDialog } from "./ui/SettingsDialog";
 import { Toolbar } from "./ui/Toolbar";
 import { TranslateOptions } from "./ui/TranslateOptions";
+import { useBookPlan } from "./ui/use-book-plan";
 import { useReading } from "./ui/use-reading";
 
 const LOCKED = "Lõi đang dịch hoặc dựng lại tài liệu này; chờ xong rồi sửa.";
@@ -32,9 +35,12 @@ function App() {
   const { state, dispatch, openPdf } = controller;
   const [reader, setReader] = useState<Reader | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  /** Trang mở sẵn trong hộp Dịch (từ băng "chưa dịch"); null khi mở từ nút Dịch. */
+  const [preselectPage, setPreselectPage] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const reading = useReading(reader, controller);
+  const book = useBookPlan(reader, state.translation, state.queue, state.doc?.path ?? null);
   const locked = editsLocked(state);
   const { openOrQueue } = controller;
 
@@ -74,6 +80,26 @@ function App() {
     setOptionsOpen(false);
     void controller.translate();
   };
+  const openOptions = (page: number | null = null) => {
+    setPreselectPage(page);
+    setOptionsOpen(true);
+  };
+  // Băng "chưa dịch" ở khung bản dịch: chỉ khi bản dịch không phủ cả cuốn; tập trang thuộc về bản dịch đang mở nên đặt lại khi nó đổi
+  const partial = state.translation !== null && state.translation.result.pages != null && book.numPages > 0;
+  const { translated: translatedPages, queued: queuedPages, chapters: bookChapters } = book;
+  useEffect(() => {
+    reader?.overlay.setTranslatedPages(
+      partial ? translatedPages : null,
+      partial ? { titleOf: (page) => chapterOf(bookChapters, page)?.title ?? null, queued: (page) => has(queuedPages, page), onTranslate: (page) => openOptions(page) } : null,
+    );
+    // openOptions chỉ đặt state nên không cần nằm trong danh sách phụ thuộc
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reader, partial, translatedPages, queuedPages, bookChapters]);
+  const appendChosen = (spec: string) => {
+    setOptionsOpen(false);
+    if (book.numPages) void controller.appendPages(spec, book.numPages);
+    else void controller.translate();
+  };
 
   const editTarget = reading.editTarget;
   const editing = reading.editParagraph;
@@ -87,7 +113,7 @@ function App() {
           <Toolbar
             reader={reader}
             onOpen={() => void controller.pickPdf()}
-            onTranslate={() => setOptionsOpen(true)}
+            onTranslate={() => openOptions()}
             onCancel={() => void controller.cancel()}
             onSettings={() => setSettingsOpen(true)}
             onLibrary={controller.closeDoc}
@@ -105,6 +131,7 @@ function App() {
           )}
           <InfoBar />
           <ParmapHint />
+          <BookRevWarning />
           <ProgressBar />
           <LogPanel />
           <div className="body">
@@ -199,12 +226,15 @@ function App() {
           envCheck={state.envCheck}
           hasTranslation={state.translation !== null}
           queueBusy={othersRunning}
+          book={book}
+          preselectPage={preselectPage}
           onChange={controller.changeSettings}
           onOpenSettings={() => {
             setOptionsOpen(false);
             setSettingsOpen(true);
           }}
           onStart={start}
+          onAppend={appendChosen}
           onClose={() => setOptionsOpen(false)}
         />
         <SettingsDialog

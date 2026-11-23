@@ -25,7 +25,8 @@ import { loadParagraphMap, loadRebuildBaseline, type RebuildBaseline } from "../
 import { ChatStore } from "./chat";
 import { OverridesStore, UserGlossaryStore } from "./edits";
 import { NotesStore } from "./notes";
-import { activeJob, newJobId, nextJob, pendingFor, type QueueAction, type QueueJob } from "./queue";
+import { emptySet, isEmpty, minus, parseSpec, toSpec, union, type PageSet } from "../pdf/page-set";
+import { activeJob, appendPlan, newJobId, nextJob, pendingFor, pendingNonAppendFor, pendingPagesFor, type QueueAction, type QueueJob } from "./queue";
 import { loadSettings, modelArg, saveSettings, translateBlocker } from "./settings";
 import { initialState, reducer, type AppState, type Settings, type Action } from "./store";
 import type { Dispatch } from "react";
@@ -37,6 +38,16 @@ export function isValidPages(text: string): boolean {
 
 const pagesError = (pages: string) =>
   `Khoảng trang "${pages.trim()}" chưa đúng. Hãy nhập số trang, khoảng trang hoặc nhiều mục cách nhau bằng dấu phẩy, ví dụ 1-3,7. Để trống nếu muốn dịch cả tài liệu.`;
+
+/** Chuỗi trang của một job (có thể có khoảng mở "5-", "-3"): đúng cú pháp của lõi. */
+export function isValidPagesSpec(text: string): boolean {
+  try {
+    parseSpec(text, 1);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const isPdf = (p: string) => p.toLowerCase().endsWith(".pdf");
 
@@ -57,8 +68,13 @@ export interface Controller {
   openPdf(path: string): void;
   /** Kéo thả hay chọn nhiều file: nhiều file thì thêm vào hàng đợi; một file thì mở nó, trừ khi đang dịch file khác và file này chưa có bản dịch (thêm vào hàng đợi). */
   openOrQueue(paths: string[]): Promise<void>;
-  /** Thêm tài liệu đang mở vào hàng đợi dịch (theo tùy chọn trong Cài đặt). */
+  /** Thêm tài liệu đang mở vào hàng đợi dịch (theo tùy chọn trong Cài đặt). Cuốn sách đã dịch nhiều phần thì chỉ dịch lại các trang đã dịch. */
   translate(): Promise<void>;
+  /**
+   * Dịch thêm các trang `spec` (chuỗi trang, `numPages` là số trang của tài liệu) của tài liệu đang mở: vào bản dịch đã có (lõi `--append`),
+   * hay là lần dịch đầu của cuốn sách khi chưa có bản dịch. Trang đã dịch hoặc đã nằm trong hàng đợi bị bỏ. Trả true nếu có gì được xếp hàng.
+   */
+  appendPages(spec: string, numPages: number): Promise<boolean>;
   /** Dựng lại bản dịch đang mở từ bộ nhớ dịch cộng chỗ sửa; chen lên đầu hàng đợi. */
   rebuild(): Promise<void>;
   /** Dừng job (đang dịch) hoặc bỏ nó khỏi hàng đợi (đang chờ). */
@@ -325,8 +341,8 @@ export function useController(): Controller {
     }
   }, [state.queue, refreshRecents]);
 
-  /** Lý do không chạy được với Cài đặt hiện tại (file env, model, trang), hoặc null. Kiểm lại file env ngay lúc gọi. */
-  const blockerNow = useCallback(async (needsPages: boolean): Promise<string | null> => {
+  /** Lý do không chạy được với Cài đặt hiện tại (file env, model) và dải trang `pages` (null: job không có trang), hoặc null. Kiểm lại file env ngay lúc gọi. */
+  const blockerNow = useCallback(async (pages: string | null): Promise<string | null> => {
     const { settings } = latest.current;
     let check;
     try {
@@ -337,7 +353,7 @@ export function useController(): Controller {
     dispatch({ type: "env_checked", check });
     const blocker = translateBlocker(settings, check);
     if (blocker) return blocker;
-    if (needsPages && settings.pages.trim() && !isValidPages(settings.pages)) return pagesError(settings.pages);
+    if (pages && pages.trim() && !isValidPagesSpec(pages)) return pagesError(pages);
     return null;
   }, []);
 
@@ -351,7 +367,9 @@ export function useController(): Controller {
     begun.current.add(job.id);
     queue({ type: "starting", id: job.id });
     void (async () => {
-      const blocker = await blockerNow(job.kind === "translate");
+      // job dịch thêm mang dải trang chụp lúc xếp hàng; job dịch thường đọc Cài đặt lúc chạy (cố ý: người dùng có thể đổi trang trong lúc chờ)
+      const jobPages = job.kind === "rebuild" ? null : (job.pages ?? latest.current.settings.pages.trim()) || null;
+      const blocker = await blockerNow(jobPages);
       if (cancelled.current.has(job.id)) return queue({ type: "start_failed", id: job.id, message: "Đã hủy" });
       if (blocker) return queue({ type: "start_failed", id: job.id, message: blocker });
       // lõi đọc chỗ sửa lúc bắt đầu: đợi các lần ghi đang xếp của bản dịch này xong
@@ -362,12 +380,13 @@ export function useController(): Controller {
         await startTranslate(job.id, job.pdf, {
           envFile: settings.envFile,
           model: modelArg(settings.model),
-          pages: settings.pages.trim() || null,
+          pages: jobPages,
           noReview: settings.noReview,
           ignoreCache: settings.ignoreCache,
           corePath: settings.corePath,
           rebuild: job.kind === "rebuild",
-          out: job.kind === "rebuild" ? job.outDir : null,
+          append: job.kind === "append",
+          out: job.kind === "translate" && job.outDir === defaultOutDir(job.pdf) ? null : job.outDir,
         });
         queue({ type: "started", id: job.id });
         // lệnh dừng đến trong lúc Rust đang spawn (trước khi job giữ ô): gửi lại cho chắc
@@ -388,10 +407,10 @@ export function useController(): Controller {
 
   /** Thêm các file vào hàng đợi; báo file đã có trong hàng đợi. Kiểm Cài đặt trước để báo lỗi ngay. */
   const enqueue = useCallback(
-    async (paths: string[]): Promise<number> => {
+    async (paths: string[], retranslate?: { pages: string; outDir: string }): Promise<number> => {
       const pdfs = [...new Set(paths)];
       if (!pdfs.length) return 0;
-      const blocker = await blockerNow(true);
+      const blocker = await blockerNow(retranslate?.pages ?? latest.current.settings.pages);
       if (blocker) {
         dispatch({ type: "set_error", message: blocker });
         return 0;
@@ -401,7 +420,7 @@ export function useController(): Controller {
       for (const pdf of pdfs) {
         if (pendingFor(latest.current.queue, pdf)) dup.push(pdf);
         else {
-          queue({ type: "add", id: newJobId(), pdf, outDir: defaultOutDir(pdf) });
+          queue({ type: "add", id: newJobId(), pdf, outDir: retranslate?.outDir ?? defaultOutDir(pdf), pages: retranslate?.pages ?? null });
           added++;
         }
       }
@@ -446,23 +465,71 @@ export function useController(): Controller {
   }, [changeSettings]);
 
   const translate = useCallback(async () => {
-    const doc = latest.current.doc;
-    if (doc) await enqueue([doc.path]);
+    const { doc, translation } = latest.current;
+    if (!doc) return;
+    // cuốn sách đã dịch nhiều phần: "Dịch lại" chỉ dịch lại các trang đã dịch, không phải ô trang của Cài đặt (dịch cả cuốn là ~8 USD)
+    const book = translation && (translation.result.segments?.length ?? 0) > 1 && translation.result.pages ? { pages: translation.result.pages, outDir: translation.result.out_dir } : undefined;
+    await enqueue([doc.path], book);
   }, [enqueue]);
+
+  const appendPages = useCallback(
+    async (spec: string, numPages: number): Promise<boolean> => {
+      const { doc, translation, queue: q } = latest.current;
+      if (!doc) return false;
+      let wanted: PageSet;
+      try {
+        wanted = parseSpec(spec, numPages);
+      } catch {
+        dispatch({ type: "set_error", message: pagesError(spec) });
+        return false;
+      }
+      const done: PageSet = translation ? parseSpec(translation.result.pages ?? null, numPages) : emptySet;
+      const queued = pendingPagesFor(q, doc.path).reduce<PageSet>((acc, j) => union(acc, parseSpec(j.pages, numPages)), emptySet);
+      const fresh = minus(minus(wanted, done), queued);
+      if (isEmpty(fresh)) {
+        const why = isEmpty(wanted) ? "Khoảng trang này không có trang nào trong tài liệu." : isEmpty(minus(wanted, done)) ? "Các trang này đã được dịch rồi." : "Các trang này đã có trong hàng đợi dịch.";
+        dispatch({ type: "set_notice", message: why });
+        return false;
+      }
+      const newSpec = toSpec(fresh, numPages) ?? `1-${numPages}`;
+      const blocker = await blockerNow(newSpec);
+      if (blocker) {
+        dispatch({ type: "set_error", message: blocker });
+        return false;
+      }
+      // lõi đọc chỗ sửa lúc bắt đầu job: đợi các lần ghi đang xếp xong
+      await Promise.all([stores?.overrides.flush(), stores?.glossary.flush()]);
+      const pending = pendingFor(latest.current.queue, doc.path);
+      const outDir = translation?.result.out_dir ?? pending?.outDir ?? defaultOutDir(doc.path);
+      if (!translation && !pending) {
+        // lần dịch đầu của cuốn sách: dịch thường với đúng dải trang này
+        queue({ type: "add", id: newJobId(), pdf: doc.path, outDir, pages: newSpec });
+        dispatch({ type: "set_notice", message: `Đã xếp lần dịch trang ${newSpec}.` });
+        return true;
+      }
+      const plan = appendPlan(latest.current.queue, doc.path);
+      queue({ type: "append", id: newJobId(), pdf: doc.path, outDir, pages: newSpec, numPages });
+      dispatch({ type: "set_notice", message: plan === "merge" ? "Đã thêm vào lần dịch đang chờ." : activeJob(latest.current.queue) ? "Đã xếp lần dịch thêm vào hàng đợi; nó chạy khi lần dịch hiện tại xong." : `Đã xếp lần dịch thêm trang ${newSpec}.` });
+      return true;
+    },
+    [blockerNow, queue, stores],
+  );
 
   const rebuild = useCallback(async () => {
     const { doc, translation } = latest.current;
     if (!doc || !translation) return;
-    const blocker = await blockerNow(false);
+    const blocker = await blockerNow(null);
     if (blocker) {
       dispatch({ type: "set_error", message: blocker });
       return;
     }
     // Đợi các lần ghi chỗ sửa đang xếp xong, để lõi đọc đúng bản mới nhất.
     await Promise.all([stores?.overrides.flush(), stores?.glossary.flush()]);
-    if (pendingFor(latest.current.queue, doc.path)) return; // đã có lần dịch hay dựng lại chờ: lần đó áp luôn chỗ sửa
+    if (pendingNonAppendFor(latest.current.queue, doc.path)) return; // đã có lần dịch hay dựng lại chờ: lần đó áp luôn chỗ sửa
+    const behindAppend = pendingFor(latest.current.queue, doc.path) !== null; // job dịch thêm không dựng lại trang cũ: dựng lại xếp sau nó, không gộp
     queue({ type: "rebuild", id: newJobId(), pdf: doc.path, outDir: translation.result.out_dir });
-    if (activeJob(latest.current.queue)) dispatch({ type: "set_notice", message: "Đã xếp lần dựng lại lên đầu hàng đợi; nó chạy ngay khi file đang dịch xong." });
+    if (behindAppend) dispatch({ type: "set_notice", message: "Đã xếp lần dựng lại sau lần dịch thêm; nó chạy khi lần dịch thêm xong." });
+    else if (activeJob(latest.current.queue)) dispatch({ type: "set_notice", message: "Đã xếp lần dựng lại lên đầu hàng đợi; nó chạy ngay khi file đang dịch xong." });
   }, [blockerNow, queue, stores]);
 
   const cancelJob = useCallback(
@@ -513,6 +580,7 @@ export function useController(): Controller {
       openPdf,
       openOrQueue,
       translate,
+      appendPages,
       rebuild,
       cancelJob,
       removeJob,
@@ -530,6 +598,6 @@ export function useController(): Controller {
       userGlossary: current?.glossary ?? null,
       baseline: base,
     }),
-    [state, pickPdf, forgetRecent, openPdf, openOrQueue, translate, rebuild, cancelJob, removeJob, cancel, closeDoc, changeSettings, pickEnvFile, pickCore, recheckCore, recheckEnv, exportNotes, current, base],
+    [state, pickPdf, forgetRecent, openPdf, openOrQueue, translate, appendPages, rebuild, cancelJob, removeJob, cancel, closeDoc, changeSettings, pickEnvFile, pickCore, recheckCore, recheckEnv, exportNotes, current, base],
   );
 }
