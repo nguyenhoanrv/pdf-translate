@@ -85,3 +85,15 @@ describe("page range validation", () => {
     for (const bad of ["Aa", "1-", "-3", "1,,2", "1-2-3", "a-b"]) expect(isValidPages(bad), bad).toBe(false);
   });
 });
+
+describe("glossary csv: dấu phân tách", () => {
+  it("chỉ tách theo dấu phẩy, không đoán dấu khác", () => {
+    expect(parseCsv("a;b|c\td,e\n")).toEqual([["a;b|c\td", "e"]]);
+  });
+  it("bỏ dòng mà mọi ô đều trống", () => {
+    expect(parseCsv("a,b\n,\n  , \nc,d\n")).toEqual([
+      ["a", "b"],
+      ["c", "d"],
+    ]);
+  });
+});

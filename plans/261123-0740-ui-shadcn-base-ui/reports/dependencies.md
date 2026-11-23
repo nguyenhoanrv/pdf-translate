@@ -18,6 +18,8 @@ Mọi lần cài: `npm audit`, `npm audit signatures`, đọc diff lockfile, ki�
 | tw-animate-css | 1.4.0 | 2025-09-24 | runtime (build) | Hoạt ảnh của component | |
 | @fontsource-variable/geist | 5.3.0 | 2026-07-19 | runtime | Font của preset Nova, đi qua gói npm nên không vi phạm CSP (`font-src 'self' data: blob:`) | |
 | zod | 4.6.7 | 2026-10-12 | runtime | Peer của resolvers; dùng ở phase 3 | |
+| papaparse | 5.7.1 | 2026-11-11 | runtime | Thay parser CSV tự viết | Không có script cài đặt; ghim `delimiter: ","` vì mặc định Papa đoán dấu phân tách |
+| @types/papaparse | 5.5.2 | 2025-12-13 | dev | Kiểu | |
 
 ## Kết quả audit
 

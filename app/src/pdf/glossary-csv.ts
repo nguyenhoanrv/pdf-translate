@@ -1,39 +1,13 @@
+import Papa from "papaparse";
+
 export interface GlossaryRow {
   source: string;
   target: string;
 }
 
-/** Tách CSV theo RFC 4180 (có ngoặc kép, dấu phẩy và xuống dòng trong ô). */
+/** Tách CSV theo RFC 4180 (có ngoặc kép, dấu phẩy và xuống dòng trong ô); bỏ dòng mà mọi ô đều trống. */
 export function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (c === '"') quoted = false;
-      else cell += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ",") {
-      row.push(cell);
-      cell = "";
-    } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = "";
-    } else cell += c;
-  }
-  if (cell !== "" || row.length) {
-    row.push(cell);
-    rows.push(row);
-  }
-  return rows.filter((r) => r.some((v) => v.trim() !== ""));
+  return Papa.parse<string[]>(text, { delimiter: ",", skipEmptyLines: "greedy" }).data.filter((r) => r.some((v) => v.trim() !== ""));
 }
 
 /** Bảng thuật ngữ do lõi ghi: cột `source,target,tgt_lng`, dòng đầu là tiêu đề. */
