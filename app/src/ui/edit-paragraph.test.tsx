@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ParagraphMap } from "../pdf/parmap";
 import { REASON_TOKENS, sameSourceCount } from "../state/edits";
@@ -38,17 +38,17 @@ describe("EditParagraph", () => {
     expect(area.value).toBe(p.dst_raw);
     expect(save.disabled).toBe(true); // chưa đổi gì
     const preview = screen.getByLabelText("Xem trước");
-    expect([...preview.querySelectorAll("code.ph")].map((c) => c.textContent)).toEqual(["{v1}", "<style id='2'>", "</style>"]);
-    expect(screen.getByLabelText("Placeholder và thẻ phải giữ").querySelectorAll(".ph-ok")).toHaveLength(3);
+    expect([...preview.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["{v1}", "<style id='2'>", "</style>"]);
+    expect(screen.getByLabelText("Placeholder và thẻ phải giữ").querySelectorAll("code")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: "Khôi phục bản máy dịch" })).toBeNull();
   });
 
-  it("sửa hợp lệ thì Lưu, đổi dấu thập phân cũng được", () => {
+  it("sửa hợp lệ thì Lưu, đổi dấu thập phân cũng được", async () => {
     const { area, save, props } = open();
     fireEvent.change(area, { target: { value: "Giá trị {v1} bằng 3.5 <style id='2'>ở đây</style>" } });
     expect(save.disabled).toBe(false);
     fireEvent.click(save);
-    expect(props.onSave).toHaveBeenCalledWith("Giá trị {v1} bằng 3.5 <style id='2'>ở đây</style>");
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith("Giá trị {v1} bằng 3.5 <style id='2'>ở đây</style>"));
     expect(props.onClose).toHaveBeenCalled();
   });
 
@@ -107,21 +107,21 @@ describe("EditParagraph", () => {
     expect(screen.getByText(/chưa có khóa nối/)).toBeTruthy();
   });
 
-  it("Lưu bị store từ chối thì giữ hộp thoại và báo lỗi; Esc và Hủy đóng mà không lưu; Cmd+Enter lưu", () => {
+  it("Lưu bị store từ chối thì giữ hộp thoại và báo lỗi; Esc và Hủy đóng mà không lưu; Cmd+Enter lưu", async () => {
     const { area, save, props } = open({ onSave: vi.fn(() => "Không lưu được bản sửa.") });
     fireEvent.change(area, { target: { value: "Giá trị {v1} bằng 3,5 <style id='2'>đây</style>" } });
     fireEvent.click(save);
-    expect(screen.getByRole("alert").textContent).toContain("Không lưu được");
+    expect((await screen.findByRole("alert")).textContent).toContain("Không lưu được");
     expect(props.onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(props.onClose).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
     expect(props.onClose).toHaveBeenCalledTimes(2);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Enter", metaKey: true });
-    expect(props.onSave).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledTimes(2));
   });
 
-  it("có onRebuild: Lưu và dựng lại lưu, đóng rồi dựng lại; Chỉ lưu không dựng lại; Cmd+Enter là Lưu và dựng lại", () => {
+  it("có onRebuild: Lưu và dựng lại lưu, đóng rồi dựng lại; Chỉ lưu không dựng lại; Cmd+Enter là Lưu và dựng lại", async () => {
     const onRebuild = vi.fn();
     const props = { paragraph: p, current: null, rejected: null, locked: null, onSave: vi.fn(() => null), onRestore: vi.fn(), onClose: vi.fn(), onRebuild };
     const valid = "Giá trị {v1} bằng 3,5 <style id='2'>đây</style>";
@@ -132,23 +132,23 @@ describe("EditParagraph", () => {
     expect(both.disabled).toBe(true);
     fireEvent.change(area, { target: { value: valid } });
     fireEvent.click(screen.getByRole("button", { name: "Chỉ lưu" }));
-    expect(props.onSave).toHaveBeenCalledWith(valid);
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(valid));
     expect(props.onClose).toHaveBeenCalledTimes(1);
     expect(onRebuild).not.toHaveBeenCalled();
     fireEvent.click(both);
+    await waitFor(() => expect(onRebuild).toHaveBeenCalledTimes(1));
     expect(props.onSave).toHaveBeenCalledTimes(2);
-    expect(onRebuild).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Enter", metaKey: true });
-    expect(onRebuild).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(onRebuild).toHaveBeenCalledTimes(2));
   });
 
-  it("Lưu và dựng lại: lưu hỏng thì không dựng lại và giữ hộp thoại", () => {
+  it("Lưu và dựng lại: lưu hỏng thì không dựng lại và giữ hộp thoại", async () => {
     const onRebuild = vi.fn();
     const onClose = vi.fn();
     render(<EditParagraph paragraph={p} current={null} rejected={null} locked={null} onSave={() => "Không lưu được bản sửa."} onRestore={vi.fn()} onClose={onClose} onRebuild={onRebuild} />);
     fireEvent.change(screen.getByLabelText("Bản dịch (thô)"), { target: { value: "Giá trị {v1} bằng 3,5 <style id='2'>đây</style>" } });
     fireEvent.click(screen.getByRole("button", { name: "Lưu và dựng lại" }));
-    expect(screen.getByRole("alert").textContent).toContain("Không lưu được");
+    expect((await screen.findByRole("alert")).textContent).toContain("Không lưu được");
     expect(onRebuild).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });

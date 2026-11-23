@@ -1,4 +1,13 @@
-import { useMemo, useRef, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { X } from "lucide-react";
+import { useMemo, useRef } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
 import { editProblem, REASON_EMPTY, REASON_NUMBERS, REASON_TOKENS, splitTokens, tokenDiff, tokensOf, type OverrideEntry } from "../state/edits";
 import type { ParagraphRecord } from "../translate/sidecar";
 
@@ -26,7 +35,7 @@ export function TokenText({ text }: { text: string }) {
     <>
       {splitTokens(text).map((part, i) =>
         part.token ? (
-          <code key={i} className="ph" title={part.text.startsWith("<") ? "Thẻ kiểu chữ: giữ nguyên" : "Placeholder công thức hay ký hiệu: giữ nguyên"}>
+          <code key={i} className="rounded bg-muted px-1 font-mono text-[0.85em]" title={part.text.startsWith("<") ? "Thẻ kiểu chữ: giữ nguyên" : "Placeholder công thức hay ký hiệu: giữ nguyên"}>
             {part.text}
           </code>
         ) : (
@@ -50,174 +59,184 @@ export function explainProblem(problem: string, missing: string[], extra: string
   return problem;
 }
 
+const textSchema = z.object({ text: z.string() });
+
 /** Sửa chữ dịch của một đoạn: chữ gốc chỉ đọc, ô sửa chữ dịch thô (còn placeholder và thẻ), Lưu, Hủy, Khôi phục bản máy dịch. */
 export function EditParagraph({ paragraph, current, rejected, locked, sameSource = 0, onSave, onRestore, onClose, onRebuild }: Props) {
   const initial = current?.translation ?? paragraph.dst_raw;
-  const [text, setText] = useState(initial);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const area = useRef<HTMLTextAreaElement>(null);
+  const { control, handleSubmit, getValues, setValue, setError, clearErrors, formState } = useForm({ resolver: zodResolver(textSchema), defaultValues: { text: initial } });
+  const text = useWatch({ control, name: "text" });
+  const area = useRef<HTMLTextAreaElement | null>(null);
   const problem = editProblem(paragraph.src_raw, text);
   const { missing, extra } = useMemo(() => tokenDiff(paragraph.src_raw, text), [paragraph.src_raw, text]);
   const required = useMemo(() => [...new Set(tokensOf(paragraph.src_raw))], [paragraph.src_raw]);
   const unchanged = text === initial;
   const canSave = !locked && !problem && !unchanged && !!paragraph.source_key;
+  const saveError = formState.errors.root?.message ?? null;
 
   const insert = (token: string) => {
     const el = area.current;
-    const at = el ? el.selectionStart : text.length;
-    const end = el ? el.selectionEnd : text.length;
-    const next = text.slice(0, at) + token + text.slice(end);
-    setText(next);
+    const current = getValues("text");
+    const at = el ? el.selectionStart : current.length;
+    const end = el ? el.selectionEnd : current.length;
+    setValue("text", current.slice(0, at) + token + current.slice(end), { shouldDirty: true });
+    clearErrors("root");
     requestAnimationFrame(() => {
       el?.focus();
       el?.setSelectionRange(at + token.length, at + token.length);
     });
   };
 
-  const save = (rebuild = false) => {
-    if (!canSave) return;
-    const error = onSave(text);
-    if (error) {
-      setSaveError(error);
-      return;
-    }
-    onClose();
-    if (rebuild) onRebuild?.();
-  };
+  // Lưu qua `handleSubmit`; `rebuild` thì lưu xong dựng lại PDF ngay. Lý do từ store hiện bằng lỗi `root`, hộp vẫn mở.
+  const save = (rebuild: boolean) =>
+    handleSubmit((v) => {
+      if (!canSave) return;
+      const error = onSave(v.text);
+      if (error) {
+        setError("root", { message: error });
+        return;
+      }
+      onClose();
+      if (rebuild) onRebuild?.();
+    });
 
   return (
-    <div className="edit-backdrop pt-ui" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div
-        className="edit-paragraph"
-        role="dialog"
-        aria-modal="true"
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
+        className="max-h-[90vh] overflow-auto sm:max-w-2xl"
         aria-label="Sửa bản dịch của đoạn"
+        showCloseButton={false}
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          }
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
-            save(!!onRebuild);
+            void save(!!onRebuild)();
           }
         }}
       >
-        <header className="edit-head">
-          <strong>Sửa bản dịch · trang {paragraph.page}</strong>
-          {current && <span className="badge">Đã sửa tay</span>}
-          <button onClick={onClose} aria-label="Đóng" title="Đóng (Esc)">
-            ✕
-          </button>
+        <header className="flex items-center gap-2">
+          <DialogTitle>Sửa bản dịch · trang {paragraph.page}</DialogTitle>
+          {current && <Badge variant="secondary">Đã sửa tay</Badge>}
+          <span className="flex-1" />
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Đóng" title="Đóng (Esc)">
+            <X />
+          </Button>
         </header>
 
-        <section>
-          <h3>Chữ gốc</h3>
-          <p className="edit-src" aria-label="Chữ gốc (chỉ đọc)">
+        <section className="flex flex-col gap-1">
+          <h3 className="text-sm font-medium">Chữ gốc</h3>
+          <p className="max-h-32 overflow-auto rounded-md bg-muted/50 p-2 text-sm" aria-label="Chữ gốc (chỉ đọc)">
             {paragraph.src_text || "(không có chữ gốc)"}
           </p>
         </section>
 
         {rejected && (
-          <p className="warn" role="alert">
+          <p className="text-sm text-destructive" role="alert">
             Lần chạy gần nhất, lõi từ chối bản sửa này ({rejected}), nên đoạn đang dùng bản máy dịch. Sửa lại cho đúng rồi lưu.
           </p>
         )}
         {locked && (
-          <p className="warn" role="status">
+          <p className="text-sm text-destructive" role="status">
             {locked}
           </p>
         )}
         {sameSource > 0 && !!paragraph.source_key && (
-          <p className="warn" role="note">
+          <p className="text-sm text-amber-600 dark:text-amber-400" role="note">
             Có {sameSource} đoạn khác cùng chữ nguồn sẽ đổi theo.
           </p>
         )}
-        {!paragraph.source_key && <p className="warn">Bản dịch này làm từ phiên bản cũ, đoạn chưa có khóa nối với lõi. Dịch lại để sửa được.</p>}
+        {!paragraph.source_key && <p className="text-sm text-destructive">Bản dịch này làm từ phiên bản cũ, đoạn chưa có khóa nối với lõi. Dịch lại để sửa được.</p>}
 
-        <section>
-          <h3>
-            <label htmlFor="edit-dst">Bản dịch (thô)</label>
-          </h3>
-          {required.length > 0 && (
-            <div className="ph-list" aria-label="Placeholder và thẻ phải giữ">
-              <span className="muted small">Giữ nguyên:</span>
-              {required.map((t) =>
-                missing.includes(t) ? (
-                  <button key={t} className="ph ph-missing" onClick={() => insert(t)} disabled={!!locked} title={`Đã bị xóa. Bấm để chèn lại ${t} vào chỗ con trỏ.`}>
-                    {t} +
-                  </button>
-                ) : (
-                  <code key={t} className="ph ph-ok" title="Còn đủ">
-                    {t}
-                  </code>
-                ),
-              )}
-            </div>
-          )}
-          {/* lý do nằm trên ô sửa để luôn thấy, kể cả khi đoạn dài */}
-          {problem && (
-            <p className="error-text" role="alert">
-              {explainProblem(problem, missing, extra)}
-            </p>
-          )}
-          {saveError && !problem && (
-            <p className="error-text" role="alert">
-              {saveError}
-            </p>
-          )}
-          <textarea
-            id="edit-dst"
-            ref={area}
-            autoFocus
-            value={text}
-            spellCheck={false}
-            rows={Math.min(14, Math.max(4, Math.ceil(text.length / 70)))}
-            onChange={(e) => {
-              setText(e.target.value);
-              setSaveError(null);
-            }}
+        <form className="flex flex-col gap-2" onSubmit={save(!!onRebuild)}>
+          <Controller
+            name="text"
+            control={control}
+            render={({ field }) => (
+              <Field data-invalid={!!problem}>
+                <FieldLabel htmlFor="edit-dst">Bản dịch (thô)</FieldLabel>
+                {required.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1" aria-label="Placeholder và thẻ phải giữ">
+                    <span className="text-xs text-muted-foreground">Giữ nguyên:</span>
+                    {required.map((t) =>
+                      missing.includes(t) ? (
+                        <Button key={t} type="button" variant="destructive" size="xs" onClick={() => insert(t)} disabled={!!locked} title={`Đã bị xóa. Bấm để chèn lại ${t} vào chỗ con trỏ.`}>
+                          {t} +
+                        </Button>
+                      ) : (
+                        <code key={t} className="rounded bg-muted px-1 font-mono text-xs" title="Còn đủ">
+                          {t}
+                        </code>
+                      ),
+                    )}
+                  </div>
+                )}
+                {/* lý do nằm trên ô sửa để luôn thấy, kể cả khi đoạn dài */}
+                {problem && <FieldError>{explainProblem(problem, missing, extra)}</FieldError>}
+                {saveError && !problem && <FieldError>{saveError}</FieldError>}
+                <Textarea
+                  id="edit-dst"
+                  autoFocus
+                  spellCheck={false}
+                  rows={Math.min(14, Math.max(4, Math.ceil(text.length / 70)))}
+                  aria-invalid={!!problem}
+                  {...field}
+                  ref={(el) => {
+                    field.ref(el);
+                    area.current = el;
+                  }}
+                  onChange={(e) => {
+                    field.onChange(e);
+                    clearErrors("root");
+                  }}
+                />
+                <div className="rounded-md border bg-muted/30 p-2 text-sm break-words whitespace-pre-wrap" aria-label="Xem trước">
+                  <TokenText text={text} />
+                </div>
+              </Field>
+            )}
           />
-          <div className="edit-preview" aria-label="Xem trước">
-            <TokenText text={text} />
-          </div>
-        </section>
 
-        <footer className="edit-actions">
-          {current && (
-            <button
-              onClick={() => {
-                onRestore();
-                onClose();
-              }}
-              disabled={!!locked} title="Bỏ bản sửa tay, dùng lại bản dịch của máy ở lần dựng lại sau">
-              Khôi phục bản máy dịch
-            </button>
-          )}
-          <span className="spacer" />
-          <button onClick={onClose}>Hủy</button>
-          {onRebuild ? (
-            <>
-              <button onClick={() => save()} disabled={!canSave} title={unchanged ? "Chưa có thay đổi" : "Chỉ lưu, để sửa thêm đoạn khác rồi dựng lại một lần"}>
-                Chỉ lưu
-              </button>
-              <button className="primary" onClick={() => save(true)} disabled={!canSave} title={unchanged ? "Chưa có thay đổi" : "Lưu rồi dựng lại PDF ngay (Cmd+Enter)"}>
-                Lưu và dựng lại
-              </button>
-            </>
-          ) : (
-            <button className="primary" onClick={() => save()} disabled={!canSave} title={unchanged ? "Chưa có thay đổi" : "Lưu (Cmd+Enter); bấm Dựng lại để áp vào PDF"}>
-              Lưu
-            </button>
-          )}
-        </footer>
-        <p className="muted small">
+          <footer className="flex flex-wrap items-center gap-2">
+            {current && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  onRestore();
+                  onClose();
+                }}
+                disabled={!!locked}
+                title="Bỏ bản sửa tay, dùng lại bản dịch của máy ở lần dựng lại sau"
+              >
+                Khôi phục bản máy dịch
+              </Button>
+            )}
+            <span className="flex-1" />
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+              Hủy
+            </Button>
+            {onRebuild ? (
+              <>
+                <Button type="button" variant="outline" size="sm" onClick={() => void save(false)()} disabled={!canSave} title={unchanged ? "Chưa có thay đổi" : "Chỉ lưu, để sửa thêm đoạn khác rồi dựng lại một lần"}>
+                  Chỉ lưu
+                </Button>
+                <Button type="button" size="sm" onClick={() => void save(true)()} disabled={!canSave} title={unchanged ? "Chưa có thay đổi" : "Lưu rồi dựng lại PDF ngay (Cmd+Enter)"}>
+                  Lưu và dựng lại
+                </Button>
+              </>
+            ) : (
+              <Button type="button" size="sm" onClick={() => void save(false)()} disabled={!canSave} title={unchanged ? "Chưa có thay đổi" : "Lưu (Cmd+Enter); bấm Dựng lại để áp vào PDF"}>
+                Lưu
+              </Button>
+            )}
+          </footer>
+        </form>
+        <p className="text-xs text-muted-foreground">
           {onRebuild
             ? "Sửa nhiều đoạn thì bấm Chỉ lưu từng đoạn, rồi Dựng lại một lần ở thanh trên. Chỗ sửa còn nguyên cả khi dịch lại."
             : "Lưu xong, bấm Dựng lại ở thanh trên để áp chỗ sửa vào PDF. Chỗ sửa còn nguyên cả khi dịch lại."}
         </p>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
