@@ -55,7 +55,7 @@ describe("Library", () => {
     expect(items.map((li) => li.querySelector("strong")!.textContent)).toEqual(["Đường đi.pdf", "Bài báo BERT.pdf", "mat.pdf"]);
     expect(items[0].textContent).toContain("3/16 trang đã dịch");
     expect(items[1].textContent).toContain("16 trang · openai/stub");
-    expect(items[2].className).toBe("gone");
+    expect(items[2].getAttribute("data-missing")).toBe("true");
     expect(items[2].textContent).toContain("Không tìm thấy file gốc");
     expect((within(items[2]).getByRole("button", { name: "Mở để dịch lại" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Quên mat.pdf" }));

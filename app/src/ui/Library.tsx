@@ -1,4 +1,11 @@
-import { useMemo, useState } from "react";
+import { Search } from "lucide-react";
+import { useMemo } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Progress } from "@/components/ui/progress";
 import { count, parseSpec } from "../pdf/page-set";
 import { filterLibrary } from "../state/library";
 import { isActivePhase, type QueueJob } from "../state/queue";
@@ -61,21 +68,27 @@ interface Props {
 /** Màn hình chính khi chưa mở tài liệu: hàng đợi dịch và thư viện các tài liệu đã dịch hoặc đã mở trong app. */
 export function Library({ onPick, onOpen, onForget, onCancelJob, onRemoveJob }: Props) {
   const { recents, queue } = useAppState();
-  const [query, setQuery] = useState("");
+  // ô lọc: không có gì để gửi, chỉ lọc ngay khi gõ
+  const { control } = useForm({ defaultValues: { query: "" } });
+  const query = useWatch({ control, name: "query" });
   const shown = useMemo(() => filterLibrary(recents, query), [recents, query]);
 
   return (
-    <div className="home library">
-      <h1>PDF Translate</h1>
-      <p>Mở một PDF tiếng Anh hoặc kéo thả vào cửa sổ này. Chọn hay thả nhiều file thì chúng được dịch lần lượt.</p>
-      <button className="primary" onClick={onPick}>
-        Mở PDF…
-      </button>
+    <div className="absolute inset-0 z-10 flex flex-col items-center gap-6 overflow-auto bg-background p-8">
+      <Empty className="flex-none">
+        <EmptyHeader>
+          <EmptyTitle>PDF Translate</EmptyTitle>
+          <EmptyDescription>Mở một PDF tiếng Anh hoặc kéo thả vào cửa sổ này. Chọn hay thả nhiều file thì chúng được dịch lần lượt.</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button onClick={onPick}>Mở PDF…</Button>
+        </EmptyContent>
+      </Empty>
 
       {queue.jobs.length > 0 && (
-        <section className="queue" aria-label="Hàng đợi dịch">
-          <h2>Hàng đợi dịch</h2>
-          <ul>
+        <section className="flex w-full max-w-3xl flex-col gap-2" aria-label="Hàng đợi dịch">
+          <h2 className="text-base font-medium">Hàng đợi dịch</h2>
+          <ul className="flex flex-col divide-y rounded-lg border">
             {queue.jobs.map((job) => (
               <QueueItem key={job.id} job={job} onOpen={onOpen} onCancel={onCancelJob} onRemove={onRemoveJob} />
             ))}
@@ -84,28 +97,41 @@ export function Library({ onPick, onOpen, onForget, onCancelJob, onRemoveJob }: 
       )}
 
       {recents.length > 0 && (
-        <section className="recents" aria-label="Thư viện">
-          <div className="library-head">
-            <h2>Thư viện</h2>
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Tìm theo tên file" aria-label="Tìm theo tên file" />
+        <section className="flex w-full max-w-3xl flex-col gap-2" aria-label="Thư viện">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-base font-medium">Thư viện</h2>
+            <Controller
+              name="query"
+              control={control}
+              render={({ field }) => (
+                <InputGroup className="w-64">
+                  <InputGroupInput type="search" placeholder="Tìm theo tên file" aria-label="Tìm theo tên file" {...field} />
+                  <InputGroupAddon>
+                    <Search />
+                  </InputGroupAddon>
+                </InputGroup>
+              )}
+            />
           </div>
-          {shown.length === 0 && <p className="muted">Không có tài liệu nào có tên khớp "{query.trim()}".</p>}
-          <ul>
+          {shown.length === 0 && <p className="text-sm text-muted-foreground">Không có tài liệu nào có tên khớp "{query.trim()}".</p>}
+          <ul className="flex flex-col divide-y rounded-lg border">
             {shown.map((r) => (
-              <li key={r.pdf} className={r.pdf_exists ? "" : "gone"}>
-                <div className="recent-main">
-                  <strong title={r.pdf}>{baseName(r.pdf)}</strong>
-                  <span className="muted small">{[formatDate(r.date), describeRecent(r)].filter(Boolean).join(" · ")}</span>
-                  {!r.pdf_exists && <span className="warn small">Không tìm thấy file gốc. Có thể bạn đã dời hoặc xóa nó.</span>}
-                  {r.pdf_exists && !r.outputs_exist && <span className="warn small">Thiếu file kết quả. Mở lại để dịch lại.</span>}
+              <li key={r.pdf} data-missing={r.pdf_exists ? undefined : "true"} className={`flex items-center justify-between gap-4 px-3 py-2 ${r.pdf_exists ? "" : "opacity-60"}`}>
+                <div className="flex min-w-0 flex-col">
+                  <strong className="truncate" title={r.pdf}>
+                    {baseName(r.pdf)}
+                  </strong>
+                  <span className="text-xs text-muted-foreground">{[formatDate(r.date), describeRecent(r)].filter(Boolean).join(" · ")}</span>
+                  {!r.pdf_exists && <span className="text-xs text-destructive">Không tìm thấy file gốc. Có thể bạn đã dời hoặc xóa nó.</span>}
+                  {r.pdf_exists && !r.outputs_exist && <span className="text-xs text-destructive">Thiếu file kết quả. Mở lại để dịch lại.</span>}
                 </div>
-                <div className="row">
-                  <button onClick={() => onOpen(r.pdf)} disabled={!r.pdf_exists}>
+                <div className="flex shrink-0 gap-2">
+                  <Button variant="outline" size="sm" onClick={() => onOpen(r.pdf)} disabled={!r.pdf_exists}>
                     {r.outputs_exist ? "Mở" : "Mở để dịch lại"}
-                  </button>
-                  <button onClick={() => onForget(r.pdf)} aria-label={`Quên ${baseName(r.pdf)}`} title="Bỏ khỏi thư viện (không xóa file)">
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => onForget(r.pdf)} aria-label={`Quên ${baseName(r.pdf)}`} title="Bỏ khỏi thư viện (không xóa file)">
                     Quên
-                  </button>
+                  </Button>
                 </div>
               </li>
             ))}
@@ -120,30 +146,38 @@ function QueueItem({ job, onOpen, onCancel, onRemove }: { job: QueueJob; onOpen(
   const active = isActivePhase(job.phase);
   const known = job.phase === "running" && job.stage !== null;
   return (
-    <li className={`queue-item queue-${job.phase}`}>
-      <div className="recent-main">
-        <strong title={job.pdf}>
+    <li className="flex items-center justify-between gap-4 px-3 py-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <strong className="flex items-center gap-2 truncate" title={job.pdf}>
           {baseName(job.pdf)}
-          {job.kind === "rebuild" && <span className="badge">Dựng lại</span>}
-          {job.kind === "append" && <span className="badge">Dịch thêm</span>}
+          {job.kind === "rebuild" && <Badge variant="secondary">Dựng lại</Badge>}
+          {job.kind === "append" && <Badge variant="secondary">Dịch thêm</Badge>}
         </strong>
-        <span className={job.phase === "error" ? "warn small" : "muted small"} role="status">
+        <span className={job.phase === "error" ? "text-xs text-destructive" : "text-xs text-muted-foreground"} role="status">
           {jobStatus(job)}
         </span>
-        {active && <progress max={100} value={known ? job.percent : undefined} aria-label={`Tiến độ ${baseName(job.pdf)}`} />}
+        {active && <Progress value={known ? job.percent : null} aria-label={`Tiến độ ${baseName(job.pdf)}`} />}
       </div>
-      <div className="row">
-        {job.phase === "done" && <button onClick={() => onOpen(job.pdf)}>Mở</button>}
-        {(job.phase === "starting" || job.phase === "running") && (
-          <button className="danger" onClick={() => onCancel(job.id)}>
-            Hủy
-          </button>
+      <div className="flex shrink-0 gap-2">
+        {job.phase === "done" && (
+          <Button variant="outline" size="sm" onClick={() => onOpen(job.pdf)}>
+            Mở
+          </Button>
         )}
-        {job.phase === "waiting" && <button onClick={() => onCancel(job.id)}>Bỏ khỏi hàng đợi</button>}
+        {(job.phase === "starting" || job.phase === "running") && (
+          <Button variant="destructive" size="sm" onClick={() => onCancel(job.id)}>
+            Hủy
+          </Button>
+        )}
+        {job.phase === "waiting" && (
+          <Button variant="outline" size="sm" onClick={() => onCancel(job.id)}>
+            Bỏ khỏi hàng đợi
+          </Button>
+        )}
         {!active && job.phase !== "waiting" && (
-          <button onClick={() => onRemove(job.id)} aria-label={`Bỏ ${baseName(job.pdf)} khỏi danh sách hàng đợi`}>
+          <Button variant="ghost" size="sm" onClick={() => onRemove(job.id)} aria-label={`Bỏ ${baseName(job.pdf)} khỏi danh sách hàng đợi`}>
             Bỏ khỏi danh sách
-          </button>
+          </Button>
         )}
       </div>
     </li>

@@ -11,3 +11,4 @@
 
 Bốn bộ test cũ `settings`, `notes`, `chat`, `edits` chạy không sửa một dòng.
 | `src/ui/info-bar.test.tsx` (3 ca) | (c) khẳng định HTML tĩnh theo thẻ của code cũ | `renderToStaticMarkup` rồi `toContain("<details")`, `"<dt>Nháp</dt>"`, `not.toContain("<details")` | Render trong happy-dom: nút mở rộng có tên "≈ 0,020 USD" (`aria-expanded` false rồi true sau khi bấm), dòng "Nháp" hiện khi mở; ca "chưa rõ giá" kiểm trên tên nút; ca không có usage kiểm không có nút nào và dải trạng thái vẫn hiện "Đã dịch" |
+| `src/ui/library-glossary-export.test.tsx` ca "liệt kê tên, ngày dịch…" | (a) truy vấn theo class CSS cũ | `expect(items[2].className).toBe("gone")` | `expect(items[2].getAttribute("data-missing")).toBe("true")`: cùng trạng thái (mục mất file gốc) |
