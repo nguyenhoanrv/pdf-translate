@@ -1,16 +1,14 @@
 // @vitest-environment happy-dom
 import { EditorView } from "@codemirror/view";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { createRef, useState } from "react";
+import { createRef, StrictMode, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { undo } from "@codemirror/commands";
+import { stubRangeLayout } from "./token-editor-test-utils";
+import { ESC_OWNERS } from "./use-reading";
 import { TokenEditor, type TokenEditorHandle, tokenLabel } from "./token-editor";
 
-// CodeMirror đo bố cục bằng Range/ResizeObserver; happy-dom không tính bố cục nên cần các hàm đo trả hộp rỗng.
-beforeAll(() => {
-  const rect = { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0, toJSON: () => ({}) } as DOMRect;
-  Range.prototype.getBoundingClientRect = () => rect;
-  Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
-});
+beforeAll(stubRangeLayout);
 
 afterEach(cleanup);
 
@@ -46,6 +44,7 @@ describe("tokenLabel", () => {
     expect(tokenLabel("</style>")).toBe("/kiểu");
     expect(tokenLabel("[[x]]")).toBe("[[x]]");
     expect(tokenLabel("%%một chuỗi rất dài vượt giới hạn%%").endsWith("…")).toBe(true);
+    expect(tokenLabel("<a\n  b>")).toBe("<a b>"); // thẻ kéo qua nhiều dòng: nhãn một dòng
   });
 });
 
@@ -112,5 +111,140 @@ describe("TokenEditor", () => {
     });
     expect(onKey).toHaveBeenCalled();
     expect(viewOf().state.doc.toString()).toBe("ab");
+  });
+
+  describe("edge case", () => {
+    const chips = () => [...document.querySelectorAll(".cm-token")].map((c) => (c as HTMLElement).dataset.token);
+    const key = (init: KeyboardEventInit) => {
+      const ev = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      act(() => {
+        doc().dispatchEvent(ev);
+      });
+      return ev;
+    };
+
+    it("giá trị rỗng, chỉ có khoảng trắng, và rất dài đều dựng được", () => {
+      render(<Harness initial="" />);
+      expect(viewOf().state.doc.length).toBe(0);
+      expect(chips()).toEqual([]);
+      cleanup();
+      render(<Harness initial={"   "} />);
+      expect(viewOf().state.doc.toString()).toBe("   ");
+      cleanup();
+      const long = Array.from({ length: 400 }, (_, i) => `từ${i} {v${i}}`).join(" ");
+      render(<Harness initial={long} />);
+      expect(chips()).toHaveLength(400);
+      expect(viewOf().state.doc.toString()).toBe(long);
+    });
+
+    it("thẻ kéo qua nhiều dòng (`<` … `>` ở hai dòng) không làm editor ném lỗi và vẫn là một chip", () => {
+      const text = "a < b\nvà c > d";
+      render(<Harness initial={text} />);
+      expect(chips()).toEqual(["< b\nvà c >"]);
+      expect(viewOf().state.doc.toString()).toBe(text);
+    });
+
+    it("các thẻ đứng sát nhau, thẻ rỗng, và chuỗi chỉ toàn thẻ", () => {
+      render(<Harness initial="{v1}{v2}<b></b>" />);
+      expect(chips()).toEqual(["{v1}", "{v2}", "<b>", "</b>"]);
+      expect(document.querySelector(".font-bold")).toBeNull(); // <b></b> rỗng: không có gì để in đậm
+    });
+
+    it("<b> lồng nhau ghép theo ngăn xếp; </b> thừa hay <b> không đóng thì bỏ qua", () => {
+      render(<Harness initial="</b>x <b>a <b>b</b> c</b> d <b>e" />);
+      const bolds = [...document.querySelectorAll(".font-bold")].map((e) => e.textContent);
+      // vùng ngoài ("a " … chip … " c", textContent gồm cả nhãn chip) và vùng trong ("b")
+      expect(bolds.some((t) => t?.startsWith("a ") && t.endsWith(" c"))).toBe(true);
+      expect(bolds).toContain("b");
+      expect(bolds).toHaveLength(2);
+      expect(bolds.some((t) => t?.includes("x") || t?.includes(" d"))).toBe(false);
+    });
+
+    it("chữ có ký tự ngoài BMP (emoji) đứng trước thẻ: vị trí chip vẫn đúng", () => {
+      render(<Harness initial="😀 {v1} 😀" />);
+      expect(chips()).toEqual(["{v1}"]);
+      const v = viewOf();
+      act(() => v.dispatch({ selection: { anchor: v.state.doc.toString().indexOf("{v1}") + 4 } }));
+      key({ key: "Backspace" });
+      expect(v.state.doc.toString()).toBe("😀  😀");
+    });
+
+    it("xuống dòng kiểu Windows trong giá trị không gây vòng lặp onChange", () => {
+      const onChange = vi.fn();
+      render(<Harness initial={"a\r\nb"} onChange={onChange} />);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(viewOf().state.doc.lines).toBe(2);
+    });
+
+    it("giá trị đổi từ ngoài (khôi phục) cập nhật chip; đổi sang cùng giá trị thì không dispatch lại", () => {
+      const onChange = vi.fn();
+      const { rerender } = render(<TokenEditor value="a {v1}" onChange={onChange} />);
+      rerender(<TokenEditor value="b {v2} {v3}" onChange={onChange} />);
+      expect(viewOf().state.doc.toString()).toBe("b {v2} {v3}");
+      expect(chips()).toEqual(["{v2}", "{v3}"]);
+      expect(onChange).not.toHaveBeenCalled();
+      const before = viewOf().state;
+      rerender(<TokenEditor value="b {v2} {v3}" onChange={onChange} />);
+      expect(viewOf().state).toBe(before);
+    });
+
+    it("Ctrl+Z hoàn tác một lần chèn; thao tác của người dùng báo onChange", () => {
+      const handle = createRef<TokenEditorHandle>();
+      const onChange = vi.fn();
+      render(<Harness initial="ab" handle={handle} onChange={onChange} />);
+      act(() => handle.current!.insert("{v1}"));
+      expect(viewOf().state.doc.toString()).toBe("{v1}ab");
+      act(() => {
+        undo(viewOf());
+      });
+      expect(viewOf().state.doc.toString()).toBe("ab");
+      expect(onChange).toHaveBeenLastCalledWith("ab");
+    });
+
+    it("Esc nổi bọt lên và không bị chặn, kể cả khi đang bôi chữ; ô nằm trong ESC_OWNERS", () => {
+      const onKey = vi.fn();
+      render(
+        <div onKeyDown={onKey}>
+          <Harness initial="abc" />
+        </div>,
+      );
+      act(() => viewOf().dispatch({ selection: { anchor: 0, head: 2 } }));
+      const ev = key({ key: "Escape" });
+      expect(onKey).toHaveBeenCalled();
+      expect(ev.defaultPrevented).toBe(false);
+      expect(viewOf().state.selection.main.empty).toBe(false); // vùng chọn trong ô còn nguyên
+      expect(doc().closest(ESC_OWNERS)).not.toBeNull();
+    });
+
+    it("Enter thường xuống dòng; Tab không bị chặn (rời ô bằng bàn phím được)", () => {
+      render(<Harness initial="ab" />);
+      act(() => viewOf().dispatch({ selection: { anchor: 1 } }));
+      key({ key: "Enter" });
+      expect(viewOf().state.doc.toString()).toBe("a\nb");
+      const tab = key({ key: "Tab" });
+      expect(tab.defaultPrevented).toBe(false);
+    });
+
+    it("StrictMode (effect chạy hai lần) chỉ có một editor; gỡ ra thì dọn sạch", () => {
+      const { unmount } = render(
+        <StrictMode>
+          <Harness initial="x {v1}" />
+        </StrictMode>,
+      );
+      expect(document.querySelectorAll(".cm-editor")).toHaveLength(1);
+      expect(chips()).toEqual(["{v1}"]);
+      unmount();
+      expect(document.querySelectorAll(".cm-editor")).toHaveLength(0);
+    });
+
+    it("invalid và labelledBy đổi được sau khi dựng; autoFocus lấy focus", () => {
+      const { rerender } = render(<TokenEditor value="a" onChange={() => {}} labelledBy="x" autoFocus />);
+      expect(doc().getAttribute("aria-labelledby")).toBe("x");
+      expect(doc().getAttribute("aria-invalid")).toBeNull();
+      expect(doc().contains(document.activeElement) || document.activeElement === doc()).toBe(true);
+      rerender(<TokenEditor value="a" onChange={() => {}} labelledBy="y" invalid />);
+      expect(doc().getAttribute("aria-labelledby")).toBe("y");
+      expect(doc().getAttribute("aria-invalid")).toBe("true");
+    });
   });
 });

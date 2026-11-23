@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { Annotation, Compartment, EditorState } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
+import { Annotation, Compartment, EditorState, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
 import { cn } from "cn";
 import { tokenRanges } from "../state/edits";
@@ -14,7 +14,8 @@ export function tokenLabel(token: string): string {
   const style = /^<style\b[^>]*?(\p{Nd}+)[^>]*>$/u.exec(token);
   if (style) return `kiểu ${style[1]}`;
   if (/^<\/style\s*>$/.test(token)) return "/kiểu";
-  return token.length > 18 ? `${token.slice(0, 17)}…` : token;
+  const flat = token.replace(/\s+/g, " ");
+  return flat.length > 18 ? `${flat.slice(0, 17)}…` : flat;
 }
 
 class ChipWidget extends WidgetType {
@@ -23,6 +24,10 @@ class ChipWidget extends WidgetType {
   }
   eq(other: ChipWidget) {
     return other.token === this.token;
+  }
+  // Để editor xử lý chuột trên chip (đặt con trỏ trước hoặc sau chip), không bỏ qua sự kiện.
+  ignoreEvent() {
+    return false;
   }
   toDOM() {
     const el = document.createElement("span");
@@ -41,40 +46,30 @@ function build(text: string): { chips: DecorationSet; all: DecorationSet } {
   const ranges = tokenRanges(text);
   const widgets = ranges.map((r) => Decoration.replace({ widget: new ChipWidget(r.text) }).range(r.from, r.to));
   const marks = [];
-  let open: number | null = null;
+  const open: number[] = []; // `<b>` lồng nhau ghép theo ngăn xếp; `</b>` thừa hay `<b>` không đóng thì không đậm
   for (const r of ranges) {
-    if (r.text === "<b>") open = r.to;
-    else if (r.text === "</b>" && open !== null) {
-      if (r.from > open) marks.push(bold.range(open, r.from));
-      open = null;
+    if (r.text === "<b>") open.push(r.to);
+    else if (r.text === "</b>") {
+      const from = open.pop();
+      if (from !== undefined && r.from > from) marks.push(bold.range(from, r.from));
     }
   }
   return { chips: Decoration.set(widgets, true), all: Decoration.set([...widgets, ...marks], true) };
 }
 
-const tokens = ViewPlugin.fromClass(
-  class {
-    chips: DecorationSet;
-    decorations: DecorationSet;
-    constructor(view: EditorView) {
-      ({ chips: this.chips, all: this.decorations } = build(view.state.doc.toString()));
-    }
-    update(u: ViewUpdate) {
-      if (u.docChanged) ({ chips: this.chips, all: this.decorations } = build(u.state.doc.toString()));
-    }
-  },
-  {
-    decorations: (v) => v.decorations,
-    // Chỉ chip là nguyên khối; vùng chữ đậm thì con trỏ vẫn đi vào được.
-    provide: (plugin) => EditorView.atomicRanges.of((view) => view.plugin(plugin)?.chips ?? Decoration.none),
-  },
-);
+// StateField chứ không phải plugin: một thẻ có thể kéo qua nhiều dòng (`<` … `>` ở hai dòng), và chỉ trang trí từ
+// state mới được thay chỗ xuống dòng. Chỉ chip là nguyên khối; vùng chữ đậm thì con trỏ vẫn đi vào được.
+const tokens = StateField.define<{ chips: DecorationSet; all: DecorationSet }>({
+  create: (state) => build(state.doc.toString()),
+  update: (value, tr) => (tr.docChanged ? build(tr.state.doc.toString()) : value),
+  provide: (f) => [EditorView.decorations.from(f, (v) => v.all), EditorView.atomicRanges.of((view) => view.state.field(f).chips)],
+});
 
 const theme = EditorView.theme({
   "&": { fontSize: "inherit" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "inherit", lineHeight: "1.6", maxHeight: "18rem", overflow: "auto" },
-  ".cm-content": { padding: "0", caretColor: "var(--foreground)" },
+  ".cm-content": { padding: "0", minHeight: "2.5rem", caretColor: "var(--foreground)", overflowWrap: "anywhere" },
   ".cm-line": { padding: "0" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": { background: "color-mix(in oklab, var(--primary) 25%, transparent)" },
@@ -95,15 +90,16 @@ interface Props {
   /** `id` của phần tử đặt tên cho ô (ô là `contenteditable`, không có `<label for>`). */
   labelledBy?: string;
   invalid?: boolean;
+  autoFocus?: boolean;
   className?: string;
   ref?: Ref<TokenEditorHandle>;
 }
 
 /**
  * Ô sửa chữ có placeholder và thẻ (`{v1}`, `<b>`, `<style id='2'>`…): hiện chúng thành chip nguyên khối, giữ chuỗi thô làm giá trị.
- * Cmd+Enter không bị bắt (nổi bọt lên hộp thoại để lưu); Esc cũng vậy.
+ * Cmd+Enter và Esc không bị bắt: nổi bọt lên hộp thoại (lưu, đóng).
  */
-export function TokenEditor({ value, onChange, labelledBy, invalid, className, ref }: Props) {
+export function TokenEditor({ value, onChange, labelledBy, invalid, autoFocus, className, ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -128,8 +124,8 @@ export function TokenEditor({ value, onChange, labelledBy, invalid, className, r
         doc: value,
         extensions: [
           history(),
-          // Mod-Enter mặc định chèn dòng trống; ở đây nó phải nổi bọt lên hộp thoại để lưu.
-          keymap.of([...defaultKeymap.filter((k) => k.key !== "Mod-Enter"), ...historyKeymap]),
+          // Mod-Enter mặc định chèn dòng trống và Escape thu gọn vùng chọn (nuốt phím): cả hai phải nổi bọt lên hộp thoại.
+          keymap.of([...defaultKeymap.filter((k) => k.key !== "Mod-Enter" && k.key !== "Escape"), ...historyKeymap]),
           EditorView.lineWrapping,
           tokens,
           theme,
@@ -141,6 +137,7 @@ export function TokenEditor({ value, onChange, labelledBy, invalid, className, r
       }),
     });
     view.current = v;
+    if (autoFocus) v.focus();
     return () => {
       v.destroy();
       view.current = null;
