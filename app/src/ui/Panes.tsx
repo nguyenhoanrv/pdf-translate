@@ -102,14 +102,14 @@ export function Panes({ onReader }: { onReader: (reader: Reader | null) => void 
     <ResizablePanelGroup orientation="horizontal" className="absolute inset-0" onLayoutChanged={relayout}>
       <ResizablePanel id="left" minSize="20%" defaultSize="100%">
         <section className="relative h-full min-w-0" aria-label={split ? "Bản gốc" : "Tài liệu"}>
-          <div className="pdf-container absolute inset-0 overflow-auto" ref={leftEl} />
+          <div className="absolute inset-0 overflow-auto" ref={leftEl} />
         </section>
       </ResizablePanel>
       <ResizableHandle className={`pt-ui ${split ? "" : "hidden"}`} disabled={!split} withHandle />
       {/* collapsedThreshold bằng minSize: kéo tay không bao giờ làm sập khung phải; chỉ collapse() trong code mới thu nó về 0 */}
       <ResizablePanel id="right" panelRef={rightPanel} collapsible collapsedSize="0%" minSize="20%" collapsedThreshold="20%" maxSize="80%" defaultSize="0%">
         <section className="relative h-full min-w-0" aria-label="Bản dịch">
-          <div className="pdf-container absolute inset-0 overflow-auto" ref={rightEl} />
+          <div className="absolute inset-0 overflow-auto" ref={rightEl} />
         </section>
       </ResizablePanel>
     </ResizablePanelGroup>

@@ -85,14 +85,14 @@ describe("SafeMarkdown never renders model output as HTML", () => {
 
   it("drops every parser-made attribute: no id, style, align or data attribute survives", () => {
     const out = html("| a |\n|:-:|\n| 1 |\n\n```js\nx\n```\n\nCâu[^1]\n\n[^1]: chú thích\n\n- [x] việc");
-    const inner = out.replace('<div class="md">', "");
+    const inner = out.replace("<div>", "");
     expect(inner).not.toMatch(/\s(id|style|align|data-[a-z-]+|aria-[a-z-]+|href|src)=/);
   });
 
   it("turns every heading level into a bold paragraph", () => {
     for (const level of [1, 2, 3, 4, 5, 6]) {
       const out = html(`${"#".repeat(level)} Giả dạng thông báo`);
-      expect(out).toBe('<div class="md"><p><strong>Giả dạng thông báo</strong></p></div>');
+      expect(out).toBe('<div><p><strong>Giả dạng thông báo</strong></p></div>');
     }
   });
 

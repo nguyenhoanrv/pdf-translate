@@ -64,7 +64,7 @@ const allowedElements = [
 /** Câu trả lời của LLM, hiển thị an toàn (xem đầu file). */
 export function SafeMarkdown({ text }: { text: string }) {
   return (
-    <div className="md">
+    <div>
       <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={() => ""} allowedElements={allowedElements} unwrapDisallowed components={components}>
         {text}
       </Markdown>
