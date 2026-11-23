@@ -4,6 +4,7 @@
 // App chỉ ghi hai file này (qua lệnh Rust có kiểu); lõi đọc chúng ở MỌI lần chạy (src/pdf_translate/edits.py).
 // Chốt chặn ở đây phải y hệt lõi (`review.override_problem`): bản sửa bị lõi từ chối thì đoạn đó lặng lẽ dùng bản máy
 // dịch, nên app chặn ngay lúc lưu. Bộ ca đối chiếu với Python: app/scripts/gen-override-guard-cases.py.
+import { z } from "zod";
 import type { GlossaryRow } from "../pdf/glossary-csv";
 import type { ParagraphMap } from "../pdf/parmap";
 import {
@@ -223,14 +224,19 @@ export function rejectedOverrides(rejected: readonly { id: string; reason: strin
 
 // ---------- Store ----------
 
+const overrideSchema = z.object({
+  source_key: z.string().min(1),
+  translation: z.string(),
+  src_text: z.string().catch(""),
+});
+
+/** Kiểm overrides.json: `items` là record theo mã đoạn; mục sai dạng bị bỏ. Không bao giờ ném lỗi. */
 export function sanitizeOverrides(raw: unknown): OverrideEntry[] {
   const items = raw && typeof raw === "object" ? (raw as Partial<OverridesFile>).items : undefined;
   if (!items || typeof items !== "object") return [];
-  return Object.entries(items).flatMap(([id, it]) => {
-    if (!id || !it || typeof it !== "object") return [];
-    const { source_key, src_text, translation } = it as unknown as Record<string, unknown>;
-    if (typeof source_key !== "string" || !source_key || typeof translation !== "string") return [];
-    return [{ id, source_key, src_text: typeof src_text === "string" ? src_text : "", translation }];
+  return Object.entries(items).flatMap(([id, item]) => {
+    const parsed = id ? overrideSchema.safeParse(item) : null;
+    return parsed?.success ? [{ id, source_key: parsed.data.source_key, src_text: parsed.data.src_text, translation: parsed.data.translation }] : [];
   });
 }
 
@@ -282,10 +288,17 @@ export interface UserGlossaryIO {
   save(outDir: string, terms: UserTerm[]): Promise<void>;
 }
 
+const userTermSchema = z.object({ source: z.string(), target: z.string() });
+
+/** Kiểm glossary-user.csv đã đọc: cắt khoảng trắng như lõi, bỏ dòng có phía nào rỗng. Không bao giờ ném lỗi. */
 export const sanitizeUserTerms = (raw: unknown): UserTerm[] =>
-  (Array.isArray(raw) ? raw : []).flatMap((t) =>
-    t && typeof t === "object" && typeof t.source === "string" && typeof t.target === "string" && pyStrip(t.source) && pyStrip(t.target) ? [{ source: pyStrip(t.source), target: pyStrip(t.target) }] : [],
-  );
+  (Array.isArray(raw) ? raw : []).flatMap((item) => {
+    const parsed = userTermSchema.safeParse(item);
+    if (!parsed.success) return [];
+    const source = pyStrip(parsed.data.source);
+    const target = pyStrip(parsed.data.target);
+    return source && target ? [{ source, target }] : [];
+  });
 
 /** Thuật ngữ người dùng sửa hoặc thêm (`glossary-user.csv`), gắn với một `outDir`. */
 export class UserGlossaryStore extends SidecarList<UserTerm> {

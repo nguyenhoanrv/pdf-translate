@@ -1,5 +1,6 @@
 // Highlight và ghi chú của một bản dịch (`<out>/notes.json`): nạp, thêm, sửa, xóa, ghi tuần tự, và bám lại highlight
 // sau khi bản dịch đổi (dịch lại hoặc dựng lại sau khi sửa đoạn).
+import { z } from "zod";
 import { mergeRects, rotateBox, type ParagraphMap } from "../pdf/parmap";
 import { bestOccurrence, cleanText, findAll, findNearest, occurrenceRects, spansIn, type PageText } from "../pdf/text-locate";
 import type { Side } from "../translate/assist";
@@ -28,32 +29,54 @@ let seq = 0;
 export const newHighlightId = (): string => `h${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
-const isBox = (b: unknown): b is Box => Array.isArray(b) && b.length === 4 && b.every((n) => typeof n === "number" && Number.isFinite(n));
 
-/** Kiểm dữ liệu đọc từ notes.json: bỏ mục sai dạng, chuẩn hóa hình chữ nhật về 0..1. */
+/** Hình chữ nhật: bốn số hữu hạn (zod từ chối NaN và Infinity). */
+const boxSchema = z.tuple([z.number(), z.number(), z.number(), z.number()]);
+
+/**
+ * Từng trường của một highlight đọc từ đĩa. Trường quyết định giữ hay bỏ mục (`id`, `side`, `page`) không có giá trị
+ * thay thế; các trường còn lại sai kiểu thì rơi về giá trị mặc định. `rects` nhận mọi thứ để lọc từng hộp riêng
+ * (hộp sai bị bỏ, highlight vẫn giữ).
+ */
+const highlightSchema = z.object({
+  id: z.string().min(1),
+  side: z.enum(["src", "dst"]),
+  page: z.number().refine((n) => Number.isInteger(n) && n >= 1),
+  rects: z.array(z.unknown()).catch([]),
+  paragraph_id: z.string().catch(""),
+  text: z.string().catch(""),
+  offset: z.number().catch(-1),
+  note: z.string().min(1).optional().catch(undefined),
+  created_at: z.string().catch(() => new Date(0).toISOString()),
+  needs_review: z.literal(true).optional().catch(undefined),
+});
+
+/** Kiểm dữ liệu đọc từ notes.json: bỏ mục sai dạng, chuẩn hóa hình chữ nhật về 0..1. Không bao giờ ném lỗi. */
 export function sanitizeNotes(raw: unknown): Highlight[] {
   const list = raw && typeof raw === "object" && Array.isArray((raw as NotesFile).highlights) ? (raw as NotesFile).highlights : [];
   const out: Highlight[] = [];
   const seen = new Set<string>();
-  for (const h of list as unknown[]) {
-    if (!h || typeof h !== "object") continue;
-    const r = h as Record<string, unknown>;
-    if (typeof r.id !== "string" || !r.id || seen.has(r.id)) continue;
-    if (r.side !== "src" && r.side !== "dst") continue;
-    if (typeof r.page !== "number" || !Number.isInteger(r.page) || r.page < 1) continue;
-    const rects = (Array.isArray(r.rects) ? r.rects : []).filter(isBox).slice(0, MAX_RECTS).map((b) => b.map(clamp01) as Box);
-    seen.add(r.id);
+  for (const item of list as unknown[]) {
+    const parsed = highlightSchema.safeParse(item);
+    if (!parsed.success || seen.has(parsed.data.id)) continue;
+    const h = parsed.data;
+    const rects: Box[] = [];
+    for (const r of h.rects) {
+      const box = boxSchema.safeParse(r);
+      if (box.success) rects.push(box.data.map(clamp01) as Box);
+    }
+    seen.add(h.id);
     out.push({
-      id: r.id,
-      paragraph_id: typeof r.paragraph_id === "string" ? r.paragraph_id : "",
-      side: r.side,
-      page: r.page,
-      rects,
-      text: typeof r.text === "string" ? r.text : "",
-      offset: typeof r.offset === "number" && Number.isFinite(r.offset) ? r.offset : -1,
-      ...(typeof r.note === "string" && r.note ? { note: r.note } : {}),
-      created_at: typeof r.created_at === "string" ? r.created_at : new Date(0).toISOString(),
-      ...(r.needs_review === true ? { needs_review: true } : {}),
+      id: h.id,
+      paragraph_id: h.paragraph_id,
+      side: h.side,
+      page: h.page,
+      rects: rects.slice(0, MAX_RECTS),
+      text: h.text,
+      offset: h.offset,
+      ...(h.note ? { note: h.note } : {}),
+      created_at: h.created_at,
+      ...(h.needs_review ? { needs_review: true } : {}),
     });
   }
   return out;
