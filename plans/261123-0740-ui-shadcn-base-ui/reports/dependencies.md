@@ -20,6 +20,9 @@ Mọi lần cài: `npm audit`, `npm audit signatures`, đọc diff lockfile, ki�
 | zod | 4.6.7 | 2026-10-12 | runtime | Peer của resolvers; dùng ở phase 3 | |
 | papaparse | 5.7.1 | 2026-11-11 | runtime | Thay parser CSV tự viết | Không có script cài đặt; ghim `delimiter: ","` vì mặc định Papa đoán dấu phân tách |
 | @types/papaparse | 5.5.2 | 2025-12-13 | dev | Kiểu | |
+| react-markdown | 10.1.0 | 2025-03-07 | runtime | Thay parser markdown tự viết | Không script cài đặt |
+| remark-gfm | 4.0.1 | 2025-02-10 | runtime | Bảng, gạch ngang, autolink | |
+| remark-breaks | 4.0.0 | 2023-09-22 | runtime | Giữ xuống dòng đơn (ngoại lệ phạm vi đã được anh duyệt) | |
 
 ## Kết quả audit
 
