@@ -58,11 +58,11 @@ Dựng lại tab Ghi chú và tab Chat. Tab Chat dùng Message Scroller của sh
 
 ## Todo
 
-- [ ] Chat: Message Scroller, Bubble, InputGroup
-- [ ] Giữ IME, Stop, Sao chép, trích dẫn
-- [ ] Ghi chú: danh sách, sửa (RHF), xóa, xuất (RHF)
-- [ ] Chat: form RHF, `handleSubmit`, giữ IME
-- [ ] Test qua
+- [x] Chat: Message Scroller, Bubble, InputGroup
+- [x] Giữ IME, Stop, Sao chép, trích dẫn
+- [x] Ghi chú: danh sách, sửa (RHF), xóa, xuất (RHF)
+- [x] Chat: form RHF, `handleSubmit`, giữ IME
+- [x] Test qua
 
 ## Tiêu chí hoàn thành
 

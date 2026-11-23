@@ -45,10 +45,10 @@ Rủi ro thấp: chỉ rà soát. Hoàn tác bằng `git revert`.
 
 ## Todo
 
-- [ ] Đối chiếu class `pt-*`
-- [ ] Không còn class cũ ngoài `pt-*`
-- [ ] Không token shadcn nào bị đè
-- [ ] Kiểm sáng/tối
+- [x] Đối chiếu class `pt-*`
+- [x] Không còn class cũ ngoài `pt-*`
+- [x] Không token shadcn nào bị đè
+- [x] Kiểm sáng/tối
 
 ## Tiêu chí hoàn thành
 

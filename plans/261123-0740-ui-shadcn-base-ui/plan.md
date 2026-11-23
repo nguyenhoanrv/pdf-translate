@@ -43,17 +43,17 @@ React 19.3.1, Vite 8.3.8, Vitest 5.1.1, pdfjs-dist 6.5.438 và các gói Tauri �
 
 | # | Phase | Trạng thái |
 |---|-------|-----------|
-| 1 | [Chuẩn bị và nâng phiên bản](./phase-01-chuan-bi.md) | Pending |
-| 2 | [Nền tảng shadcn và Tailwind](./phase-02-nen-tang.md) | Pending |
-| 3 | [Thay code tự viết bằng thư viện](./phase-03-thay-code-tu-viet.md) | Pending |
-| 4 | [Vỏ ứng dụng](./phase-04-vo-ung-dung.md) | Pending |
-| 5 | [Màn Thư viện](./phase-05-man-thu-vien.md) | Pending |
-| 6 | [Thanh bên](./phase-06-thanh-ben.md) | Pending |
-| 7 | [Ghi chú và Chat](./phase-07-ghi-chu-va-chat.md) | Pending |
-| 8 | [Thanh công cụ nổi](./phase-08-thanh-cong-cu-noi.md) | Pending |
-| 9 | [Hộp thoại](./phase-09-hop-thoai.md) | Pending |
-| 10 | [Rà soát CSS cuối](./phase-10-don-css-va-lop-pdf.md) | Pending |
-| 11 | [Nghiệm thu](./phase-11-nghiem-thu.md) | Pending |
+| 1 | [Chuẩn bị và nâng phiên bản](./phase-01-chuan-bi.md) | Done |
+| 2 | [Nền tảng shadcn và Tailwind](./phase-02-nen-tang.md) | Done |
+| 3 | [Thay code tự viết bằng thư viện](./phase-03-thay-code-tu-viet.md) | Done |
+| 4 | [Vỏ ứng dụng](./phase-04-vo-ung-dung.md) | Done |
+| 5 | [Màn Thư viện](./phase-05-man-thu-vien.md) | Done |
+| 6 | [Thanh bên](./phase-06-thanh-ben.md) | Done |
+| 7 | [Ghi chú và Chat](./phase-07-ghi-chu-va-chat.md) | Done |
+| 8 | [Thanh công cụ nổi](./phase-08-thanh-cong-cu-noi.md) | Done |
+| 9 | [Hộp thoại](./phase-09-hop-thoai.md) | Done |
+| 10 | [Rà soát CSS cuối](./phase-10-don-css-va-lop-pdf.md) | Done |
+| 11 | [Nghiệm thu](./phase-11-nghiem-thu.md) | Done (còn mục chưa kiểm được, xem `reports/acceptance.md`) |
 
 Mười một phase là cần thiết: mỗi màn là một commit theo yêu cầu, các phase 4 đến 9 chạm file khác nhau và có thể dừng ở bất kỳ ranh giới nào mà app vẫn chạy.
 
@@ -84,6 +84,10 @@ Mười một phase là cần thiết: mỗi màn là một commit theo yêu c�
     - Form áp dụng ngay (Cài đặt, ô trang và "Bỏ qua bộ nhớ đệm" của Tùy chọn dịch): dùng prop `values` lấy từ store (RHF so sánh sâu và reset khi đổi; có `resetOptions: { keepDirtyValues: true }`), và bọc `field.onChange` để gọi `onChange(patch)` của store; **không** dùng `subscribe` kèm `values` vì dễ lặp vòng.
     - IME tiếng Việt: giữ kiểm `isComposing` trong `onKeyDown` riêng, đặt cạnh `{...field}`. Không có form nào được submit native: luôn qua `handleSubmit` (nó tự `preventDefault`).
     - Chỉ tách một wrapper (`src/ui/fields.tsx`) nếu khối `Controller` + `Field` + `FieldError` lặp từ ba lần trở lên giống hệt.
+
+## Mở rộng đã duyệt sau nghiệm thu (2026-11-23)
+
+Ngoài phạm vi ban đầu, anh yêu cầu và duyệt trong phiên (qua plan mode): ô "Bản dịch (thô)" của `EditParagraph` đổi từ `Textarea` sang **CodeMirror 6** (`ui/token-editor.tsx`, gói `@codemirror/state|view|commands`), hiện thẻ và placeholder của lõi thành chip, giữ giá trị là chuỗi thô. Hai gói phụ dưới 7 ngày tuổi (`@lezer/common`, `style-mod`) do anh duyệt. Test của ô này đổi theo ngoại lệ **(i)** (ghi ở `reports/test-changes.md`). Plate không dùng. Chi tiết: `reports/verification.md`, `reports/dependencies.md`.
 
 ## Rủi ro chính
 

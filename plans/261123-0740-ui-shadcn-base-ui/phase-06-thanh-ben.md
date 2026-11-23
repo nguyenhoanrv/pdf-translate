@@ -42,11 +42,11 @@ Dựng lại khung thanh bên và ba tab Mục lục, Tìm kiếm, Thuật ngữ
 
 ## Todo
 
-- [ ] Khung và Tabs
-- [ ] Mục lục
-- [ ] Tìm kiếm (RHF)
-- [ ] Thuật ngữ (lọc, thêm, sửa bằng RHF)
-- [ ] Test qua
+- [x] Khung và Tabs
+- [x] Mục lục
+- [x] Tìm kiếm (RHF)
+- [x] Thuật ngữ (lọc, thêm, sửa bằng RHF)
+- [x] Test qua
 
 ## Tiêu chí hoàn thành
 

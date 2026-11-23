@@ -76,10 +76,10 @@ Bỏ ba phần code tự viết không phải giao diện: kiểm kiểu thủ c
 
 ## Todo
 
-- [ ] 3a Zod: schema, bất biến ngoài schema, test so cũ và mới, `sanitize` không ném
-- [ ] 3b Papa Parse
-- [ ] 3c react-markdown: allowlist, tiêu đề, `id`, `remark-breaks`
-- [ ] Bộ test an toàn markdown qua, ba nơi dùng đã kiểm bằng mắt
+- [x] 3a Zod: schema, bất biến ngoài schema, test so cũ và mới, `sanitize` không ném
+- [x] 3b Papa Parse
+- [x] 3c react-markdown: allowlist, tiêu đề, `id`, `remark-breaks`
+- [x] Bộ test an toàn markdown qua, ba nơi dùng đã kiểm bằng mắt
 
 ## Tiêu chí hoàn thành
 

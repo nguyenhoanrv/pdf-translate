@@ -48,7 +48,7 @@ Bản build debug trong WKWebView (chi tiết ở `verification.md`):
 
 ## Chưa kiểm được (không bỏ qua)
 
-- **Console và CSP ở bản build:** WKWebView không cho đọc console từ ngoài; chỉ có bằng chứng tĩnh (không `<style>` trong `index.html`, bundle không tạo thẻ `<style>`, font Geist là file `.woff2` cùng gốc, CSP không đổi). `npm run tauri dev` cũng không có CSP. Ai muốn chắc: mở bản build, bật Web Inspector (Develop > PDF Translate) và đọc console.
+- **Console và CSP ở bản build:** WKWebView không cho đọc console từ ngoài; chỉ có bằng chứng tĩnh (không `<style>` trong `index.html`, mã của app không tạo thẻ `<style>`, nhưng PDF.js và CodeMirror tạo lúc chạy (cần `style-src 'unsafe-inline'`, đã có), font Geist là file `.woff2` cùng gốc, CSP không đổi). `npm run tauri dev` cũng không có CSP. Ai muốn chắc: mở bản build, bật Web Inspector (Develop > PDF Translate) và đọc console.
 - **Chưa thử trong app thật (user ngắt phiên điều khiển GUI):** kéo thanh chia và cuộn đồng bộ sau khi kéo trong WKWebView, hộp thoại Cài đặt và Tùy chọn dịch, Esc khi đang bôi đen với hộp thoại mở, đổi sáng/tối của macOS lúc app chạy, Thư viện/hàng đợi sau khi chuyển sang shadcn, kéo thả file, tab Ghi chú/Chat/Thuật ngữ, sửa đoạn và nút dựng lại. Các màn này có test đơn vị và (một phần) kiểm trên trang thử Chromium.
 - **Ảnh chụp các màn chính (sáng và tối) trong `reports/`:** chưa lưu; các ảnh chụp trong phiên không được ghi ra file.
 - **Thanh cuộn của `ScrollArea` ở bản build:** chưa có dịp xem (chỉ dùng trong thẻ Explain và Cài đặt).

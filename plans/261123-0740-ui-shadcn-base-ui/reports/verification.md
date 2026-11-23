@@ -12,7 +12,7 @@ Giới hạn: trình duyệt là Chromium, không phải WKWebView của Tauri; 
 - Theme: bật `prefers-color-scheme: dark` thì `<html>` có class `dark` ngay không cần nạp lại, nền `oklch(0.145 0 0)`.
 - Phát hiện: `pdf_viewer.css` khai báo `:root { color-scheme: light dark }` ngoài layer nên thắng `index.css`; đã tăng độ đặc hiệu (`:root:not(.dark)` / `:root.dark`), `getComputedStyle(html).colorScheme` nay là `dark` khi tối.
 - Hệ quả đã dự kiến của quy tắc 8: màn Thư viện không còn `position: absolute` nên bị khung PDF che, bấm "Mở" trong thư viện không ăn cho tới phase 5.
-- CSP: **chưa kiểm trong WKWebView**. Kiểm tĩnh: bundle không tạo thẻ `<style>` lúc chạy, font Geist đi qua gói npm thành file `.woff2` cùng gốc (`font-src 'self'`). Cần kiểm lại ở phase 11 bằng bản build debug.
+- CSP: **chưa kiểm trong WKWebView**. Kiểm tĩnh: mã của app không tạo thẻ `<style>` (PDF.js và, từ khi có ô CodeMirror, CodeMirror tạo lúc chạy), font Geist đi qua gói npm thành file `.woff2` cùng gốc (`font-src 'self'`). Cần kiểm lại ở phase 11 bằng bản build debug.
 
 ## Phase 4 (2026-11-23): thanh chia kéo được
 
@@ -40,7 +40,7 @@ Bản `PDF Translate.app` build debug (`npm run tauri build -- --debug`), mở b
 - **Gate (f) đạt trong WKWebView:** bôi đen ở khung bản dịch thì thanh công cụ nổi (Highlight, Ghi chú, Hỏi, Explain, Sửa) hiện ngay phía trên vùng chọn, vùng chọn và màu bôi đen còn nguyên, highlight chéo sang khung gốc hiện đúng chỗ.
 - Cả hai khung hiện thanh cuộn của PDF.js (không phải `ScrollArea`; `ScrollArea` chỉ dùng trong thẻ Explain và Cài đặt nên chưa có dịp xem ở bản build).
 - Người dùng ngắt lượt kéo thanh chia trong app thật; từ đó **không điều khiển thêm GUI native**. Debug app đã tắt (đúng tiến trình do phiên này mở), quyền điều khiển toàn màn hình đã thả.
-- **Không kiểm được trong bản build:** console (WKWebView không cho đọc console từ ngoài), nên lỗi CSP và cảnh báo React chỉ có bằng chứng tĩnh (bundle không có thẻ `<style>` tạo lúc chạy, font cùng gốc). Console của trang thử (Chromium) đã đọc trong các phase trước nhưng không lưu lại kết quả nên phase 11 không dùng làm bằng chứng.
+- **Không kiểm được trong bản build:** console (WKWebView không cho đọc console từ ngoài), nên lỗi CSP và cảnh báo React chỉ có bằng chứng tĩnh (mã của app không tạo thẻ `<style>`, font cùng gốc). Console của trang thử (Chromium) đã đọc trong các phase trước nhưng không lưu lại kết quả nên phase 11 không dùng làm bằng chứng.
 
 ## Ô sửa bản dịch bằng CodeMirror 6 (2026-11-23, trang thử Chromium)
 
@@ -51,3 +51,12 @@ Bản `PDF Translate.app` build debug (`npm run tauri build -- --debug`), mở b
 - Trang có 4 thẻ `<style>` lúc chạy (CodeMirror, PDF.js, Vite dev). Bản build không kiểm được console (như trên), nên CSP với `<style>` của CodeMirror chỉ có bằng chứng tĩnh: `style-src 'unsafe-inline'` đã có sẵn và không có nonce.
 - **Chưa kiểm:** Telex/IME thật trong WKWebView (CodeMirror xử lý composition qua `contenteditable`; cần gõ thử "Việt" bằng Telex ở bản build), copy/cut/dán trong ô (CodeMirror dùng chuỗi thô của doc), ô trong bản build WKWebView nói chung.
 - Bundle JS: 1.602 kB lên 1.873 kB (gzip 498 lên 587 kB), cao hơn ước tính 100 đến 150 kB trong plan.
+
+## Rà soát độc lập trước khi đóng plan (2026-11-23)
+
+Ba người rà soát độc lập (dữ liệu và an toàn, hành vi giao diện, test và quy trình) đã đọc nhánh so với `main`. Phát hiện đã sửa:
+- **Hồi quy Esc (thật):** Base UI nghe Esc trên `document` và chặn phím, nên `useReading` (nghe trên `window`) không còn thấy Esc khi có thanh nổi: Esc không ẩn thanh công cụ, không xóa vùng chọn. Sửa trong `ui/floating.tsx` (`allowPropagation`, `cancel` khi cha không xử lý, báo cha một lần cho mỗi phím); test hồi quy ở `ui/pt-ui.test.tsx` (thất bại trước khi sửa). Kiểm lại trên trang thử Chromium bằng phím thật: bôi chữ, Esc, thanh biến mất.
+- **Chip nuốt chữ gõ tay:** gõ `<` giữa câu rồi `>` ở sau khớp luật thẻ của lõi, nên cả đoạn bị gói vào một chip khóa. `TokenEditor` nhận `known` (tập thẻ của chữ gốc): chỉ thẻ trong tập thành chip, chữ khác hiện nguyên văn để sửa được; validation không đổi.
+- Khung bản dịch thu về 0 vẫn trong cây truy cập: thêm `inert` khi không ở chế độ hai khung.
+- Xuống dòng `\r\n` làm nút Lưu bật dù chưa đổi gì: chuẩn hóa bản dịch ban đầu như `<textarea>` từng làm. Thay đổi từ ngoài không đưa vào lịch sử hoàn tác.
+- Tài liệu: bảng trạng thái phase, todo, mở rộng CodeMirror đã duyệt, bảng `test-changes.md` sai cột, câu về thẻ `<style>` tự mâu thuẫn.

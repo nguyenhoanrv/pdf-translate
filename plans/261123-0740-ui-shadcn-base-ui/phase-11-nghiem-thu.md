@@ -40,12 +40,12 @@ Phát hiện lỗi hồi quy: sửa trên cùng nhánh bằng commit riêng và 
 
 ## Todo
 
-- [ ] Lệnh xanh trên TypeScript 7
-- [ ] Đếm file CSS và code tự viết
-- [ ] GUI đủ danh sách
-- [ ] Console sạch
-- [ ] README cập nhật
-- [ ] `acceptance.md`
+- [x] Lệnh xanh trên TypeScript 7
+- [x] Đếm file CSS và code tự viết
+- [ ] GUI đủ danh sách (một phần: xem `reports/acceptance.md`)
+- [ ] Console sạch (chưa kiểm trong bản build: WKWebView không cho đọc console từ ngoài)
+- [x] README cập nhật
+- [x] `acceptance.md`
 
 ## Tiêu chí hoàn thành
 

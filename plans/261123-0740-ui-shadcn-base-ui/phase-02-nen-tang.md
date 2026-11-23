@@ -69,14 +69,14 @@ Cài Tailwind v4, shadcn (nền Base UI) và React Hook Form một cách an toà
 
 ## Todo
 
-- [ ] Tailwind + Vite plugin + alias; RHF + resolvers
-- [ ] `shadcn@4.23.0 init -b base`, `components.json`
-- [ ] Kiểm chuỗi cung ứng (audit, lockfile, đọc file sinh ra, `reports/dependencies.md`)
-- [ ] `pdf-layer.css` (gồm kiểu nút banner, biến `--pt-*`, quy tắc `.dark`), khung tối thiểu, xóa `App.css`
-- [ ] Theme provider một nguồn, `color-scheme`
-- [ ] Thêm đủ component (không thừa)
-- [ ] Polyfill test có điều kiện
-- [ ] Kiểm PDF bằng mắt (dev) và CSP (bản build debug)
+- [x] Tailwind + Vite plugin + alias; RHF + resolvers
+- [x] `shadcn@4.23.0 init -b base`, `components.json`
+- [x] Kiểm chuỗi cung ứng (audit, lockfile, đọc file sinh ra, `reports/dependencies.md`)
+- [x] `pdf-layer.css` (gồm kiểu nút banner, biến `--pt-*`, quy tắc `.dark`), khung tối thiểu, xóa `App.css`
+- [x] Theme provider một nguồn, `color-scheme`
+- [x] Thêm đủ component (không thừa)
+- [x] Polyfill test có điều kiện
+- [x] Kiểm PDF bằng mắt (trang thử Chromium); CSP chỉ kiểm tĩnh, chưa kiểm console trong bản build (xem `reports/verification.md`)
 
 ## Tiêu chí hoàn thành
 

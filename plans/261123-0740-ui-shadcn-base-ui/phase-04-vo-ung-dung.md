@@ -56,12 +56,12 @@ dependencies: [2, 3]
 
 ## Todo
 
-- [ ] Gốc và lớp kéo thả
-- [ ] Toolbar (ô số trang bằng RHF)
-- [ ] Panes với thanh chia: cấu trúc cố định, `useLayoutEffect`, `minSize`, `pt-ui`, `Reader.relayout()`, gate a đến f
-- [ ] Notices và các băng
-- [ ] ProgressBar và LogPanel
-- [ ] Test `info-bar` và `edit-paragraph` cập nhật, qua
+- [x] Gốc và lớp kéo thả
+- [x] Toolbar (ô số trang bằng RHF)
+- [x] Panes với thanh chia: cấu trúc cố định, `useLayoutEffect`, `minSize`, `pt-ui`, `Reader.relayout()`, gate a, b, e, f (c cuộn đồng bộ sau khi kéo và d highlight thẳng hàng chưa kiểm riêng, xem `reports/verification.md`)
+- [x] Notices và các băng
+- [x] ProgressBar và LogPanel
+- [x] Test `info-bar` và `edit-paragraph` cập nhật, qua
 
 ## Tiêu chí hoàn thành
 

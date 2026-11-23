@@ -46,10 +46,10 @@ cd app && npm test && npm run build && npx tsc --noEmit && npm outdated
 
 ## Todo
 
-- [ ] Nhánh `feat/ui-shadcn-base-ui`
-- [ ] `reports/baseline.md`
-- [ ] TypeScript 7.0.2, `tsc --noEmit` sạch
-- [ ] `npm outdated` rỗng
+- [x] Nhánh `feat/ui-shadcn-base-ui`
+- [x] `reports/baseline.md`
+- [x] TypeScript 7.0.2, `tsc --noEmit` sạch
+- [x] `npm outdated` rỗng
 
 ## Tiêu chí hoàn thành
 

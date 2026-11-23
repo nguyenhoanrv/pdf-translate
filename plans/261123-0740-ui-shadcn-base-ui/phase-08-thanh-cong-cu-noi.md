@@ -63,12 +63,12 @@ Dựng lại bốn thành phần nổi trên trang bằng Popover của Base UI 
 
 ## Todo
 
-- [ ] Gate: toolbar nổi thử trên PDF thật (a đến f)
-- [ ] SelectionToolbar, ClickToolbar
-- [ ] NoteComposer, ExplainCard (hợp đồng đóng, hướng mở khóa)
-- [ ] `pt-ui` cho Positioner và Popup
-- [ ] Xóa ba hàm vị trí và 11 ca test; test chuyển sang `screen`
-- [ ] Icon lucide, bỏ export cũ
+- [x] Gate: toolbar nổi thử trên PDF thật (đạt trong Chromium; (f) xác nhận thêm trong WKWebView; thanh sát mép trên/dưới và ClickToolbar chưa xem bằng mắt)
+- [x] SelectionToolbar, ClickToolbar
+- [x] NoteComposer, ExplainCard (hợp đồng đóng, hướng mở khóa)
+- [x] `pt-ui` cho Positioner và Popup
+- [x] Xóa ba hàm vị trí và 11 ca test; test chuyển sang `screen`
+- [x] Icon lucide, bỏ export cũ
 
 ## Tiêu chí hoàn thành
 

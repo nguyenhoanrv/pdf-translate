@@ -41,10 +41,10 @@ Rủi ro thấp; hoàn tác bằng `git revert`.
 
 ## Todo
 
-- [ ] Danh sách gần đây
-- [ ] Hàng đợi và tiến độ
-- [ ] Trạng thái rỗng
-- [ ] Test qua
+- [x] Danh sách gần đây
+- [x] Hàng đợi và tiến độ
+- [x] Trạng thái rỗng
+- [x] Test qua
 
 ## Tiêu chí hoàn thành
 

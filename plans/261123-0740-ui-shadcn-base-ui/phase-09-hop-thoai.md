@@ -44,11 +44,11 @@ Dựng lại ba hộp thoại: Cài đặt, Tùy chọn dịch, Sửa đoạn d�
 
 ## Todo
 
-- [ ] SettingsDialog (RHF áp dụng ngay)
-- [ ] TranslateOptions (RHF, test `aria-checked`)
-- [ ] EditParagraph (RHF, Backdrop `pt-ui`, test bấm nền)
-- [ ] `use-reading.ts:101` nhận `[role='dialog']`, có test
-- [ ] Test qua
+- [x] SettingsDialog (RHF áp dụng ngay)
+- [x] TranslateOptions (RHF, test `aria-checked`)
+- [x] EditParagraph (RHF, Backdrop `pt-ui`, test bấm nền)
+- [x] `use-reading.ts:101` nhận `[role='dialog']`, có test
+- [x] Test qua
 
 ## Tiêu chí hoàn thành
 
