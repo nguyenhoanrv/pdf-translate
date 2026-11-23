@@ -2,7 +2,6 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useState } from "react";
 import { chapterOf } from "./pdf/chapters";
 import { has } from "./pdf/page-set";
-import "./App.css";
 import type { Reader } from "./pdf/reader";
 import { useController } from "./state/controller";
 import { sameSourceCount } from "./state/edits";
@@ -109,7 +108,7 @@ function App() {
   return (
     <StateContext.Provider value={state}>
       <DispatchContext.Provider value={dispatch}>
-        <div className="shell">
+        <div className="shell flex h-screen flex-col">
           <Toolbar
             reader={reader}
             onOpen={() => void controller.pickPdf()}
@@ -134,7 +133,7 @@ function App() {
           <BookRevWarning />
           <ProgressBar />
           <LogPanel />
-          <div className="body">
+          <div className="body flex min-h-0 flex-1">
             <Sidebar
               reader={reader}
               notes={controller.notes}
@@ -143,7 +142,7 @@ function App() {
               onExport={controller.exportNotes}
               onOpenExported={openExported}
             />
-            <div className="stage">
+            <div className="stage relative min-w-0 flex-1">
               <Panes onReader={setReader} />
               {!state.doc && (
                 <Library

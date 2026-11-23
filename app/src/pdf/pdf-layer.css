@@ -1,0 +1,112 @@
+/* Lớp vẽ trên trang PDF (highlight, đoạn đang chọn, dấu sửa tay, băng "chưa dịch").
+   Biến chỉ khai báo trong phạm vi lớp này (tiền tố --pt-), không đụng token của shadcn. */
+
+/* Lớp sáng trên text layer của PDF.js: không nhận chuột để không chặn việc chọn chữ hay bấm link. */
+.pdfViewer .page .pt-layer {
+  --pt-hl: rgba(255, 214, 10, 0.45);
+  --pt-hl-soft: rgba(255, 214, 10, 0.18);
+  --pt-cross: rgba(47, 111, 237, 0.16);
+  --pt-danger: #c0392b;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.pt-layer > div {
+  position: absolute;
+  border-radius: 2px;
+  mix-blend-mode: multiply;
+}
+
+.pt-layer .pt-hl {
+  background: var(--pt-hl);
+}
+
+.pt-layer .pt-hl-soft {
+  background: var(--pt-hl-soft);
+}
+
+.pt-layer .pt-review {
+  outline: 1.5px dashed rgba(192, 57, 43, 0.7);
+  outline-offset: 1px;
+}
+
+.pt-layer .pt-active {
+  background: var(--pt-cross);
+  box-shadow: 0 0 0 1.5px rgba(47, 111, 237, 0.55);
+}
+
+.pt-layer .pt-flash {
+  animation: pt-flash 0.5s ease-in-out 3;
+}
+
+@keyframes pt-flash {
+  50% {
+    background: rgba(255, 160, 0, 0.7);
+  }
+}
+
+/* Dấu nhỏ ở góc trên phải của đoạn bên dịch đã sửa tay (vàng cam) hoặc bản sửa bị lõi từ chối (đỏ). */
+.pt-layer > .pt-mark {
+  width: 8px;
+  height: 8px;
+  margin: 1px 0 0 -10px;
+  border-radius: 50%;
+  mix-blend-mode: normal;
+  box-shadow: 0 0 0 1.5px #fff;
+}
+
+.pt-layer > .pt-mark-edited {
+  background: #e08a00;
+}
+
+.pt-layer > .pt-mark-rejected {
+  background: var(--pt-danger);
+}
+
+/* Băng "chưa dịch" ở mép trên trang chưa dịch của khung bản dịch: không che chữ (nằm trong lề trên), không xoay theo trang */
+.pdfViewer .page .pt-banner {
+  --pt-accent: #2f6fed;
+  --pt-fg: #222;
+  --pt-surface: #fff;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 24px;
+  padding: 0 8px;
+  font: 12px/1 system-ui, sans-serif;
+  color: var(--pt-fg);
+  background: color-mix(in srgb, var(--pt-accent) 14%, var(--pt-surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--pt-accent) 35%, transparent);
+  pointer-events: none;
+}
+
+.pdfViewer .page .pt-banner button {
+  pointer-events: auto;
+  font: inherit;
+  padding: 2px 8px;
+  cursor: pointer;
+  color: inherit;
+  background: color-mix(in srgb, var(--pt-surface) 70%, var(--pt-accent));
+  border: 1px solid color-mix(in srgb, var(--pt-accent) 45%, transparent);
+  border-radius: 6px;
+}
+
+.pdfViewer .page .pt-banner-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dark .pdfViewer .page .pt-banner {
+  --pt-fg: #e8e8e8;
+  --pt-surface: #1c1c1c;
+}

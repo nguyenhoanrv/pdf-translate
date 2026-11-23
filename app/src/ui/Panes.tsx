@@ -80,12 +80,12 @@ export function Panes({ onReader }: { onReader: (reader: Reader | null) => void 
   }, [rightTag, dispatch]);
 
   return (
-    <main className="panes" data-split={rightPath !== null}>
-      <section className="pane" aria-label={rightPath ? "Bản gốc" : "Tài liệu"}>
-        <div className="pdf-container" ref={leftEl} />
+    <main className={`panes absolute inset-0 grid ${rightPath !== null ? "grid-cols-2" : "grid-cols-1"}`} data-split={rightPath !== null}>
+      <section className="pane relative min-w-0" aria-label={rightPath ? "Bản gốc" : "Tài liệu"}>
+        <div className="pdf-container absolute inset-0 overflow-auto" ref={leftEl} />
       </section>
-      <section className="pane" aria-label="Bản dịch" hidden={rightPath === null}>
-        <div className="pdf-container" ref={rightEl} />
+      <section className="pane relative min-w-0" aria-label="Bản dịch" hidden={rightPath === null}>
+        <div className="pdf-container absolute inset-0 overflow-auto" ref={rightEl} />
       </section>
     </main>
   );
