@@ -7,9 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
-import { Textarea } from "@/components/ui/textarea";
-import { editProblem, REASON_EMPTY, REASON_NUMBERS, REASON_TOKENS, splitTokens, tokenDiff, tokensOf, type OverrideEntry } from "../state/edits";
+import { editProblem, REASON_EMPTY, REASON_NUMBERS, REASON_TOKENS, tokenDiff, tokensOf, type OverrideEntry } from "../state/edits";
 import type { ParagraphRecord } from "../translate/sidecar";
+import { TokenEditor, type TokenEditorHandle, tokenLabel } from "./token-editor";
 
 interface Props {
   paragraph: ParagraphRecord;
@@ -27,23 +27,6 @@ interface Props {
   onClose(): void;
   /** Có thì hiện nút "Lưu và dựng lại": lưu xong gọi hàm này để dựng lại PDF ngay. */
   onRebuild?: () => void;
-}
-
-/** Chữ có placeholder/thẻ tô thành ô riêng, để người dùng thấy rõ chỗ không được xóa. */
-export function TokenText({ text }: { text: string }) {
-  return (
-    <>
-      {splitTokens(text).map((part, i) =>
-        part.token ? (
-          <code key={i} className="rounded bg-muted px-1 font-mono text-[0.85em]" title={part.text.startsWith("<") ? "Thẻ kiểu chữ: giữ nguyên" : "Placeholder công thức hay ký hiệu: giữ nguyên"}>
-            {part.text}
-          </code>
-        ) : (
-          part.text
-        ),
-      )}
-    </>
-  );
 }
 
 /** Lời giải thích người đọc được cho lý do của chốt chặn. */
@@ -64,9 +47,9 @@ const textSchema = z.object({ text: z.string() });
 /** Sửa chữ dịch của một đoạn: chữ gốc chỉ đọc, ô sửa chữ dịch thô (còn placeholder và thẻ), Lưu, Hủy, Khôi phục bản máy dịch. */
 export function EditParagraph({ paragraph, current, rejected, locked, sameSource = 0, onSave, onRestore, onClose, onRebuild }: Props) {
   const initial = current?.translation ?? paragraph.dst_raw;
-  const { control, handleSubmit, getValues, setValue, setError, clearErrors, formState } = useForm({ resolver: zodResolver(textSchema), defaultValues: { text: initial } });
+  const { control, handleSubmit, setError, clearErrors, formState } = useForm({ resolver: zodResolver(textSchema), defaultValues: { text: initial } });
   const text = useWatch({ control, name: "text" });
-  const area = useRef<HTMLTextAreaElement | null>(null);
+  const editor = useRef<TokenEditorHandle>(null);
   const problem = editProblem(paragraph.src_raw, text);
   const { missing, extra } = useMemo(() => tokenDiff(paragraph.src_raw, text), [paragraph.src_raw, text]);
   const required = useMemo(() => [...new Set(tokensOf(paragraph.src_raw))], [paragraph.src_raw]);
@@ -74,17 +57,10 @@ export function EditParagraph({ paragraph, current, rejected, locked, sameSource
   const canSave = !locked && !problem && !unchanged && !!paragraph.source_key;
   const saveError = formState.errors.root?.message ?? null;
 
+  // Chèn vào chỗ con trỏ của ô sửa; ô báo thay đổi qua `onChange` nên giá trị của form tự cập nhật.
   const insert = (token: string) => {
-    const el = area.current;
-    const current = getValues("text");
-    const at = el ? el.selectionStart : current.length;
-    const end = el ? el.selectionEnd : current.length;
-    setValue("text", current.slice(0, at) + token + current.slice(end), { shouldDirty: true });
     clearErrors("root");
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(at + token.length, at + token.length);
-    });
+    editor.current?.insert(token);
   };
 
   // Lưu qua `handleSubmit`; `rebuild` thì lưu xong dựng lại PDF ngay. Lý do từ store hiện bằng lỗi `root`, hộp vẫn mở.
@@ -152,18 +128,20 @@ export function EditParagraph({ paragraph, current, rejected, locked, sameSource
             control={control}
             render={({ field }) => (
               <Field data-invalid={!!problem}>
-                <FieldLabel htmlFor="edit-dst">Bản dịch (thô)</FieldLabel>
+                <FieldLabel id="edit-dst-label" onClick={() => editor.current?.focus()}>
+                  Bản dịch (thô)
+                </FieldLabel>
                 {required.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1" aria-label="Placeholder và thẻ phải giữ">
                     <span className="text-xs text-muted-foreground">Giữ nguyên:</span>
                     {required.map((t) =>
                       missing.includes(t) ? (
-                        <Button key={t} type="button" variant="destructive" size="xs" onClick={() => insert(t)} disabled={!!locked} title={`Đã bị xóa. Bấm để chèn lại ${t} vào chỗ con trỏ.`}>
-                          {t} +
+                        <Button key={t} type="button" variant="destructive" size="xs" onClick={() => insert(t)} disabled={!!locked} aria-label={`${t} +`} title={`Đã bị xóa. Bấm để chèn lại ${t} vào chỗ con trỏ.`}>
+                          {tokenLabel(t)} +
                         </Button>
                       ) : (
-                        <code key={t} className="rounded bg-muted px-1 font-mono text-xs" title="Còn đủ">
-                          {t}
+                        <code key={t} className="rounded bg-muted px-1 font-mono text-xs" title={`${t} (còn đủ)`}>
+                          {tokenLabel(t)}
                         </code>
                       ),
                     )}
@@ -172,25 +150,17 @@ export function EditParagraph({ paragraph, current, rejected, locked, sameSource
                 {/* lý do nằm trên ô sửa để luôn thấy, kể cả khi đoạn dài */}
                 {problem && <FieldError>{explainProblem(problem, missing, extra)}</FieldError>}
                 {saveError && !problem && <FieldError>{saveError}</FieldError>}
-                <Textarea
-                  id="edit-dst"
+                <TokenEditor
+                  ref={editor}
+                  value={field.value}
+                  labelledBy="edit-dst-label"
+                  invalid={!!problem}
                   autoFocus
-                  spellCheck={false}
-                  rows={Math.min(14, Math.max(4, Math.ceil(text.length / 70)))}
-                  aria-invalid={!!problem}
-                  {...field}
-                  ref={(el) => {
-                    field.ref(el);
-                    area.current = el;
-                  }}
-                  onChange={(e) => {
-                    field.onChange(e);
+                  onChange={(next) => {
+                    field.onChange(next);
                     clearErrors("root");
                   }}
                 />
-                <div className="rounded-md border bg-muted/30 p-2 text-sm break-words whitespace-pre-wrap" aria-label="Xem trước">
-                  <TokenText text={text} />
-                </div>
               </Field>
             )}
           />
