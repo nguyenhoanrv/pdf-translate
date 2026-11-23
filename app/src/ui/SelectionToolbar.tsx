@@ -6,6 +6,8 @@ interface Props {
   /** Lý do không highlight được (chế độ một khung, ghi chú chưa nạp hoặc file hỏng); null thì bật. */
   highlightBlocked: string | null;
   onHighlight(): void;
+  /** Highlight kèm ghi chú: mở ô ghi chú ngay trên trang. */
+  onNote(): void;
   onAsk(): void;
   onExplain(): void;
   /** Sửa bản dịch của đoạn chứa vùng chọn; chỉ có khi vùng chọn ở bên dịch và đã có bản đồ đoạn. */
@@ -31,6 +33,12 @@ const IconHighlight = () => (
   <svg viewBox="0 0 16 16" aria-hidden="true">
     <path d="M10.5 1.5l4 4-7 7H3.5v-4z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
     <path d="M1 15h14" stroke="#f4c430" strokeWidth="2.4" />
+  </svg>
+);
+export const IconNote = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M3 2h10v8.5L9.5 14H3z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+    <path d="M9.5 14v-3.5H13M5.5 5.5h5M5.5 8h3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 const IconAsk = () => (
@@ -63,8 +71,8 @@ const IconExplain = () => (
   </svg>
 );
 
-/** Thanh công cụ hiện trên vùng chọn ở khung gốc hay khung dịch: Highlight, Hỏi, Explain và (bên dịch) Sửa. */
-export function SelectionToolbar({ selection, highlightBlocked, onHighlight, onAsk, onExplain, edit }: Props) {
+/** Thanh công cụ hiện trên vùng chọn ở khung gốc hay khung dịch: Highlight, Ghi chú, Hỏi, Explain và (bên dịch) Sửa. */
+export function SelectionToolbar({ selection, highlightBlocked, onHighlight, onNote, onAsk, onExplain, edit }: Props) {
   const pos = toolbarPosition(selection.anchor, { width: window.innerWidth, height: window.innerHeight });
   // Không để nút lấy focus khi bấm: vùng chọn của trang phải còn nguyên tới lúc xử lý.
   const keep = (e: MouseEvent) => e.preventDefault();
@@ -73,6 +81,10 @@ export function SelectionToolbar({ selection, highlightBlocked, onHighlight, onA
       <button onClick={onHighlight} disabled={highlightBlocked !== null} title={highlightBlocked ?? "Highlight phần đã chọn"} aria-label="Highlight">
         <IconHighlight />
         <span>Highlight</span>
+      </button>
+      <button onClick={onNote} disabled={highlightBlocked !== null} title={highlightBlocked ?? "Highlight và viết ghi chú ngay tại đây"} aria-label="Ghi chú">
+        <IconNote />
+        <span>Ghi chú</span>
       </button>
       <button onClick={onAsk} title="Hỏi về phần đã chọn trong tab Chat" aria-label="Hỏi">
         <IconAsk />

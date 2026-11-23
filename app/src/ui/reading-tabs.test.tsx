@@ -34,12 +34,15 @@ const fakeReader = () =>
   }) as unknown as Reader & { goToPage: ReturnType<typeof vi.fn>; overlay: { revealHighlight: ReturnType<typeof vi.fn>; revealParagraph: ReturnType<typeof vi.fn> } };
 
 describe("SelectionToolbar", () => {
-  it("has three labelled buttons with tooltips; Highlight can be blocked with a reason", () => {
-    const on = { onHighlight: vi.fn(), onAsk: vi.fn(), onExplain: vi.fn() };
+  it("has four labelled buttons with tooltips; Highlight can be blocked with a reason", () => {
+    const on = { onHighlight: vi.fn(), onNote: vi.fn(), onAsk: vi.fn(), onExplain: vi.fn() };
     render(<SelectionToolbar selection={sel} highlightBlocked="Highlight dùng ở chế độ hai khung" {...on} />);
     const hl = screen.getByRole("button", { name: "Highlight" });
     expect(hl.hasAttribute("disabled")).toBe(true);
     expect(hl.getAttribute("title")).toContain("hai khung");
+    const note = screen.getByRole("button", { name: "Ghi chú" });
+    expect(note.hasAttribute("disabled")).toBe(true);
+    expect(note.getAttribute("title")).toContain("hai khung");
     fireEvent.click(screen.getByRole("button", { name: "Hỏi" }));
     fireEvent.click(screen.getByRole("button", { name: "Explain" }));
     expect(on.onAsk).toHaveBeenCalled();
@@ -48,7 +51,7 @@ describe("SelectionToolbar", () => {
   });
 
   it("nút Sửa chỉ có khi được cấp; bị khóa thì nêu lý do và không gọi", () => {
-    const on = { onHighlight: vi.fn(), onAsk: vi.fn(), onExplain: vi.fn() };
+    const on = { onHighlight: vi.fn(), onNote: vi.fn(), onAsk: vi.fn(), onExplain: vi.fn() };
     const { rerender } = render(<SelectionToolbar selection={sel} highlightBlocked={null} {...on} />);
     expect(screen.queryByRole("button", { name: "Sửa đoạn" })).toBeNull();
     const onEdit = vi.fn();
@@ -61,8 +64,16 @@ describe("SelectionToolbar", () => {
     expect(b.getAttribute("title")).toBe("Lõi đang dịch");
   });
 
+  it("nút Ghi chú gọi onNote khi được bật", () => {
+    const on = { onHighlight: vi.fn(), onNote: vi.fn(), onAsk: vi.fn(), onExplain: vi.fn() };
+    render(<SelectionToolbar selection={sel} highlightBlocked={null} {...on} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ghi chú" }));
+    expect(on.onNote).toHaveBeenCalledTimes(1);
+    expect(on.onHighlight).not.toHaveBeenCalled();
+  });
+
   it("keeps the page selection when pressed (mousedown is cancelled)", () => {
-    render(<SelectionToolbar selection={sel} highlightBlocked={null} onHighlight={vi.fn()} onAsk={vi.fn()} onExplain={vi.fn()} />);
+    render(<SelectionToolbar selection={sel} highlightBlocked={null} onHighlight={vi.fn()} onNote={vi.fn()} onAsk={vi.fn()} onExplain={vi.fn()} />);
     const ev = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     screen.getByRole("button", { name: "Highlight" }).dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
@@ -80,26 +91,26 @@ describe("ClickToolbar", () => {
   const h = (note?: string): Highlight => ({ id: "h", paragraph_id: "p", side: "dst", page: 1, rects: [], text: "t", offset: 0, created_at: "", ...(note ? { note } : {}) });
 
   it("mọi nút nằm chung một thanh công cụ (một tooltip)", () => {
-    const { container } = render(<ClickToolbar x={400} y={400} edit={{ blocked: null, onEdit: vi.fn() }} highlight={h()} onRemove={vi.fn()} onList={vi.fn()} />);
+    const { container } = render(<ClickToolbar x={400} y={400} edit={{ blocked: null, onEdit: vi.fn() }} highlight={h()} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
     expect(container.querySelectorAll("[role=toolbar]")).toHaveLength(1);
-    expect(container.querySelectorAll("[role=toolbar] > button")).toHaveLength(3);
+    expect(container.querySelectorAll("[role=toolbar] > button")).toHaveLength(4);
   });
 
   it("mọi nút nằm chung một thanh công cụ (một tooltip)", () => {
-    const { container } = render(<ClickToolbar x={400} y={400} edit={{ blocked: null, onEdit: vi.fn() }} highlight={h()} onRemove={vi.fn()} onList={vi.fn()} />);
+    const { container } = render(<ClickToolbar x={400} y={400} edit={{ blocked: null, onEdit: vi.fn() }} highlight={h()} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
     expect(container.querySelectorAll("[role=toolbar]")).toHaveLength(1);
-    expect(container.querySelectorAll("[role=toolbar] > button")).toHaveLength(3);
+    expect(container.querySelectorAll("[role=toolbar] > button")).toHaveLength(4);
   });
 
   it("không vẽ gì khi không có việc để làm", () => {
-    const { container } = render(<ClickToolbar x={10} y={10} edit={null} highlight={null} onRemove={vi.fn()} onList={vi.fn()} />);
+    const { container } = render(<ClickToolbar x={10} y={10} edit={null} highlight={null} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
     expect(container.firstChild).toBeNull();
   });
 
   it("highlight không ghi chú: bấm một lần là bỏ; Danh sách mở tab ghi chú", () => {
     const onRemove = vi.fn();
     const onList = vi.fn();
-    render(<ClickToolbar x={10} y={10} edit={null} highlight={h()} onRemove={onRemove} onList={onList} />);
+    render(<ClickToolbar x={10} y={10} edit={null} highlight={h()} onRemove={onRemove} onNote={vi.fn()} onList={onList} />);
     fireEvent.click(screen.getByText("Bỏ highlight"));
     expect(onRemove).toHaveBeenCalledWith("h");
     fireEvent.click(screen.getByText("Danh sách"));
@@ -108,7 +119,7 @@ describe("ClickToolbar", () => {
 
   it("highlight có ghi chú: phải bấm hai lần, và đổi sang highlight khác thì xác nhận lại", () => {
     const onRemove = vi.fn();
-    const props = { x: 10, y: 10, edit: null, onRemove, onList: vi.fn() };
+    const props = { x: 10, y: 10, edit: null, onRemove, onNote: vi.fn(), onList: vi.fn() };
     const { rerender } = render(<ClickToolbar {...props} highlight={h("quan trọng")} />);
     fireEvent.click(screen.getByText("Bỏ highlight"));
     expect(onRemove).not.toHaveBeenCalled();
@@ -119,16 +130,26 @@ describe("ClickToolbar", () => {
     expect(onRemove).toHaveBeenCalledWith("h2");
   });
 
+  it("nút Ghi chú mở ô ghi chú cho highlight; đã có ghi chú thì ghi là Sửa ghi chú", () => {
+    const onNote = vi.fn();
+    const props = { x: 10, y: 10, edit: null, onRemove: vi.fn(), onNote, onList: vi.fn() };
+    const { rerender } = render(<ClickToolbar {...props} highlight={h()} />);
+    fireEvent.click(screen.getByText("Ghi chú"));
+    expect(onNote).toHaveBeenCalledWith("h");
+    rerender(<ClickToolbar {...props} highlight={h("đã có")} />);
+    expect(screen.getByText("Sửa ghi chú")).toBeTruthy();
+  });
+
   it("ghi chú chỉ có khoảng trắng coi như không có ghi chú", () => {
     const onRemove = vi.fn();
-    render(<ClickToolbar x={10} y={10} edit={null} highlight={{ ...h(), note: "  " }} onRemove={onRemove} onList={vi.fn()} />);
+    render(<ClickToolbar x={10} y={10} edit={null} highlight={{ ...h(), note: "  " }} onRemove={onRemove} onNote={vi.fn()} onList={vi.fn()} />);
     fireEvent.click(screen.getByText("Bỏ highlight"));
     expect(onRemove).toHaveBeenCalled();
   });
 
   it("Sửa đoạn bị khóa nêu lý do; không nằm ngoài cửa sổ; giữ vùng chọn khi bấm", () => {
     const onEdit = vi.fn();
-    const { container } = render(<ClickToolbar x={5000} y={5000} edit={{ blocked: "Lõi đang dịch", onEdit }} highlight={null} onRemove={vi.fn()} onList={vi.fn()} />);
+    const { container } = render(<ClickToolbar x={5000} y={5000} edit={{ blocked: "Lõi đang dịch", onEdit }} highlight={null} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
     const b = screen.getByRole("button", { name: /Sửa đoạn/ });
     expect(b.hasAttribute("disabled")).toBe(true);
     expect(b.getAttribute("title")).toBe("Lõi đang dịch");

@@ -16,6 +16,8 @@ interface Props {
   onSave(translation: string): string | null;
   onRestore(): void;
   onClose(): void;
+  /** Có thì hiện nút "Lưu và dựng lại": lưu xong gọi hàm này để dựng lại PDF ngay. */
+  onRebuild?: () => void;
 }
 
 /** Chữ có placeholder/thẻ tô thành ô riêng, để người dùng thấy rõ chỗ không được xóa. */
@@ -49,7 +51,7 @@ export function explainProblem(problem: string, missing: string[], extra: string
 }
 
 /** Sửa chữ dịch của một đoạn: chữ gốc chỉ đọc, ô sửa chữ dịch thô (còn placeholder và thẻ), Lưu, Hủy, Khôi phục bản máy dịch. */
-export function EditParagraph({ paragraph, current, rejected, locked, sameSource = 0, onSave, onRestore, onClose }: Props) {
+export function EditParagraph({ paragraph, current, rejected, locked, sameSource = 0, onSave, onRestore, onClose, onRebuild }: Props) {
   const initial = current?.translation ?? paragraph.dst_raw;
   const [text, setText] = useState(initial);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -72,11 +74,15 @@ export function EditParagraph({ paragraph, current, rejected, locked, sameSource
     });
   };
 
-  const save = () => {
+  const save = (rebuild = false) => {
     if (!canSave) return;
     const error = onSave(text);
-    if (error) setSaveError(error);
-    else onClose();
+    if (error) {
+      setSaveError(error);
+      return;
+    }
+    onClose();
+    if (rebuild) onRebuild?.();
   };
 
   return (
@@ -94,7 +100,7 @@ export function EditParagraph({ paragraph, current, rejected, locked, sameSource
           }
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
-            save();
+            save(!!onRebuild);
           }
         }}
       >
@@ -191,11 +197,26 @@ export function EditParagraph({ paragraph, current, rejected, locked, sameSource
           )}
           <span className="spacer" />
           <button onClick={onClose}>Hủy</button>
-          <button className="primary" onClick={save} disabled={!canSave} title={unchanged ? "Chưa có thay đổi" : "Lưu (Cmd+Enter); bấm Dựng lại để áp vào PDF"}>
-            Lưu
-          </button>
+          {onRebuild ? (
+            <>
+              <button onClick={() => save()} disabled={!canSave} title={unchanged ? "Chưa có thay đổi" : "Chỉ lưu, để sửa thêm đoạn khác rồi dựng lại một lần"}>
+                Chỉ lưu
+              </button>
+              <button className="primary" onClick={() => save(true)} disabled={!canSave} title={unchanged ? "Chưa có thay đổi" : "Lưu rồi dựng lại PDF ngay (Cmd+Enter)"}>
+                Lưu và dựng lại
+              </button>
+            </>
+          ) : (
+            <button className="primary" onClick={() => save()} disabled={!canSave} title={unchanged ? "Chưa có thay đổi" : "Lưu (Cmd+Enter); bấm Dựng lại để áp vào PDF"}>
+              Lưu
+            </button>
+          )}
         </footer>
-        <p className="muted small">Lưu xong, bấm Dựng lại ở thanh trên để áp chỗ sửa vào PDF. Chỗ sửa còn nguyên cả khi dịch lại.</p>
+        <p className="muted small">
+          {onRebuild
+            ? "Sửa nhiều đoạn thì bấm Chỉ lưu từng đoạn, rồi Dựng lại một lần ở thanh trên. Chỗ sửa còn nguyên cả khi dịch lại."
+            : "Lưu xong, bấm Dựng lại ở thanh trên để áp chỗ sửa vào PDF. Chỗ sửa còn nguyên cả khi dịch lại."}
+        </p>
       </div>
     </div>
   );

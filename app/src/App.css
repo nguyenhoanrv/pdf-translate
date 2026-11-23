@@ -1080,3 +1080,42 @@ button.ph-missing {
 .recents li.gone .recent-main {
   opacity: 0.5;
 }
+
+/* Ô ghi chú nổi ngay trên trang (sau Ghi chú ở thanh công cụ) */
+.note-composer {
+  position: fixed;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: canvas;
+  box-shadow: var(--shadow);
+}
+
+.note-composer-quote {
+  margin: 0;
+  padding-left: 6px;
+  border-left: 3px solid #f4c430;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.note-composer textarea {
+  width: 100%;
+  min-height: 5em;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 4px 8px;
+  resize: vertical;
+}
+
+.note-composer-actions {
+  align-items: center;
+  gap: 6px;
+}

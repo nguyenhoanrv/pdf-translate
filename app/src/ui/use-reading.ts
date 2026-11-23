@@ -16,6 +16,14 @@ export interface ExplainOpen {
   selection: PaneSelection;
 }
 
+/** Ô ghi chú đang mở trên trang: cho vùng chọn (tạo highlight kèm ghi chú) hay cho một highlight đã có. */
+export interface NoteOpen {
+  anchor: PaneSelection["anchor"];
+  quote: string;
+  initial: string;
+  target: { kind: "selection"; selection: PaneSelection } | { kind: "highlight"; id: string };
+}
+
 /** Tag của tài liệu đang mở ở khung phải (đường dẫn và ngày dịch), để biết khung phải đã là bản dịch mới chưa. */
 export const translationTag = (mono: string | null | undefined, date: string | undefined): string | null => (mono ? `${mono}#${date ?? ""}` : null);
 
@@ -32,6 +40,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
   const [clicked, setClicked] = useState<ParagraphClick | null>(null);
   /** Mã đoạn đang mở trong EditParagraph. */
   const [editing, setEditing] = useState<string | null>(null);
+  const [composing, setComposing] = useState<NoteOpen | null>(null);
   const snap = useReaderSnapshot(reader);
   const outDir = translation?.result.out_dir ?? null;
 
@@ -104,6 +113,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     setSelection(null);
     setClicked(null);
     setEditing(null);
+    setComposing(null);
   }, [outDir]);
 
   // Bám lại highlight sau khi dịch lại: khi có bản đồ mới thay cho bản cũ của cùng thư mục, ghi chú đã nạp, và khung
@@ -165,6 +175,12 @@ export function useReading(reader: Reader | null, controller: Controller) {
       dismissSelection();
       void saveHighlight(sel);
     },
+    note: () => {
+      if (!selection) return;
+      const sel = selection;
+      dismissSelection();
+      setComposing({ anchor: sel.anchor, quote: sel.text, initial: "", target: { kind: "selection", selection: sel } });
+    },
     ask: () => {
       if (!selection) return;
       dispatch({ type: "open_chat", context: { quote: selection.text, paragraphId: selection.paragraph?.id, side: selection.side ?? undefined } });
@@ -188,6 +204,22 @@ export function useReading(reader: Reader | null, controller: Controller) {
   const removeHighlight = (id: string) => {
     notes?.remove(id);
     setClicked(null);
+  };
+  /** Mở ô ghi chú cho highlight dưới chỗ vừa bấm. */
+  const noteHighlight = (id: string) => {
+    const h = notesSnap?.items.find((x) => x.id === id);
+    if (!h || !clicked) return;
+    setComposing({ anchor: { top: clicked.y, bottom: clicked.y, left: clicked.x, right: clicked.x }, quote: h.text, initial: h.note ?? "", target: { kind: "highlight", id } });
+    setClicked(null);
+  };
+  /** Lưu ô ghi chú; trả lý do nếu không lưu được. */
+  const saveComposed = async (note: string): Promise<string | null> => {
+    const target = composing?.target;
+    if (!target || !notes) return "Chưa có bản dịch.";
+    if (target.kind === "selection") return (await saveHighlight(target.selection, note.trim() || undefined)) ? null : "Không lưu được highlight cho phần đã chọn.";
+    if (!notes.items.some((h) => h.id === target.id)) return "Highlight này đã bị xóa.";
+    notes.setNote(target.id, note);
+    return null;
   };
 
   const followUp = (sel: PaneSelection, explanation: string) => {
@@ -224,6 +256,10 @@ export function useReading(reader: Reader | null, controller: Controller) {
     selectionEditable,
     clickedHighlight: clickedHighlight ? { highlight: clickedHighlight, x: clicked!.x, y: clicked!.y } : null,
     removeHighlight,
+    noteHighlight,
+    composing,
+    saveComposed,
+    closeComposer: () => setComposing(null),
     openEditor,
     editParagraph,
     closeEditor: () => setEditing(null),

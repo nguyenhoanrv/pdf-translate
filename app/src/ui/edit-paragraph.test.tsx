@@ -121,6 +121,38 @@ describe("EditParagraph", () => {
     expect(props.onSave).toHaveBeenCalledTimes(2);
   });
 
+  it("có onRebuild: Lưu và dựng lại lưu, đóng rồi dựng lại; Chỉ lưu không dựng lại; Cmd+Enter là Lưu và dựng lại", () => {
+    const onRebuild = vi.fn();
+    const props = { paragraph: p, current: null, rejected: null, locked: null, onSave: vi.fn(() => null), onRestore: vi.fn(), onClose: vi.fn(), onRebuild };
+    const valid = "Giá trị {v1} bằng 3,5 <style id='2'>đây</style>";
+    render(<EditParagraph {...props} />);
+    expect(screen.queryByRole("button", { name: "Lưu" })).toBeNull();
+    const area = screen.getByLabelText("Bản dịch (thô)");
+    const both = screen.getByRole("button", { name: "Lưu và dựng lại" }) as HTMLButtonElement;
+    expect(both.disabled).toBe(true);
+    fireEvent.change(area, { target: { value: valid } });
+    fireEvent.click(screen.getByRole("button", { name: "Chỉ lưu" }));
+    expect(props.onSave).toHaveBeenCalledWith(valid);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(onRebuild).not.toHaveBeenCalled();
+    fireEvent.click(both);
+    expect(props.onSave).toHaveBeenCalledTimes(2);
+    expect(onRebuild).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Enter", metaKey: true });
+    expect(onRebuild).toHaveBeenCalledTimes(2);
+  });
+
+  it("Lưu và dựng lại: lưu hỏng thì không dựng lại và giữ hộp thoại", () => {
+    const onRebuild = vi.fn();
+    const onClose = vi.fn();
+    render(<EditParagraph paragraph={p} current={null} rejected={null} locked={null} onSave={() => "Không lưu được bản sửa."} onRestore={vi.fn()} onClose={onClose} onRebuild={onRebuild} />);
+    fireEvent.change(screen.getByLabelText("Bản dịch (thô)"), { target: { value: "Giá trị {v1} bằng 3,5 <style id='2'>đây</style>" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu và dựng lại" }));
+    expect(screen.getByRole("alert").textContent).toContain("Không lưu được");
+    expect(onRebuild).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("còn đoạn khác cùng chữ nguồn: cảnh báo chúng sẽ đổi theo; không có thì không cảnh báo", () => {
     const twin = { ...p, id: "p9-01-abcdef", page: 9 };
     const other = { ...p, id: "p3-01-ffffff", source_key: "k2" };

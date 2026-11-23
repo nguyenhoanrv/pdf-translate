@@ -15,6 +15,7 @@ import { ExplainCard } from "./ui/ExplainCard";
 import { CoreMissing, ErrorBanner, InfoBar, NoticeBanner, ParmapHint } from "./ui/Notices";
 import { Panes } from "./ui/Panes";
 import { ClickToolbar } from "./ui/ClickToolbar";
+import { NoteComposer } from "./ui/NoteComposer";
 import { SelectionToolbar } from "./ui/SelectionToolbar";
 import { Sidebar } from "./ui/Sidebar";
 import { useShortcuts } from "./ui/shortcuts";
@@ -135,6 +136,7 @@ function App() {
             selection={reading.selection}
             highlightBlocked={reading.highlightBlocked}
             onHighlight={reading.toolbar.highlight}
+            onNote={reading.toolbar.note}
             onAsk={reading.toolbar.ask}
             onExplain={reading.toolbar.explain}
             edit={
@@ -151,7 +153,18 @@ function App() {
             edit={editTarget ? { blocked: locked ? LOCKED : null, onEdit: () => reading.openEditor(editTarget.id) } : null}
             highlight={reading.clickedHighlight?.highlight ?? null}
             onRemove={reading.removeHighlight}
+            onNote={reading.noteHighlight}
             onList={() => dispatch({ type: "set_sidebar", open: true, tab: "notes" })}
+          />
+        )}
+        {reading.composing && (
+          <NoteComposer
+            key={reading.composing.target.kind === "highlight" ? reading.composing.target.id : "new"}
+            anchor={reading.composing.anchor}
+            quote={reading.composing.quote}
+            initial={reading.composing.initial}
+            onSave={reading.saveComposed}
+            onClose={reading.closeComposer}
           />
         )}
         {editing && controller.overrides && (
@@ -165,6 +178,7 @@ function App() {
             onSave={(text) => (controller.overrides ? controller.overrides.save(editing, text) : "Chưa có bản dịch.")}
             onRestore={() => controller.overrides?.restore(editing.id)}
             onClose={reading.closeEditor}
+            onRebuild={() => void controller.rebuild()}
           />
         )}
         {reading.explain && reading.outDir && (

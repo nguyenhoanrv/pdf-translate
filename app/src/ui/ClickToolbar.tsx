@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import type { Highlight } from "../translate/sidecar";
-import { IconEdit, IconList, IconTrash, toolbarPosition } from "./SelectionToolbar";
+import { IconEdit, IconList, IconNote, IconTrash, toolbarPosition } from "./SelectionToolbar";
 
 interface Props {
   /** Điểm bấm trên màn hình (px, theo viewport), nơi đặt thanh công cụ. */
@@ -11,18 +11,20 @@ interface Props {
   /** Highlight dưới chỗ bấm; null thì không hiện nút bỏ highlight và nút danh sách. */
   highlight: Highlight | null;
   onRemove(id: string): void;
+  /** Mở ô ghi chú ngay trên trang cho highlight dưới chỗ bấm. */
+  onNote(id: string): void;
   onList(): void;
 }
 
 /** Nửa bề rộng lớn nhất của thanh (px), để thanh không tràn khỏi mép cửa sổ. */
-const HALF_WIDTH = 170;
+const HALF_WIDTH = 220;
 
 /**
  * Thanh công cụ nổi ngay chỗ vừa bấm trên trang, cùng kiểu với thanh khi bôi chữ: "Sửa đoạn" cho đoạn bên dịch,
- * "Bỏ highlight" và "Danh sách" khi bấm vào highlight. Highlight có ghi chú phải bấm "Bỏ highlight" hai lần,
+ * "Ghi chú", "Bỏ highlight" và "Danh sách" khi bấm vào highlight. Highlight có ghi chú phải bấm "Bỏ highlight" hai lần,
  * vì bỏ nó là mất cả ghi chú.
  */
-export function ClickToolbar({ x, y, edit, highlight, onRemove, onList }: Props) {
+export function ClickToolbar({ x, y, edit, highlight, onRemove, onNote, onList }: Props) {
   const [armed, setArmed] = useState(false);
   // đổi sang highlight khác (hoặc highlight biến mất) thì phải xác nhận lại từ đầu
   useEffect(() => setArmed(false), [highlight?.id]);
@@ -41,6 +43,10 @@ export function ClickToolbar({ x, y, edit, highlight, onRemove, onList }: Props)
       )}
       {highlight && (
         <>
+          <button onClick={() => onNote(highlight.id)} title={hasNote ? "Sửa ghi chú của highlight này" : "Thêm ghi chú cho highlight này"}>
+            <IconNote />
+            <span>{hasNote ? "Sửa ghi chú" : "Ghi chú"}</span>
+          </button>
           <button
             onClick={() => (hasNote && !armed ? setArmed(true) : onRemove(highlight.id))}
             title={hasNote ? "Highlight này có ghi chú; bấm hai lần để bỏ cả ghi chú" : "Bỏ highlight này"}
