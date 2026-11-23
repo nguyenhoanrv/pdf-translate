@@ -37,6 +37,11 @@ const SEPARATOR_RE = /(?<=\p{Nd})[.,](?=\p{Nd})/gu;
 /** Placeholder và thẻ (`{v1}`, `<style id='2'>`, `[[…]]`, `%%…%%`) theo thứ tự xuất hiện. */
 export const tokensOf = (s: string): string[] => s.match(STRICT_RE) ?? [];
 
+/** Vị trí `[from, to)` (đơn vị UTF-16, như chỉ số chuỗi JS) của từng placeholder/thẻ theo thứ tự; cùng luật với `tokensOf`. */
+export function tokenRanges(s: string): { from: number; to: number; text: string }[] {
+  return [...s.matchAll(STRICT_RE)].map((m) => ({ from: m.index, to: m.index + m[0].length, text: m[0] }));
+}
+
 /** Tách chữ thành phần thường và placeholder/thẻ theo thứ tự, để hiển thị placeholder thành ô riêng. */
 export function splitTokens(s: string): { text: string; token: boolean }[] {
   const out: { text: string; token: boolean }[] = [];
