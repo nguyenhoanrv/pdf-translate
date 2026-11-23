@@ -25,6 +25,17 @@ Bước này cần người dùng tự đọc một tài liệu thật bằng `/
 2. Mở PDF, dịch, rồi bôi đen một câu để thử Highlight, Hỏi, Explain.
 3. Sửa một đoạn (bấm vào đoạn bên dịch, chọn Sửa), bấm Dựng lại và xem chi phí 0 USD trong thông tin lần chạy.
 
+## Cập nhật 2026-11-23: người dùng đã dùng app thật
+
+Người dùng báo "anh dùng được rồi". Dữ liệu của app (`recents.json`, thư mục kết quả) cho thấy ngày 2026-11-22 người dùng đã:
+
+- dịch `Opus-5.5-Effort-Levels.pdf` (3 trang, cả 3 trang chỉ có ảnh, đi qua Apple Vision) bằng model thật `openrouter/deepseek/deepseek-chat`; lượt đầu tốn khoảng 0,003 USD cho glossary;
+- bấm Dựng lại: 7 giây, `llm_items` 0, `cost_usd` 0, 80 đoạn trả từ bộ nhớ dịch;
+- tạo 2 highlight và ghi chú (`notes.json`); không có lịch sử chat.
+
+Vậy tiêu chí 6 (mở `.app`, dịch, đọc không cần terminal) đã có bằng chứng dùng thật. Vẫn chưa có lần đọc một bài báo khoa học có lớp chữ bằng model thật, nên tiêu chí 1 (sáng chéo trên bài thật) và tiêu chí 2 (thời gian tới chữ đầu của Explain) vẫn chưa đo trên dữ liệu thật.
+
 ## Câu hỏi chưa giải
 
-Không có.
+1. Người dùng đã thử Explain và chat chưa, chữ đầu hiện có nhanh không?
+2. Có chỗ nào khó dùng hay sai cần sửa không?
