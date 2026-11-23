@@ -1,5 +1,7 @@
 import { readFile } from "@tauri-apps/plugin-fs";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { usePanelRef } from "react-resizable-panels";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Reader } from "../pdf/reader";
 import { useAppState, useDispatch } from "../state/store";
 import { translationTag } from "./use-reading";
@@ -31,6 +33,23 @@ export function Panes({ onReader }: { onReader: (reader: Reader | null) => void 
     // onReader là setter ổn định của App
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Khung phải co về 0 khi chưa có bản dịch. Phải chạy trước hai effect mở file bên dưới để container đã có bề rộng thật
+  // trước khi PDF.js tính "page-width".
+  const rightPanel = usePanelRef();
+  const split = rightPath !== null;
+  useLayoutEffect(() => {
+    if (split) rightPanel.current?.resize("50%");
+    else rightPanel.current?.collapse();
+  }, [split, rightPanel]);
+
+  // Bề rộng đổi (kéo xong thanh chia, hoặc thu mở khung phải): áp lại tỉ lệ preset; gộp các lần liên tiếp.
+  const relayoutTimer = useRef<number>(0);
+  const relayout = () => {
+    window.clearTimeout(relayoutTimer.current);
+    relayoutTimer.current = window.setTimeout(() => void reader.current?.relayout(), 120);
+  };
+  useEffect(() => () => window.clearTimeout(relayoutTimer.current), []);
 
   const read = async (path: string | null) => (path ? await readFile(path) : null);
   // Đường dẫn đang mở ở khung trái: mở lại đúng file đó (bản song ngữ vừa dịch lại hay dựng lại) thì giữ trang đang đọc.
@@ -80,13 +99,19 @@ export function Panes({ onReader }: { onReader: (reader: Reader | null) => void 
   }, [rightTag, dispatch]);
 
   return (
-    <main className={`panes absolute inset-0 grid ${rightPath !== null ? "grid-cols-2" : "grid-cols-1"}`} data-split={rightPath !== null}>
-      <section className="pane relative min-w-0" aria-label={rightPath ? "Bản gốc" : "Tài liệu"}>
-        <div className="pdf-container absolute inset-0 overflow-auto" ref={leftEl} />
-      </section>
-      <section className="pane relative min-w-0" aria-label="Bản dịch" hidden={rightPath === null}>
-        <div className="pdf-container absolute inset-0 overflow-auto" ref={rightEl} />
-      </section>
-    </main>
+    <ResizablePanelGroup orientation="horizontal" className="absolute inset-0" onLayoutChanged={relayout}>
+      <ResizablePanel id="left" minSize="20%" defaultSize="100%">
+        <section className="relative h-full min-w-0" aria-label={split ? "Bản gốc" : "Tài liệu"}>
+          <div className="pdf-container absolute inset-0 overflow-auto" ref={leftEl} />
+        </section>
+      </ResizablePanel>
+      <ResizableHandle className={`pt-ui ${split ? "" : "hidden"}`} disabled={!split} withHandle />
+      {/* collapsedThreshold bằng minSize: kéo tay không bao giờ làm sập khung phải; chỉ collapse() trong code mới thu nó về 0 */}
+      <ResizablePanel id="right" panelRef={rightPanel} collapsible collapsedSize="0%" minSize="20%" collapsedThreshold="20%" maxSize="80%" defaultSize="0%">
+        <section className="relative h-full min-w-0" aria-label="Bản dịch">
+          <div className="pdf-container absolute inset-0 overflow-auto" ref={rightEl} />
+        </section>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   );
 }
