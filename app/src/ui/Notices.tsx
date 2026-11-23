@@ -1,3 +1,8 @@
+import { ChevronDown } from "lucide-react";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { docJob, useAppState, useDispatch } from "../state/store";
 import { describeRecent, formatDate } from "./Library";
 import { revealLog } from "./LogPanel";
@@ -6,27 +11,64 @@ import { costRows, summarizeCost } from "./run-cost";
 export const INSTALL_COMMAND = "uv tool install --from /đường/dẫn/tới/pdf-translate pdf-translate";
 
 /** Báo lỗi cuối cùng của lần dịch (hoặc lỗi mở file) kèm 20 dòng nhật ký cuối và nút mở nhật ký. */
+/** Chi tiết thu gọn: nút mở rộng và nội dung dạng `pre` cuộn được. */
+export function Details({ summary, children }: { summary: string; children: string }) {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger render={<Button variant="ghost" size="xs" />}>
+        <ChevronDown />
+        {summary}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ScrollArea className="mt-1 max-h-40 rounded-md border">
+          <pre className="p-2 text-xs whitespace-pre-wrap">{children}</pre>
+        </ScrollArea>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** Báo lỗi cuối cùng của lần dịch (hoặc lỗi mở file) kèm 20 dòng nhật ký cuối và nút mở nhật ký. */
 export function ErrorBanner() {
   const { error, doc } = useAppState();
   const dispatch = useDispatch();
   if (!error) return null;
   return (
-    <div className="banner error" role="alert">
-      <div className="banner-head">
-        <strong>Không thực hiện được</strong>
-        <button onClick={() => dispatch({ type: "dismiss_error" })} aria-label="Đóng thông báo">
+    <Alert variant="destructive" role="alert">
+      <AlertTitle>Không thực hiện được</AlertTitle>
+      <AlertAction>
+        <Button variant="ghost" size="xs" onClick={() => dispatch({ type: "dismiss_error" })} aria-label="Đóng thông báo">
           Đóng
-        </button>
-      </div>
-      <p>{error.message}</p>
-      {error.tail.length > 0 && (
-        <details>
-          <summary>{error.tail.length} dòng nhật ký cuối</summary>
-          <pre>{error.tail.join("\n")}</pre>
-        </details>
+        </Button>
+      </AlertAction>
+      <AlertDescription className="flex flex-col gap-2">
+        <p>{error.message}</p>
+        {error.tail.length > 0 && <Details summary={`${error.tail.length} dòng nhật ký cuối`}>{error.tail.join("\n")}</Details>}
+        {(error.logPath || doc) && error.tail.length > 0 && (
+          <div>
+            <Button variant="outline" size="xs" onClick={() => void revealLog(error.logPath, doc?.path ?? null)}>
+              Mở nhật ký trong Finder
+            </Button>
+          </div>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+/** Thông báo bền có nút đóng (không tự mất). */
+function InlineNotice({ role = "status", children, onClose, closeLabel }: { role?: "status" | "alert"; children: React.ReactNode; onClose?: () => void; closeLabel?: string }) {
+  return (
+    <Alert role={role}>
+      <AlertDescription className={onClose ? "pr-14" : undefined}>{children}</AlertDescription>
+      {onClose && (
+        <AlertAction>
+          <Button variant="ghost" size="xs" onClick={onClose} aria-label={closeLabel}>
+            Đóng
+          </Button>
+        </AlertAction>
       )}
-      {(error.logPath || doc) && error.tail.length > 0 && <button onClick={() => void revealLog(error.logPath, doc?.path ?? null)}>Mở nhật ký trong Finder</button>}
-    </div>
+    </Alert>
   );
 }
 
@@ -34,12 +76,9 @@ export function NoticeBanner() {
   const { notice } = useAppState();
   const dispatch = useDispatch();
   return notice ? (
-    <div className="banner banner-inline" role="status">
-      <span>{notice}</span>
-      <button onClick={() => dispatch({ type: "dismiss_notice" })} aria-label="Đóng thông báo">
-        Đóng
-      </button>
-    </div>
+    <InlineNotice onClose={() => dispatch({ type: "dismiss_notice" })} closeLabel="Đóng thông báo">
+      {notice}
+    </InlineNotice>
   ) : null;
 }
 
@@ -51,15 +90,10 @@ export function ParmapHint() {
   if (!translation?.mono || view !== "split" || docJob(state) || parmap.hintHidden) return null;
   if (parmap.status !== "missing" && parmap.status !== "error") return null;
   return (
-    <div className="banner banner-inline" role="status">
-      <span>
-        {parmap.status === "missing" ? "Bản dịch này làm từ phiên bản cũ, chưa có bản đồ đoạn nên chưa làm sáng chéo được giữa hai bên." : "Không đọc được bản đồ đoạn (paragraphs.json), nên làm sáng chéo đang tắt."} Dịch lại để
-        bật. Highlight, Explain và Chat vẫn dùng được.
-      </span>
-      <button onClick={() => dispatch({ type: "parmap_hint_hidden" })} aria-label="Đóng gợi ý">
-        Đóng
-      </button>
-    </div>
+    <InlineNotice onClose={() => dispatch({ type: "parmap_hint_hidden" })} closeLabel="Đóng gợi ý">
+      {parmap.status === "missing" ? "Bản dịch này làm từ phiên bản cũ, chưa có bản đồ đoạn nên chưa làm sáng chéo được giữa hai bên." : "Không đọc được bản đồ đoạn (paragraphs.json), nên làm sáng chéo đang tắt."} Dịch lại để bật.
+      Highlight, Explain và Chat vẫn dùng được.
+    </InlineNotice>
   );
 }
 
@@ -68,23 +102,22 @@ export function CoreMissing({ onRecheck }: { onRecheck(): void }) {
   const { core } = useAppState();
   if (core.status !== "missing") return null;
   return (
-    <div className="banner error" role="alert">
-      <div className="banner-head">
-        <strong>Chưa tìm thấy lõi dịch pdf-translate</strong>
-      </div>
-      <p>Bạn vẫn đọc được PDF, nhưng chưa dịch được. Cài lõi bằng lệnh sau rồi bấm Kiểm tra lại:</p>
-      <code className="copy">{INSTALL_COMMAND}</code>
-      <div className="row">
-        <button onClick={() => void navigator.clipboard.writeText(INSTALL_COMMAND)}>Sao chép lệnh</button>
-        <button onClick={onRecheck}>Kiểm tra lại</button>
-      </div>
-      {core.error && (
-        <details>
-          <summary>Chi tiết</summary>
-          <pre>{core.error}</pre>
-        </details>
-      )}
-    </div>
+    <Alert variant="destructive" role="alert">
+      <AlertTitle>Chưa tìm thấy lõi dịch pdf-translate</AlertTitle>
+      <AlertDescription className="flex flex-col gap-2">
+        <p>Bạn vẫn đọc được PDF, nhưng chưa dịch được. Cài lõi bằng lệnh sau rồi bấm Kiểm tra lại:</p>
+        <code className="rounded-md bg-muted px-2 py-1 text-xs break-all text-foreground">{INSTALL_COMMAND}</code>
+        <div className="flex gap-2">
+          <Button variant="outline" size="xs" onClick={() => void navigator.clipboard.writeText(INSTALL_COMMAND)}>
+            Sao chép lệnh
+          </Button>
+          <Button variant="outline" size="xs" onClick={onRecheck}>
+            Kiểm tra lại
+          </Button>
+        </div>
+        {core.error && <Details summary="Chi tiết">{core.error}</Details>}
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -98,9 +131,9 @@ export function BookRevWarning() {
   const { translation, parmap } = state;
   if (!translation || docJob(state) || parmap.status !== "ready" || !bookRevMismatch(translation.result, parmap.map?.file)) return null;
   return (
-    <div className="banner banner-inline" role="alert">
-      <span>Bản dịch và bản đồ đoạn không cùng một lần ghi (có thể app bị tắt đột ngột lúc đang dịch thêm), nên làm sáng chéo có thể lệch. Hãy bấm Dựng lại để đồng bộ lại; trước đó chưa dịch thêm được.</span>
-    </div>
+    <InlineNotice role="alert">
+      Bản dịch và bản đồ đoạn không cùng một lần ghi (có thể app bị tắt đột ngột lúc đang dịch thêm), nên làm sáng chéo có thể lệch. Hãy bấm Dựng lại để đồng bộ lại; trước đó chưa dịch thêm được.
+    </InlineNotice>
   );
 }
 
@@ -114,22 +147,29 @@ export function InfoBar() {
   const cost = summarizeCost(result);
   const rows = costRows(result);
   return (
-    <div className="infobar" role="status">
-      Đã dịch {formatDate(date)}
-      {detail && ` · ${detail}`}
+    <div className="flex flex-wrap items-start gap-x-2 border-b px-3 py-1.5 text-sm text-muted-foreground" role="status">
+      <span>
+        Đã dịch {formatDate(date)}
+        {detail && ` · ${detail}`}
+      </span>
       {cost && (
-        <details className="infobar-cost">
-          <summary>{cost}</summary>
-          <dl>
-            {rows.map((row) => (
-              <div key={row.label}>
-                <dt>{row.label}</dt>
-                <dd>{row.value}</dd>
-              </div>
-            ))}
-          </dl>
-          <p>Số tiền do nhà cung cấp báo, là ước tính.</p>
-        </details>
+        <Collapsible>
+          <CollapsibleTrigger render={<Button variant="ghost" size="xs" />}>
+            <ChevronDown />
+            {cost}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-xs">
+              {rows.map((row) => (
+                <div key={row.label} className="col-span-2 grid grid-cols-subgrid">
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-1 text-xs">Số tiền do nhà cung cấp báo, là ước tính.</p>
+          </CollapsibleContent>
+        </Collapsible>
       )}
     </div>
   );

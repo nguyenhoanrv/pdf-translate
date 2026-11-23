@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PaneSelection } from "../pdf/overlay";
@@ -12,7 +12,7 @@ import type { ChatFile, Highlight, NotesFile } from "../translate/sidecar";
 import { ChatTab } from "./ChatTab";
 import { NotesTab } from "./NotesTab";
 import { ClickToolbar } from "./ClickToolbar";
-import { SelectionToolbar, toolbarPosition } from "./SelectionToolbar";
+import { SelectionToolbar } from "./SelectionToolbar";
 
 afterEach(cleanup);
 
@@ -78,33 +78,20 @@ describe("SelectionToolbar", () => {
     screen.getByRole("button", { name: "Highlight" }).dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
   });
-
-  it("sits above the selection, or below it near the top edge", () => {
-    const vp = { width: 1000, height: 800 };
-    expect(toolbarPosition(anchor, vp)).toEqual({ top: 256, left: 200, below: false });
-    expect(toolbarPosition({ top: 60, bottom: 80, left: 100, right: 300 }, vp)).toMatchObject({ top: 88, below: true });
-    expect(toolbarPosition({ top: 300, bottom: 320, left: 990, right: 1000 }, vp).left).toBe(910);
-  });
 });
 
 describe("ClickToolbar", () => {
   const h = (note?: string): Highlight => ({ id: "h", paragraph_id: "p", side: "dst", page: 1, rects: [], text: "t", offset: 0, created_at: "", ...(note ? { note } : {}) });
 
   it("mọi nút nằm chung một thanh công cụ (một tooltip)", () => {
-    const { container } = render(<ClickToolbar x={400} y={400} edit={{ blocked: null, onEdit: vi.fn() }} highlight={h()} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
-    expect(container.querySelectorAll("[role=toolbar]")).toHaveLength(1);
-    expect(container.querySelectorAll("[role=toolbar] > button")).toHaveLength(4);
-  });
-
-  it("mọi nút nằm chung một thanh công cụ (một tooltip)", () => {
-    const { container } = render(<ClickToolbar x={400} y={400} edit={{ blocked: null, onEdit: vi.fn() }} highlight={h()} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
-    expect(container.querySelectorAll("[role=toolbar]")).toHaveLength(1);
-    expect(container.querySelectorAll("[role=toolbar] > button")).toHaveLength(4);
+    render(<ClickToolbar x={400} y={400} edit={{ blocked: null, onEdit: vi.fn() }} highlight={h()} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
+    expect(screen.getAllByRole("toolbar")).toHaveLength(1);
+    expect(within(screen.getByRole("toolbar")).getAllByRole("button")).toHaveLength(4);
   });
 
   it("không vẽ gì khi không có việc để làm", () => {
-    const { container } = render(<ClickToolbar x={10} y={10} edit={null} highlight={null} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
-    expect(container.firstChild).toBeNull();
+    render(<ClickToolbar x={10} y={10} edit={null} highlight={null} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
+    expect(screen.queryByRole("toolbar")).toBeNull();
   });
 
   it("highlight không ghi chú: bấm một lần là bỏ; Danh sách mở tab ghi chú", () => {
@@ -147,16 +134,13 @@ describe("ClickToolbar", () => {
     expect(onRemove).toHaveBeenCalled();
   });
 
-  it("Sửa đoạn bị khóa nêu lý do; không nằm ngoài cửa sổ; giữ vùng chọn khi bấm", () => {
+  it("Sửa đoạn bị khóa nêu lý do và giữ vùng chọn khi bấm", () => {
     const onEdit = vi.fn();
-    const { container } = render(<ClickToolbar x={5000} y={5000} edit={{ blocked: "Lõi đang dịch", onEdit }} highlight={null} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
+    render(<ClickToolbar x={5000} y={5000} edit={{ blocked: "Lõi đang dịch", onEdit }} highlight={null} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
     const b = screen.getByRole("button", { name: /Sửa đoạn/ });
     expect(b.hasAttribute("disabled")).toBe(true);
     expect(b.getAttribute("title")).toBe("Lõi đang dịch");
-    const box = container.firstChild as HTMLElement;
-    expect(box.getAttribute("role")).toBe("toolbar");
-    expect(parseFloat(box.style.left)).toBeLessThanOrEqual(window.innerWidth - 170);
-    expect(parseFloat(box.style.top)).toBeLessThanOrEqual(window.innerHeight);
+    expect(screen.getByRole("toolbar").getAttribute("aria-label")).toBe("Thao tác với chỗ vừa bấm");
     const ev = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     b.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
@@ -181,7 +165,9 @@ describe("NotesTab", () => {
     const reader = fakeReader();
     render(<NotesTab store={store} reader={reader} />);
     const items = screen.getAllByRole("listitem");
-    expect(items.map((li) => li.querySelector(".note-text")?.textContent)).toEqual(["chữ a", "chữ b"]);
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain("chữ a");
+    expect(items[1].textContent).toContain("chữ b");
     expect(screen.getByText("Cần xem lại")).toBeTruthy();
     fireEvent.click(screen.getByText("chữ b"));
     expect(reader.overlay.revealHighlight).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
@@ -261,7 +247,7 @@ describe("ChatTab", () => {
     });
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(screen.getAllByText("Sao chép")).toHaveLength(1);
-    expect(document.querySelector(".chat-msg.assistant strong")?.textContent).toBe("chú ý");
+    expect(screen.getByText("chú ý").tagName).toBe("STRONG");
     fireEvent.click(screen.getByRole("button", { name: "Bỏ trích dẫn" }));
     expect(dispatch).toHaveBeenCalledWith({ type: "set_chat_context", context: null });
   });
@@ -295,7 +281,7 @@ describe("ChatTab", () => {
     render(withState(<ChatTab store={store} reader={reader} />));
     fireEvent.click(screen.getByRole("button", { name: "BERT" }));
     expect(reader.overlay.revealParagraph).toHaveBeenCalledWith("p1-01");
-    expect(document.querySelector(".chat-list img")).toBeNull();
+    expect(document.querySelector("img")).toBeNull();
     expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
   });
 

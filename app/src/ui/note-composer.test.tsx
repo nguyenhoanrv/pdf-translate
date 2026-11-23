@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { composerPosition, NoteComposer } from "./NoteComposer";
+import { NoteComposer } from "./NoteComposer";
 
 afterEach(cleanup);
 
@@ -44,13 +44,5 @@ describe("NoteComposer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(onSave).toHaveBeenCalledTimes(1);
-  });
-
-  it("nằm dưới vùng bám, hoặc trên khi gần đáy; không tràn ra ngoài cửa sổ", () => {
-    const vp = { width: 1000, height: 800 };
-    expect(composerPosition(anchor, vp)).toEqual({ top: 328, left: 40 });
-    expect(composerPosition({ top: 700, bottom: 720, left: 100, right: 300 }, vp).top).toBe(502);
-    expect(composerPosition({ top: 300, bottom: 320, left: 990, right: 1000 }, vp).left).toBe(672);
-    expect(composerPosition({ top: 300, bottom: 320, left: 0, right: 10 }, vp).left).toBe(8);
   });
 });

@@ -1,27 +1,29 @@
 import { load, type Store } from "@tauri-apps/plugin-store";
+import { z } from "zod";
 import type { EnvCheck } from "../translate/client";
 import type { Settings } from "./store";
 
 let storePromise: Promise<Store> | null = null;
 const store = () => (storePromise ??= load("settings.json", { defaults: {}, autoSave: true }));
 
-/** Kiểu của từng khóa trong settings.json; file có thể bị sửa tay nên giá trị sai kiểu bị bỏ qua khi nạp. */
-const KEY_TYPES: Record<keyof Settings, "string" | "nullable-string" | "boolean"> = {
-  envFile: "nullable-string",
-  model: "string",
-  corePath: "nullable-string",
-  pages: "string",
-  noReview: "boolean",
-  ignoreCache: "boolean",
-};
+/** Kiểu của từng khóa trong settings.json (dùng lại làm resolver cho form Cài đặt: `settingsSchema.pick(...)`). */
+export const settingsSchema = z.object({
+  envFile: z.string().nullable(),
+  model: z.string(),
+  corePath: z.string().nullable(),
+  pages: z.string(),
+  noReview: z.boolean(),
+  ignoreCache: z.boolean(),
+}) satisfies z.ZodType<Settings>;
 
-/** Giữ các khóa đã biết có đúng kiểu; bỏ phần còn lại. */
+/** Giữ các khóa đã biết có đúng kiểu (file có thể bị sửa tay); bỏ phần còn lại. Không bao giờ ném lỗi. */
 export function sanitizeSettings(raw: Record<string, unknown>): Partial<Settings> {
   const out: Record<string, unknown> = {};
-  for (const [key, kind] of Object.entries(KEY_TYPES)) {
+  for (const key of settingsSchema.keyof().options) {
     const value = raw[key];
     if (value === undefined || value === null) continue;
-    if ((kind === "boolean" && typeof value === "boolean") || (kind !== "boolean" && typeof value === "string")) out[key] = value;
+    const parsed = settingsSchema.shape[key].safeParse(value);
+    if (parsed.success) out[key] = parsed.data;
   }
   return out as Partial<Settings>;
 }
@@ -30,7 +32,7 @@ export async function loadSettings(): Promise<Partial<Settings>> {
   try {
     const s = await store();
     const raw: Record<string, unknown> = {};
-    for (const key of Object.keys(KEY_TYPES)) raw[key] = await s.get(key);
+    for (const key of settingsSchema.keyof().options) raw[key] = await s.get(key);
     return sanitizeSettings(raw);
   } catch (error) {
     console.warn("Không đọc được settings.json, dùng giá trị mặc định:", error);

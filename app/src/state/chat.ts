@@ -1,6 +1,7 @@
 // Chat ở sidebar: một luồng mỗi tài liệu, lưu ở `<out>/chat.json`. Mỗi `ChatStore` gắn chặt với một `outDir`:
 // đổi tài liệu thì `dispose()` hủy câu trả lời đang chạy và mọi sự kiện đến muộn bị bỏ, nên không bao giờ ghi nhầm
 // lịch sử sang tài liệu khác.
+import { z } from "zod";
 import { ask as realAsk, type AskHandle, type AskRequest, type ChatMessage, type Side } from "../translate/assist";
 import { emptySidecar, loadChat, saveChat, type ChatEntry, type ChatFile } from "../translate/sidecar";
 import { answerReducer, initialAnswer, isActive, pump, type AnswerState } from "./answer";
@@ -39,21 +40,31 @@ export interface ChatSnapshot extends ListSnapshot<ChatEntry> {
 let seq = 0;
 const newEntryId = (): string => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-/** Kiểm chat.json đọc từ đĩa. */
+/** Từng trường của một tin trong chat.json; `role` và `content` quyết định giữ hay bỏ tin, còn lại sai kiểu thì rơi về mặc định. */
+const chatEntrySchema = z.object({
+  id: z.string().min(1).catch(() => newEntryId()),
+  role: z.enum(["user", "assistant"]),
+  content: z.string(),
+  paragraph_id: z.string().min(1).optional().catch(undefined),
+  quote: z.string().min(1).optional().catch(undefined),
+  created_at: z.string().catch(() => new Date(0).toISOString()),
+});
+
+/** Kiểm chat.json đọc từ đĩa. Không bao giờ ném lỗi. */
 export function sanitizeChat(raw: unknown): ChatEntry[] {
   const list = raw && typeof raw === "object" && Array.isArray((raw as ChatFile).messages) ? (raw as ChatFile).messages : [];
   const out: ChatEntry[] = [];
   for (const m of list as unknown[]) {
-    if (!m || typeof m !== "object") continue;
-    const r = m as Record<string, unknown>;
-    if ((r.role !== "user" && r.role !== "assistant") || typeof r.content !== "string") continue;
+    const parsed = chatEntrySchema.safeParse(m);
+    if (!parsed.success) continue;
+    const e = parsed.data;
     out.push({
-      id: typeof r.id === "string" && r.id ? r.id : newEntryId(),
-      role: r.role,
-      content: r.content,
-      ...(typeof r.paragraph_id === "string" && r.paragraph_id ? { paragraph_id: r.paragraph_id } : {}),
-      ...(typeof r.quote === "string" && r.quote ? { quote: r.quote } : {}),
-      created_at: typeof r.created_at === "string" ? r.created_at : new Date(0).toISOString(),
+      id: e.id,
+      role: e.role,
+      content: e.content,
+      ...(e.paragraph_id ? { paragraph_id: e.paragraph_id } : {}),
+      ...(e.quote ? { quote: e.quote } : {}),
+      created_at: e.created_at,
     });
   }
   return out.slice(-MAX_KEPT);

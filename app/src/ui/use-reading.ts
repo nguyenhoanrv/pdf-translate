@@ -31,6 +31,9 @@ const none = () => () => undefined;
 const NO_OVERRIDES: ListSnapshot<OverrideEntry> = { status: "loading", items: [], error: null };
 const NO_TERMS = { status: "loading" as const, items: [], error: null };
 
+/** Esc đến từ trong các phần tử này thuộc về chúng (đóng hộp thoại, thoát ô nhập): không xóa vùng chọn của trang. */
+export const ESC_OWNERS = "input, textarea, select, dialog, [role='dialog'], [contenteditable='true']";
+
 export function useReading(reader: Reader | null, controller: Controller) {
   const { state, notes, chat, dispatch, overrides, userGlossary, baseline } = controller;
   const { translation, view, parmap } = state;
@@ -98,7 +101,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
-      if (t?.closest("input, textarea, select, dialog, [contenteditable='true']")) return;
+      if (t?.closest(ESC_OWNERS)) return;
       setSelection(null);
       setClicked(null);
       reader?.overlay.clearActive();

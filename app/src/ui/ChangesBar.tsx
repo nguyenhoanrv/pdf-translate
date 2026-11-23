@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import type { ParagraphMap } from "../pdf/parmap";
 import type { PendingChanges } from "../state/edits";
 
@@ -24,20 +26,22 @@ export function describePending(p: PendingChanges): string {
 export function ChangesBar({ pending, running, queued, onRebuild }: Props) {
   if (running || (pending.total === 0 && !queued)) return null;
   return (
-    <div className="banner banner-inline changes-bar" role="status">
-      <span>
+    <Alert role="status" className="border-amber-500">
+      <AlertDescription className="pr-24">
         {queued ? (
           "Đã xếp dựng lại vào hàng đợi; nó chạy ngay khi file đang dịch xong."
         ) : (
           <>
-            <strong>Có {pending.total} thay đổi chưa dựng lại</strong> <span className="muted">({describePending(pending)})</span>
+            <strong>Có {pending.total} thay đổi chưa dựng lại</strong> <span>({describePending(pending)})</span>
           </>
         )}
-      </span>
-      <button className="primary" onClick={onRebuild} disabled={queued} title="Dựng lại PDF dịch với chỗ sửa; chỉ đoạn chứa thuật ngữ đã sửa mới gọi LLM">
-        Dựng lại
-      </button>
-    </div>
+      </AlertDescription>
+      <AlertAction>
+        <Button size="xs" onClick={onRebuild} disabled={queued} title="Dựng lại PDF dịch với chỗ sửa; chỉ đoạn chứa thuật ngữ đã sửa mới gọi LLM">
+          Dựng lại
+        </Button>
+      </AlertAction>
+    </Alert>
   );
 }
 
@@ -54,32 +58,38 @@ export function RejectedBanner({ rejected, map, onShow, onEdit }: RejectedProps)
   const key = [...rejected].map(([id, r]) => `${id}:${r}`).join("|");
   if (!rejected.size || hidden === key) return null;
   return (
-    <div className="banner error rejected-banner" role="alert">
-      <div className="banner-head">
-        <strong>{rejected.size} bản sửa bị lõi từ chối, các đoạn đó đang dùng bản máy dịch</strong>
-        <button onClick={() => setHidden(key)} aria-label="Đóng thông báo">
+    <Alert variant="destructive" role="alert">
+      <AlertTitle>{rejected.size} bản sửa bị lõi từ chối, các đoạn đó đang dùng bản máy dịch</AlertTitle>
+      <AlertAction>
+        <Button variant="ghost" size="xs" onClick={() => setHidden(key)} aria-label="Đóng thông báo">
           Đóng
-        </button>
-      </div>
-      <ul>
-        {[...rejected].slice(0, 8).map(([id, reason]) => {
-          const p = map?.byId(id);
-          return (
-            <li key={id}>
-              <span>
-                {p ? `Trang ${p.page}` : `Đoạn ${id}`}: {reason}
-              </span>
-              {p && (
-                <>
-                  <button onClick={() => onShow(id)}>Xem</button>
-                  <button onClick={() => onEdit(id)}>Sửa</button>
-                </>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {rejected.size > 8 && <p className="muted small">và {rejected.size - 8} đoạn khác.</p>}
-    </div>
+        </Button>
+      </AlertAction>
+      <AlertDescription>
+        <ul className="flex flex-col gap-1">
+          {[...rejected].slice(0, 8).map(([id, reason]) => {
+            const p = map?.byId(id);
+            return (
+              <li key={id} className="flex items-center gap-2">
+                <span>
+                  {p ? `Trang ${p.page}` : `Đoạn ${id}`}: {reason}
+                </span>
+                {p && (
+                  <>
+                    <Button variant="outline" size="xs" onClick={() => onShow(id)}>
+                      Xem
+                    </Button>
+                    <Button variant="outline" size="xs" onClick={() => onEdit(id)}>
+                      Sửa
+                    </Button>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {rejected.size > 8 && <p className="text-xs">và {rejected.size - 8} đoạn khác.</p>}
+      </AlertDescription>
+    </Alert>
   );
 }

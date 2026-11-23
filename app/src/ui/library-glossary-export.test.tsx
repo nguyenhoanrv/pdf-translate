@@ -55,7 +55,7 @@ describe("Library", () => {
     expect(items.map((li) => li.querySelector("strong")!.textContent)).toEqual(["Đường đi.pdf", "Bài báo BERT.pdf", "mat.pdf"]);
     expect(items[0].textContent).toContain("3/16 trang đã dịch");
     expect(items[1].textContent).toContain("16 trang · openai/stub");
-    expect(items[2].className).toBe("gone");
+    expect(items[2].getAttribute("data-missing")).toBe("true");
     expect(items[2].textContent).toContain("Không tìm thấy file gốc");
     expect((within(items[2]).getByRole("button", { name: "Mở để dịch lại" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Quên mat.pdf" }));
@@ -205,7 +205,7 @@ describe("Xuất ghi chú", () => {
     const onExport = vi.fn().mockRejectedValueOnce("Không xuất được ghi chú: lỗi lõi").mockResolvedValueOnce(null);
     render(withState(<ExportNotes onExport={onExport} />, { translation: { ...translation(), mono: null } }));
     fireEvent.click(screen.getByRole("button", { name: "Xuất ghi chú…" }));
-    expect((screen.getByRole("radio", { name: "Bản dịch" }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByRole("radio", { name: "Bản dịch" }).getAttribute("aria-disabled")).toBe("true");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Chọn nơi lưu…" })));
     expect(onExport).toHaveBeenCalledWith("src");
     expect(screen.getByRole("alert").textContent).toContain("lỗi lõi");

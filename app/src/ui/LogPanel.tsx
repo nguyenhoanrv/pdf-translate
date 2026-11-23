@@ -1,5 +1,9 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { ChevronDown } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { docJob, useAppState } from "../state/store";
 import { defaultOutDir } from "../translate/client";
 
@@ -21,15 +25,24 @@ export function LogPanel() {
   }, [lines]);
   if (!job || lines === 0) return null;
   return (
-    <details className="log-panel">
-      <summary>Nhật ký ({job.stderr.length} dòng)</summary>
-      <pre>
-        {job.stderr.map((line, i) => (
-          <div key={i}>{line}</div>
-        ))}
-        <div ref={end} />
-      </pre>
-      <button onClick={() => void revealLog(null, doc?.path ?? null)}>Mở nhật ký trong Finder</button>
-    </details>
+    <Collapsible className="border-b px-3 py-1">
+      <CollapsibleTrigger render={<Button variant="ghost" size="xs" />}>
+        <ChevronDown />
+        Nhật ký ({job.stderr.length} dòng)
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ScrollArea className="mt-1 h-40 rounded-md border">
+          <pre className="p-2 text-xs">
+            {job.stderr.map((line, i) => (
+              <div key={i}>{line}</div>
+            ))}
+            <div ref={end} />
+          </pre>
+        </ScrollArea>
+        <Button variant="outline" size="xs" className="mt-1" onClick={() => void revealLog(null, doc?.path ?? null)}>
+          Mở nhật ký trong Finder
+        </Button>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

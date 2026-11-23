@@ -128,6 +128,20 @@ export class Reader {
     this.refresh();
   }
 
+  /**
+   * Bề rộng của khung đổi (kéo thanh chia, mở hay thu khung phải): áp lại tỉ lệ kiểu "page-width" hoặc "page-fit" cho cả hai
+   * khung mà không đổi mức zoom đã chọn. Zoom số (người dùng đã phóng to hay thu nhỏ) thì giữ nguyên.
+   */
+  relayout(): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.zoomValue !== "page-width" && this.zoomValue !== "page-fit") return;
+      for (const pane of [this.left, this.right]) if (pane.doc) pane.viewer.currentScaleValue = this.zoomValue;
+      await frames(1);
+      this.alignIfBoth();
+      this.refresh();
+    });
+  }
+
   zoomBy(direction: 1 | -1): void {
     const next = Math.min(Math.max(this.left.viewer.currentScale * (direction > 0 ? ZOOM_STEP : 1 / ZOOM_STEP), ZOOM_MIN), ZOOM_MAX);
     this.setZoom(String(next));

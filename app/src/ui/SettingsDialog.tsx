@@ -1,5 +1,15 @@
-import { useEffect, useRef } from "react";
-import { modelSource, settingsNotices } from "../state/settings";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { ChevronDown } from "lucide-react";
+import { useEffect } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { modelSource, settingsNotices, settingsSchema } from "../state/settings";
 import type { AppState, Settings } from "../state/store";
 import type { CoreSource, EnvCheck } from "../translate/client";
 
@@ -21,18 +31,20 @@ const SOURCE_LABELS: Record<CoreSource, string> = {
   installed: "bản cài trên máy",
 };
 
+/** Hai trường nhập của Cài đặt; `review` là đảo của `noReview` trong store. */
+const formSchema = settingsSchema.pick({ model: true }).extend({ review: z.boolean() });
+
 /**
- * Cài đặt (Cmd+, hoặc nút trên thanh công cụ): file env chứa key, model dùng cho cả dịch lẫn soát, công tắc soát, lõi dịch.
+ * Cài đặt (Cmd+, hoặc nút trên thanh công cụ): file cấu hình chứa key, model dùng cho cả dịch lẫn soát, công tắc soát, lõi dịch.
  * App không đọc giá trị key: Rust chỉ báo file có key cho model hay không, cùng tên các model đặt trong file.
+ * Áp dụng ngay: mỗi trường gọi `onChange` của store khi đổi; `values` kéo ngược giá trị từ store về form.
  */
 export function SettingsDialog({ open, settings, envCheck, core, onChange, onPickEnv, onPickCore, onRecheckEnv, onClose }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+  const { control } = useForm({
+    resolver: zodResolver(formSchema),
+    values: { model: settings.model, review: !settings.noReview },
+    resetOptions: { keepDirtyValues: true },
+  });
 
   // Mở lại Cài đặt thì kiểm lại file: người dùng có thể vừa sửa nó ngoài app.
   useEffect(() => {
@@ -45,108 +57,132 @@ export function SettingsDialog({ open, settings, envCheck, core, onChange, onPic
   const fromFile = settings.envFile && envCheck ? envCheck : null;
 
   return (
-    <dialog ref={ref} onClose={onClose} className="options" aria-label="Cài đặt">
-      <form
-        method="dialog"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onClose();
-        }}
-      >
-        <h2>Cài đặt</h2>
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-lg" aria-label="Cài đặt" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Cài đặt</DialogTitle>
+          <DialogDescription>File cấu hình chứa key, model và lượt soát cho các lần dịch.</DialogDescription>
+        </DialogHeader>
 
-        <div className="field">
-          <span>File cấu hình chứa key</span>
-          <div className="row">
-            <code className="path" title={settings.envFile ?? undefined}>
-              {settings.envFile ?? "Chưa chọn"}
-            </code>
-            <button type="button" onClick={onPickEnv}>
-              Chọn file…
-            </button>
-          </div>
-          <span className="small muted">Cùng định dạng .env.example. Lõi chỉ đọc file này; mọi file .env khác (cạnh PDF, trong repo) bị bỏ qua.</span>
-        </div>
+        <FieldGroup>
+          <Field>
+            <FieldLabel>File cấu hình chứa key</FieldLabel>
+            <div className="flex items-center gap-2">
+              <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 text-xs" title={settings.envFile ?? undefined}>
+                {settings.envFile ?? "Chưa chọn"}
+              </code>
+              <Button type="button" variant="outline" size="sm" onClick={onPickEnv}>
+                Chọn file…
+              </Button>
+            </div>
+            <FieldDescription>Cùng định dạng .env.example. Lõi chỉ đọc file này; mọi file .env khác (cạnh PDF, trong repo) bị bỏ qua.</FieldDescription>
+          </Field>
 
-        <label className="field">
-          <span>Model</span>
-          <input
-            value={settings.model}
-            placeholder={fromFile?.fileModel ?? envCheck?.model ?? "openrouter/deepseek/deepseek-chat"}
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="off"
-            onChange={(e) => onChange({ model: e.target.value })}
+          <Controller
+            name="model"
+            control={control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor="settings-model">Model</FieldLabel>
+                <Input
+                  id="settings-model"
+                  placeholder={fromFile?.fileModel ?? envCheck?.model ?? "openrouter/deepseek/deepseek-chat"}
+                  spellCheck={false}
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  aria-invalid={fieldState.invalid}
+                  {...field}
+                  onChange={(e) => {
+                    field.onChange(e);
+                    onChange({ model: e.target.value });
+                  }}
+                />
+                <FieldDescription>{modelSource(settings, envCheck)}</FieldDescription>
+              </Field>
+            )}
           />
-          <span className="small muted">{modelSource(settings, envCheck)}</span>
-        </label>
 
-        {fromFile && (fromFile.reviewModel || fromFile.glossaryModel || fromFile.customApiBase) && (
-          <div className="field">
-            <span>Đặt sẵn trong file cấu hình (chỉ đọc, sửa trong file)</span>
-            {fromFile.reviewModel && (
-              <code className="small">PDF_TRANSLATE_REVIEW_MODEL = {fromFile.reviewModel} (lượt soát dùng model này)</code>
-            )}
-            {fromFile.glossaryModel && (
-              <code className="small">PDF_TRANSLATE_GLOSSARY_MODEL = {fromFile.glossaryModel} (lượt 0 rút thuật ngữ dùng model này)</code>
-            )}
-            {fromFile.customApiBase && <code className="small">PDF_TRANSLATE_API_BASE đã đặt: request đi tới máy chủ tự chọn</code>}
-          </div>
-        )}
+          {fromFile && (fromFile.reviewModel || fromFile.glossaryModel || fromFile.customApiBase) && (
+            <Field>
+              <FieldLabel>Đặt sẵn trong file cấu hình (chỉ đọc, sửa trong file)</FieldLabel>
+              {fromFile.reviewModel && <code className="text-xs">PDF_TRANSLATE_REVIEW_MODEL = {fromFile.reviewModel} (lượt soát dùng model này)</code>}
+              {fromFile.glossaryModel && <code className="text-xs">PDF_TRANSLATE_GLOSSARY_MODEL = {fromFile.glossaryModel} (lượt 0 rút thuật ngữ dùng model này)</code>}
+              {fromFile.customApiBase && <code className="text-xs">PDF_TRANSLATE_API_BASE đã đặt: request đi tới máy chủ tự chọn</code>}
+            </Field>
+          )}
 
-        <label className="check">
-          <input type="checkbox" checked={!settings.noReview} onChange={(e) => onChange({ noReview: !e.target.checked })} />
-          Soát lại bản dịch bằng lượt biên tập (chậm và tốn hơn, chính xác hơn)
-        </label>
+          <Controller
+            name="review"
+            control={control}
+            render={({ field }) => (
+              <Field orientation="horizontal">
+                <Checkbox
+                  id="settings-review"
+                  checked={field.value}
+                  onCheckedChange={(checked) => {
+                    field.onChange(checked);
+                    onChange({ noReview: !checked });
+                  }}
+                />
+                <FieldContent>
+                  <FieldLabel htmlFor="settings-review">Soát lại bản dịch bằng lượt biên tập (chậm và tốn hơn, chính xác hơn)</FieldLabel>
+                </FieldContent>
+              </Field>
+            )}
+          />
+        </FieldGroup>
 
         {notices.length > 0 && (
-          <div className="field" role="status">
+          <div className="flex flex-col gap-1" role="status">
             {notices.map((n) => (
-              <span key={n.text} className={n.level === "error" ? "warn" : "small muted"}>
+              <span key={n.text} className={n.level === "error" ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
                 {n.text}
               </span>
             ))}
           </div>
         )}
-        {notices.length === 0 && envCheck?.status === "ok" && settings.envFile && <p className="small muted">File cấu hình có key cho model {envCheck.model}.</p>}
+        {notices.length === 0 && envCheck?.status === "ok" && settings.envFile && <p className="text-xs text-muted-foreground">File cấu hình có key cho model {envCheck.model}.</p>}
 
-        <details>
-          <summary>Lõi dịch</summary>
-          <div className="field">
-            <span>Đang dùng</span>
-            {core.info ? (
-              <>
-                <code className="path" title={core.info.command.display}>
-                  {core.info.command.display}
-                </code>
-                <span className="small muted">
-                  {SOURCE_LABELS[core.info.command.source]}, {core.info.version}
-                </span>
-                {core.info.skipped.length > 0 && <span className="small muted">Đã bỏ qua: {core.info.skipped.join("; ")}</span>}
-              </>
-            ) : (
-              <span className="warn">{core.status === "checking" ? "Đang tìm…" : "Chưa tìm thấy"}</span>
-            )}
-            <div className="row">
-              <code className="path">{settings.corePath ?? "Tự tìm"}</code>
-              <button type="button" onClick={onPickCore}>
-                Đặt đường dẫn…
-              </button>
-              {settings.corePath && (
-                <button type="button" onClick={() => onChange({ corePath: null })}>
-                  Về tự tìm
-                </button>
+        <Collapsible>
+          <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
+            <ChevronDown />
+            Lõi dịch
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <Field className="mt-2">
+              <FieldLabel>Đang dùng</FieldLabel>
+              {core.info ? (
+                <>
+                  <code className="truncate rounded-md bg-muted px-2 py-1 text-xs" title={core.info.command.display}>
+                    {core.info.command.display}
+                  </code>
+                  <span className="text-xs text-muted-foreground">
+                    {SOURCE_LABELS[core.info.command.source]}, {core.info.version}
+                  </span>
+                  {core.info.skipped.length > 0 && <span className="text-xs text-muted-foreground">Đã bỏ qua: {core.info.skipped.join("; ")}</span>}
+                </>
+              ) : (
+                <span className="text-sm text-destructive">{core.status === "checking" ? "Đang tìm…" : "Chưa tìm thấy"}</span>
               )}
-            </div>
-          </div>
-        </details>
+              <div className="flex items-center gap-2">
+                <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 text-xs">{settings.corePath ?? "Tự tìm"}</code>
+                <Button type="button" variant="outline" size="sm" onClick={onPickCore}>
+                  Đặt đường dẫn…
+                </Button>
+                {settings.corePath && (
+                  <Button type="button" variant="outline" size="sm" onClick={() => onChange({ corePath: null })}>
+                    Về tự tìm
+                  </Button>
+                )}
+              </div>
+            </Field>
+          </CollapsibleContent>
+        </Collapsible>
 
-        <div className="actions">
-          <button type="submit" className="primary">
-            Xong
-          </button>
-        </div>
-      </form>
-    </dialog>
+        <DialogFooter>
+          <DialogClose render={<Button />}>Xong</DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
