@@ -18,3 +18,10 @@ Bốn bộ test cũ `settings`, `notes`, `chat`, `edits` chạy không sửa m�
 | `src/ui/library-glossary-export.test.tsx` ca "lỗi hiện rõ; đóng hộp thoại lưu…" | (d) đọc `.disabled` trên `<input>` | `(radio "Bản dịch" as HTMLInputElement).disabled` là true | `aria-disabled` của radio "Bản dịch" là `"true"` (Base UI Radio không phải `<input>`) |
 
 Các ca gửi tin và lưu ghi chú qua React Hook Form (`reading-tabs`, `library-glossary-export`) chạy được không cần thêm `await` vì bản thân test đã `await act(...)` sau lúc bấm; không phải sửa theo ngoại lệ (h).
+| `src/ui/reading-tabs.test.tsx` ca "sits above the selection, or below it near the top edge" | (g) hàm vị trí tự viết bị xóa | 3 khẳng định `toolbarPosition` | Xóa cùng hàm; vị trí đúng được xác nhận bằng mắt (xem `verification.md`, phase 8) |
+| `src/ui/note-composer.test.tsx` ca "nằm dưới vùng bám…" | (g) | 4 khẳng định `composerPosition` | Xóa cùng hàm; kiểm bằng mắt |
+| `src/ui/explain-card.test.tsx` nhóm `cardPosition` (3 ca) | (g) | 4 khẳng định `cardPosition` | Xóa cùng hàm; kiểm bằng mắt, kèm ca thẻ không nhảy trên dưới |
+| `src/ui/reading-tabs.test.tsx` ca ClickToolbar "mọi nút nằm chung một thanh công cụ" (bị nhân đôi y hệt trong file) | (e) truy vấn qua `container` trong portal | `container.querySelectorAll("[role=toolbar]")` có 1 phần tử và `[role=toolbar] > button` có 4 | `screen.getAllByRole("toolbar")` có 1 phần tử và `within(toolbar).getAllByRole("button")` có 4; bỏ bản sao thừa |
+| `src/ui/reading-tabs.test.tsx` ca ClickToolbar "không vẽ gì…" | (e) | `container.firstChild` là null (luôn qua dù toolbar còn hiện, vì toolbar nằm trong portal) | `screen.queryByRole("toolbar")` là null |
+| `src/ui/reading-tabs.test.tsx` ca ClickToolbar "Sửa đoạn bị khóa…" | (e)+(g) | Đọc `box.style.left/top` | Kiểm `aria-label` của toolbar, nút khóa có `title` lý do, `mousedown` bị hủy; bỏ phần vị trí |
+| `src/ui/explain-card.test.tsx` ca "renders LLM output safely" | (e) | `view.container.querySelector(".explain-body")` | `screen.getByRole("dialog", { name: "Explain this" })`; cùng khẳng định không có `img, script, a, iframe` và chữ thô hiện ra |

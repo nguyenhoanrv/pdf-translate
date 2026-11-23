@@ -13,3 +13,22 @@ Giới hạn: trình duyệt là Chromium, không phải WKWebView của Tauri; 
 - Phát hiện: `pdf_viewer.css` khai báo `:root { color-scheme: light dark }` ngoài layer nên thắng `index.css`; đã tăng độ đặc hiệu (`:root:not(.dark)` / `:root.dark`), `getComputedStyle(html).colorScheme` nay là `dark` khi tối.
 - Hệ quả đã dự kiến của quy tắc 8: màn Thư viện không còn `position: absolute` nên bị khung PDF che, bấm "Mở" trong thư viện không ăn cho tới phase 5.
 - CSP: **chưa kiểm trong WKWebView**. Kiểm tĩnh: bundle không tạo thẻ `<style>` lúc chạy, font Geist đi qua gói npm thành file `.woff2` cùng gốc (`font-src 'self'`). Cần kiểm lại ở phase 11 bằng bản build debug.
+
+## Phase 4 (2026-11-23): thanh chia kéo được
+
+Chạy trên trang thử (Chromium, `react-resizable-panels` 4.24.1; tên prop thật đọc từ file kiểu của gói: `Group.orientation`, `Group.onLayoutChanged`, `Panel.panelRef`/`collapsible`/`collapsedSize`/`minSize`/`maxSize`/`collapsedThreshold`, `Panel.resize()`/`collapse()`).
+- (a) hai khung ↔ song ngữ: `Reader` giữ tài liệu, panel phải về 0 rồi mở lại 50/50, không mở lại file (đếm `read_file`: 3 lần cho 3 lần mở).
+- (b) kéo thanh chia: cả hai khung tự dựng lại theo `page-width` (371→316 và 638→598 px chiều rộng trang).
+- (e) mở bản dịch khi panel phải đang 0: trang hiện đúng 457 px.
+- (f) zoom số (bấm `+`, 0.5236) giữ nguyên sau khi kéo; kéo hết cỡ sang phải thì panel phải dừng ở 20% (205 px), không sập; `ResizableHandle` mang `pt-ui`.
+- Sai lầm đã gặp và sửa: đổi `minSize`/`maxSize` của panel theo trạng thái rồi gọi `resize()` cùng lúc cho kết quả 80/20 (ràng buộc cập nhật sau lệnh). Dùng ràng buộc tĩnh (`collapsible`, `minSize 20%`, `collapsedThreshold` bằng `minSize` để kéo tay không thu được) cộng `collapse()`/`resize("50%")` trong `useLayoutEffect`.
+- Chưa kiểm: (c) cuộn đồng bộ sau khi kéo và (d) highlight thẳng hàng sau khi kéo (chỉ thấy highlight vẫn vẽ đúng chỗ trong ảnh), `Reader.relayout()` có thật sự cần hay pdf.js tự quan sát khung (không tách riêng hai trường hợp).
+
+## Phase 8 (2026-11-23): thanh công cụ nổi, gate (Chromium)
+
+- `initialFocus` có thật trên `Popover.Popup` (kiểu `boolean | ref | hàm`); dùng `false` cho thanh công cụ, `true` cho `NoteComposer`.
+- (a) thanh hiện ngay trên vùng chọn; (b) bấm nút trên thanh giữ vùng chọn tới lúc xử lý (ở `pointerup` và `click` chuỗi chọn còn nguyên, chỉ bị xóa sau khi hành động Highlight chạy); (c) cách lật xuống dưới tương đương cũ (`collisionPadding.top = 56`); (e) bấm vào chỗ trống xóa vùng chọn và thanh; (f) ngay sau khi thanh hiện `getSelection().toString()` còn nguyên và `document.activeElement` vẫn là `textLayer`, tức popover không lấy focus.
+- Ô ghi chú: mở dưới vùng chọn, focus nằm trong textarea; Esc đóng không lưu.
+- Thẻ Explain: mở xuống dưới theo khoảng trống chốt một lần; Esc và bấm ra ngoài **không** đóng (hợp đồng giữ nguyên).
+- **Chưa kiểm trong WKWebView của Tauri** (khác Chromium về cách xử lý focus và vùng chọn). Phải kiểm lại ở phase 11 bằng `tauri dev` nếu điều khiển được cửa sổ thật.
+- Chưa kiểm bằng mắt: thanh sát mép trên (lật xuống), sát mép dưới, bấm vào highlight (`ClickToolbar`), và câu trả lời Explain dài dần (không có mô hình thật; thẻ đã chốt hướng mở và `max-h` + `ScrollArea` nên không có lý do để nhảy).

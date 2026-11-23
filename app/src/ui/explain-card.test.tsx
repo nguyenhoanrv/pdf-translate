@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeAssist, settle } from "../test/fake-assist";
 import type { ParagraphRecord } from "../translate/sidecar";
-import { cardPosition, clipQuote, ExplainCard } from "./ExplainCard";
+import { clipQuote, ExplainCard } from "./ExplainCard";
 
 afterEach(cleanup);
 
@@ -162,14 +162,14 @@ describe("ExplainCard", () => {
   });
 
   it("renders LLM output safely", async () => {
-    const { a, view } = setup();
+    const { a } = setup();
     await flush();
     await act(async () => {
       a.emit({ type: "delta", text: '<img src=x onerror="window.__pwned=1"> ![](http://x/y.png) [x](javascript:alert(1)) <script>window.__pwned=2</script>' });
       a.emit({ type: "done", usage });
       await settle();
     });
-    const body = view.container.querySelector(".explain-body")!;
+    const body = screen.getByRole("dialog", { name: "Explain this" });
     expect(body.querySelector("img, script, a, iframe")).toBeNull();
     expect(body.textContent).toContain("<img src=x onerror=");
     expect(body.textContent).toContain("<script>");
@@ -179,19 +179,5 @@ describe("ExplainCard", () => {
   it("clips a very long selection to what is sent", () => {
     expect(clipQuote("x".repeat(5000)).length).toBe(4000 + " […]".length);
     expect(clipQuote("ngắn")).toBe("ngắn");
-  });
-});
-
-describe("cardPosition", () => {
-  const vp = { width: 1200, height: 800 };
-  it("opens below the selection when there is room", () => {
-    expect(cardPosition({ top: 100, bottom: 120, left: 50, right: 200 }, vp)).toEqual({ left: 50, top: 128 });
-  });
-  it("opens above near the bottom edge", () => {
-    expect(cardPosition({ top: 700, bottom: 720, left: 50, right: 200 }, vp)).toEqual({ left: 50, bottom: 108 });
-  });
-  it("stays inside the window horizontally", () => {
-    expect(cardPosition({ top: 100, bottom: 120, left: 1150, right: 1190 }, vp).left).toBe(1200 - 380 - 8);
-    expect(cardPosition({ top: 100, bottom: 120, left: -40, right: 10 }, vp).left).toBe(8);
   });
 });
