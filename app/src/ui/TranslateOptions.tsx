@@ -1,4 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { z } from "zod";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { chapterOf, chapterSet, chapterStatus, type Chapter } from "../pdf/chapters";
 import { count, emptySet, isEmpty, minus, parseSpec, toSpec, union, wholeDoc, type PageSet } from "../pdf/page-set";
 import { translateBlocker } from "../state/settings";
@@ -35,14 +47,7 @@ const range = (c: Chapter) => (c.start === c.end ? `tr. ${c.start}` : `tr. ${c.s
 
 /** Hộp thoại dịch: chọn chương (từ mục mục lục của bản gốc) hoặc gõ khoảng trang, xem ước tính rồi dịch. File cấu hình, model và lượt soát nằm trong Cài đặt; ở đây chỉ tóm tắt. */
 export function TranslateOptions({ open, settings, envCheck, hasTranslation, queueBusy = false, book, preselectPage = null, onChange, onOpenSettings, onStart, onAppend, onClose }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
 
   const all = useMemo(() => flatten(book.chapters), [book.chapters]);
   // Mỗi lần hộp mở: bỏ lựa chọn cũ; mở từ băng "chưa dịch" thì chọn sẵn chương chứa trang đó.
@@ -80,6 +85,30 @@ export function TranslateOptions({ open, settings, envCheck, hasTranslation, que
       return { set: emptySet, error: true };
     }
   }, [typedText, numPages]);
+  // Ô trang và "bỏ qua bộ nhớ đệm" áp ngay vào store (bọc `field.onChange`); `values` kéo giá trị từ store về form.
+  // Khoảng trang kiểm bằng đúng hàm phân tích của `page-set`, cùng điều kiện với `typed.error`.
+  const schema = useMemo(
+    () =>
+      z.object({
+        pages: z.string().superRefine((value, ctx) => {
+          if (!value.trim() || !numPages) return;
+          try {
+            parseSpec(value.trim(), numPages);
+          } catch {
+            ctx.addIssue({ code: "custom", message: "Khoảng trang chưa đúng." });
+          }
+        }),
+        chapters: z.array(z.string()),
+        ignoreCache: z.boolean(),
+      }),
+    [numPages],
+  );
+  const { control, handleSubmit } = useForm({
+    resolver: zodResolver(schema),
+    mode: "onChange",
+    values: { pages: settings.pages, chapters: [...chosen], ignoreCache: settings.ignoreCache },
+  });
+
   const selection = useMemo(() => all.filter((c) => chosen.has(c.id)).reduce((acc, c) => union(acc, chapterSet(c)), typed.set), [all, chosen, typed.set]);
   const done = useMemo(() => union(book.translated, book.queued), [book.translated, book.queued]);
   const fresh = useMemo(() => minus(selection, done), [selection, done]);
@@ -135,101 +164,147 @@ export function TranslateOptions({ open, settings, envCheck, hasTranslation, que
 
   const row = (c: Chapter) => {
     const status = chapterStatus(c, done);
+    const id = `chapter-${c.id}`;
     return (
-      <li key={c.id} className={`chapter ${status}`}>
-        <label>
-          <input type="checkbox" checked={chosen.has(c.id) || status === "done"} disabled={status === "done"} onChange={() => toggle(c)} />
-          <span className="chapter-title">{c.title}</span>
-          <span className="muted small">{range(c)}</span>
-          {status === "done" && <span className="badge">đã dịch</span>}
-          {status === "partial" && <span className="badge">dịch một phần</span>}
-        </label>
+      <li key={c.id} data-status={status} className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <Checkbox id={id} checked={chosen.has(c.id) || status === "done"} disabled={status === "done"} onCheckedChange={() => toggle(c)} />
+          <Label htmlFor={id} className="flex flex-1 items-center gap-2">
+            <span>{c.title}</span>
+            <span className="text-xs text-muted-foreground">{range(c)}</span>
+            {status === "done" && <Badge variant="secondary">đã dịch</Badge>}
+            {status === "partial" && <Badge variant="secondary">dịch một phần</Badge>}
+          </Label>
+        </div>
         {c.children.length > 0 && (
-          <details>
-            <summary className="muted small">{c.children.length} mục con</summary>
-            <ul className="chapter-list">{c.children.map(row)}</ul>
-          </details>
+          <Collapsible className="ml-6">
+            <CollapsibleTrigger render={<Button variant="ghost" size="xs" />}>
+              <ChevronDown />
+              {c.children.length} mục con
+            </CollapsibleTrigger>
+            <CollapsibleContent keepMounted>
+              <ul className="mt-1 flex flex-col gap-1">{c.children.map(row)}</ul>
+            </CollapsibleContent>
+          </Collapsible>
         )}
       </li>
     );
   };
 
   return (
-    <dialog ref={ref} onClose={onClose} className="options">
-      <form
-        method="dialog"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <h2>{hasTranslation ? "Dịch thêm hoặc dịch lại" : "Dịch tài liệu"}</h2>
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-xl" aria-label={hasTranslation ? "Dịch thêm hoặc dịch lại" : "Dịch tài liệu"} showCloseButton={false}>
+        <form className="flex flex-col gap-4" onSubmit={handleSubmit(submit)}>
+          <DialogHeader>
+            <DialogTitle>{hasTranslation ? "Dịch thêm hoặc dịch lại" : "Dịch tài liệu"}</DialogTitle>
+            <DialogDescription>Chọn chương hoặc nhập khoảng trang, xem ước tính rồi dịch.</DialogDescription>
+          </DialogHeader>
 
-        {book.chapters.length > 0 && (
-          <div className="field">
-            <span>Chương</span>
-            <ul className="chapter-list" aria-label="Chương của tài liệu">
-              {book.chapters.map(row)}
-            </ul>
-          </div>
-        )}
+          <FieldGroup>
+            {book.chapters.length > 0 && (
+              <Field>
+                <FieldLabel>Chương</FieldLabel>
+                <ul className="flex max-h-60 flex-col gap-1 overflow-auto rounded-md border p-2" aria-label="Chương của tài liệu">
+                  {book.chapters.map(row)}
+                </ul>
+              </Field>
+            )}
 
-        <label className="field">
-          <span>{book.chapters.length ? "Trang gõ tay (hợp với các chương đã chọn)" : "Trang cần dịch"}</span>
-          <input value={settings.pages} placeholder="Để trống để dịch cả tài liệu, ví dụ 1-3,7" onChange={(e) => onChange({ pages: e.target.value })} />
-          {typed.error && <span className="warn">Khoảng trang chưa đúng. Hãy nhập số trang, khoảng trang hoặc nhiều mục cách nhau bằng dấu phẩy, ví dụ 1-3,7.</span>}
-        </label>
+            <Controller
+              name="pages"
+              control={control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={typed.error || fieldState.invalid}>
+                  <FieldLabel htmlFor="translate-pages">{book.chapters.length ? "Trang gõ tay (hợp với các chương đã chọn)" : "Trang cần dịch"}</FieldLabel>
+                  <Input
+                    id="translate-pages"
+                    placeholder="Để trống để dịch cả tài liệu, ví dụ 1-3,7"
+                    aria-invalid={typed.error}
+                    {...field}
+                    onChange={(e) => {
+                      field.onChange(e);
+                      onChange({ pages: e.target.value });
+                    }}
+                  />
+                  {typed.error && <FieldError>Khoảng trang chưa đúng. Hãy nhập số trang, khoảng trang hoặc nhiều mục cách nhau bằng dấu phẩy, ví dụ 1-3,7.</FieldError>}
+                </Field>
+              )}
+            />
+          </FieldGroup>
 
-        <p className="estimate" role="status">
-          {typed.error
-            ? ""
-            : wholeBook
-              ? `Chưa chọn chương hay trang: dịch cả tài liệu${line ? ` (${line})` : ""}.`
-              : n > 0
-                ? (line ?? "")
-                : nothingChosen
-                  ? "Chọn chương hoặc nhập trang cần dịch thêm."
-                  : "Các trang đã chọn đã được dịch hoặc đang chờ dịch."}
-        </p>
+          <p className="text-sm" role="status">
+            {typed.error
+              ? ""
+              : wholeBook
+                ? `Chưa chọn chương hay trang: dịch cả tài liệu${line ? ` (${line})` : ""}.`
+                : n > 0
+                  ? (line ?? "")
+                  : nothingChosen
+                    ? "Chọn chương hoặc nhập trang cần dịch thêm."
+                    : "Các trang đã chọn đã được dịch hoặc đang chờ dịch."}
+          </p>
 
-        <div className="field">
-          <span>Theo Cài đặt</span>
-          <span className="small">
-            Model {model ?? "theo file cấu hình"}, lượt soát {settings.noReview ? "tắt" : "bật"}, file cấu hình {settings.envFile ? baseName(settings.envFile) : "chưa chọn"}.
-          </span>
-          {blocker && <span className="warn">{blocker}</span>}
-          <div className="row">
-            <button type="button" onClick={onOpenSettings}>
-              Mở Cài đặt…
-            </button>
-          </div>
-        </div>
-
-        {hasTranslation && (
-          <details className="retranslate">
-            <summary>Dịch lại các trang đã dịch</summary>
-            <label className="check">
-              <input type="checkbox" checked={settings.ignoreCache} onChange={(e) => onChange({ ignoreCache: e.target.checked })} />
-              Dịch lại từ đầu, bỏ qua bản dịch đã lưu tạm
-            </label>
-            <p className="muted small">{retranslateLine ? `Dịch lại ${retranslateLine}. ` : ""}Chỗ bạn sửa (đoạn và thuật ngữ) vẫn được áp khi dịch lại, kể cả với model khác.</p>
-            <div className="row">
-              <button type="button" disabled={blocker !== null || typed.error} onClick={onStart}>
-                Dịch lại cả bản
-              </button>
+          <Field>
+            <FieldLabel>Theo Cài đặt</FieldLabel>
+            <span className="text-sm">
+              Model {model ?? "theo file cấu hình"}, lượt soát {settings.noReview ? "tắt" : "bật"}, file cấu hình {settings.envFile ? baseName(settings.envFile) : "chưa chọn"}.
+            </span>
+            {blocker && <span className="text-sm text-destructive">{blocker}</span>}
+            <div>
+              <Button type="button" variant="outline" size="sm" onClick={onOpenSettings}>
+                Mở Cài đặt…
+              </Button>
             </div>
-          </details>
-        )}
-        {queueBusy && <p className="muted small">Đang dịch file khác: tài liệu này được xếp vào hàng đợi.</p>}
-        <div className="actions">
-          <button type="button" onClick={onClose}>
-            Hủy
-          </button>
-          <button type="submit" className="primary" disabled={blocker !== null || typed.error || (!wholeBook && n === 0)}>
-            {wholeBook ? (queueBusy ? "Thêm vào hàng đợi" : "Dịch cả tài liệu") : n > 0 ? `Dịch ${n} trang` : "Dịch 0 trang"}
-          </button>
-        </div>
-      </form>
-    </dialog>
+          </Field>
+
+          {hasTranslation && (
+            <Collapsible>
+              <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
+                <ChevronDown />
+                Dịch lại các trang đã dịch
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="mt-2 flex flex-col gap-2">
+                  <Controller
+                    name="ignoreCache"
+                    control={control}
+                    render={({ field }) => (
+                      <Field orientation="horizontal">
+                        <Checkbox
+                          id="translate-ignore-cache"
+                          checked={field.value}
+                          onCheckedChange={(checked) => {
+                            field.onChange(checked);
+                            onChange({ ignoreCache: checked });
+                          }}
+                        />
+                        <FieldContent>
+                          <FieldLabel htmlFor="translate-ignore-cache">Dịch lại từ đầu, bỏ qua bản dịch đã lưu tạm</FieldLabel>
+                        </FieldContent>
+                      </Field>
+                    )}
+                  />
+                  <FieldDescription>{retranslateLine ? `Dịch lại ${retranslateLine}. ` : ""}Chỗ bạn sửa (đoạn và thuật ngữ) vẫn được áp khi dịch lại, kể cả với model khác.</FieldDescription>
+                  <div>
+                    <Button type="button" variant="outline" size="sm" disabled={blocker !== null || typed.error} onClick={onStart}>
+                      Dịch lại cả bản
+                    </Button>
+                  </div>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+          {queueBusy && <p className="text-xs text-muted-foreground">Đang dịch file khác: tài liệu này được xếp vào hàng đợi.</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Hủy
+            </Button>
+            <Button type="submit" disabled={blocker !== null || typed.error || (!wholeBook && n === 0)}>
+              {wholeBook ? (queueBusy ? "Thêm vào hàng đợi" : "Dịch cả tài liệu") : n > 0 ? `Dịch ${n} trang` : "Dịch 0 trang"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

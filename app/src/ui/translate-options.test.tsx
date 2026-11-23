@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "../pdf/fixtures/optimization-toc.json";
 import { buildChapters } from "../pdf/chapters";
 import type { OutlineNode } from "../pdf/outline";
@@ -10,15 +10,6 @@ import type { EnvCheck, Segment } from "../translate/client";
 import { TranslateOptions } from "./TranslateOptions";
 import type { BookView } from "./use-book-plan";
 
-beforeAll(() => {
-  // happy-dom chưa có showModal/close cho <dialog>
-  HTMLDialogElement.prototype.showModal ||= function (this: HTMLDialogElement) {
-    this.setAttribute("open", "");
-  };
-  HTMLDialogElement.prototype.close ||= function (this: HTMLDialogElement) {
-    this.removeAttribute("open");
-  };
-});
 afterEach(cleanup);
 
 const chapters = buildChapters(fixture.outline as OutlineNode[], fixture.numPages);
@@ -53,54 +44,55 @@ function setup(over: { book?: Partial<BookView>; settings?: Partial<Settings>; h
 }
 
 const checkbox = (name: string) => within(screen.getByRole("list", { name: "Chương của tài liệu" })).getByRole("checkbox", { name: new RegExp(`^${name}`) });
-const primary = () => document.querySelector("button.primary") as HTMLButtonElement;
+const primary = () => screen.getByRole("button", { name: /^(Dịch cả tài liệu|Thêm vào hàng đợi|Dịch \d+ trang)$/ }) as HTMLButtonElement;
 
 describe("hộp Dịch: chọn chương", () => {
-  it("chưa chọn gì và chưa có bản dịch: nút dịch cả tài liệu, ước tính cho cả cuốn", () => {
+  it("chưa chọn gì và chưa có bản dịch: nút dịch cả tài liệu, ước tính cho cả cuốn", async () => {
     const { onStart } = setup();
     expect(primary().textContent).toBe("Dịch cả tài liệu");
     expect(screen.getByRole("status").textContent).toContain("634 trang");
     fireEvent.click(primary());
-    expect(onStart).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
   });
 
-  it("chọn hai chương thì nút ghi số trang và gọi onAppend với spec hợp", () => {
+  it("chọn hai chương thì nút ghi số trang và gọi onAppend với spec hợp", async () => {
     const { onAppend } = setup();
     fireEvent.click(checkbox("Introduction"));
     fireEvent.click(checkbox("Derivatives and Gradients"));
     expect(primary().textContent).toBe("Dịch 42 trang");
     expect(screen.getByRole("status").textContent).toMatch(/^42 trang · khoảng [\d,]+ USD · khoảng \d+ phút/);
     fireEvent.click(primary());
-    expect(onAppend).toHaveBeenCalledWith("21-62");
+    await waitFor(() => expect(onAppend).toHaveBeenCalledWith("21-62"));
   });
 
-  it("chương đã dịch hết bị khóa; chương dịch một phần chỉ dịch phần còn lại", () => {
+  it("chương đã dịch hết bị khóa; chương dịch một phần chỉ dịch phần còn lại", async () => {
     const translated: PageSet = fromRanges([[21, 42], [43, 50]]);
     const { onAppend } = setup({ hasTranslation: true, book: { translated, segments: [seg("21-42"), seg("43-50")] } });
-    expect((checkbox("Introduction") as HTMLInputElement).disabled).toBe(true);
-    expect((checkbox("Derivatives and Gradients") as HTMLInputElement).disabled).toBe(false);
+    expect(checkbox("Introduction").getAttribute("aria-disabled")).toBe("true");
+    expect(checkbox("Derivatives and Gradients").getAttribute("aria-disabled")).not.toBe("true");
     expect(screen.getAllByText("đã dịch").length).toBeGreaterThan(0);
     expect(screen.getAllByText("dịch một phần").length).toBeGreaterThan(0);
     fireEvent.click(checkbox("Derivatives and Gradients"));
     expect(primary().textContent).toBe("Dịch 12 trang");
     fireEvent.click(primary());
-    expect(onAppend).toHaveBeenCalledWith("51-62");
+    await waitFor(() => expect(onAppend).toHaveBeenCalledWith("51-62"));
   });
 
-  it("ô gõ tay hợp với chương đã chọn", () => {
+  it("ô gõ tay hợp với chương đã chọn", async () => {
     const { onAppend } = setup({ settings: { pages: "100-101,43" } });
     fireEvent.click(checkbox("Derivatives and Gradients"));
     expect(primary().textContent).toBe("Dịch 22 trang");
     fireEvent.click(primary());
-    expect(onAppend).toHaveBeenCalledWith("43-62,100-101");
+    await waitFor(() => expect(onAppend).toHaveBeenCalledWith("43-62,100-101"));
   });
 
-  it("đã có bản dịch mà không chọn gì thì khóa nút; chọn chương đã dịch rồi thì N bằng 0", () => {
+  it("đã có bản dịch mà không chọn gì thì khóa nút; chọn chương đã dịch rồi thì N bằng 0", async () => {
     const { onAppend } = setup({ hasTranslation: true, book: { translated: fromRanges([[21, 42]]), segments: [seg("21-42")] } });
     expect(primary().disabled).toBe(true);
     expect(primary().textContent).toBe("Dịch 0 trang");
     expect(screen.getByRole("status").textContent).toContain("Chọn chương");
     fireEvent.submit(primary().closest("form")!);
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onAppend).not.toHaveBeenCalled();
   });
 
@@ -135,7 +127,7 @@ describe("hộp Dịch: chọn chương", () => {
 
   it("mở từ băng chưa dịch: chương chứa trang được chọn sẵn; không có mục lục thì điền ô trang", () => {
     const { onChange } = setup({ preselectPage: 50 });
-    expect((checkbox("Derivatives and Gradients") as HTMLInputElement).checked).toBe(true);
+    expect(checkbox("Derivatives and Gradients").getAttribute("aria-checked")).toBe("true");
     expect(primary().textContent).toBe("Dịch 20 trang");
     expect(onChange).not.toHaveBeenCalled();
     cleanup();
@@ -143,10 +135,10 @@ describe("hộp Dịch: chọn chương", () => {
     expect(second.onChange).toHaveBeenCalledWith({ pages: "7" });
   });
 
-  it("dịch lại các trang đã dịch nằm trong mục riêng với nút Dịch lại cả bản", () => {
+  it("dịch lại các trang đã dịch nằm trong mục riêng với nút Dịch lại cả bản", async () => {
     const { onStart } = setup({ hasTranslation: true, book: { translated: fromRanges([[21, 62]]), segments: [seg("21-42"), seg("43-62")] } });
     fireEvent.click(screen.getByText("Dịch lại các trang đã dịch"));
-    fireEvent.click(screen.getByRole("button", { name: "Dịch lại cả bản" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Dịch lại cả bản" }));
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 });
