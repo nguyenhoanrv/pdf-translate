@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Progress } from "@/components/ui/progress";
 import { docJob, useAppState } from "../state/store";
 import { STAGE_LABELS } from "../translate/client";
 
@@ -37,14 +38,14 @@ export function ProgressBar() {
   const percent = Math.round(job.percent);
   const known = job.stage !== null && job.phase === "running";
   return (
-    <div className="progress" role="status">
-      <div className="progress-line">
+    <div className="flex flex-col gap-1 border-b px-3 py-2" role="status">
+      <div className="flex items-baseline gap-2 text-sm">
         <strong>{label}</strong>
         {known && <span>{percent}%</span>}
-        <span className="muted">{job.startedAt ? formatElapsed(now - job.startedAt) : ""}</span>
+        <span className="text-muted-foreground">{job.startedAt ? formatElapsed(now - job.startedAt) : ""}</span>
       </div>
-      <progress max={100} value={known ? job.percent : undefined} />
-      {known && job.message && <div className="muted small">{job.message}</div>}
+      <Progress value={known ? job.percent : null} aria-label={label} />
+      {known && job.message && <div className="text-xs text-muted-foreground">{job.message}</div>}
     </div>
   );
 }
