@@ -42,19 +42,6 @@ export function tokenRanges(s: string): { from: number; to: number; text: string
   return [...s.matchAll(STRICT_RE)].map((m) => ({ from: m.index, to: m.index + m[0].length, text: m[0] }));
 }
 
-/** Tách chữ thành phần thường và placeholder/thẻ theo thứ tự, để hiển thị placeholder thành ô riêng. */
-export function splitTokens(s: string): { text: string; token: boolean }[] {
-  const out: { text: string; token: boolean }[] = [];
-  let last = 0;
-  for (const m of s.matchAll(STRICT_RE)) {
-    if (m.index > last) out.push({ text: s.slice(last, m.index), token: false });
-    out.push({ text: m[0], token: true });
-    last = m.index + m[0].length;
-  }
-  if (last < s.length) out.push({ text: s.slice(last), token: false });
-  return out;
-}
-
 const digitsOf = (s: string): string[] => (s.replace(STRICT_RE, " ").match(NUMBER_RE) ?? []).map((n) => n.replace(SEPARATOR_RE, ""));
 
 function sameMultiset(a: string[], b: string[]): boolean {

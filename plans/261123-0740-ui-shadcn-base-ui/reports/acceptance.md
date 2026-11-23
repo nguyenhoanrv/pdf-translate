@@ -6,8 +6,8 @@ Nhánh `feat/ui-shadcn-base-ui`. Kết luận: phần có thể kiểm bằng l�
 
 | Lệnh | Kết quả | Baseline (phase 1) |
 |---|---|---|
-| `npm test` | 30 file, 415 test qua | 28 file, 402 test (TypeScript 6.0.3) |
-| `npm run build` | qua; `index-*.js` 1.602 kB (gzip 498 kB), `index-*.css` 323 kB (gzip 57 kB), `pdf.worker` 1.272 kB | JS 997 kB (gzip 303 kB), CSS 245 kB |
+| `npm test` | 31 file, 441 test qua (415 trước khi thêm ô sửa bằng CodeMirror) | 28 file, 402 test (TypeScript 6.0.3) |
+| `npm run build` | qua; `index-*.js` 1.873 kB (gzip 587 kB; 1.602 kB trước khi thêm CodeMirror), `index-*.css` 323 kB (gzip 57 kB), `pdf.worker` 1.272 kB | JS 997 kB (gzip 303 kB), CSS 245 kB |
 | `npx tsc --noEmit` | sạch, TypeScript 7.0.2 | |
 | `npm outdated` | rỗng | |
 | `npm audit --omit=dev` | 0 lỗ hổng | 0 |
@@ -19,7 +19,7 @@ Nhánh `feat/ui-shadcn-base-ui`. Kết luận: phần có thể kiểm bằng l�
 ## Tiêu chí trong plan.md
 
 1. **`App.css` bị xóa, chỉ còn hai file CSS: đạt.** `git ls-files '*.css'` ra đúng `src/index.css` (137 dòng) và `src/pdf/pdf-layer.css` (112 dòng).
-2. **Mọi form dùng React Hook Form + `Field`: đạt, có một điểm cần lưu ý.** `grep "<form\|<input\|<textarea" src/ui` còn 9 thẻ `<form>` (TranslateOptions, NotesTab ×2, Toolbar, NoteComposer, ChatTab, Sidebar, EditParagraph, và một chú thích trong safe-markdown); mỗi form gọi `handleSubmit`; không còn `<input>` hay `<textarea>` thô (đều qua `Input`, `Textarea`, `Checkbox`, `RadioGroup` của shadcn); không `useState` giữ chữ ô nhập (`ChangesBar` có `useState<string>` nhưng giữ đường dẫn đang ẩn, không phải ô nhập). Lưu ý: `TranslateOptions` giữ thêm state `chosen` (tập chương) song song với trường `chapters` của RHF, vì dữ liệu này cũng đọc bởi `use-book-plan`; hai bên được đồng bộ trong `submit` và test.
+2. **Mọi form dùng React Hook Form + `Field`: đạt, có một điểm cần lưu ý.** `grep "<form\|<input\|<textarea" src/ui` còn 9 thẻ `<form>` (TranslateOptions, NotesTab ×2, Toolbar, NoteComposer, ChatTab, Sidebar, EditParagraph, và một chú thích trong safe-markdown); mỗi form gọi `handleSubmit`; không còn `<input>` hay `<textarea>` thô (đều qua `Input`, `Textarea`, `Checkbox`, `RadioGroup` của shadcn); không `useState` giữ chữ ô nhập; ô sửa bản dịch là `TokenEditor` (CodeMirror) bọc trong `Controller` (`ChangesBar` có `useState<string>` nhưng giữ đường dẫn đang ẩn, không phải ô nhập). Lưu ý: `TranslateOptions` giữ thêm state `chosen` (tập chương) song song với trường `chapters` của RHF, vì dữ liệu này cũng đọc bởi `use-book-plan`; hai bên được đồng bộ trong `submit` và test.
 3. **Không còn `safe-markdown.tsx` tự viết, `glossary-csv.ts` tự viết, kiểm kiểu thủ công ở loader: đạt.** `safe-markdown.tsx` còn lại là lớp bọc mỏng quanh `react-markdown` (tên `SafeMarkdown` được plan cho phép); `glossary-csv.ts` dùng Papa Parse; loader sidecar qua schema Zod, có `state/sanitize-zod.test.ts` và snapshot đối chiếu với bản cũ trước khi xóa. `grep "parseMarkdown|parseInline|toolbarPosition|composerPosition|cardPosition" src` rỗng.
 4. **`npm test`, `npm run build`, `npm outdated`, `tsc --noEmit`: đạt** (bảng trên).
 5. **Chạy thử app thật: đạt một phần.** Xem dưới.
@@ -57,6 +57,8 @@ Bản build debug trong WKWebView (chi tiết ở `verification.md`):
 - Chưa kiểm bằng mắt: thanh nổi sát mép trên và mép dưới, bấm một highlight (`ClickToolbar`); chỉ có test.
 
 ## Lệch so với plan
+
+- Sau nghiệm thu, ô "Bản dịch (thô)" đổi từ `Textarea` sang CodeMirror 6 theo yêu cầu thêm của anh (chip cho `<b>`, `{v1}`…); xem `verification.md` mục CodeMirror, `dependencies.md` và `test-changes.md`. Telex/IME thật và CSP của thẻ `<style>` CodeMirror ở bản build vẫn chưa kiểm.
 
 - `cn` (gói của shadcn) thay cho cặp `clsx` + `tailwind-merge` mà CLI hiện tại không còn sinh.
 - `shadcn` là devDependency ghim bản (`4.23.0`), không phải dependency; kéo theo audit dev moderate nói trên.
