@@ -1,8 +1,15 @@
-import { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { Button } from "@/components/ui/button";
+import { Field, FieldError } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
+import { z } from "zod";
+import { MAX_NOTE } from "../state/notes";
+import { Floating, type AnchorRect } from "./floating";
 
 interface Props {
   /** Vùng (px, theo viewport) mà ô ghi chú bám vào: vùng chọn hoặc chỗ vừa bấm. */
-  anchor: { top: number; bottom: number; left: number; right: number };
+  anchor: AnchorRect;
   /** Chữ được highlight, hiện ngắn gọn ở đầu ô để biết ghi chú cho chỗ nào. */
   quote: string;
   /** Ghi chú đang có (sửa ghi chú của highlight cũ); rỗng khi thêm mới. */
@@ -12,86 +19,80 @@ interface Props {
   onClose(): void;
 }
 
-const WIDTH = 320;
-/** Chiều cao ước lượng của ô, để đặt ô lên trên vùng chọn khi phía dưới không đủ chỗ. */
-const HEIGHT = 190;
-const GAP = 8;
-
-/** Vị trí (fixed, px) của ô: dưới vùng bám, hoặc trên nếu phía dưới không đủ chỗ; luôn nằm trong cửa sổ. */
-export function composerPosition(anchor: Props["anchor"], viewport: { width: number; height: number }): { top: number; left: number } {
-  const below = anchor.bottom + GAP + HEIGHT <= viewport.height;
-  const top = below ? anchor.bottom + GAP : Math.max(GAP, anchor.top - GAP - HEIGHT);
-  const center = (anchor.left + anchor.right) / 2;
-  const left = Math.min(Math.max(center - WIDTH / 2, GAP), Math.max(viewport.width - WIDTH - GAP, GAP));
-  return { top, left };
-}
+const noteSchema = z.object({ note: z.string().max(MAX_NOTE, `Ghi chú dài tối đa ${MAX_NOTE} ký tự`) });
 
 /**
  * Ô ghi chú nổi ngay trên trang: thêm ghi chú cho chỗ vừa bôi đen (tạo highlight kèm ghi chú) hoặc sửa ghi chú của một
  * highlight, khỏi phải mở tab Ghi chú. Cmd+Enter lưu, Esc đóng không lưu.
  */
 export function NoteComposer({ anchor, quote, initial = "", onSave, onClose }: Props) {
-  const [text, setText] = useState(initial);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const pos = composerPosition(anchor, { width: window.innerWidth, height: window.innerHeight });
+  const { control, handleSubmit, setError, clearErrors, formState } = useForm({ resolver: zodResolver(noteSchema), defaultValues: { note: initial } });
+  const note = useWatch({ control, name: "note" });
   const isNew = !initial;
   // Highlight mới thì được lưu khi chưa gõ gì (chỉ highlight); sửa ghi chú cũ thì phải có thay đổi.
-  const canSave = !saving && (isNew || text.trim() !== initial.trim());
+  const canSave = !formState.isSubmitting && (isNew || note.trim() !== initial.trim());
 
-  const save = async () => {
-    if (!canSave) return;
-    setSaving(true);
-    const reason = await onSave(text);
-    setSaving(false);
-    if (reason) setError(reason);
+  const save = handleSubmit(async (v) => {
+    const reason = await onSave(v.note);
+    if (reason) setError("root", { message: reason });
     else onClose();
-  };
+  });
 
   return (
-    <div
-      className="note-composer pt-ui"
+    <Floating
+      anchor={anchor}
+      takeFocus
+      side="bottom"
       role="dialog"
       aria-label={isNew ? "Thêm ghi chú" : "Sửa ghi chú"}
-      style={{ top: pos.top, left: pos.left, width: WIDTH }}
+      className="w-80 gap-2"
+      // Esc đóng không lưu; mọi lý do khác (bấm ra ngoài, mất focus) bỏ qua để khỏi mất chữ đang gõ
+      onOpenChange={(_open, reason, cancel) => {
+        if (reason === "escape-key") onClose();
+        cancel();
+      }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose();
-        }
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
-          void save();
+          if (canSave) void save();
         }
       }}
     >
-      <p className="note-composer-quote muted small" title={quote}>
+      <p className="line-clamp-2 text-xs text-muted-foreground" title={quote}>
         {quote || "(không có chữ)"}
       </p>
-      <textarea
-        autoFocus
-        value={text}
-        placeholder="Ghi chú (có thể để trống)"
-        aria-label="Ghi chú"
-        onChange={(e) => {
-          setText(e.target.value);
-          setError(null);
-        }}
-      />
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="row note-composer-actions">
-        <span className="muted small">Cmd+Enter để lưu</span>
-        <span className="spacer" />
-        <button onClick={onClose}>Hủy</button>
-        <button className="primary" onClick={() => void save()} disabled={!canSave}>
-          Lưu
-        </button>
-      </div>
-    </div>
+      <form className="flex flex-col gap-2" onSubmit={save}>
+        <Controller
+          name="note"
+          control={control}
+          render={({ field, fieldState }) => (
+            <Field data-invalid={fieldState.invalid || !!formState.errors.root}>
+              <Textarea
+                autoFocus
+                placeholder="Ghi chú (có thể để trống)"
+                aria-label="Ghi chú"
+                aria-invalid={fieldState.invalid}
+                {...field}
+                onChange={(e) => {
+                  field.onChange(e);
+                  clearErrors("root");
+                }}
+              />
+              <FieldError errors={[fieldState.error, formState.errors.root]} />
+            </Field>
+          )}
+        />
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">Cmd+Enter để lưu</span>
+          <span className="flex-1" />
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>
+            Hủy
+          </Button>
+          <Button type="submit" size="sm" disabled={!canSave}>
+            Lưu
+          </Button>
+        </div>
+      </form>
+    </Floating>
   );
 }
