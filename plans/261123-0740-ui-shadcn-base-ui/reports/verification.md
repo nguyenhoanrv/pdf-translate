@@ -41,3 +41,13 @@ Bản `PDF Translate.app` build debug (`npm run tauri build -- --debug`), mở b
 - Cả hai khung hiện thanh cuộn của PDF.js (không phải `ScrollArea`; `ScrollArea` chỉ dùng trong thẻ Explain và Cài đặt nên chưa có dịp xem ở bản build).
 - Người dùng ngắt lượt kéo thanh chia trong app thật; từ đó **không điều khiển thêm GUI native**. Debug app đã tắt (đúng tiến trình do phiên này mở), quyền điều khiển toàn màn hình đã thả.
 - **Không kiểm được trong bản build:** console (WKWebView không cho đọc console từ ngoài), nên lỗi CSP và cảnh báo React chỉ có bằng chứng tĩnh (bundle không có thẻ `<style>` tạo lúc chạy, font cùng gốc). Console của trang thử (Chromium) đã đọc trong các phase trước nhưng không lưu lại kết quả nên phase 11 không dùng làm bằng chứng.
+
+## Ô sửa bản dịch bằng CodeMirror 6 (2026-11-23, trang thử Chromium)
+
+- Mở "Sửa đoạn" từ thanh nổi trên đoạn có `<b>`: ô hiện chip "B" và "/B" ở hai đầu cụm "Chưa hiểu đủ:", cụm đó in đậm; focus nằm sẵn trong ô.
+- Home, ArrowRight nhảy qua cả chip; Backspace xóa nguyên chip: cảnh báo "đang thiếu <b>" hiện, nút "<b> +" chèn lại đúng chỗ con trỏ và cảnh báo mất.
+- Giao diện tối: nền, viền, chữ, chip và con trỏ đọc được (ảnh chụp lúc đang chuyển theme có màu sai, chờ ổn định thì đúng).
+- Esc đóng hộp thoại; không có lỗi hay cảnh báo React trong console (chỉ cảnh báo của trang thử về lệnh `add_recent`).
+- Trang có 4 thẻ `<style>` lúc chạy (CodeMirror, PDF.js, Vite dev). Bản build không kiểm được console (như trên), nên CSP với `<style>` của CodeMirror chỉ có bằng chứng tĩnh: `style-src 'unsafe-inline'` đã có sẵn và không có nonce.
+- **Chưa kiểm:** Telex/IME thật trong WKWebView (CodeMirror xử lý composition qua `contenteditable`; cần gõ thử "Việt" bằng Telex ở bản build), copy/cut/dán trong ô (CodeMirror dùng chuỗi thô của doc), ô trong bản build WKWebView nói chung.
+- Bundle JS: 1.602 kB lên 1.873 kB (gzip 498 lên 587 kB), cao hơn ước tính 100 đến 150 kB trong plan.
