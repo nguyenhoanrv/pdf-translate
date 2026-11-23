@@ -4,6 +4,9 @@ Nhận diện từng loại prompt của pdf-translate và trả về câu trả
   - request dịch của BabelDOC (mảng JSON hoặc một đoạn): trả nguyên văn đoạn nguồn, thêm tiền tố "[VI] "
   - lượt soát (bản nháp đi kèm): trả lại đúng bản nháp
   - lượt 0 (tóm tắt / rút thuật ngữ / soát bảng): JSON rỗng hoặc tóm tắt cố định
+  - `--tag-file FILE`: mỗi request đọc lại file này; có chữ thì bản dịch là "[VI] <tag> <nguồn>" và bản dịch thuật ngữ gắn thêm "-<tag>",
+    để test biết một đoạn hay một thuật ngữ do lần chạy nào tạo ra (test ghi tag mới trước mỗi lần chạy; chỉ dùng chữ, không dùng số)
+  - `--terms a,b,c`: khi lượt 0 rút thuật ngữ từ một khối chữ, trả về mọi thuật ngữ trong danh sách có trong khối đó ("[VI] a" hoặc "a-<tag>")
 
 Dùng:  uv run python tests/stub-llm.py --port 9911
 Rồi:   OPENAI_API_KEY=stub uv run pdf-translate translate <pdf> --model openai/stub --api-base http://127.0.0.1:9911/v1
@@ -23,16 +26,32 @@ from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, parse_json_array, 
 ASSIST_MARKER = "TRỢ LÝ ĐỌC TÀI LIỆU"
 
 
+TAG_FILE: str | None = None
+TERMS: list[str] = []
+
+
+def current_tag() -> str:
+    try:
+        return Path(TAG_FILE).read_text(encoding="utf-8").strip() if TAG_FILE else ""
+    except OSError:
+        return ""
+
+
 def answer(text: str) -> str:
+    tag = current_tag()
+    mark = f"{tag} " if tag else ""
     if ASSIST_MARKER in text:  # lệnh assist: trả lời thử nghiệm, có đánh dấu để test thấy đúng phần ngữ cảnh đã gửi
         last = text.rsplit("\n\n", 1)[-1].strip().splitlines()[-1] if text.strip() else ""
         return "Trả lời thử nghiệm cho: " + last[:80] + ". " + " ".join(f"ý{i}" for i in range(1, 9))
     if "=== BẢN NHÁP (JSON) ===" in text or "=== BẢN NHÁP ===" in text:
         return text.rsplit("===", 1)[1].strip()
     if BATCH_MARKER in text:
-        return json.dumps([{"id": int(k) if k.isdigit() else k, "output": "[VI] " + v} for k, v in sources_of_batch(text).items()], ensure_ascii=False)
+        return json.dumps([{"id": int(k) if k.isdigit() else k, "output": "[VI] " + mark + v} for k, v in sources_of_batch(text).items()], ensure_ascii=False)
     if SINGLE_MARKER in text:
-        return "[VI] " + source_of_single(text)
+        return "[VI] " + mark + source_of_single(text)
+    if TERMS and "Output ONLY a valid JSON array of objects" in text:  # lượt 0 rút thuật ngữ
+        chunk = text.rsplit("Text:\n```\n", 1)[-1].lower()
+        return json.dumps([{"src": t, "tgt": f"{t}-{tag}" if tag else f"vi {t}"} for t in TERMS if t.lower() in chunk], ensure_ascii=False)
     if "Phần đầu tài liệu:" in text:
         return json.dumps({"domain": "thử nghiệm", "summary": "Tài liệu thử nghiệm."}, ensure_ascii=False)
     if "Bảng cần soát (JSON):" in text:
@@ -124,7 +143,11 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=9911)
     ap.add_argument("--fail401", action="store_true", help="mọi request trả 401 kèm key (để test che key)")
     ap.add_argument("--log", help="ghi mỗi request nhận được vào file này (JSONL)")
+    ap.add_argument("--tag-file", help="file chứa mã của lần chạy hiện tại, đọc lại ở mỗi request")
+    ap.add_argument("--terms", help="các thuật ngữ cách nhau dấu phẩy mà lượt 0 rút ra khi chúng có trong khối chữ")
     args = ap.parse_args()
+    TAG_FILE = args.tag_file
+    TERMS = [t.strip() for t in (args.terms or "").split(",") if t.strip()]
     LOG_PATH = args.log
     FAIL401_ALL = args.fail401
     print(f"stub LLM tại http://127.0.0.1:{args.port}/v1", flush=True)

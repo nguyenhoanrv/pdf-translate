@@ -69,6 +69,12 @@ class TranslationMemory:
             self._dirty = self._dirty or bool(doomed)
         return len(doomed)
 
+    def count_matching(self, terms: list[str]) -> int:
+        """Số mục có chữ nguồn chứa một trong `terms` (như `drop_matching` nhưng không xóa)."""
+        lowered = [t.lower() for t in terms if t.strip()]
+        with self._lock:
+            return sum(1 for v in self._items.values() if any(t in v["src"].lower() for t in lowered))
+
     def clear(self) -> None:
         with self._lock:
             self._items.clear()

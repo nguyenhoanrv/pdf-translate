@@ -222,6 +222,43 @@ def write_glossary_csv(path: Path, core: dict, entries: list[dict]) -> int:
     return len(seen)
 
 
+def _read_rows(path: Path | None) -> list[tuple[str, str]]:
+    if not path or not path.is_file():
+        return []
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        return [((r.get("source") or "").strip(), (r.get("target") or "").strip()) for r in csv.DictReader(f)]
+
+
+def merge_book_glossary(book_csv: Path | None, new_csv: Path, out_csv: Path) -> int:
+    """Gộp bảng thuật ngữ của các trang mới vào bảng của cuốn sách: hàng đã có trong `book_csv` giữ nguyên bản dịch, hàng mới (theo `norm`) được thêm.
+    Ghi `out_csv` (được phép trùng `new_csv`). Trả về số dòng."""
+    rows: dict[str, tuple[str, str]] = {}
+    for src, tgt in [*_read_rows(book_csv), *_read_rows(new_csv)]:
+        if src and tgt:
+            rows.setdefault(norm(src), (src, tgt))
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_csv, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["source", "target", "tgt_lng"])
+        for src, tgt in rows.values():
+            w.writerow([src, tgt, "vi"])
+    return len(rows)
+
+
+def merge_book_reports(old: dict, new: dict, pages_spec: str) -> dict:
+    """Báo cáo lượt 0 của cuốn sách sau khi dịch thêm: giữ tóm tắt, ngành và dấu vân tay của phần đầu (dấu vân tay không còn khóa `pages`
+    vì bảng giờ là của cả cuốn), thêm mục thuật ngữ và thay đổi của các trang mới, ghi lại lượt rút của phần mới trong `appended`."""
+    if not old:
+        return new
+    seen = {norm(str(e.get("src", ""))) for e in old.get("entries", [])}
+    entries = [*old.get("entries", []), *(e for e in new.get("entries", []) if norm(str(e.get("src", ""))) not in seen)]
+    return {
+        **old, "entries": entries, "merged": len(entries), "review_changes": [*old.get("review_changes", []), *new.get("review_changes", [])],
+        "fingerprint": {**old.get("fingerprint", {}), "pages": None},
+        "appended": [*old.get("appended", []), {"pages": pages_spec, "model": new.get("model"), "domain": new.get("domain"), "usage": new.get("usage"), "failed_calls": new.get("failed_calls", 0)}],
+    }
+
+
 def cost_text(llm) -> str:
     cost = llm.usage_report()["cost_usd"]
     return "" if cost is None else f" | ≈ {cost:.4f} USD"

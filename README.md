@@ -36,6 +36,23 @@ Ngoài các file trên, thư mục kết quả có các file phục vụ đọc 
 
 Bản đồ đoạn do một lượt chạy phụ của BabelDOC ở chế độ debug tạo ra (debug làm PDF bị vẽ thêm khung gỡ lỗi nên không dùng làm kết quả). Lượt phụ lấy mọi câu trả lời từ bộ nhớ dịch nên không gọi LLM, và thêm khoảng nửa thời gian của lượt BabelDOC thường (BERT 16 trang: khoảng 20 đến 50 s) cùng khoảng 1 GB ghi tạm vào `~/.cache/babeldoc/working/` (tự xóa khi xong). Chi tiết đo ở `plans/reports/spike-261121-ban-do-doan-va-dung-lai.md`.
 
+## Sách dài, dịch từng phần
+
+Dịch cả một cuốn sách vài trăm trang một lần tốn khoảng 8 USD và nhiều giờ; thường chỉ cần đọc vài chương. `translate --append` dịch thêm một số trang vào cùng một bản dịch của cả cuốn:
+
+```bash
+pdf-translate translate sach.pdf --out sach-vi --pages 21-42            # chương 1 (lần đầu: dịch thường với dải trang)
+pdf-translate translate sach.pdf --out sach-vi --pages 43-62 --append   # thêm chương 2 vào cùng bản dịch
+```
+
+Mỗi lần thêm chạy pipeline hiện có trên các trang mới trong một thư mục tạm cạnh `--out`, ghép các trang đó vào PDF mono và song ngữ của cả cuốn (thay nội dung trang tại chỗ, nên mục lục PDF không đổi; rồi gộp font để file không phình thêm theo số lần ghép), gộp bản đồ đoạn, bộ nhớ dịch và bảng thuật ngữ, rồi đổi chỗ nguyên tử. Hỏng hay bị hủy giữa chừng thì mọi file cũ còn nguyên (lần hỏng ghi vào `last-run.json`).
+
+- **Trang mới là đúng các trang chưa dịch** trong `--pages`: trang đã dịch không bị dịch lại, kể cả trang ranh giới giữa hai phần. Đoạn vắt qua mép giữa hai phần được dịch thành hai đoạn riêng ở hai bên mép. Cùng một trang xếp chữ khác chút khi dịch cùng một tập trang khác (BabelDOC chọn cỡ chữ theo thống kê của cả tập trang), nên chữ của lần thêm không giống từng dòng với lần dịch liền; trang không bị dịch lại thì giữ nguyên từng byte nội dung.
+- **Chỉ trang mới gọi LLM.** Bộ nhớ dịch cũ được nạp hết nên chữ trùng (tiêu đề chạy, chân trang) dùng lại bản đã có. Bảng thuật ngữ lớn dần: thuật ngữ trang mới được rút rồi gộp, hàng đã có giữ nguyên bản dịch. Chỗ sửa đoạn và sửa thuật ngữ đang chờ dựng lại vẫn chờ (`glossary-user.applied.json` không đổi); chúng áp cho trang mới ngay.
+- **Kiểm trước khi chạy**: `--out` phải có bản dịch tốt kèm `translations.json` và `paragraphs.json` (bản dịch làm trước khi có hai file đó thì bị từ chối, kèm lời nhắn dịch lại), PDF phải đúng cuốn sách đó (cùng đường dẫn, số trang và `source_sha256`), `paragraphs.json` và `result.json` phải cùng `book_rev`, và còn ít nhất một trang mới. Thư mục tạm `.<out>.append-*` hay `.<out>.rebuild-*` còn sót lại từ lần bị tắt cứng được dọn khi bắt đầu.
+- **`result.json`** của cuốn sách: `pages` là chuỗi chuẩn hóa của mọi trang đã dịch (`"21-62"`, `null` là cả cuốn), `segments` là các phần `{pages, model, finished_at, translate_s, setup_s, glossary_usd, translate_usd}` (USD là `null` khi nhà cung cấp không báo giá; app dùng chúng để ước tính), `source_sha256`, `book_rev` (tăng một mỗi lần commit, cũng nằm trong `paragraphs.json`) và `appended` (các trang của lần thêm vừa xong). Bản dịch cũ không có `segments` được coi là một phần duy nhất. `translations.json` ghi model của lần thêm mới nhất.
+- Giới hạn: app hay máy bị tắt cứng (SIGKILL) đúng lúc lõi đang đổi chỗ file có thể để lại các file khác lần commit; `book_rev` cho phép phát hiện (lần dịch thêm báo lỗi, app hiện cảnh báo) nhưng không tự sửa, hãy Dựng lại. PDF scan dùng OCR cho cả tài liệu ở mỗi lần thêm. Pipeline hiện không giữ link của PDF gốc (sẵn có, không do ghép).
+
 Tùy chọn hay dùng:
 
 | Tham số | Ý nghĩa |
@@ -43,11 +60,12 @@ Tùy chọn hay dùng:
 | `--no-review` | Tắt lượt soát (cả soát bảng thuật ngữ lẫn soát bản dịch): nhanh và rẻ hơn khoảng một nửa |
 | `--glossary file.csv` | Dùng bảng thuật ngữ có sẵn, bỏ qua lượt 0 |
 | `--core file.csv` | Bảng ngành làm tham chiếu cho lượt 0 (mặc định bảng AI/NLP đi kèm trong `src/pdf_translate/data/ai-vi.csv`) |
-| `--pages 1-3,7` | Chỉ dịch một số trang; lượt 0 cũng chỉ rút thuật ngữ từ các trang đó |
+| `--pages 1-3,7` | Chỉ dịch một số trang (cú pháp `1,3,5-8`, `5-` tới hết, `-3` từ trang 1); lượt 0 cũng chỉ rút thuật ngữ từ các trang đó. Số trang ngoài tài liệu bị bỏ; `--pages` rỗng là cả tài liệu, riêng `--append` thì bị từ chối. Dịch thường vào thư mục đã có bản dịch nhiều phần phải phủ mọi trang đã dịch, không thì báo lỗi và gợi ý `--append` (để không biến các phần còn lại về tiếng Anh) |
+| `--append` | Dịch thêm các trang của `--pages` chưa dịch vào bản dịch của cuốn sách đã có trong `--out` (cần cả hai). Chỉ trang mới gọi LLM; bản dịch, bản đồ đoạn, bộ nhớ dịch, highlight, ghi chú và chỗ sửa của phần cũ giữ nguyên, kể cả chỗ sửa thuật ngữ đang chờ dựng lại. Xem mục "Sách dài, dịch từng phần". Không đi cùng `--rebuild` hay `--ignore-cache` |
 | `--image-mode auto\|overlay\|babeldoc` | Cách xử lý trang chỉ có ảnh. `auto` (mặc định): Apple Vision đọc chữ rồi vẽ lại chữ dịch lên ảnh với màu, font, cỡ lấy từ ảnh (macOS), nơi khác dùng đường BabelDOC. `overlay`: luôn vẽ lại, báo lỗi nếu máy không có Vision. `babeldoc`: OCR Tesseract rồi BabelDOC (ô trắng chữ đen, mất màu và font) |
 | `--ocr force` / `--ocr skip` | Ép đường OCR Tesseract + BabelDOC cho cả tài liệu (`force`) hoặc bỏ qua phát hiện scan của đường đó (`skip`) |
 | `--ignore-cache` | Dịch lại dù BabelDOC đã có cache, và rút lại bảng thuật ngữ thay vì dùng lại bảng của lần chạy trước |
-| `--rebuild` | Dựng lại bản dịch đã có trong `--out` từ `translations.json` cộng chỗ sửa tay (`overrides.json`, `glossary-user.csv`); chỉ các đoạn thiếu, hoặc chứa thuật ngữ vừa sửa, mới gọi LLM. Dùng lại bảng thuật ngữ và `--pages` của lần dịch trước. Chạy trong thư mục tạm rồi mới đổi chỗ: hỏng hoặc bị hủy thì bản cũ còn nguyên (lần hỏng ghi vào `last-run.json`). `result.json` thêm `rebuild: true`, `first_run` (thông tin lần dịch đầu) và `proxy_stats` có `override`, `memory`, `llm_items` |
+| `--rebuild` | Dựng lại bản dịch đã có trong `--out` từ `translations.json` cộng chỗ sửa tay (`overrides.json`, `glossary-user.csv`); chỉ các đoạn thiếu, hoặc chứa thuật ngữ vừa sửa, mới gọi LLM. Chỉ các trang có đoạn khác bản đáng có (đoạn sửa tay chưa áp, đoạn vừa khôi phục bản máy dịch, đoạn chứa thuật ngữ vừa sửa, và mọi đoạn cùng chữ nguồn với chúng như tiêu đề chạy), cộng hai trang liền kề đã dịch của mỗi trang đó, được chạy lại (BabelDOC chia đoạn theo cả trang kề, nên chạy một trang riêng có thể làm chỗ sửa mất khớp); trang khác giữ nguyên file. Không có trang nào bị ảnh hưởng thì không chạy BabelDOC và không gọi LLM; thiếu bản đồ đoạn dùng được thì dựng lại mọi trang đã dịch như trước. Dùng lại bảng thuật ngữ và các trang đã dịch của lần trước. Chạy trong thư mục tạm rồi mới đổi chỗ: hỏng hoặc bị hủy thì bản cũ còn nguyên (lần hỏng ghi vào `last-run.json`). `result.json` thêm `rebuild: true`, `rebuilt_pages` (các trang đã chạy lại, rỗng khi không có gì), `first_run` (thông tin lần dịch đầu) và `proxy_stats` có `override`, `memory`, `llm_items`. Trang kề được lấy từ bộ nhớ dịch nên không tốn LLM, nhưng chữ có thể ngắt dòng khác chút |
 | `--no-toc` | Không dựng lại trang mục lục. Mặc định, các trang mục lục (và danh sách hình, bảng) được vẽ lại bằng tên mục tiếng Việt đúng cột của trang gốc thay cho bản BabelDOC, vì BabelDOC gộp các dòng mục lục thành văn xuôi. Với PDF scan, vị trí chữ lấy từ lớp OCR (chỉnh theo độ nghiêng của trang), chữ gốc trong ảnh được xóa bằng giấy sạch cùng hàng rồi vẽ chữ Việt lên; cỡ chữ, chữ nghiêng và màu mực đo từ ảnh, số trang dán lại nét mực gốc. Chữ đậm chưa nhận ra được. Chấm dẫn (ký tự chấm, chấm tròn hoặc nét đứt) được xóa và vẽ lại giữa tên mục và số trang; mục quá dài so với chỗ trống thì giữ tiếng Anh |
 | `--progress-json` | stdout chỉ in JSON, mỗi dòng một sự kiện (`stage`, `progress`, `done`, `error`); log người đọc đi stderr. Dành cho chương trình khác gọi `pdf-translate`, hủy bằng SIGTERM (thoát mã 130) |
 | `-- <tham số>` | Chuyển thẳng cho pdf2zh_next, ví dụ `-- --no-watermark` |
@@ -89,10 +107,13 @@ App không đọc giá trị key: phần Rust chỉ kiểm file có key cho mode
 ```text
 pdf-translate translate <pdf> --progress-json --env-file <file hoặc /dev/null> [--model M] [--pages P] [--no-review] [--ignore-cache]
 pdf-translate translate <pdf> --progress-json --env-file <file hoặc /dev/null> [--model M] [--no-review] --rebuild --out <thư mục bản dịch>   # Dựng lại
+pdf-translate translate <pdf> --progress-json --env-file <file hoặc /dev/null> [--model M] [--no-review] --append --pages <trang> --out <thư mục bản dịch>   # Dịch thêm
 pdf-translate annotate <pdf> --notes <thư mục bản dịch>/notes.json --side src|dst --out <file.pdf>                              # Xuất ghi chú
 ```
 
-Trong ứng dụng: Mở PDF (hoặc kéo thả vào cửa sổ) → Dịch → chọn trang → Bắt đầu dịch. Khi xong hai khung tự mở. Bấm Dừng để hủy giữa chừng; lõi và các tiến trình con của nó đều bị dọn. Lần sau mở lại cùng PDF, ứng dụng nhận ra thư mục `<tên>-vi/` cạnh nó và mở ngay hai khung mà không gọi LLM; màn hình đầu là thư viện: mọi tài liệu đã dịch hoặc đã mở trong app (bản dịch làm bằng dòng lệnh không tự hiện ra), ô tìm theo tên file không phân biệt dấu và hoa thường, mục mất file gốc hiện mờ kèm nút Quên.
+Trong ứng dụng: Mở PDF (hoặc kéo thả vào cửa sổ) → Dịch → chọn chương (hoặc gõ khoảng trang) → Dịch N trang. Hộp Dịch luôn hiện ước tính số trang, tiền và thời gian của lần đó; không chọn gì thì dịch cả tài liệu. Khi xong hai khung tự mở. Bấm Dừng để hủy giữa chừng; lõi và các tiến trình con của nó đều bị dọn. Lần sau mở lại cùng PDF, ứng dụng nhận ra thư mục `<tên>-vi/` cạnh nó và mở ngay hai khung mà không gọi LLM; màn hình đầu là thư viện: mọi tài liệu đã dịch hoặc đã mở trong app (bản dịch làm bằng dòng lệnh không tự hiện ra), ô tìm theo tên file không phân biệt dấu và hoa thường, mục mất file gốc hiện mờ kèm nút Quên.
+
+Sách dài dịch dần: hộp Dịch liệt kê chương (cấp 1, mở ra được các mục cấp 2) từ mục lục PDF của bản gốc, mỗi chương ghi đã dịch, dịch một phần hay chưa dịch; chọn một hoặc nhiều chương và/hoặc gõ khoảng trang thì nút ghi "Dịch N trang" và dịch thêm vào cùng bản dịch (chương đã dịch hết bị khóa; sách không có mục lục thì chỉ có ô trang). Ước tính dùng hệ số đo từ các phần đã dịch cùng model của chính cuốn sách, chưa có thì dùng hệ số đo từ BERT (0,27 USD và 5,1 phút cho 62 710 chữ), trang ảnh tính thô; giá chưa biết thì ghi "chưa biết giá". Ở khung bản dịch, trang chưa dịch hiện trang gốc kèm băng "Chương này chưa dịch" và nút "Dịch chương này" mở hộp Dịch với chương đó chọn sẵn. Các lần dịch thêm vào hàng đợi mang dải trang chụp lúc xếp; hai lần thêm cho cùng một sách đang chờ được gộp, "Dựng lại" xếp sau lần dịch thêm (dịch thêm không dựng lại trang cũ). Thư viện ghi "N/tổng trang đã dịch". "Dịch lại cả bản" của sách đã dịch nhiều phần chỉ dịch lại các trang đã dịch (kèm ước tính), không đụng các trang chưa dịch.
 
 Chọn nhiều file trong hộp thoại Mở, hoặc kéo thả nhiều file (hay kéo thả trong lúc đang dịch), thì các file vào hàng đợi và được dịch lần lượt, mỗi lúc một lõi, theo tùy chọn trong Cài đặt. Hàng đợi hiện trong thư viện (nút Thư viện trên thanh công cụ) với trạng thái đang chờ, đang dịch, xong, lỗi; bỏ được file đang chờ, hủy được file đang dịch. Trong lúc đó vẫn mở và đọc tài liệu khác được; file dịch nền xong thì vào thư viện. Hàng đợi không được giữ sau khi tắt app.
 
@@ -110,7 +131,7 @@ Hạn chế hiện tại:
 - Tìm kiếm chữ Việt có thể lệch vài kết quả so với đếm tay vì BabelDOC ngắt giữa từ (lỗi đã biết ở mục Trạng thái).
 - Cuộn thật nhanh trên tài liệu dài (300 trang) đẩy bộ nhớ của WebKit lên khoảng 0,7 GB; xem `plans/reports/spike-261120-tauri-pdfjs-sync-scroll.md`.
 
-Kiểm thử của ứng dụng: `cd app && npm test` (logic giao diện), `cd app/src-tauri && cargo test` (lõi Rust), và tích hợp với lõi thật qua máy chủ giả lập: `cargo test translate_integration -- --ignored --test-threads=1` (bắt buộc một luồng vì một test đặt biến môi trường; các stub dùng cổng 9931 đến 9934 và 9941 đến 9943, phải đang trống).
+Kiểm thử của ứng dụng: `cd app && npm test` (logic giao diện), `cd app/src-tauri && cargo test` (lõi Rust), và tích hợp với lõi thật qua máy chủ giả lập: `cargo test translate_integration -- --ignored --test-threads=1` (bắt buộc một luồng vì một test đặt biến môi trường; các stub dùng cổng 9931 đến 9935 và 9941 đến 9943, phải đang trống).
 
 ## Pipeline
 

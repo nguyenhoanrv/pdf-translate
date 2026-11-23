@@ -17,12 +17,12 @@ from pathlib import Path
 from . import __version__, resource_path
 from .config import Settings, redact
 from .events import Progress, cancel_requested
-from .glossary import extract_glossary, fingerprint, reusable_glossary
-from . import edits, parmap
+from .glossary import extract_glossary, fingerprint, merge_book_glossary, reusable_glossary
+from . import book as _book, edits, parmap
 from .llm import LLM
 from .memory import TranslationMemory, atomic_write_text, source_key
 from .ocr import MIN_CHARS_PER_PAGE, chars_per_page, is_scanned, ocr_pdf
-from .pages import parse_pages
+from .pages import canonical, covered, parse_pages
 from .review import Proxy, ProxyState
 
 
@@ -43,6 +43,9 @@ class TranslateOptions:
     rebuild: bool = False  # dựng lại từ bộ nhớ dịch (translations.json) và chỗ người dùng sửa; chỉ các đoạn thiếu mới gọi LLM
     replay_memory: bool = False  # nội bộ của `rebuild`: proxy trả bản dịch từ bộ nhớ đã nạp
     bypass_cache: bool = False  # nội bộ: có chỗ sửa của người dùng nên cache BabelDOC (không thấy chỗ sửa) bị bỏ qua, bộ nhớ dịch thay vào chỗ của nó
+    append: bool = False  # dịch thêm `pages` chưa dịch vào bản dịch của cuốn sách đã có trong out_dir (xem book.py)
+    appending: bool = False  # nội bộ: lần chạy con của `append` (hoặc dựng lại theo trang): rút thuật ngữ cho các trang này rồi gộp vào bảng của cuốn, không dùng hết chỗ sửa thuật ngữ đang chờ
+    book_glossary: Path | None = None  # nội bộ: bảng thuật ngữ hiện có của cuốn sách; hàng của nó thắng hàng mới
     port: int = 8765
     timeout: int = 600
     extra_args: list[str] = field(default_factory=list)  # tham số thêm chuyển thẳng cho pdf2zh_next
@@ -149,8 +152,12 @@ def previous_ok(result_path: Path) -> bool:
 def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress | None = None) -> dict:
     """Dịch một PDF (hoặc dựng lại nếu `opts.rebuild`). Luôn ghi `result.json` (kể cả khi lỗi hoặc bị hủy, với `status` tương ứng) rồi mới ném lỗi."""
     progress = progress or Progress()
+    if opts.append:
+        return _book.run_append(pdf, settings, opts, progress)
     if opts.rebuild:
         return _rebuild(pdf, settings, opts, progress)
+    out = (opts.out_dir or pdf.resolve().parent / f"{pdf.stem}-vi").resolve()
+    _book.check_not_overwriting(out, _book.page_count(pdf), opts.pages)  # dịch thường không được ghi đè cuốn sách đã dịch nhiều phần
     result = _run(pdf, settings, opts, progress)
     progress.done(result)
     return result
@@ -223,6 +230,7 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
     old_path = out_dir / "result.json"
     if not previous_ok(old_path):
         raise RuntimeError(f"chưa có bản dịch tốt trong {out_dir} để dựng lại: hãy dịch trước")
+    _book.stale_workdirs(out_dir)
     old = json.loads(old_path.read_text(encoding="utf-8"))
     memory = TranslationMemory(out_dir / "translations.json")
     if not memory.load() or not len(memory):
@@ -232,6 +240,24 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
         glossary = Path(old["glossary"])  # bản dịch làm với --glossary riêng: dùng đúng bảng đã dùng
     if not glossary.is_file():
         raise RuntimeError(f"thiếu bảng thuật ngữ {glossary}: hãy dịch lại từ đầu thay vì dựng lại")
+    # Chỉ dựng lại các trang có đoạn khác bản đáng có (sửa tay, khôi phục, thuật ngữ đã sửa); các trang khác giữ nguyên file.
+    total = old.get("total_pages") or _book.page_count(pdf)
+    translated = covered(old.get("pages"), total)
+    parmap_file = parmap.read_map(out_dir)
+    if parmap_file is not None and parmap_file.get("book_rev", 0) == old.get("book_rev", 0):
+        affected = {p - 1 for p in edits.affected_pages(out_dir, parmap_file["paragraphs"], memory)} & translated
+        # BabelDOC chia đoạn theo cả các trang kế bên (đoạn vắt trang): chạy một trang riêng có thể ra chữ nguồn khác, làm chỗ sửa khóa theo
+        # chữ nguồn mất khớp. Nên mỗi trang được dựng cùng hai trang liền kề đã dịch (lấy từ bộ nhớ, không gọi LLM).
+        affected = {q for p in affected for q in (p - 1, p, p + 1)} & translated
+        changed = edits.changed_terms(edits.load_user_glossary(out_dir), edits.load_applied(out_dir))
+        if not affected and changed and memory.count_matching(changed):
+            affected = set(translated)  # thuật ngữ đã đổi mà bản đồ không chỉ ra trang nào: không dám bỏ qua, dựng lại hết
+    else:
+        affected = set(translated)  # không có bản đồ đoạn dùng được, hay bản đồ và PDF lệch lần commit: dựng lại mọi trang đã dịch
+    if not affected:
+        return _rebuild_nothing(pdf, out_dir, old, progress, memory)
+    if affected != translated:
+        return _book.rebuild_pages(pdf, settings, opts, progress, out_dir, old, sorted(affected), glossary, time.monotonic())
     work = out_dir.parent / f".{out_dir.name}.rebuild-{uuid.uuid4().hex[:8]}"
     work.mkdir(parents=True)
     try:
@@ -272,8 +298,18 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
                 if src.name == "result.json":
                     continue
                 os.replace(src, out_dir / src.name)
+            # bản đồ mới là của lần commit kế tiếp: cùng số với result.json để app và lõi biết hai file thuộc cùng một lần dựng lại
+            rev = int(old.get("book_rev", 0)) + 1
+            if (out_dir / parmap.FILE_NAME).is_file():  # bản đồ vừa được đổi chỗ vào out_dir
+                stamped = json.loads((out_dir / parmap.FILE_NAME).read_text(encoding="utf-8"))
+                stamped["book_rev"] = rev
+                atomic_write_text(out_dir / parmap.FILE_NAME, json.dumps(stamped, ensure_ascii=False, indent=1))
             result = json.loads(json.dumps(result, ensure_ascii=False).replace(str(work), str(out_dir)))
+            result["book_rev"] = rev
             result["rebuild"] = True
+            result["segments"] = _book.segments_of(old, result["total_pages"])  # chi phí của lần đầu không bị thay bằng chi phí phát lại gần 0
+            if "source_sha256" in old:
+                result["source_sha256"] = old["source_sha256"]
             result["out_dir"] = str(out_dir)
             result["first_run"] = old.get("first_run") or {k: old[k] for k in ("model", "review_model", "glossary_report", "glossary_usage", "usage", "cost_usd", "elapsed_s", "finished_at", "proxy_stats", "timing") if k in old}
             atomic_write_text(old_path, json.dumps(result, ensure_ascii=False, indent=2))
@@ -281,6 +317,32 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
             signal.pthread_sigmask(signal.SIG_UNBLOCK, blocked)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    progress.done(result)
+    return result
+
+
+def _rebuild_nothing(pdf: Path, out_dir: Path, old: dict, progress: Progress, memory: TranslationMemory) -> dict:
+    """Không trang nào bị ảnh hưởng: không chạy BabelDOC, không gọi LLM. Chỉ ghi nhận chỗ sửa thuật ngữ đã áp (không trang nào chứa chúng)
+    và ghi lại result.json."""
+    start = time.monotonic()
+    progress.log("== Không có thay đổi nào cần dựng lại: các trang giữ nguyên")
+    edits.save_applied(out_dir, edits.load_user_glossary(out_dir))
+    zero = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0.0}
+    result = {
+        **old, "rebuild": True, "status": "ok", "rebuilt_pages": "", "elapsed_s": round(time.monotonic() - start),
+        "finished_at": datetime.now().astimezone().isoformat(timespec="seconds"), "cost_usd": 0.0,
+        "proxy_stats": {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "llm_items": 0},
+        "usage": {"glossary": dict(zero), "draft": dict(zero), "review": dict(zero)}, "paragraph_map_llm_items": 0,
+        "segments": _book.segments_of(old, old.get("total_pages") or _book.page_count(pdf)),
+    }
+    result["first_run"] = old.get("first_run") or {k: old[k] for k in ("model", "review_model", "glossary_report", "glossary_usage", "usage", "cost_usd", "elapsed_s", "finished_at", "proxy_stats", "timing") if k in old}
+    result.pop("glossary_terms_changed", None)  # của lần chạy trước, không phải của lần không làm gì này
+    _, rejected = edits.load_overrides(out_dir, memory.sources())  # bản sửa bị chốt chặn từ chối vẫn được báo dù không trang nào chạy lại
+    if rejected:
+        result["override_rejected"] = rejected
+    else:
+        result.pop("override_rejected", None)
+    atomic_write_text(out_dir / "result.json", json.dumps(result, ensure_ascii=False, indent=2))
     progress.done(result)
     return result
 
@@ -295,7 +357,7 @@ def _glossary_step(pdf: Path, source: Path, name: str, out_dir: Path, settings: 
         core_csv = opts.core or resource_path("data", "ai-vi.csv")
         expected = fingerprint(pdf, opts.pages, core_csv, settings.glossary_model, opts.review)
         result["glossary_report"] = str(glossary.with_suffix(".report.json"))
-        if not opts.ignore_cache and reusable_glossary(glossary, expected):
+        if not opts.ignore_cache and not opts.appending and reusable_glossary(glossary, expected):
             log(f"== Lượt 0: dùng lại bảng thuật ngữ {glossary} (cùng PDF, trang, bảng ngành, model và phiên bản)")
             result["glossary_reused"] = True
         else:
@@ -304,6 +366,8 @@ def _glossary_step(pdf: Path, source: Path, name: str, out_dir: Path, settings: 
             page_indexes = parse_pages(opts.pages, total_pages)
             report = extract_glossary(source, glossary, llm, core_csv=core_csv, workers=settings.workers, review=opts.review, log=log, progress=progress.callback("glossary"), pages=page_indexes, pages_spec=opts.pages, identity=pdf)
             result["glossary_usage"] = report["usage"]
+            if opts.appending:  # bảng của cuốn: hàng đã có giữ nguyên bản dịch, hàng mới được thêm
+                merge_book_glossary(opts.book_glossary, glossary, glossary)
         timing["glossary_s"] = round(time.monotonic() - glossary_start, 1)
     result["glossary"] = str(glossary)
     return glossary
@@ -559,11 +623,11 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         memory.load()
     elif bypass:
         memory.load(expect_model=settings.model)
-    if not opts.replay_memory:
-        memory.model = settings.model
+    if not opts.replay_memory or opts.appending:
+        memory.model = settings.model  # dịch thêm: model của file là model của lần dịch thêm mới nhất (`segments` ghi model từng phần)
     memory.path = out_dir / MEMORY_TMP  # ghi dần vào file tạm; chỉ đổi tên thành translations.json khi lần chạy thành công (hủy hay hỏng thì bộ nhớ cũ còn nguyên)
     user_terms = edits.load_user_glossary(out_dir)
-    changed = edits.changed_terms(user_terms, edits.load_applied(out_dir))
+    changed = [] if opts.appending else edits.changed_terms(user_terms, edits.load_applied(out_dir))  # dịch thêm không dựng lại trang cũ nên không dùng hết chỗ sửa đang chờ
     if changed and use_memory:
         dropped = memory.drop_matching(changed)
         result["glossary_terms_changed"] = changed
@@ -612,10 +676,12 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         raise RuntimeError(f"{'không' if image_pages else 'pdf2zh_next không'} tạo được PDF{detail}; xem {run_log}")
     result["proxy_stats"] = dict(state.stats)
     _paragraph_map_step(pdf, name, out_dir, settings, opts, glossary, state, source, pdf2zh_flags, image_pages, text_pages if image_pages else None, run_started, progress, result, timing, map_rows)
-    edits.save_applied(out_dir, user_terms)
+    if not opts.appending:
+        edits.save_applied(out_dir, user_terms)
     memory.save(force=True)
     os.replace(memory.path, memory_final)  # lần chạy thành công: bộ nhớ mới thay bộ nhớ cũ
     result["elapsed_s"] = round(time.monotonic() - start)
+    result["segments"] = [_book.segment_of(result, canonical(covered(opts.pages, total_pages), total_pages))]
     total_in = sum(u["prompt_tokens"] for u in result["usage"].values())
     total_out = sum(u["completion_tokens"] for u in result["usage"].values())
     cost_text = "" if result["cost_usd"] is None else f" | ≈ {result['cost_usd']:.4f} USD"

@@ -1,6 +1,6 @@
 """Lệnh `pdf-translate`.
 
-  pdf-translate translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] [--image-mode auto|overlay|babeldoc] [--rebuild] [--progress-json] ...
+  pdf-translate translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] [--image-mode auto|overlay|babeldoc] [--rebuild | --append] [--progress-json] ...
   pdf-translate glossary  <file.pdf> --out <glossary.csv> [--core CSV] [--no-review] [--pages 1-3]
   pdf-translate ocr       <scan.pdf> <out.pdf> [--lang eng]
   pdf-translate proxy     [--port 8765] [--log FILE] [--dump FILE] [--no-review]
@@ -56,7 +56,7 @@ def cmd_translate(args):
     signal.signal(signal.SIGTERM, raise_on_sigterm)  # app hủy bằng SIGTERM: dọn tiến trình con rồi thoát mã 130
     opts = TranslateOptions(
         out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, ocr_lang=args.ocr_lang, image_mode=args.image_mode,
-        pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, toc=not args.no_toc, rebuild=args.rebuild, port=args.port,
+        pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, toc=not args.no_toc, rebuild=args.rebuild, append=args.append, port=args.port,
         timeout=args.timeout, extra_args=args.pdf2zh_args,
     )
     try:
@@ -143,6 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--no-mono", action="store_true", help="không xuất PDF chỉ tiếng Việt")
     t.add_argument("--ignore-cache", action="store_true", help="dịch lại dù BabelDOC đã có cache")
     t.add_argument("--rebuild", action="store_true", help="dựng lại bản dịch đã có trong --out từ bộ nhớ dịch (translations.json) cộng chỗ sửa tay (overrides.json, glossary-user.csv); chỉ các đoạn thiếu hoặc bị sửa thuật ngữ mới gọi LLM; hỏng thì bản cũ còn nguyên")
+    t.add_argument("--append", action="store_true", help="dịch thêm các trang của --pages chưa dịch vào bản dịch của cuốn sách đã có trong --out (cần --out và --pages): chỉ trang mới gọi LLM, bản dịch, highlight, ghi chú và chỗ sửa cũ giữ nguyên; hỏng thì bản cũ còn nguyên")
     t.add_argument("--no-toc", action="store_true", help="không dựng lại trang mục lục theo cột của trang gốc (giữ nguyên kết quả BabelDOC)")
     t.add_argument("--port", type=int, default=8765, help="cổng proxy soát (mặc định 8765)")
     t.add_argument("--timeout", type=int, default=600, help="timeout mỗi request dịch, giây")

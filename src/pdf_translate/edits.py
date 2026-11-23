@@ -110,3 +110,40 @@ def load_applied(out_dir: Path) -> dict[str, tuple[str, str]]:
 
 def save_applied(out_dir: Path, current: dict[str, tuple[str, str]]) -> None:
     atomic_write_text(out_dir / APPLIED_FILE, json.dumps({k: {"source": s, "target": t} for k, (s, t) in current.items()}, ensure_ascii=False, indent=1))
+
+
+def pending_keys(out_dir: Path, records: list[dict], memory) -> set[str]:
+    """`source_key` của các đoạn mà bản dịch trong PDF khác bản dịch đáng có, theo đúng quy tắc `pendingChanges` của app (app/src/state/edits.ts):
+    - đoạn có bản sửa tay hợp lệ mà `dst_raw` của bản đồ khác bản sửa (bản sửa đã áp rồi thì không tính);
+    - đoạn không còn bản sửa (đã khôi phục bản máy dịch) mà `dst_raw` khác bộ nhớ dịch;
+    - đoạn có chữ nguồn chứa một thuật ngữ đã đổi so với lần chạy thành công gần nhất (cùng cách so với `TranslationMemory.drop_matching`).
+    Bản sửa bị chốt chặn từ chối thì không tính (dựng lại cũng không áp được)."""
+    by_key: dict[str, list[dict]] = {}
+    for r in records:
+        by_key.setdefault(r["source_key"], []).append(r)
+    accepted, _ = load_overrides(out_dir, memory.sources())
+    overridden = set(ids_by_key(out_dir))
+    keys: set[str] = set()
+    for key, translation in accepted.items():
+        # còn đoạn nào của chữ nguồn này chưa mang đúng bản sửa
+        if any(translation.strip() != str(r["dst_raw"]).strip() for r in by_key.get(key, [])):
+            keys.add(key)
+    for key, rows in by_key.items():
+        if key in overridden:
+            continue
+        machine = memory.get(key)
+        # đã khôi phục: không đoạn nào còn mang bản máy dịch. Cùng chữ nguồn mà vài đoạn có bản máy dịch khác nhau (BabelDOC gửi hai request
+        # trùng nhau cùng lúc) thì không phải thay đổi của người dùng: chỉ cần một đoạn khớp bộ nhớ là đủ.
+        if machine is not None and all(machine.strip() != str(r["dst_raw"]).strip() for r in rows):
+            keys.add(key)
+    terms = [t.lower() for t in changed_terms(load_user_glossary(out_dir), load_applied(out_dir)) if t.strip()]
+    if terms:
+        keys.update(key for key, rows in by_key.items() if any(t in str(rows[0]["src_raw"]).lower() for t in terms))
+    return keys
+
+
+def affected_pages(out_dir: Path, records: list[dict], memory) -> set[int]:
+    """Các trang (từ 1) cần dựng lại: mọi trang có đoạn thuộc `pending_keys`. Chỗ sửa khóa theo chữ nguồn, nên các đoạn khác cùng `source_key`
+    (tiêu đề chạy, chân trang) và trang của chúng cũng nằm trong đó."""
+    keys = pending_keys(out_dir, records, memory)
+    return {r["page"] for r in records if r["source_key"] in keys}

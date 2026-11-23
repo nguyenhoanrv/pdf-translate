@@ -1,0 +1,405 @@
+{
+ "records": [
+  {
+   "id": "p1-01-a",
+   "page": 1,
+   "source_key": "K1",
+   "src_raw": "alpha beta",
+   "dst_raw": "[VI] alpha beta"
+  },
+  {
+   "id": "p2-01-b",
+   "page": 2,
+   "source_key": "K2",
+   "src_raw": "gamma masked delta",
+   "dst_raw": "[VI] gamma masked delta"
+  },
+  {
+   "id": "p3-01-c",
+   "page": 3,
+   "source_key": "K1",
+   "src_raw": "alpha beta",
+   "dst_raw": "[VI] alpha beta"
+  },
+  {
+   "id": "p4-01-d",
+   "page": 4,
+   "source_key": "K4",
+   "src_raw": "epsilon",
+   "dst_raw": "[SUA] epsilon"
+  },
+  {
+   "id": "p5-01-e",
+   "page": 5,
+   "source_key": "K5",
+   "src_raw": "x {v1} y",
+   "dst_raw": "[VI] x {v1} y"
+  },
+  {
+   "id": "p6-01-f",
+   "page": 6,
+   "source_key": "K6",
+   "src_raw": "footer text",
+   "dst_raw": "[VI] chân trang A"
+  },
+  {
+   "id": "p7-01-g",
+   "page": 7,
+   "source_key": "K6",
+   "src_raw": "footer text",
+   "dst_raw": "[VI] chân trang B"
+  }
+ ],
+ "memory": {
+  "K1": "[VI] alpha beta",
+  "K2": "[VI] gamma masked delta",
+  "K4": "[VI] epsilon",
+  "K5": "[VI] x {v1} y",
+  "K6": "[VI] chân trang B"
+ },
+ "cases": [
+  {
+   "name": "không có thay đổi: đoạn đã sửa và đã áp thì không tính",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    }
+   },
+   "user_terms": [],
+   "applied_terms": [],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [],
+    "term_keys": [],
+    "pages": []
+   }
+  },
+  {
+   "name": "sửa một đoạn: mọi trang có cùng chữ nguồn đều bị ảnh hưởng",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    },
+    "o1": {
+     "source_key": "K1",
+     "translation": "[SUAB] alpha beta"
+    }
+   },
+   "user_terms": [],
+   "applied_terms": [],
+   "expected": {
+    "edited_keys": [
+     "K1"
+    ],
+    "restored_keys": [],
+    "terms": [],
+    "term_keys": [],
+    "pages": [
+     1,
+     3
+    ]
+   }
+  },
+  {
+   "name": "khôi phục bản máy dịch: đoạn không còn bản sửa mà PDF còn chữ sửa",
+   "overrides": {},
+   "user_terms": [],
+   "applied_terms": [],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [
+     "K4"
+    ],
+    "terms": [],
+    "term_keys": [],
+    "pages": [
+     4
+    ]
+   }
+  },
+  {
+   "name": "thêm thuật ngữ: các đoạn có chữ nguồn chứa nó",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    }
+   },
+   "user_terms": [
+    [
+     "masked",
+     "bị che"
+    ]
+   ],
+   "applied_terms": [],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [
+     "masked"
+    ],
+    "term_keys": [
+     "K2"
+    ],
+    "pages": [
+     2
+    ]
+   }
+  },
+  {
+   "name": "đổi bản dịch thuật ngữ đã áp",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    }
+   },
+   "user_terms": [
+    [
+     "masked",
+     "bị che mới"
+    ]
+   ],
+   "applied_terms": [
+    [
+     "masked",
+     "bị che"
+    ]
+   ],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [
+     "masked"
+    ],
+    "term_keys": [
+     "K2"
+    ],
+    "pages": [
+     2
+    ]
+   }
+  },
+  {
+   "name": "xóa thuật ngữ khỏi bảng người dùng",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    }
+   },
+   "user_terms": [],
+   "applied_terms": [
+    [
+     "masked",
+     "bị che"
+    ]
+   ],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [
+     "masked"
+    ],
+    "term_keys": [
+     "K2"
+    ],
+    "pages": [
+     2
+    ]
+   }
+  },
+  {
+   "name": "thuật ngữ không đổi so với lần đã áp",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    }
+   },
+   "user_terms": [
+    [
+     "masked",
+     "bị che"
+    ]
+   ],
+   "applied_terms": [
+    [
+     "masked",
+     "bị che"
+    ]
+   ],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [],
+    "term_keys": [],
+    "pages": []
+   }
+  },
+  {
+   "name": "thuật ngữ so không phân biệt hoa thường",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    }
+   },
+   "user_terms": [
+    [
+     "MASKED",
+     "bị che"
+    ]
+   ],
+   "applied_terms": [],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [
+     "MASKED"
+    ],
+    "term_keys": [
+     "K2"
+    ],
+    "pages": [
+     2
+    ]
+   }
+  },
+  {
+   "name": "bản sửa làm mất placeholder bị chốt chặn: không tính",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    },
+    "o5": {
+     "source_key": "K5",
+     "translation": "[VI] x y"
+    }
+   },
+   "user_terms": [],
+   "applied_terms": [],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [],
+    "term_keys": [],
+    "pages": []
+   }
+  },
+  {
+   "name": "đoạn có bản sửa bị chốt chặn không bị coi là đã khôi phục dù khác bộ nhớ",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    },
+    "o2": {
+     "source_key": "K2",
+     "translation": "[VI] gamma delta 99"
+    }
+   },
+   "user_terms": [],
+   "applied_terms": [],
+   "records_override": {
+    "p2-01-b": "[VI] khac"
+   },
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [],
+    "term_keys": [],
+    "pages": []
+   }
+  },
+  {
+   "name": "khác nhau chỉ ở khoảng trắng đầu cuối thì coi là giống",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon\n"
+    }
+   },
+   "user_terms": [],
+   "applied_terms": [],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [],
+    "term_keys": [],
+    "pages": []
+   }
+  },
+  {
+   "name": "bản sửa cho chữ nguồn không còn đoạn nào: không tính",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    },
+    "o9": {
+     "source_key": "K9",
+     "translation": "[SUA] không còn"
+    }
+   },
+   "user_terms": [],
+   "applied_terms": [],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [],
+    "term_keys": [],
+    "pages": []
+   }
+  },
+  {
+   "name": "cùng chữ nguồn có hai bản máy dịch khác nhau mà một khớp bộ nhớ: không phải thay đổi của người dùng",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    }
+   },
+   "user_terms": [],
+   "applied_terms": [],
+   "expected": {
+    "edited_keys": [],
+    "restored_keys": [],
+    "terms": [],
+    "term_keys": [],
+    "pages": []
+   }
+  },
+  {
+   "name": "bản sửa mới chỉ có ở một trong các đoạn cùng chữ nguồn: vẫn chờ dựng lại cho các trang còn lại",
+   "overrides": {
+    "o4": {
+     "source_key": "K4",
+     "translation": "[SUA] epsilon"
+    },
+    "o6": {
+     "source_key": "K6",
+     "translation": "[VI] chân trang B"
+    }
+   },
+   "user_terms": [],
+   "applied_terms": [],
+   "expected": {
+    "edited_keys": [
+     "K6"
+    ],
+    "restored_keys": [],
+    "terms": [],
+    "term_keys": [],
+    "pages": [
+     6,
+     7
+    ]
+   }
+  }
+ ]
+}

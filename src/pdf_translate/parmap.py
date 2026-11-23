@@ -207,8 +207,10 @@ def merge_records(body: list[dict], extra: list[dict], replace_pages: set[int] |
     return [r for r in body if r["page"] not in skip] + extra
 
 
-def write_map(out_dir: Path, source_pdf: str, records: list[dict], run_started_at: float) -> Path:
-    """Ghi `paragraphs.json` nguyên tử, các đoạn theo trang rồi theo thứ tự trong trang."""
+def write_map(out_dir: Path, source_pdf: str, records: list[dict], run_started_at: float, book_rev: int | None = None) -> Path:
+    """Ghi `paragraphs.json` nguyên tử, các đoạn theo trang rồi theo thứ tự trong trang.
+
+    `book_rev` (cuốn sách dịch dần): số lần commit của cuốn, cùng giá trị với `result.json`, để biết hai file thuộc cùng một lần commit."""
     ordered = sorted(records, key=lambda r: (r["page"], int(r["id"].split("-")[1])))
     payload = {
         "version": VERSION,
@@ -217,6 +219,8 @@ def write_map(out_dir: Path, source_pdf: str, records: list[dict], run_started_a
         "generator": f"pdf-translate {__version__}",
         "paragraphs": ordered,
     }
+    if book_rev is not None:
+        payload["book_rev"] = book_rev
     path = out_dir / FILE_NAME
     atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=1))
     return path

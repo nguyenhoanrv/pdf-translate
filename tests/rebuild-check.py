@@ -9,7 +9,9 @@ Trên 3 trang đầu của BERT và một PDF có trang mục lục:
   - sửa thuật ngữ: `llm_items` bằng đúng số mục của bộ nhớ có chữ nguồn chứa thuật ngữ; dựng lại lần nữa không đổi gì thì 0; đổi tiếp hay xóa thuật ngữ thì lại tính;
   - "Dịch lại" thường với --ignore-cache: chỗ sửa đoạn và thuật ngữ vẫn còn;
   - hủy hoặc làm hỏng giữa lúc dựng lại: bản cũ còn nguyên, không còn thư mục tạm;
-  - dựng lại khi chưa có bản dịch hoặc bộ nhớ: báo lỗi rõ ràng, không đụng gì.
+  - dựng lại khi chưa có bản dịch hoặc bộ nhớ: báo lỗi rõ ràng, không đụng gì;
+  - các ca dùng chung với app (app/src/state/fixtures/pending-changes-cases.json): quy tắc trang bị ảnh hưởng của lõi khớp `pendingChanges` của app;
+  - dựng lại theo trang trên cuốn sách hai phần (trang 1–2 rồi 3–4): chỉ trang bị ảnh hưởng chạy lại, trang khác giữ nguyên file.
 """
 import hashlib
 import importlib.util
@@ -118,7 +120,7 @@ def run_all(tmp: Path, log: Path) -> None:
     took = time.monotonic() - t0
     check(proc.returncode == 0, f"dựng lại xong (mã {proc.returncode}) {proc.stderr[-300:] if proc.returncode else ''}")
     res = result_of(out)
-    check(res["proxy_stats"]["llm_items"] == 0 and res["proxy_stats"]["override"] >= 1 and res["proxy_stats"]["memory"] > 40, f"llm_items bằng 0, có ghi đè và bộ nhớ ({res['proxy_stats']})")
+    check(res["proxy_stats"]["llm_items"] == 0 and res["proxy_stats"]["override"] >= 1 and res["proxy_stats"]["memory"] > 5, f"llm_items bằng 0, có ghi đè và bộ nhớ ({res['proxy_stats']})")
     check(stub_count(log) == n, "không có request nào tới LLM trong lúc dựng lại (kể cả lời gọi thử)")
     check(res["cost_usd"] == 0 and res.get("paragraph_map_llm_items") == 0, f"chi phí 0 USD ({res['cost_usd']})")
     real = str(out.resolve())  # macOS: /var là liên kết tới /private/var
@@ -153,7 +155,7 @@ def run_all(tmp: Path, log: Path) -> None:
     check(proc.returncode == 0 and with_ph["id"] in reasons and "placeholder" in reasons[with_ph["id"]], f"mất placeholder bị từ chối kèm lý do ({reasons.get(with_ph['id'])})")
     check(not with_num or (with_num["id"] in reasons and "số" in reasons[with_num["id"]]), "thêm số lạ bị từ chối")
     check("rac" in reasons and "rong" in reasons, "mục sai dạng và bản dịch rỗng bị từ chối")
-    check(target["id"] not in reasons and res["proxy_stats"]["override"] >= 1 and "SUATAYB" not in pdf_text(mono) and "SUATAY" in pdf_text(mono), "bản sửa hợp lệ vẫn được áp, bản bị từ chối thì không")
+    check(target["id"] not in reasons and "SUATAYB" not in pdf_text(mono) and "SUATAY" in pdf_text(mono), "bản sửa hợp lệ vẫn được áp, bản bị từ chối thì không")
     check(res["proxy_stats"]["llm_items"] == 0, "bản sửa bị từ chối rơi về bộ nhớ chứ không gọi LLM")
     # đổi dấu thập phân không bị coi là đổi số
     check(edits.override_problem("Giá 3.5 và 1,000", "Giá 3,5 và 1.000") is None and edits.override_problem("a 3 b", "a 4 b") == "số khác chữ nguồn", "đổi dấu phân cách số được, đổi chữ số thì không")
@@ -360,6 +362,169 @@ def run_image(tmp: Path, log: Path) -> None:
     check(not leftovers(mout) and not leftovers(out), "không còn thư mục tạm")
 
 
+BOOK_PORT = 9918
+
+
+def run_pending_cases(tmp: Path) -> None:
+    """Quy tắc "trang bị ảnh hưởng" của lõi trên bộ ca dùng chung với `pendingChanges` của app (app/src/state/edits.test.ts)."""
+    print("== quy tắc trang bị ảnh hưởng (ca dùng chung với app)")
+    data = json.loads((ROOT / "app" / "src" / "state" / "fixtures" / "pending-changes-cases.json").read_text(encoding="utf-8"))
+    for i, case in enumerate(data["cases"]):
+        d = tmp / f"pending-{i}"
+        d.mkdir()
+        records = [{**r, "dst_raw": case.get("records_override", {}).get(r["id"], r["dst_raw"])} for r in data["records"]]
+        memory = TranslationMemory()
+        first = {}
+        for r in records:
+            first.setdefault(r["source_key"], r)
+        for key, out in data["memory"].items():
+            memory.put(key, first[key]["src_raw"], out)
+        write_overrides(d, {oid: {"source_key": o["source_key"], "src_text": "", "translation": o["translation"]} for oid, o in case["overrides"].items()})
+        if case["user_terms"]:
+            write_user_glossary(d, [tuple(t) for t in case["user_terms"]])
+        (d / edits.APPLIED_FILE).write_text(json.dumps({edits.norm(s): {"source": s, "target": t} for s, t in case["applied_terms"]}, ensure_ascii=False), encoding="utf-8")
+        exp = case["expected"]
+        keys = edits.pending_keys(d, records, memory)
+        want = set(exp["edited_keys"]) | set(exp["restored_keys"]) | set(exp["term_keys"])
+        check(keys == want, f"{case['name']}: khóa {sorted(keys)} (cần {sorted(want)})")
+        check(edits.affected_pages(d, records, memory) == set(exp["pages"]), f"{case['name']}: trang {sorted(edits.affected_pages(d, records, memory))} (cần {exp['pages']})")
+
+
+def run_book(tmp: Path) -> None:
+    """Dựng lại theo trang trên cuốn sách hai phần: stub gắn mã riêng của mỗi lần chạy vào bản dịch để thấy trang nào chạy lại."""
+    import shutil
+
+    print("== dựng lại theo trang trên cuốn sách hai phần")
+    tagfile, log = tmp / "book-tag.txt", tmp / "book-stub.log"
+    tag = lambda t: tagfile.write_text(t, encoding="utf-8")  # noqa: E731
+    tag("ZALPHA")
+    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(BOOK_PORT), "--log", str(log), "--tag-file", str(tagfile), "--terms", "wordpiece,masked"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(50):
+            if port_open(BOOK_PORT):
+                break
+            time.sleep(0.2)
+        pdf = ROOT / "samples" / "bert" / "bert.pdf"
+        out = tmp / "book-vi"
+        run = lambda *extra: cli(pdf, out, *extra, port=BOOK_PORT)  # noqa: E731
+        check(run("--pages", "1-2", "--no-toc").returncode == 0, "dịch trang 1–2")
+        tag("ZBETA")
+        check(run("--append", "--pages", "3-4", "--no-toc").returncode == 0, "dịch thêm trang 3–4")
+        mono, dual = out / "bert.vi.mono.pdf", out / "bert.vi.dual.pdf"
+        base = result_of(out)
+        texts = lambda: [page_text(mono, i) for i in range(4)]  # noqa: E731
+        t0 = texts()
+        recs = parmap.read_map(out)["paragraphs"]
+        p1 = next(r for r in recs if r["page"] == 1 and r["kind"] == "body" and len(r["src_raw"]) > 150 and "{v" not in r["src_raw"] and r["dst_raw"].startswith("[VI]"))
+        p3 = next(r for r in recs if r["page"] == 3 and r["kind"] == "body" and len(r["src_raw"]) > 150 and "{v" not in r["src_raw"] and r["dst_raw"].startswith("[VI]") and r["source_key"] != p1["source_key"])
+        pages_with = lambda key: sorted({r["page"] for r in recs if r["source_key"] == key})  # noqa: E731
+        edit = lambda r, mark: {r["id"]: {"source_key": r["source_key"], "src_text": r["src_text"], "translation": r["dst_raw"].replace("[VI]", mark, 1)}}  # noqa: E731
+        hashes = {p.name: sha(p) for p in out.glob("*.pdf")}
+        n = stub_count(log)
+
+        # sửa một đoạn ở trang 1: chỉ các trang chứa chữ nguồn đó chạy lại; trang 3–4 giữ nguyên
+        write_overrides(out, edit(p1, "[SUATAY]"))
+        tag("ZGAMMA")
+        proc = run("--rebuild")
+        res = result_of(out)
+        want_pages = pages_with(p1["source_key"])
+        check(proc.returncode == 0 and res.get("rebuilt_pages") == edits_pages_spec(want_pages), f"chỉ trang chứa đoạn sửa và trang kề chạy lại (rebuilt_pages {res.get('rebuilt_pages')}, cần {want_pages}) {proc.stderr[-200:] if proc.returncode else ''}")
+        t1 = texts()
+        check("SUATAY" in t1[0], "trang 1 mang chữ đã sửa")
+        check(t1[2] == t0[2] and t1[3] == t0[3] and "ZBETA" in t1[2], "trang 3–4 giữ nguyên chữ (mã ZBETA còn nguyên)")
+        check(res["proxy_stats"]["llm_items"] == 0 and res["pages"] == "1-4" and res["rebuild"] is True, f"không gọi LLM, pages vẫn 1-4 ({res['proxy_stats']['llm_items']}, {res['pages']})")
+        check(len(res["segments"]) == 2 and res["segments"] == base["segments"] and res["first_run"] == base["first_run"], "segments và first_run giữ nguyên qua dựng lại")
+        check(res["book_rev"] == base["book_rev"] + 1 and parmap.read_map(out)["book_rev"] == res["book_rev"], "book_rev tăng và khớp paragraphs.json")
+        check({p.name: sha(p) for p in out.glob("*.pdf")} != hashes, "PDF đã được thay")
+        check(page_texts_dual_ok(dual), "song ngữ vẫn đủ trang")
+        check(all(r["dst_raw"].startswith("[VI]") for r in parmap.read_map(out)["paragraphs"] if r["page"] in (3, 4)) and len(parmap.read_map(out)["paragraphs"]) == len(recs), "bản đồ vẫn đủ đoạn, đoạn trang 3–4 giữ nguyên")
+        check(not leftovers(out), f"không còn thư mục tạm ({leftovers(out)})")
+
+        # sửa thêm một đoạn ở trang 3: chỉ trang chứa nó chạy lại; trang 1 không chạy lại vì chỗ sửa đã áp
+        items = json.loads((out / edits.OVERRIDES_FILE).read_text(encoding="utf-8"))["items"]
+        items.update(edit(p3, "[SUATAYC]"))
+        write_overrides(out, items)
+        tag("ZDELTA")
+        proc = run("--rebuild")
+        res = result_of(out)
+        check(proc.returncode == 0 and res.get("rebuilt_pages") == edits_pages_spec(pages_with(p3["source_key"])), f"chỉ trang 3 và trang kề chạy lại ({res.get('rebuilt_pages')}, cần {pages_with(p3['source_key'])})")
+        t2 = texts()
+        check("SUATAYC" in t2[2] and t2[0] == t1[0], "trang 1 không chạy lại, trang 3 có chữ sửa")
+
+        # khôi phục bản máy dịch cho đoạn ở trang 1: trang 1 chạy lại và sau đó không còn gì chờ
+        items = json.loads((out / edits.OVERRIDES_FILE).read_text(encoding="utf-8"))["items"]
+        items.pop(p1["id"])
+        write_overrides(out, items)
+        tag("ZEPS")
+        proc = run("--rebuild")
+        res = result_of(out)
+        t3 = texts()
+        check(proc.returncode == 0 and "SUATAY" not in t3[0] and t3[2] == t2[2], f"khôi phục: trang 1 chạy lại và mất chữ sửa (rebuilt_pages {res.get('rebuilt_pages')})")
+        n = stub_count(log)
+        before = {p.name: sha(p) for p in out.glob("*.pdf")}
+        proc = run("--rebuild")
+        res = result_of(out)
+        check(proc.returncode == 0 and res.get("rebuilt_pages") == "" and res["proxy_stats"]["llm_items"] == 0 and stub_count(log) == n, f"không còn thay đổi chờ: dựng lại không chạy BabelDOC ({res.get('rebuilt_pages')!r})")
+        check({p.name: sha(p) for p in out.glob("*.pdf")} == before and res["rebuild"] is True and res["pages"] == "1-4", "PDF giữ nguyên khi không có gì để dựng lại")
+
+        # thuật ngữ chỉ có ở trang 3–4: chỉ các trang đó chạy lại
+        write_user_glossary(out, [("wordpiece", "mảnh từ")])
+        tag("ZZETA")
+        proc = run("--rebuild")
+        res = result_of(out)
+        t4 = texts()
+        rebuilt = res.get("rebuilt_pages") or ""
+        check(proc.returncode == 0 and rebuilt != "" and set(rebuilt.replace("-", ",").split(",")) <= {"2", "3", "4"}, f"thuật ngữ chỉ ở trang 3–4: chỉ các trang đó (và trang kề) chạy lại ({rebuilt})")
+        check(t4[0] == t3[0] and res["proxy_stats"]["llm_items"] > 0, f"trang 1 giữ nguyên, các đoạn chứa thuật ngữ gọi LLM ({res['proxy_stats']['llm_items']})")
+        check(bool(edits.load_applied(out)) and edits.changed_terms(edits.load_user_glossary(out), edits.load_applied(out)) == [], "thuật ngữ đã được ghi nhận là áp")
+        proc = run("--rebuild")
+        check(result_of(out).get("rebuilt_pages") == "", "dựng lại lần nữa: không còn gì")
+
+        # mất bản đồ đoạn: dựng lại mọi trang đã dịch như trước đây
+        (out / "paragraphs.json").unlink()
+        tag("ZETA2")
+        proc = run("--rebuild")
+        res = result_of(out)
+        t5 = texts()
+        check(proc.returncode == 0 and "rebuilt_pages" not in res and res["pages"] == "1-4" and "SUATAYC" in t5[2], f"không có bản đồ: mọi trang đã dịch chạy lại (mã {proc.returncode}) {proc.stderr[-200:] if proc.returncode else ''}")
+        check(parmap.read_map(out) is not None and parmap.read_map(out)["book_rev"] == res["book_rev"], "bản đồ mới cùng book_rev với result.json")
+        check(len(res["segments"]) == 2, "segments vẫn hai phần")
+
+        # dịch thêm rồi dựng lại: first_run và segments đúng
+        tag("ZTHETA")
+        check(run("--append", "--pages", "5-6", "--no-toc").returncode == 0, "dịch thêm trang 5–6")
+        res = result_of(out)
+        check(len(res["segments"]) == 3 and res["pages"] == "1-6" and res["first_run"]["model"] == base["first_run"]["model"], "ba phần sau khi thêm")
+        write_overrides(out, edit(next(r for r in parmap.read_map(out)["paragraphs"] if r["page"] == 5 and r["kind"] == "body" and len(r["src_raw"]) > 150 and "{v" not in r["src_raw"] and r["dst_raw"].startswith("[VI]")), "[SUATAYE]"))
+        proc = run("--rebuild")
+        res = result_of(out)
+        check(proc.returncode == 0 and len(res["segments"]) == 3 and res["pages"] == "1-6" and "SUATAYE" in "".join(page_text(mono, i) for i in range(4, 6)), "dựng lại sau khi thêm: segments và pages đúng, chữ sửa ở trang 5")
+        shutil.rmtree(out, ignore_errors=True)
+    finally:
+        stub.terminate()
+
+
+def edits_pages_spec(pages: list[int], translated: tuple[int, ...] = (1, 2, 3, 4)) -> str:
+    """Chuỗi trang chuẩn hóa của các trang dựng lại: trang bị ảnh hưởng cộng hai trang liền kề đã dịch (chữ nguồn của đoạn vắt trang phụ thuộc trang kề)."""
+    from pdf_translate.pages import to_spec
+
+    return to_spec(sorted({q - 1 for p in pages for q in (p - 1, p, p + 1) if q in translated}))
+
+
+def page_text(path: Path, index: int) -> str:
+    import pymupdf
+
+    with pymupdf.open(str(path)) as doc:
+        return doc[index].get_text()
+
+
+def page_texts_dual_ok(path: Path) -> bool:
+    import pymupdf
+
+    with pymupdf.open(str(path)) as doc:
+        return len(doc) == 16
+
+
 def main() -> int:
     if port_open(PORT):
         print(f"cổng {PORT} đang bận")
@@ -375,6 +540,8 @@ def main() -> int:
                 time.sleep(0.2)
             run_all(tmp, log)
             run_image(tmp, log)
+            run_pending_cases(tmp)
+            run_book(tmp)
         finally:
             stub.terminate()
     print("ĐẠT" if not FAILURES else f"{len(FAILURES)} KIỂM TRA HỎNG: " + "; ".join(FAILURES))
