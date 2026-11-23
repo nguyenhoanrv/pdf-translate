@@ -38,3 +38,24 @@ Mọi lần cài: `npm audit`, `npm audit signatures`, đọc diff lockfile, ki�
 - `popover.tsx`: `PopoverContent` **không** chuyển `anchor`, `collisionPadding` xuống `Positioner` (cần ở phase 8; `initialFocus` đi qua `...props` xuống `Popup`). Không chạy `shadcn add popover --overwrite` sau khi sửa.
 - `dialog.tsx`: `DialogOverlay` không nhận `className` từ `DialogContent` (cần `pt-ui` cho Backdrop ở phase 9).
 - Không cần polyfill happy-dom: thử `Dialog`, `Popover`, `Tabs`, `Checkbox`, form RHF với `handleSubmit`, `Resizable`, `MessageScroller`, `Tooltip`, `Progress`, `ScrollArea` đều chạy được. Vì vậy **không thêm** `src/test/setup.ts` (thêm khi thật sự thiếu).
+
+## CodeMirror 6 cho ô sửa bản dịch (2026-11-23)
+
+Lý do: ô "Bản dịch (thô)" cần hiện thẻ và placeholder (`<b>`, `{v1}`, `<style id='2'>`) thành chip nhưng giữ chuỗi thô bên dưới; `Textarea` không tô được từng đoạn chữ. Dùng trực tiếp, không qua `@uiw/react-codemirror`.
+
+| Gói | Bản | Ngày phát hành | Ghi chú |
+|---|---|---|---|
+| `@codemirror/state` | 6.7.6 | 2026-09-22 | trực tiếp |
+| `@codemirror/view` | 6.43.15 | 2026-10-19 | trực tiếp |
+| `@codemirror/commands` | 6.11.1 | 2026-09-15 | trực tiếp |
+| `@codemirror/language` | 6.13.1 | 2026-10-07 | kéo theo bởi `commands` |
+| `@codemirror/streamparser` | 6.0.0 | 2026-10-07 | kéo theo |
+| `@lezer/common` | 1.5.6 | 2026-11-20 | kéo theo, **3 ngày tuổi**: đã hỏi anh, anh chọn chấp nhận |
+| `@lezer/highlight` | 1.2.5 | 2026-09-28 | kéo theo |
+| `@lezer/lr` | 1.4.12 | 2026-10-30 | kéo theo |
+| `@marijn/find-cluster-break` | 1.0.4 | 2026-08-21 | kéo theo |
+| `crelt` | 1.0.7 | 2026-06-27 | kéo theo |
+| `style-mod` | 4.1.5 | 2026-11-17 | kéo theo, **6 ngày tuổi**: đã hỏi anh, anh chọn chấp nhận |
+| `w3c-keyname` | 2.2.8 | 2023-06-07 | kéo theo |
+
+Kiểm: `npm audit --omit=dev` 0 lỗ hổng; `npm audit signatures` không gói nào sai chữ ký; diff lockfile chỉ có 12 mục trên, đều từ `registry.npmjs.org`; `npm install-scripts ls` vẫn chỉ `fsevents` (có sẵn từ trước). Lưu ý CSP: `style-mod` chèn thẻ `<style>` lúc chạy; `style-src 'unsafe-inline'` đã có sẵn vì PDF.js cũng làm vậy, không đổi CSP.
