@@ -7,7 +7,8 @@ export interface GlossaryRow {
 
 /** Tách CSV theo RFC 4180 (có ngoặc kép, dấu phẩy và xuống dòng trong ô); bỏ dòng mà mọi ô đều trống. */
 export function parseCsv(text: string): string[][] {
-  return Papa.parse<string[]>(text, { delimiter: ",", skipEmptyLines: "greedy" }).data.filter((r) => r.some((v) => v.trim() !== ""));
+  // Papa đoán một kiểu xuống dòng cho cả file; file sửa tay có thể lẫn \r\n, \n và \r, nên chuẩn hóa trước.
+  return Papa.parse<string[]>(text.replace(/\r\n?/g, "\n"), { delimiter: ",", newline: "\n", skipEmptyLines: "greedy" }).data.filter((r) => r.some((v) => v.trim() !== ""));
 }
 
 /** Bảng thuật ngữ do lõi ghi: cột `source,target,tgt_lng`, dòng đầu là tiêu đề. */

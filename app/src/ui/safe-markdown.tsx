@@ -8,7 +8,7 @@
 // - chỉ các thẻ trong danh sách cho phép được dựng, và mỗi thẻ chỉ nhận phần con: mọi thuộc tính (id, class, style, href...)
 //   bị bỏ, nên footnote hay task list của GFM không tạo `id` hay `<input>` do chữ trong PDF chọn;
 // - tiêu đề h1 đến h6 thành đoạn đậm như chữ thường, để không dựng được "thông báo" lớn giả dạng của app.
-import { createElement, type ReactNode } from "react";
+import { Component, createElement, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -61,13 +61,33 @@ const allowedElements = [
   "a", "img", "h1", "h2", "h3", "h4", "h5", "h6",
 ];
 
+/**
+ * react-markdown dựng cây bằng đệ quy: đầu vào lồng quá sâu (`> > > …` hay `- - - …` vài nghìn cấp, vài KB chữ) làm tràn ngăn xếp
+ * và ném `RangeError` lúc render. Không có chốt chặn thì cả cửa sổ trắng, và câu trả lời đã lưu (chat, ghi chú) làm lỗi lặp lại mỗi
+ * lần mở lại. Lỗi render thì hiện đúng chữ gốc dạng chữ thường; chữ đổi (đang stream) thì thử dựng lại.
+ */
+class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, { failed: boolean; text: string }> {
+  state = { failed: false, text: this.props.text };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  static getDerivedStateFromProps(props: { text: string }, state: { failed: boolean; text: string }) {
+    return props.text === state.text ? null : { failed: false, text: props.text };
+  }
+  render() {
+    return this.state.failed ? <div className="whitespace-pre-wrap">{this.props.text}</div> : this.props.children;
+  }
+}
+
 /** Câu trả lời của LLM, hiển thị an toàn (xem đầu file). */
 export function SafeMarkdown({ text }: { text: string }) {
   return (
-    <div>
-      <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={() => ""} allowedElements={allowedElements} unwrapDisallowed components={components}>
-        {text}
-      </Markdown>
-    </div>
+    <MarkdownBoundary text={text}>
+      <div>
+        <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={() => ""} allowedElements={allowedElements} unwrapDisallowed components={components}>
+          {text}
+        </Markdown>
+      </div>
+    </MarkdownBoundary>
   );
 }

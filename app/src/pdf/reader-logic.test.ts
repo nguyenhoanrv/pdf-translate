@@ -90,6 +90,15 @@ describe("glossary csv: dấu phân tách", () => {
   it("chỉ tách theo dấu phẩy, không đoán dấu khác", () => {
     expect(parseCsv("a;b|c\td,e\n")).toEqual([["a;b|c\td", "e"]]);
   });
+
+  it("file sửa tay lẫn các kiểu xuống dòng (\\r\\n, \\n, \\r) vẫn tách đúng từng dòng", () => {
+    expect(parseCsv("source,target\r\na,b\nc,d\re,f\r\n")).toEqual([
+      ["source", "target"],
+      ["a", "b"],
+      ["c", "d"],
+      ["e", "f"],
+    ]);
+  });
   it("bỏ dòng mà mọi ô đều trống", () => {
     expect(parseCsv("a,b\n,\n  , \nc,d\n")).toEqual([
       ["a", "b"],
