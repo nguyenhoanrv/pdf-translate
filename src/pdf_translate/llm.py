@@ -21,6 +21,9 @@ class LLMError(RuntimeError):
 PROVIDER_SORT_VAR = "PDF_TRANSLATE_PROVIDER_SORT"
 PROVIDER_SORTS = ("throughput", "latency", "price")
 DEFAULT_PROVIDER_SORT = "throughput"
+# Lỗi 429 được thử lại lâu hơn lỗi khác (2, 4, 8, 16, 30 s): bỏ cuộc sớm làm đoạn đó còn nguyên tiếng Anh trong bản dịch của BabelDOC
+RATE_LIMIT_RETRIES = 6
+RATE_LIMIT_MAX_WAIT_S = 30
 
 
 def provider_routing(model: str, api_base: str | None) -> dict:
@@ -142,7 +145,8 @@ class LLM:
         """Trả về (nội dung, usage). Ném LLMError sau khi hết số lần thử."""
         params = {k: v for k, v in kwargs.items() if k in ("max_tokens", "top_p") and v is not None}
         last_error: Exception | None = None
-        for attempt in range(self.retries):
+        attempt = 0
+        while True:
             self._throttle()
             try:
                 resp = self._litellm.completion(
@@ -150,9 +154,11 @@ class LLM:
                 )
             except Exception as e:  # noqa: BLE001 - mọi lỗi nhà cung cấp đều thử lại, trừ lỗi xác thực/thanh toán
                 last_error = e
-                if _is_fatal(e) or attempt == self.retries - 1:
+                limited = self.retries > 1 and _is_rate_limited(e)
+                if _is_fatal(e) or attempt >= (RATE_LIMIT_RETRIES if limited else self.retries) - 1:
                     break
-                time.sleep(2 * (attempt + 1))
+                time.sleep(min(RATE_LIMIT_MAX_WAIT_S, 2 ** (attempt + 1)) if limited else 2 * (attempt + 1))
+                attempt += 1
                 continue
             usage = {
                 "prompt_tokens": getattr(resp.usage, "prompt_tokens", 0) or 0,
@@ -196,6 +202,11 @@ class LLM:
                 self.failed_calls += 1
             print(f"  lỗi LLM, bỏ qua: {e}", file=sys.stderr)
             return ""
+
+
+def _is_rate_limited(e: Exception) -> bool:
+    """Lỗi 429: nhà cung cấp (thường là nhóm dùng chung của OpenRouter) tạm hết lượt, vài chục giây sau thường gọi lại được."""
+    return type(e).__name__ == "RateLimitError" or getattr(e, "status_code", None) == 429
 
 
 def _is_fatal(e: Exception) -> bool:
