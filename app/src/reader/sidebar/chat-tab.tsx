@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, Copy, Send, X } from "lucide-react";
+import { Check, Copy, CornerDownRight, Send, X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -10,12 +10,13 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } fro
 import { Message } from "@/components/ui/message";
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/components/ui/message-scroller";
 import { Spinner } from "@/components/ui/spinner";
-import type { Reader } from "../pdf/reader";
-import { isActive } from "../state/answer";
-import { showQuote, type ChatSnapshot, type ChatStore } from "../state/chat";
-import { useAppState, useDispatch } from "../state/store";
-import type { ChatEntry } from "../translate/sidecar";
-import { SafeMarkdown } from "../reader/safe-markdown";
+import type { Reader } from "../../pdf/reader";
+import { isActive } from "../../state/answer";
+import { showQuote, type ChatSnapshot, type ChatStore } from "../../state/chat";
+import { useAppState, useDispatch } from "../../state/store";
+import type { ChatEntry } from "../../translate/sidecar";
+import { SafeMarkdown } from "../safe-markdown";
+import { PanelHead, PanelNote } from "./panel";
 
 const EMPTY: ChatSnapshot = { status: "loading", items: [], error: null, live: null, lastError: null };
 const none = () => () => undefined;
@@ -25,7 +26,10 @@ export const useChat = (store: ChatStore | null): ChatSnapshot => useSyncExterna
 /** Câu hỏi: bỏ khoảng trắng đầu cuối, 1 đến 8000 ký tự (lõi cũng cắt ở 8000). */
 const questionSchema = z.object({ question: z.string().trim().min(1, "Nhập câu hỏi").max(8000, "Câu hỏi dài tối đa 8000 ký tự") });
 
-/** Tab Chat: một luồng hỏi đáp mỗi tài liệu, lưu ở chat.json. */
+/** Gợi ý khi chưa hỏi gì: câu hỏi chung, không gắn với bài cụ thể. */
+export const SUGGESTIONS = ["Tóm tắt ý chính của tài liệu này", "Giải thích các thuật ngữ quan trọng", "Tài liệu đưa ra kết luận gì?"];
+
+/** Tab Hỏi AI: một luồng hỏi đáp mỗi tài liệu, lưu ở chat.json. */
 export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Reader | null }) {
   const { chatContext, chatFocus, settings } = useAppState();
   const dispatch = useDispatch();
@@ -38,7 +42,15 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
     setFocus("question");
   }, [chatFocus, setFocus]);
 
-  if (!store) return <p className="p-3 text-sm text-muted-foreground">Dịch tài liệu để hỏi về nó.</p>;
+  if (!store)
+    return (
+      <>
+        <PanelHead title="Hỏi AI" />
+        <div className="px-3">
+          <PanelNote>Dịch tài liệu để hỏi về nó. Câu trả lời dựa trên đoạn gốc, bản dịch và bảng thuật ngữ của tài liệu.</PanelNote>
+        </div>
+      </>
+    );
 
   // Lý do từ store (ví dụ chưa có lõi) hiện ở FieldError; gửi được thì xóa ô.
   const send = handleSubmit(({ question }) => {
@@ -46,6 +58,11 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
     if (reason) setError("root", { message: reason });
     else reset({ question: "" });
   });
+
+  const ask = (question: string) => {
+    const reason = store.send(question, chatContext, settings.model);
+    if (reason) setError("root", { message: reason });
+  };
 
   const jump = (e: ChatEntry) => {
     if (e.paragraph_id && reader?.overlay.revealParagraph(e.paragraph_id)) return;
@@ -55,10 +72,10 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-b px-3 py-1.5">
+      <PanelHead title="Hỏi AI">
         {confirmClear ? (
           <>
-            <span className="text-xs">Xóa toàn bộ lịch sử chat của tài liệu này?</span>
+            <span className="text-xs">Xóa toàn bộ lịch sử?</span>
             <Button
               variant="destructive"
               size="xs"
@@ -74,22 +91,31 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
             </Button>
           </>
         ) : (
-          <>
-            <span className="text-xs text-muted-foreground">{snap.status === "ready" ? `${snap.items.length} tin` : snap.status === "loading" ? "Đang đọc…" : ""}</span>
-            <span className="flex-1" />
-            <Button variant="ghost" size="xs" onClick={() => setConfirmClear(true)} disabled={!snap.items.length && !snap.live}>
+          (snap.items.length > 0 || snap.live) && (
+            <Button variant="ghost" size="sm" onClick={() => setConfirmClear(true)}>
               Xóa lịch sử
             </Button>
-          </>
+          )
         )}
-      </div>
+      </PanelHead>
       {snap.status === "broken" && <p className="p-3 text-sm">{snap.error}</p>}
 
       <MessageScrollerProvider autoScroll>
         <MessageScroller>
           <MessageScrollerViewport>
             <MessageScrollerContent className="gap-3 p-3">
-              {snap.items.length === 0 && !snap.live && snap.status === "ready" && <p className="text-sm text-muted-foreground">Bôi đen chữ trên trang rồi bấm Hỏi, hoặc gõ câu hỏi về tài liệu bên dưới.</p>}
+              {snap.items.length === 0 && !snap.live && snap.status === "ready" && (
+                <div className="flex flex-col gap-2">
+                  <PanelNote>Hỏi về nội dung bài. Câu trả lời dựa trên đoạn gốc, bản dịch và bảng thuật ngữ của tài liệu. Bôi chọn chữ trên trang rồi bấm Hỏi để hỏi về đoạn đó.</PanelNote>
+                  <div className="flex flex-col gap-1.5" aria-label="Gợi ý câu hỏi">
+                    {SUGGESTIONS.map((s) => (
+                      <button key={s} type="button" className="rounded-lg bg-background px-3 py-2 text-left text-sm text-muted-foreground shadow-sm hover:text-primary disabled:opacity-60" disabled={answering} onClick={() => ask(s)}>
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {snap.items.map((e, i) => (
                 <MessageScrollerItem key={e.id} messageId={e.id} scrollAnchor={e.role === "user"}>
                   <Message align={e.role === "user" ? "end" : "start"}>
@@ -106,7 +132,7 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
                           <span className="line-clamp-2">{e.quote}</span>
                         </Button>
                       )}
-                      <BubbleContent className={e.role === "user" ? "whitespace-pre-wrap" : undefined}>{e.role === "user" ? e.content : <SafeMarkdown text={e.content} />}</BubbleContent>
+                      <BubbleContent className={e.role === "user" ? "whitespace-pre-wrap" : "font-serif text-base leading-relaxed"}>{e.role === "user" ? e.content : <SafeMarkdown text={e.content} />}</BubbleContent>
                       {e.role === "assistant" && <CopyButton text={e.content} />}
                     </Bubble>
                   </Message>
@@ -118,7 +144,7 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
                     <Bubble variant="ghost">
                       {!snap.live.text && snap.live.status === "waiting" && <Spinner aria-label="Đang chờ trả lời" />}
                       {snap.live.text && (
-                        <BubbleContent>
+                        <BubbleContent className="font-serif text-base leading-relaxed">
                           <SafeMarkdown text={snap.live.text} />
                         </BubbleContent>
                       )}
@@ -144,7 +170,8 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
 
       <form className="flex flex-col gap-2 border-t p-3" onSubmit={send}>
         {chatContext && (
-          <div className="flex items-center gap-2 rounded-md border bg-muted/50 px-2 py-1 text-xs">
+          <div className="flex items-center gap-1.5 rounded-md bg-hl-yellow/60 py-0.5 pr-0.5 pl-2 text-xs">
+            <CornerDownRight className="size-3.5 shrink-0" aria-hidden />
             <span className="line-clamp-2 flex-1" title={chatContext.quote}>
               {chatContext.quote}
             </span>
@@ -161,7 +188,7 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
               <InputGroup>
                 <InputGroupTextarea
                   rows={3}
-                  placeholder={chatContext ? "Hỏi về phần đã chọn…" : "Hỏi về tài liệu…"}
+                  placeholder={chatContext ? "Hỏi về phần đã chọn…" : "Hỏi về bài này…"}
                   aria-label="Câu hỏi"
                   aria-invalid={fieldState.invalid}
                   {...field}
@@ -181,6 +208,7 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
                 </InputGroupAddon>
               </InputGroup>
               <FieldError errors={[fieldState.error, formState.errors.root]} />
+              <p className="text-xs text-muted-foreground">Enter gửi · Shift+Enter xuống dòng</p>
             </Field>
           )}
         />

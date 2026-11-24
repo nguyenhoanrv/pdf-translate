@@ -169,8 +169,27 @@ export class NotesStore extends SidecarList<Highlight> {
     });
   }
 
+  /** Đổi màu một highlight; trả false nếu không áp được (highlight đã mất, file hỏng). */
+  setColor(id: string, color: HighlightColor): boolean {
+    if (!this.items.some((h) => h.id === id)) return false;
+    return this.apply((list) => (list.some((h) => h.id === id && h.color !== color) ? list.map((h) => (h.id === id ? { ...h, color } : h)) : list));
+  }
+
   remove(id: string): void {
     this.apply((list) => (list.some((h) => h.id === id) ? list.filter((h) => h.id !== id) : list));
+  }
+
+  /**
+   * Đặt lại đúng một highlight đã bỏ (Hoàn tác), ở vị trí `index` cũ nếu còn hợp lệ. Trả false nếu cùng mã đã có lại
+   * (không đè) hay không áp được.
+   */
+  reinstate(h: Highlight, index = Number.POSITIVE_INFINITY): boolean {
+    if (this.items.some((x) => x.id === h.id)) return false;
+    return this.apply((list) => {
+      if (list.some((x) => x.id === h.id)) return list;
+      const at = Math.max(0, Math.min(index, list.length));
+      return [...list.slice(0, at), h, ...list.slice(at)];
+    });
   }
 
   /** Thay cả danh sách (sau khi bám lại). */

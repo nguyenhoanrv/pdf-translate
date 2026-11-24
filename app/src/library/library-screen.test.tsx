@@ -91,8 +91,9 @@ function fakeController(state: Partial<AppState>): Controller {
     forgetRecent: async(),
     openPdf: vi.fn(),
     openOrAdd: async(),
-    translate: async(),
+    translate: vi.fn(async () => false),
     appendPages: vi.fn(async () => false),
+    translateFiles: vi.fn(async () => 0),
     rebuild: async(),
     cancelJob: vi.fn(async (id: string): Promise<RemovedJob | null> => {
       const jobs = state.queue?.jobs ?? [];
@@ -132,7 +133,7 @@ const okCovers = (byPdf: Record<string, Cover> = {}): CoverLoader => ({
 function setup(state: Partial<AppState>, covers: CoverLoader = okCovers()) {
   const controller = fakeController(state);
   const t = fakeToasts();
-  const props = { onTranslate: vi.fn(), onSettings: vi.fn(), onShowLog: vi.fn(), onStats: vi.fn() };
+  const props = { onTranslate: vi.fn(), onTranslateMany: vi.fn(), onSettings: vi.fn(), onShowLog: vi.fn(), onStats: vi.fn() };
   render(<LibraryScreen controller={controller} covers={covers} toasts={t.toasts} now={() => new Date(2026, 10, 24, 15)} {...props} />);
   return { controller, props, ...t };
 }
@@ -225,6 +226,21 @@ describe("màn Thư viện", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Dịch…" }));
     expect(props.onTranslate).toHaveBeenCalledWith("/a/bert.pdf");
     expect(controller.translate).not.toHaveBeenCalled();
+  });
+
+  it("chọn nhiều bài rồi Dịch… mở hộp Dịch gộp với đúng các bài, không dịch thẳng; Bỏ chọn xóa lựa chọn", async () => {
+    const { controller, props } = setup({ recents });
+    expect(screen.queryByRole("region", { name: "Các bài đã chọn" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Chọn BERT: tiền huấn luyện" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Chọn Đường đi.pdf" }));
+    const bar = within(screen.getByRole("region", { name: "Các bài đã chọn" }));
+    expect(bar.getByText("Đã chọn 2 bài")).toBeTruthy();
+    fireEvent.click(bar.getByRole("button", { name: "Dịch…" }));
+    expect(props.onTranslateMany).toHaveBeenCalledWith(["/a/bert.pdf", "/a/Đường đi.pdf"]);
+    expect(controller.translate).not.toHaveBeenCalled();
+    expect(controller.translateFiles).not.toHaveBeenCalled();
+    fireEvent.click(bar.getByRole("button", { name: "Bỏ chọn" }));
+    expect(screen.queryByRole("region", { name: "Các bài đã chọn" })).toBeNull();
   });
 });
 

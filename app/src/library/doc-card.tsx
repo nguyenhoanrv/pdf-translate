@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -92,10 +93,14 @@ interface CardProps {
   onTranslate(pdf: string): void;
   onForget(doc: DocView): void;
   onCover?(pdf: string, cover: Cover): void;
+  /** Chọn nhiều bài để dịch gộp: có `onSelect` thì thẻ có ô chọn (hiện khi rê chuột, luôn hiện khi đang chọn). */
+  selected?: boolean;
+  selecting?: boolean;
+  onSelect?(pdf: string, on: boolean): void;
 }
 
 /** Thẻ tài liệu: bìa (nhãn VI khi đã dịch), tên, số trang, tiến độ đọc, chấm trạng thái, menu Mở, Dịch…, Quên. */
-export function DocCard({ doc, loader, onOpen, onTranslate, onForget, onCover }: CardProps) {
+export function DocCard({ doc, loader, onOpen, onTranslate, onForget, onCover, selected = false, selecting = false, onSelect }: CardProps) {
   const r = doc.recent;
   const translated = doc.status === "done" || doc.status === "partial";
   const canOpen = r.pdf_exists;
@@ -136,6 +141,14 @@ export function DocCard({ doc, loader, onOpen, onTranslate, onForget, onCover }:
           )}
         </span>
       </button>
+      {onSelect && (
+        <Checkbox
+          aria-label={`Chọn ${doc.title}`}
+          checked={selected}
+          onCheckedChange={(on) => onSelect(r.pdf, on)}
+          className={cn("absolute top-2 left-2 bg-background shadow-sm", !selecting && "opacity-0 group-hover/doc:opacity-100 focus-visible:opacity-100")}
+        />
+      )}
       <div className="flex min-h-7 items-center justify-between gap-2">
         <StatusDot tone={doc.tone} label={doc.label} />
         <DropdownMenu>

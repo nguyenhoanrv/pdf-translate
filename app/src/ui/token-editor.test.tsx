@@ -5,7 +5,7 @@ import { createRef, StrictMode, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { undo } from "@codemirror/commands";
 import { stubRangeLayout } from "./token-editor-test-utils";
-import { ESC_OWNERS } from "./use-reading";
+import { ESC_OWNERS } from "../reader/use-reading";
 import { TokenEditor, type TokenEditorHandle, tokenLabel } from "./token-editor";
 
 beforeAll(stubRangeLayout);

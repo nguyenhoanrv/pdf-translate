@@ -19,6 +19,8 @@ export interface LibraryScreenProps {
   controller: Controller;
   /** Mở hộp thoại Dịch cho `pdf` (không dịch thẳng). */
   onTranslate(pdf: string): void;
+  /** Mở hộp Dịch gộp cho các bài đã chọn (không dịch thẳng); không có thì thẻ không có ô chọn. */
+  onTranslateMany?(pdfs: string[]): void;
   onSettings(): void;
   onShowLog(snapshot: LogSnapshot): void;
   onStats?(): void;
@@ -31,12 +33,13 @@ export interface LibraryScreenProps {
 const entryOf = ({ pdf_exists: _p, outputs_exist: _o, ...entry }: RecentView): RecentEntry => entry;
 
 /** Màn Thư viện: lọc và tìm, ô tóm tắt tháng, Đọc tiếp, hàng đợi ba bước, lưới tài liệu có bìa. */
-export function LibraryScreen({ controller, onTranslate, onSettings, onShowLog, onStats, covers = appCovers, toasts = appToasts, now = () => new Date() }: LibraryScreenProps) {
+export function LibraryScreen({ controller, onTranslate, onTranslateMany, onSettings, onShowLog, onStats, covers = appCovers, toasts = appToasts, now = () => new Date() }: LibraryScreenProps) {
   const { state, dispatch } = controller;
   const { recents, queue, runStats } = state;
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [query, setQuery] = useState("");
   const [authors, setAuthors] = useState<ReadonlyMap<string, string>>(new Map());
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const today = now();
 
   const onCover = useCallback((pdf: string, cover: Cover) => {
@@ -46,6 +49,16 @@ export function LibraryScreen({ controller, onTranslate, onSettings, onShowLog, 
   }, []);
 
   const docs = useMemo(() => [...recents].sort(byOpened).map((r) => docView(r, queue)), [recents, queue]);
+  // Bài đã chọn mà không còn trong Thư viện (bị Quên) thì bỏ khỏi lựa chọn
+  const selected = useMemo(() => new Set([...picked].filter((pdf) => recents.some((r) => r.pdf === pdf))), [picked, recents]);
+  const select = useCallback((pdf: string, on: boolean) => {
+    setPicked((s) => {
+      const next = new Set(s);
+      if (on) next.add(pdf);
+      else next.delete(pdf);
+      return next;
+    });
+  }, []);
   const shown = docs.filter((d) => matchesFilter(d, filter) && matchesQuery(d, query, authors.get(d.recent.pdf) ?? null));
   const tiles = monthTiles(runStats?.runs ?? [], recents, today);
   const titleOf = (pdf: string) => {
@@ -135,8 +148,28 @@ export function LibraryScreen({ controller, onTranslate, onSettings, onShowLog, 
           <h2 id="docs-h" className="mb-2 flex items-baseline gap-2 text-[15px] font-semibold">
             Tài liệu<span className="font-medium text-muted-foreground">{filter === "all" && !query.trim() ? docs.length : `${shown.length}/${docs.length}`}</span>
           </h2>
+          {onTranslateMany && selected.size > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/50 px-3 py-2" role="region" aria-label="Các bài đã chọn">
+              <span className="mr-auto text-sm font-medium">Đã chọn {selected.size} bài</span>
+              <Button size="sm" onClick={() => onTranslateMany([...selected])}>
+                Dịch…
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setPicked(new Set())}>
+                Bỏ chọn
+              </Button>
+            </div>
+          )}
           {shown.length > 0 ? (
-            <DocGrid docs={shown} loader={covers} onOpen={controller.openPdf} onTranslate={onTranslate} onForget={(d) => void forget(d)} onCover={onCover} />
+            <DocGrid
+              docs={shown}
+              loader={covers}
+              onOpen={controller.openPdf}
+              onTranslate={onTranslate}
+              onForget={(d) => void forget(d)}
+              onCover={onCover}
+              selected={onTranslateMany ? selected : undefined}
+              onSelect={onTranslateMany ? select : undefined}
+            />
           ) : docs.length === 0 ? (
             <Empty className="border-[1.5px] border-dashed border-border py-12">
               <EmptyHeader>

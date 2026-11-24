@@ -5,7 +5,7 @@ import type { NarrowPane } from "../shell/title-bar";
 import type { QueueJob } from "../state/queue";
 import { useAppState, useDispatch } from "../state/store";
 import { baseName } from "../translate/client";
-import { translationTag } from "../ui/use-reading";
+import { translationTag } from "./use-reading";
 import { PaneHead, translationDetail } from "./pane-head";
 import { announceResume, resumePageOf, usePageReport } from "./resume-reading";
 import { SplitView } from "./split-view";

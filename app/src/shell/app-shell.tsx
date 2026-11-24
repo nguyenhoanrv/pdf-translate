@@ -8,13 +8,11 @@ import { useJobToasts } from "../library/use-job-toasts";
 import { ReaderScreen } from "../reader/reader-screen";
 import { StatsScreen } from "../stats/stats-screen";
 import type { Controller } from "../state/controller";
-import { activeJob } from "../state/queue";
 import { DispatchContext, docJob, docWaiting, StateContext } from "../state/store";
 import { toasts } from "../state/toasts";
-import { SettingsDialog } from "../ui/SettingsDialog";
-import { TranslateOptions } from "../ui/TranslateOptions";
-import { useBookPlan } from "../ui/use-book-plan";
-import { useReading } from "../ui/use-reading";
+import { useAppDialogs } from "../dialogs/app-dialogs";
+import { useBookPlan } from "../dialogs/use-book-plan";
+import { useReading } from "../reader/use-reading";
 import { LogDialog, type LogSnapshot } from "./log-dialog";
 import { useShortcuts } from "./shortcuts";
 import { ShortcutsDialog } from "./shortcuts-dialog";
@@ -84,10 +82,6 @@ function useFileDrop(onDrop: (paths: string[]) => void): boolean {
 export function AppShell({ controller, screen, onStats }: { controller: Controller; screen: Screen; onStats?(open: boolean): void }) {
   const { state, dispatch } = controller;
   const [reader, setReader] = useState<Reader | null>(null);
-  const [optionsOpen, setOptionsOpen] = useState(false);
-  /** Trang mở sẵn trong hộp Dịch (từ băng "chưa dịch"); null khi mở từ nút Dịch. */
-  const [preselectPage, setPreselectPage] = useState<number | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [log, setLog] = useState<{ open: boolean; snapshot: LogSnapshot | null }>({ open: false, snapshot: null });
   const [focusMode, setFocusMode] = useState(false);
@@ -98,10 +92,9 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
   const inReader = screen === "reader";
   const focus = focusMode && inReader;
 
-  const openSettings = useCallback(() => {
-    setOptionsOpen(false);
-    setSettingsOpen(true);
-  }, []);
+  // Hộp Dịch (một bài, gộp nhiều bài) và Cài đặt: mọi lần dịch đi qua đây
+  const dialogs = useAppDialogs(controller, book);
+  const { openSettings, openTranslate: openOptions } = dialogs;
   const showLog = useCallback((snapshot: LogSnapshot | null) => setLog({ open: true, snapshot }), []);
   useJobToasts(controller);
   useNoticeToasts(state, dispatch, { onShowLog: showLog, onOpenSettings: openSettings, onTranslate: () => openOptions() });
@@ -110,10 +103,6 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
   const { openOrAdd } = controller;
   const dragging = useFileDrop(useCallback((paths: string[]) => void openOrAdd(paths), [openOrAdd]));
 
-  const openOptions = (page: number | null = null) => {
-    setPreselectPage(page);
-    setOptionsOpen(true);
-  };
   // Băng "chưa dịch" ở khung bản dịch: chỉ khi bản dịch không phủ cả cuốn; tập trang thuộc về bản dịch đang mở nên đặt lại khi nó đổi
   const partial = state.translation !== null && state.translation.result.pages != null && book.numPages > 0;
   const { translated: translatedPages, queued: queuedPages, chapters: bookChapters } = book;
@@ -135,7 +124,7 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
     if (narrow && inReader && translatedDoc && state.view === "split" && !swipeHintShown()) toasts.show("Vuốt ngang trên trang để chuyển giữa bản gốc và bản dịch.");
   }, [narrow, inReader, translatedDoc, state.view]);
 
-  const floatingOpen = !!(reading.selection || reading.clickedHighlight || reading.editTarget || reading.composing || reading.explain);
+  const floatingOpen = !!(reading.selection || reading.editTarget || reading.composing || reading.explain);
   const toggleSidebar = () => {
     if (!state.doc) return;
     setFocusMode(false);
@@ -164,7 +153,7 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
     nextPage: () => turn(1),
     prevPage: () => turn(-1),
     focus: () => inReader && setFocusMode((on) => !on),
-    // Esc đóng thanh nổi trước (use-reading), lần sau mới thoát Tập trung
+    // Esc đóng thanh nổi và thẻ nổi trước, lần sau mới thoát Tập trung
     escape: () => focus && !floatingOpen && setFocusMode(false),
   });
 
@@ -181,17 +170,6 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
     if (narrow) setPane("dst");
     reader?.overlay.revealParagraph(id);
   };
-
-  const start = () => {
-    setOptionsOpen(false);
-    void controller.translate();
-  };
-  const appendChosen = (spec: string) => {
-    setOptionsOpen(false);
-    if (book.numPages) void controller.appendPages(spec, book.numPages);
-    else void controller.translate();
-  };
-  const othersRunning = !!activeJob(state.queue) && !docJob(state);
 
   return (
     <StateContext.Provider value={state}>
@@ -248,6 +226,7 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
                   controller.openPdf(pdf);
                   openOptions();
                 }}
+                onTranslateMany={dialogs.openBatch}
                 onSettings={openSettings}
                 onShowLog={showLog}
                 onStats={onStats && (() => onStats(true))}
@@ -260,31 +239,7 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
             Thả PDF để thêm vào Thư viện
           </div>
         )}
-        <TranslateOptions
-          open={optionsOpen}
-          settings={state.settings}
-          envCheck={state.envCheck}
-          hasTranslation={state.translation !== null}
-          queueBusy={othersRunning}
-          book={book}
-          preselectPage={preselectPage}
-          onChange={controller.changeSettings}
-          onOpenSettings={openSettings}
-          onStart={start}
-          onAppend={appendChosen}
-          onClose={() => setOptionsOpen(false)}
-        />
-        <SettingsDialog
-          open={settingsOpen}
-          settings={state.settings}
-          envCheck={state.envCheck}
-          core={state.core}
-          onChange={controller.changeSettings}
-          onPickEnv={() => void controller.pickEnvFile()}
-          onPickCore={() => void controller.pickCore()}
-          onRecheckEnv={() => void controller.recheckEnv()}
-          onClose={() => setSettingsOpen(false)}
-        />
+        {dialogs.element}
         <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
         <LogDialog open={log.open} snapshot={log.snapshot} onClose={() => setLog((l) => ({ ...l, open: false }))} />
       </DispatchContext.Provider>

@@ -28,6 +28,14 @@ const GROUPS: readonly (readonly [title: string, rows: readonly Row[]])[] = [
       ["Phóng to, thu nhỏ, vừa khung", ["⌘", "+"], ["⌘", "−"], ["⌘", "0"]],
     ],
   ],
+  [
+    "Sau khi bôi chọn",
+    [
+      ["Highlight bằng màu gần nhất", ["H"]],
+      ["Thêm ghi chú", ["N"]],
+      ["Giải thích", ["E"]],
+    ],
+  ],
 ];
 
 export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose(): void }) {

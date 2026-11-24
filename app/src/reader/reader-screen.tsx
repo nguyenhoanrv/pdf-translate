@@ -1,6 +1,6 @@
 import { Kbd } from "@/components/ui/kbd";
 import { Button } from "@/components/ui/button";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RejectedClick } from "../pdf/overlay";
 import type { LogSnapshot } from "../shell/log-dialog";
 import type { Reader } from "../pdf/reader";
@@ -10,14 +10,14 @@ import { editsLocked } from "../state/store";
 import { PageBar } from "../shell/page-bar";
 import type { NarrowPane } from "../shell/title-bar";
 import { openExported } from "../translate/client";
-import { ClickToolbar } from "../ui/ClickToolbar";
 import { EditParagraph } from "../ui/EditParagraph";
-import { ExplainCard } from "../ui/ExplainCard";
-import { NoteComposer } from "../ui/NoteComposer";
-import { SelectionToolbar } from "../ui/SelectionToolbar";
-import { Sidebar } from "../ui/Sidebar";
-import type { useReading } from "../ui/use-reading";
+import { pointAnchor } from "./floating/anchor";
+import { ExplainCard } from "./floating/explain-card";
+import { NoteCard } from "./floating/note-card";
+import { SelectionBar } from "./floating/selection-bar";
+import type { useReading } from "./use-reading";
 import { Panes } from "./panes";
+import { Sidebar } from "./sidebar/sidebar";
 import { discardOverride, RejectedCard } from "./rejected-card";
 
 /** Thẻ đoạn bị từ chối thành ngăn kéo từ đáy ở cửa sổ hẹp hơn mức này (mục 8 của design/redesign-report.md). */
@@ -44,7 +44,7 @@ interface Props {
 
 /** Màn Trình đọc dưới thanh tiêu đề: thanh bên, hai khung, thanh trang nổi, và các thanh nổi khi bôi chọn hay bấm đoạn. */
 export function ReaderScreen({ controller, reader, onReader, reading, focus, onExitFocus, narrow, pane, onPane, onTranslate, onOpenSettings, onShowLog }: Props) {
-  const { state, dispatch } = controller;
+  const { state } = controller;
   const latest = useRef(state);
   latest.current = state;
   // Nhãn "Bị từ chối" trên trang: mở thẻ lý do (≤560px là ngăn kéo).
@@ -64,16 +64,29 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
   const editing = reading.editParagraph;
   const overridesBroken = reading.overrides.status === "broken" ? (reading.overrides.error ?? "Không đọc được overrides.json.") : null;
   const canSync = state.view === "split" && !!state.translation?.mono && !narrow;
+  const { composing, explain } = reading;
+  const sidebarEdited = useMemo(() => [...reading.pending.edited, ...reading.pending.restored], [reading.pending]);
+  const composedHighlight = reading.composingHighlight;
+  const highlightActions = composedHighlight ? reading.highlightActions(composedHighlight) : null;
 
   return (
     <>
       <div className="relative flex min-h-0 flex-1">
-        {!focus && (
-          // ≤900px: thanh bên phủ lên trang thay vì đẩy vùng đọc
-          <div className="flex bg-background max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:left-0 max-[900px]:z-30 max-[900px]:shadow-xl">
-            <Sidebar reader={reader} notes={controller.notes} chat={controller.chat} glossary={controller.userGlossary} onExport={controller.exportNotes} onOpenExported={openExported} />
-          </div>
-        )}
+        <Sidebar
+          reader={reader}
+          notes={controller.notes}
+          chat={controller.chat}
+          glossary={controller.userGlossary}
+          rejected={reading.rejected}
+          edited={sidebarEdited}
+          pagesSide={narrow && pane === "dst" ? "right" : "left"}
+          hidden={focus}
+          onExport={controller.exportNotes}
+          onOpenExported={openExported}
+          onTranslate={onTranslate}
+          onRetry={controller.retryJob}
+          onEditNote={(id) => reading.openHighlight(id)}
+        />
         <div ref={setArea} className="relative min-w-0 flex-1 bg-desk">
           <Panes
             onReader={onReader}
@@ -96,35 +109,43 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
         </div>
       </div>
       {reading.selection && reading.outDir && (
-        <SelectionToolbar
-          selection={reading.selection}
-          highlightBlocked={reading.highlightBlocked}
-          onHighlight={reading.toolbar.highlight}
-          onNote={reading.toolbar.note}
-          onAsk={reading.toolbar.ask}
-          onExplain={reading.toolbar.explain}
-          edit={reading.selectionEditable ? { blocked: locked ? LOCKED : overridesBroken, onEdit: reading.toolbar.edit } : undefined}
+        <SelectionBar
+          anchor={reading.selection.anchor}
+          selection={{
+            highlightBlocked: reading.highlightBlocked,
+            lastColor: reading.lastColor,
+            onHighlight: reading.toolbar.highlight,
+            onNote: reading.toolbar.note,
+            onExplain: reading.toolbar.explain,
+            onAsk: reading.toolbar.ask,
+          }}
+          edit={reading.selectionEditable ? { blocked: locked ? LOCKED : (overridesBroken ?? reading.selectionEditBlocked), onEdit: reading.toolbar.edit } : undefined}
         />
       )}
-      {!reading.selection && (editTarget || reading.clickedHighlight) && (
-        <ClickToolbar
-          x={(editTarget ?? reading.clickedHighlight!).x}
-          y={(editTarget ?? reading.clickedHighlight!).y}
-          edit={editTarget ? { blocked: locked ? LOCKED : null, onEdit: () => reading.openEditor(editTarget.id) } : null}
-          highlight={reading.clickedHighlight?.highlight ?? null}
-          onRemove={reading.removeHighlight}
-          onNote={reading.noteHighlight}
-          onList={() => dispatch({ type: "set_sidebar", open: true, tab: "notes" })}
-        />
+      {!reading.selection && editTarget && (
+        <SelectionBar anchor={pointAnchor(editTarget.x, editTarget.y)} edit={{ blocked: locked ? LOCKED : overridesBroken, onEdit: () => reading.openEditor(editTarget.id) }} />
       )}
-      {reading.composing && (
-        <NoteComposer
-          key={reading.composing.target.kind === "highlight" ? reading.composing.target.id : "new"}
-          anchor={reading.composing.anchor}
-          quote={reading.composing.quote}
-          initial={reading.composing.initial}
+      {composing?.kind === "selection" && (
+        <NoteCard key="new" anchor={composing.anchor} quote={composing.selection.text} color={composing.color} onSave={reading.saveComposed} onClose={reading.closeComposer} />
+      )}
+      {composing?.kind === "highlight" && composedHighlight && highlightActions && (
+        <NoteCard
+          key={composedHighlight.id}
+          anchor={composing.anchor}
+          quote={composedHighlight.text}
+          color={composedHighlight.color}
+          initial={composedHighlight.note ?? ""}
+          onColor={highlightActions.color}
           onSave={reading.saveComposed}
           onClose={reading.closeComposer}
+          tools={{
+            onCopy: highlightActions.copy,
+            onExplain: highlightActions.explain,
+            onAsk: highlightActions.ask,
+            edit: highlightActions.edit ? { blocked: locked ? LOCKED : overridesBroken, onEdit: highlightActions.edit } : undefined,
+            onOpenNotes: highlightActions.openNotes,
+            onRemove: highlightActions.remove,
+          }}
         />
       )}
       {rejectedAt && rejectedReason !== null && (
@@ -160,16 +181,16 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
           onRebuild={() => void controller.rebuild()}
         />
       )}
-      {reading.explain && reading.outDir && (
+      {explain && reading.outDir && (
         <ExplainCard
-          key={reading.explain.key}
-          selection={reading.explain.selection}
+          key={explain.key}
+          target={explain.target}
           outDir={reading.outDir}
           model={state.settings.model}
           assistDown={reading.assistDown}
           onClose={reading.closeExplain}
-          onSaveNote={(text) => reading.saveHighlight(reading.explain!.selection, text)}
-          onFollowUp={(text) => reading.followUp(reading.explain!.selection, text)}
+          onSaveNote={(text) => reading.saveExplain(explain, text)}
+          onFollowUp={(text) => reading.followUp(explain, text)}
         />
       )}
     </>

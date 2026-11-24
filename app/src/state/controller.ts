@@ -71,8 +71,28 @@ export interface RemovedJob {
   index: number;
 }
 
-/** Lựa chọn của job chụp từ Cài đặt lúc xếp hàng. */
-export const jobOptionsOf = (settings: Settings): JobOptions => ({ model: modelArg(settings.model), noReview: settings.noReview, ignoreCache: settings.ignoreCache });
+/** Lựa chọn của hộp thoại Dịch cho một lần dịch; không ghi vào Cài đặt. */
+export interface TranslateChoice {
+  /** Có lượt soát không (mặc định trong hộp thoại lấy từ Cài đặt). */
+  review: boolean;
+  /** "Dịch lại từ đầu": bỏ bản dịch đã lưu tạm (`--ignore-cache`). */
+  fresh: boolean;
+  /** Dải trang của lần dịch (null là cả tài liệu); không có thì lấy ô trang của Cài đặt. */
+  pages?: string | null;
+}
+
+/** Một bài trong lần dịch nhiều file: dịch cả tài liệu, kèm ước tính lúc xếp hàng. */
+export interface BatchItem {
+  pdf: string;
+  estimate: Estimate | null;
+}
+
+/** Lựa chọn của job chụp lúc xếp hàng: model từ Cài đặt; lượt soát và bỏ cache từ hộp thoại Dịch khi có, không thì từ Cài đặt. */
+export const jobOptionsOf = (settings: Settings, choice?: TranslateChoice | null): JobOptions => ({
+  model: modelArg(settings.model),
+  noReview: choice ? !choice.review : settings.noReview,
+  ignoreCache: choice ? choice.fresh : settings.ignoreCache,
+});
 
 export interface Controller {
   state: AppState;
@@ -85,15 +105,18 @@ export interface Controller {
   /** Kéo thả hay chọn file: một file thì mở nó; nhiều file thì chỉ thêm vào Thư viện (mọi lần dịch đi qua hộp thoại Dịch có ước tính). */
   openOrAdd(paths: string[]): Promise<void>;
   /**
-   * Thêm tài liệu đang mở vào hàng đợi dịch, chụp lựa chọn trong Cài đặt lúc này (model, lượt soát, bỏ cache, ô trang) và `estimate`.
-   * Cuốn sách đã dịch nhiều phần thì chỉ dịch lại các trang đã dịch.
+   * Thêm tài liệu đang mở vào hàng đợi dịch, chụp lựa chọn lúc này (model của Cài đặt; lượt soát, bỏ cache, dải trang từ `choice` của
+   * hộp thoại Dịch, không có thì từ Cài đặt) và `estimate`. Cuốn sách đã dịch nhiều phần thì chỉ dịch lại các trang đã dịch.
+   * Trả true nếu đã xếp hàng.
    */
-  translate(estimate?: Estimate | null): Promise<void>;
+  translate(estimate?: Estimate | null, choice?: TranslateChoice): Promise<boolean>;
   /**
    * Dịch thêm các trang `spec` (chuỗi trang, `numPages` là số trang của tài liệu) của tài liệu đang mở: vào bản dịch đã có (lõi `--append`),
    * hay là lần dịch đầu của cuốn sách khi chưa có bản dịch. Trang đã dịch hoặc đã nằm trong hàng đợi bị bỏ. Trả true nếu có gì được xếp hàng.
    */
-  appendPages(spec: string, numPages: number, estimate?: Estimate | null): Promise<boolean>;
+  appendPages(spec: string, numPages: number, estimate?: Estimate | null, choice?: TranslateChoice): Promise<boolean>;
+  /** Dịch cả tài liệu của nhiều bài (hộp Dịch gộp của Thư viện) với cùng lựa chọn; bài đã có trong hàng đợi bị bỏ. Trả số bài đã xếp hàng. */
+  translateFiles(items: readonly BatchItem[], choice: TranslateChoice): Promise<number>;
   /** Dựng lại bản dịch đang mở từ bộ nhớ dịch cộng chỗ sửa; chen lên đầu hàng đợi. */
   rebuild(estimate?: Estimate | null): Promise<void>;
   /** Dừng job (đang dịch) hoặc bỏ nó khỏi hàng đợi (đang chờ: trả job và vị trí cũ để Hoàn tác). */
@@ -494,9 +517,9 @@ export function useController(): Controller {
 
   /** Xếp tài liệu `pdf` vào hàng đợi với lựa chọn của Cài đặt lúc này; báo khi nó đã có trong hàng đợi. Kiểm Cài đặt trước để báo lỗi ngay. */
   const enqueue = useCallback(
-    async (pdf: string, estimate: Estimate | null, retranslate?: { pages: string; outDir: string }): Promise<boolean> => {
+    async (pdf: string, estimate: Estimate | null, retranslate?: { pages: string; outDir: string }, choice?: TranslateChoice): Promise<boolean> => {
       const { settings } = latest.current;
-      const pages = retranslate?.pages ?? (settings.pages.trim() || null);
+      const pages = retranslate?.pages ?? (choice && choice.pages !== undefined ? choice.pages : settings.pages.trim() || null);
       const blocker = await blockerNow(pages);
       if (blocker) {
         dispatch({ type: "set_error", message: blocker });
@@ -507,8 +530,8 @@ export function useController(): Controller {
         return false;
       }
       const busy = activeJob(latest.current.queue) !== null;
-      queue({ type: "add", id: newJobId(), pdf, outDir: retranslate?.outDir ?? defaultOutDir(pdf), pages, options: jobOptionsOf(latest.current.settings), estimate });
-      if (busy) dispatch({ type: "set_notice", message: "Đã thêm vào hàng đợi; nó chạy khi file đang dịch xong. Xem tiến độ trong Thư viện." });
+      queue({ type: "add", id: newJobId(), pdf, outDir: retranslate?.outDir ?? defaultOutDir(pdf), pages, options: jobOptionsOf(latest.current.settings, choice), estimate });
+      dispatch({ type: "set_notice", message: busy ? "Đã thêm vào hàng đợi; nó chạy khi file đang dịch xong. Xem tiến độ trong Thư viện." : "Đã thêm vào hàng đợi." });
       return true;
     },
     [blockerNow, queue],
@@ -564,18 +587,42 @@ export function useController(): Controller {
   }, [changeSettings]);
 
   const translate = useCallback(
-    async (estimate: Estimate | null = null) => {
+    async (estimate: Estimate | null = null, choice?: TranslateChoice): Promise<boolean> => {
       const { doc, translation } = latest.current;
-      if (!doc) return;
+      if (!doc) return false;
       // cuốn sách đã dịch nhiều phần: "Dịch lại" chỉ dịch lại các trang đã dịch, không phải ô trang của Cài đặt (dịch cả cuốn là ~8 USD)
       const book = translation && (translation.result.segments?.length ?? 0) > 1 && translation.result.pages ? { pages: translation.result.pages, outDir: translation.result.out_dir } : undefined;
-      await enqueue(doc.path, estimate, book);
+      return enqueue(doc.path, estimate, book, choice);
     },
     [enqueue],
   );
 
+  const translateFiles = useCallback(
+    async (items: readonly BatchItem[], choice: TranslateChoice): Promise<number> => {
+      const fresh = items.filter((item, i) => items.findIndex((x) => x.pdf === item.pdf) === i);
+      if (!fresh.length) return 0;
+      const blocker = await blockerNow(null);
+      if (blocker) {
+        dispatch({ type: "set_error", message: blocker });
+        return 0;
+      }
+      const busy = activeJob(latest.current.queue) !== null;
+      let added = 0;
+      for (const { pdf, estimate } of fresh) {
+        if (pendingFor(latest.current.queue, pdf)) continue;
+        queue({ type: "add", id: newJobId(), pdf, outDir: defaultOutDir(pdf), pages: null, options: jobOptionsOf(latest.current.settings, choice), estimate });
+        added++;
+      }
+      const skipped = fresh.length - added;
+      const tail = skipped ? ` ${skipped} bài đã có trong hàng đợi nên được bỏ qua.` : "";
+      dispatch({ type: "set_notice", message: added ? `Đã thêm ${added} bài vào hàng đợi${busy ? "; chúng chạy khi file đang dịch xong" : ""}.${tail}` : "Các bài đã chọn đều đã có trong hàng đợi." });
+      return added;
+    },
+    [blockerNow, queue],
+  );
+
   const appendPages = useCallback(
-    async (spec: string, numPages: number, estimate: Estimate | null = null): Promise<boolean> => {
+    async (spec: string, numPages: number, estimate: Estimate | null = null, choice?: TranslateChoice): Promise<boolean> => {
       const { doc, translation, queue: q } = latest.current;
       if (!doc) return false;
       let wanted: PageSet;
@@ -605,13 +652,13 @@ export function useController(): Controller {
       const outDir = translation?.result.out_dir ?? pending?.outDir ?? defaultOutDir(doc.path);
       if (!translation && !pending) {
         // lần dịch đầu của cuốn sách: dịch thường với đúng dải trang này
-        queue({ type: "add", id: newJobId(), pdf: doc.path, outDir, pages: newSpec, options: jobOptionsOf(latest.current.settings), estimate });
-        dispatch({ type: "set_notice", message: `Đã xếp lần dịch trang ${newSpec}.` });
+        queue({ type: "add", id: newJobId(), pdf: doc.path, outDir, pages: newSpec, options: jobOptionsOf(latest.current.settings, choice), estimate });
+        dispatch({ type: "set_notice", message: `Đã thêm vào hàng đợi: dịch trang ${newSpec}.` });
         return true;
       }
       const plan = appendPlan(latest.current.queue, doc.path);
-      queue({ type: "append", id: newJobId(), pdf: doc.path, outDir, pages: newSpec, numPages, options: jobOptionsOf(latest.current.settings), estimate });
-      dispatch({ type: "set_notice", message: plan === "merge" ? "Đã thêm vào lần dịch đang chờ." : activeJob(latest.current.queue) ? "Đã xếp lần dịch thêm vào hàng đợi; nó chạy khi lần dịch hiện tại xong." : `Đã xếp lần dịch thêm trang ${newSpec}.` });
+      queue({ type: "append", id: newJobId(), pdf: doc.path, outDir, pages: newSpec, numPages, options: jobOptionsOf(latest.current.settings, choice), estimate });
+      dispatch({ type: "set_notice", message: plan === "merge" ? "Đã thêm vào lần dịch đang chờ." : activeJob(latest.current.queue) ? "Đã thêm vào hàng đợi; lần dịch thêm chạy khi lần dịch hiện tại xong." : `Đã thêm vào hàng đợi: dịch thêm trang ${newSpec}.` });
       return true;
     },
     [blockerNow, queue, stores],
@@ -726,6 +773,7 @@ export function useController(): Controller {
       openOrAdd,
       translate,
       appendPages,
+      translateFiles,
       rebuild,
       cancelJob,
       removeJob,
@@ -747,6 +795,6 @@ export function useController(): Controller {
       userGlossary: current?.glossary ?? null,
       baseline: base,
     }),
-    [state, pickPdf, forgetRecent, openPdf, openOrAdd, translate, appendPages, rebuild, cancelJob, removeJob, restoreJob, retryJob, reportPage, refreshRunStats, cancel, closeDoc, changeSettings, pickEnvFile, pickCore, recheckCore, recheckEnv, exportNotes, current, base],
+    [state, pickPdf, forgetRecent, openPdf, openOrAdd, translate, appendPages, translateFiles, rebuild, cancelJob, removeJob, restoreJob, retryJob, reportPage, refreshRunStats, cancel, closeDoc, changeSettings, pickEnvFile, pickCore, recheckCore, recheckEnv, exportNotes, current, base],
   );
 }

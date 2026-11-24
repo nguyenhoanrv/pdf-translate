@@ -185,6 +185,26 @@ describe("NotesStore", () => {
     expect(disk.files["/d"].highlights).toEqual([]);
   });
 
+  it("đổi màu lưu đúng color; Hoàn tác đặt lại đúng highlight ở chỗ cũ, không đè khi mã đã có lại", async () => {
+    const disk = memoryIO();
+    const store = new NotesStore("/d", () => undefined, disk.io);
+    await store.load();
+    const a = store.add(base)!;
+    const b = store.add({ ...base, text: "BERT", offset: 4 })!;
+    expect(store.setColor(a.id, "red")).toBe(true);
+    await store.flush();
+    expect(disk.files["/d"].highlights.find((h) => h.id === a.id)?.color).toBe("red");
+    expect(store.setColor("khong-co", "blue")).toBe(false);
+    const removed = store.items.find((h) => h.id === a.id)!;
+    store.remove(a.id);
+    expect(store.reinstate(removed, 0)).toBe(true);
+    await store.flush();
+    expect(disk.files["/d"].highlights.map((h) => h.id)).toEqual([a.id, b.id]);
+    expect(disk.files["/d"].highlights[0]).toEqual(removed);
+    expect(store.reinstate(removed, 0)).toBe(false);
+    expect(store.items).toHaveLength(2);
+  });
+
   it("does not duplicate the same spot (overlapping highlight clicks)", async () => {
     const disk = memoryIO();
     const store = new NotesStore("/d", () => undefined, disk.io);

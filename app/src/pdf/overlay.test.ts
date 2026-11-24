@@ -127,6 +127,14 @@ describe("Overlay drawing", () => {
     expect(classes(dst.views[0].div, "pt-hl-soft")).toEqual(["pt-hl-soft pt-color-red", "pt-hl-soft pt-color-green"]);
   });
 
+  it("đổi màu một highlight vẽ lại ngay ô sáng của nó bằng màu mới, giữ mã highlight", () => {
+    const { src, overlay } = setup();
+    overlay.setHighlights([hl({ color: "yellow" })]);
+    overlay.setHighlights([hl({ color: "blue" })]);
+    const drawn = Array.from(src.views[0].div.querySelectorAll<HTMLElement>(".pt-layer > .pt-hl"));
+    expect(drawn.map((el) => [el.className, el.dataset.highlight])).toEqual([["pt-hl pt-color-blue", "h1"]]);
+  });
+
   it("draws overlapping highlights separately", () => {
     const { src, overlay } = setup();
     overlay.setHighlights([hl(), hl({ id: "h2", rects: [[0.28, 0.268, 0.3, 0.277]], text: "bs" })]);

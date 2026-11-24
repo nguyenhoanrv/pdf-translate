@@ -1,0 +1,299 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import fixture from "../pdf/fixtures/optimization-toc.json";
+import { buildChapters } from "../pdf/chapters";
+import type { OutlineNode } from "../pdf/outline";
+import { emptySet, fromRanges, type PageSet } from "../pdf/page-set";
+import type { AppState, Settings, Translation } from "../state/store";
+import type { EnvCheck } from "../translate/client";
+import { ROUGH_NOTE } from "../translate/estimate";
+import type { RunRecord } from "../translate/sidecar";
+import { TranslateDialog, type TranslateRequest } from "./translate-dialog";
+import type { BookView } from "./use-book-plan";
+
+afterEach(cleanup);
+
+const chapters = buildChapters(fixture.outline as OutlineNode[], fixture.numPages);
+const env: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: null, reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], unverified: [] };
+const settings: Settings = { envFile: "/x/stub.env", model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system" };
+const coreOk: AppState["core"] = { status: "ok" };
+
+const translation = (pages: string | null): Translation => ({
+  mono: "/a/book-vi/book.vi.mono.pdf",
+  dual: null,
+  date: "2026-11-20T10:00:00+07:00",
+  result: { status: "ok", input: "/a/book.pdf", out_dir: "/a/book-vi", pages, outputs: [], finished_at: "2026-11-20T10:00:00+07:00", run_id: "r1", run_ids: ["r1"], title: null, title_vi: null },
+});
+
+const zero = { prompt_tokens: 0, completion_tokens: 0, calls: 0, cost_usd: 0 };
+/** Một dòng runs.jsonl cùng model: 22 000 chữ, 0,42 USD, 420 giây. */
+const run: RunRecord = {
+  pdf: "/a/sach.pdf",
+  out_dir: "/a/sach-vi",
+  run_id: "r1",
+  kind: "translate",
+  status: "ok",
+  started_at: "2026-11-20T10:00:00+07:00",
+  finished_at: "2026-11-20T10:07:00+07:00",
+  model: "openai/stub",
+  review_model: "openai/stub",
+  pages: "21-42",
+  page_count: 22,
+  chars: 22000,
+  usage: { glossary: zero, draft: zero, review: zero },
+  cost_usd: 0.42,
+  timing: { ocr_s: null, glossary_s: 20, translate_s: 400, map_s: null },
+  reviewed_items: 0,
+  changed_items: 0,
+};
+
+function makeBook(over: Partial<BookView> = {}): BookView {
+  return { numPages: 634, chapters, translated: emptySet, queued: emptySet, segments: [], chars: () => 2000, request: vi.fn(), version: 0, ...over };
+}
+
+interface Setup {
+  book?: Partial<BookView>;
+  settings?: Partial<Settings>;
+  envCheck?: EnvCheck | null;
+  core?: AppState["core"];
+  translation?: Translation | null;
+  preselectPage?: number | null;
+  runs?: RunRecord[];
+  queueBusy?: boolean;
+}
+
+function setup(over: Setup = {}) {
+  const onStart = vi.fn<(r: TranslateRequest) => void>();
+  const onOpenSettings = vi.fn();
+  const book = makeBook(over.book);
+  const translated = over.translation ?? null;
+  const utils = render(
+    <TranslateDialog
+      open
+      fileName="book.pdf"
+      settings={{ ...settings, ...over.settings }}
+      envCheck={over.envCheck === undefined ? env : over.envCheck}
+      core={over.core ?? coreOk}
+      history={over.runs ?? []}
+      translation={translated}
+      book={book}
+      preselectPage={over.preselectPage ?? null}
+      queueBusy={over.queueBusy}
+      onOpenSettings={onOpenSettings}
+      onStart={onStart}
+      onClose={vi.fn()}
+    />,
+  );
+  return { onStart, onOpenSettings, book, ...utils };
+}
+
+const checkbox = (name: string) => within(screen.getByRole("list", { name: "Chương của tài liệu" })).getByRole("checkbox", { name: new RegExp(`^${name}`) });
+const start = () => screen.getByRole("button", { name: "Bắt đầu dịch" }) as HTMLButtonElement;
+const stats = () => within(screen.getByRole("group", { name: "Ước tính" }));
+const stat = (label: string) => stats().getByText(label).previousElementSibling?.textContent;
+const pagesInput = () => screen.getByLabelText(/Trang cần dịch|Thêm trang gõ tay/) as HTMLInputElement;
+const lastRequest = (fn: ReturnType<typeof setup>["onStart"]) => fn.mock.lastCall?.[0];
+
+describe("hộp Dịch: chọn chương và trang", () => {
+  it("chưa chọn gì và chưa có bản dịch: dịch cả tài liệu, ba ô ước tính cho cả cuốn", async () => {
+    const { onStart } = setup();
+    expect(stat("trang sẽ dịch")).toBe("634");
+    expect(stat("chi phí ước tính")).toMatch(/^~[\d,]+ USD$/);
+    expect(stat("thời gian ước tính")).toMatch(/^~\d+ giờ/);
+    fireEvent.click(start());
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(lastRequest(onStart)).toMatchObject({ pages: null, append: false, numPages: 634, choice: { review: true, fresh: false } });
+  });
+
+  it("chọn hai chương: số trang là của hai chương, Bắt đầu gửi dải trang hợp", () => {
+    const { onStart } = setup();
+    fireEvent.click(checkbox("Introduction"));
+    fireEvent.click(checkbox("Derivatives and Gradients"));
+    expect(stat("trang sẽ dịch")).toBe("42");
+    fireEvent.click(start());
+    expect(lastRequest(onStart)).toMatchObject({ pages: "21-62", append: true });
+  });
+
+  it("chương đã dịch hết bị khóa và ghi Đã dịch; chương dịch một phần chỉ dịch phần còn lại", () => {
+    const translated: PageSet = fromRanges([[21, 50]]);
+    const { onStart } = setup({ translation: translation("21-50"), book: { translated } });
+    expect(checkbox("Introduction").getAttribute("aria-disabled")).toBe("true");
+    expect(within(checkbox("Introduction").parentElement!).getByText("Đã dịch")).toBeTruthy();
+    expect(checkbox("Derivatives and Gradients").getAttribute("aria-disabled")).not.toBe("true");
+    expect(screen.getAllByText("Dịch một phần").length).toBeGreaterThan(0);
+    fireEvent.click(checkbox("Derivatives and Gradients"));
+    expect(stat("trang sẽ dịch")).toBe("12");
+    fireEvent.click(start());
+    expect(lastRequest(onStart)).toMatchObject({ pages: "51-62", append: true });
+  });
+
+  it("chương trong hàng đợi ghi Trong hàng đợi và bị khóa; trang đang chờ không tính vào số trang", () => {
+    setup({ book: { queued: fromRanges([[21, 42], [43, 50]]) } });
+    expect(checkbox("Introduction").getAttribute("aria-disabled")).toBe("true");
+    expect(within(checkbox("Introduction").parentElement!).getByText("Trong hàng đợi")).toBeTruthy();
+    fireEvent.click(checkbox("Derivatives and Gradients"));
+    expect(stat("trang sẽ dịch")).toBe("12");
+  });
+
+  it("trang gõ tay cộng thêm vào chương đã chọn", () => {
+    const { onStart } = setup();
+    fireEvent.click(checkbox("Derivatives and Gradients"));
+    fireEvent.change(pagesInput(), { target: { value: "100-101, 43" } });
+    expect(stat("trang sẽ dịch")).toBe("22");
+    fireEvent.click(start());
+    expect(lastRequest(onStart)).toMatchObject({ pages: "43-62,100-101", append: true });
+  });
+
+  it("đã có bản dịch một phần mà không chọn gì: Dịch thêm là mọi trang chưa dịch", () => {
+    const { onStart } = setup({ translation: translation("21-42"), book: { translated: fromRanges([[21, 42]]) } });
+    expect(screen.getByRole("button", { name: "Dịch thêm" }).getAttribute("aria-pressed")).toBe("true");
+    expect(stat("trang sẽ dịch")).toBe("612");
+    fireEvent.click(start());
+    expect(lastRequest(onStart)).toMatchObject({ pages: "1-20,43-634", append: true });
+  });
+
+  it("Dịch lại cả bản tách khỏi Dịch thêm: dịch lại đúng các trang đã dịch, bật được Dịch lại từ đầu", () => {
+    const { onStart } = setup({ translation: translation("21-62"), book: { translated: fromRanges([[21, 62]]) } });
+    expect((screen.getByRole("switch", { name: "Dịch lại từ đầu" }) as HTMLButtonElement).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Dịch lại cả bản" }));
+    expect(screen.queryByRole("list", { name: "Chương của tài liệu" })).toBeNull();
+    expect(stat("trang sẽ dịch")).toBe("42");
+    fireEvent.click(screen.getByRole("switch", { name: "Dịch lại từ đầu" }));
+    fireEvent.click(start());
+    expect(lastRequest(onStart)).toMatchObject({ pages: "21-62", append: false, choice: { review: true, fresh: true } });
+  });
+
+  it("bản dịch đã phủ cả tài liệu: chỉ còn Dịch lại", () => {
+    const { onStart } = setup({ translation: translation(null), book: { translated: fromRanges([[1, 634]]) } });
+    expect(screen.getByRole("heading", { name: "Dịch lại tài liệu" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Dịch thêm" })).toBeNull();
+    fireEvent.click(start());
+    expect(lastRequest(onStart)).toMatchObject({ pages: null, append: false });
+  });
+
+  it("mở từ băng chưa dịch: chương chứa trang được chọn sẵn; không có mục lục thì điền ô trang", () => {
+    setup({ preselectPage: 50 });
+    expect(checkbox("Derivatives and Gradients").getAttribute("aria-checked")).toBe("true");
+    expect(pagesInput().value).toBe("");
+    expect(stat("trang sẽ dịch")).toBe("20");
+    cleanup();
+    const { onStart } = setup({ book: { chapters: [] }, preselectPage: 7 });
+    expect(pagesInput().value).toBe("7");
+    fireEvent.click(start());
+    expect(lastRequest(onStart)).toMatchObject({ pages: "7", append: true });
+  });
+});
+
+describe("hộp Dịch: ô trang", () => {
+  it("lỗi chỉ hiện sau khi rời ô, nói rõ lý do và cách sửa; sửa xong thì hết lỗi", () => {
+    const { onStart } = setup({ book: { chapters: [], numPages: 26 } });
+    fireEvent.change(pagesInput(), { target: { value: "1-40" } });
+    expect(screen.queryByText(/vượt quá/)).toBeNull();
+    fireEvent.blur(pagesInput());
+    expect(screen.getByText("Trang 40 vượt quá 26 trang của tài liệu.")).toBeTruthy();
+    expect(pagesInput().getAttribute("aria-invalid")).toBe("true");
+    expect(stat("trang sẽ dịch")).toBe("—");
+    fireEvent.change(pagesInput(), { target: { value: "1-3;7" } });
+    expect(screen.getByText(/Dùng dấu phẩy hoặc gạch ngang, ví dụ 1-3, 7\./)).toBeTruthy();
+    fireEvent.click(start());
+    expect(onStart).not.toHaveBeenCalled();
+    fireEvent.change(pagesInput(), { target: { value: "1-3, 7" } });
+    expect(screen.queryByText(/Dùng dấu phẩy/)).toBeNull();
+    expect(stat("trang sẽ dịch")).toBe("4");
+  });
+
+  it("gõ sai rồi bấm Bắt đầu ngay (chưa rời ô): hiện lỗi, đưa focus về ô, không bắt đầu", () => {
+    const { onStart } = setup({ book: { chapters: [] } });
+    fireEvent.change(pagesInput(), { target: { value: "x-y" } });
+    fireEvent.click(start());
+    expect(onStart).not.toHaveBeenCalled();
+    expect(screen.getByText(/không phải số trang/)).toBeTruthy();
+    expect(document.activeElement).toBe(pagesInput());
+  });
+
+  it("Enter trong ô trang là Bắt đầu", () => {
+    const { onStart } = setup({ book: { chapters: [] } });
+    fireEvent.change(pagesInput(), { target: { value: "5-9" } });
+    fireEvent.submit(pagesInput().closest("form")!);
+    expect(lastRequest(onStart)).toMatchObject({ pages: "5-9", append: true });
+  });
+});
+
+describe("hộp Dịch: ước tính", () => {
+  it("chưa có lịch sử: hệ số mặc định và ghi ước tính thô", () => {
+    setup();
+    expect(screen.getByTestId("estimate-note").textContent).toContain(ROUGH_NOTE);
+  });
+
+  it("có lịch sử cùng model: ước tính theo hệ số của các lần đó, không ghi thô", () => {
+    setup({ translation: translation("21-42"), book: { translated: fromRanges([[21, 42]]), chars: () => 1000 }, runs: [run] });
+    fireEvent.click(checkbox("Derivatives and Gradients"));
+    // 22 000 chữ tốn 0,42 USD trong 420 giây; 20 trang mới × 1000 chữ = 20 000 chữ
+    expect(stat("trang sẽ dịch")).toBe("20");
+    expect(stat("chi phí ước tính")).toBe("~0,38 USD");
+    expect(stat("thời gian ước tính")).toBe("~6 phút");
+    expect(screen.queryByTestId("estimate-note")).toBeNull();
+  });
+
+  it("tắt lượt soát thì ước tính đổi (lịch sử cùng model chỉ có lần có soát: về hệ số thô) và lựa chọn đi kèm lần dịch", () => {
+    const { onStart } = setup({ book: { chars: () => 1000 }, runs: [run] });
+    fireEvent.click(checkbox("Introduction"));
+    expect(screen.queryByTestId("estimate-note")).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Soát lại bản dịch" }));
+    expect(screen.getByTestId("estimate-note").textContent).toContain(ROUGH_NOTE);
+    fireEvent.click(start());
+    expect(lastRequest(onStart)?.choice).toEqual({ review: false, fresh: false });
+  });
+
+  it("lượt soát mặc định lấy từ Cài đặt", () => {
+    setup({ settings: { noReview: true } });
+    expect(screen.getByRole("switch", { name: "Soát lại bản dịch" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("đang đếm chữ: ô ước tính chờ, yêu cầu đếm đúng các trang sẽ dịch", () => {
+    const { book } = setup({ book: { chars: () => null } });
+    fireEvent.click(checkbox("Introduction"));
+    expect(stat("chi phí ước tính")).toBe("…");
+    expect(screen.getByTestId("estimate-note").textContent).toContain("Đang đếm chữ");
+    expect(book.request).toHaveBeenLastCalledWith(fromRanges([[21, 42]]));
+  });
+});
+
+describe("hộp Dịch: khóa và hàng đợi", () => {
+  it("thiếu key: khóa Bắt đầu, nói lý do kèm Mở Cài đặt", () => {
+    const missing: EnvCheck = { ...env, status: "missing_key", message: "File cấu hình chưa có OPENAI_API_KEY cho model openai/stub." };
+    const { onStart, onOpenSettings } = setup({ envCheck: missing });
+    expect(start().disabled).toBe(true);
+    expect(screen.getByText(/chưa có OPENAI_API_KEY/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Mở Cài đặt" }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    fireEvent.submit(start().closest("form")!);
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("chưa chọn file cấu hình hay thiếu lõi: khóa Bắt đầu", () => {
+    setup({ settings: { envFile: null }, envCheck: null });
+    expect(start().disabled).toBe(true);
+    expect(screen.getByText(/Chưa chọn file cấu hình/)).toBeTruthy();
+    cleanup();
+    setup({ core: { status: "missing", error: "không thấy" } });
+    expect(start().disabled).toBe(true);
+    expect(screen.getByText(/Chưa tìm thấy lõi dịch/)).toBeTruthy();
+  });
+
+  it("bài khác đang dịch: báo sẽ vào hàng đợi; Đổi model mở Cài đặt", () => {
+    const { onOpenSettings } = setup({ queueBusy: true });
+    expect(screen.getByText(/sẽ vào hàng đợi/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Đổi model…" }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Model openai/stub.")).toBeTruthy();
+  });
+
+  it("thân hộp cuộn, chân hộp nằm ngoài vùng cuộn", () => {
+    setup();
+    const body = screen.getByTestId("translate-body");
+    expect(body.className).toContain("overflow-y-auto");
+    expect(body.contains(start())).toBe(false);
+  });
+});

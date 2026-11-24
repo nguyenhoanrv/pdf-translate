@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Floating } from "../ui/floating";
+import { Floating, FloatingCard } from "../reader/floating/floating";
 import { plainKeyFor, shortcutFor, useShortcuts, type ShortcutHandlers } from "./shortcuts";
 
 afterEach(cleanup);
@@ -111,21 +111,24 @@ describe("phím tắt", () => {
     expect(state()).toContain("page=5");
   });
 
-  it("Esc vẫn tới bộ nghe toàn cục khi một thanh nổi đang mở", async () => {
-    const onOpenChange = vi.fn((_open: boolean, _reason: string, cancel: () => void) => cancel());
+  it("Esc vẫn tới bộ nghe toàn cục khi một thanh nổi và một thẻ nổi đang mở; thẻ đóng đúng một lần", async () => {
+    const onClose = vi.fn();
     render(
       <Harness>
-        <Floating anchor={{ top: 100, bottom: 120, left: 100, right: 160 }} onOpenChange={onOpenChange}>
-          nội dung
-        </Floating>
+        <Floating anchor={{ top: 100, bottom: 120, left: 100, right: 160 }}>nội dung</Floating>
+        <FloatingCard anchor={{ top: 300, bottom: 320, left: 100, right: 160 }} label="thẻ" title="thẻ" onClose={onClose}>
+          thân thẻ
+        </FloatingCard>
       </Harness>,
     );
     await screen.findByText("nội dung");
+    await screen.findByText("thân thẻ");
     key(document.body, { key: "f" });
     expect(state()).toContain("focus=true");
     key(document.body, { key: "Escape" });
     expect(state()).toContain("esc=1");
     expect(state()).toContain("focus=false");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("ánh xạ tổ hợp có ⌘ và phím thường", () => {

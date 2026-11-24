@@ -305,6 +305,34 @@ describe("controller: kéo thả và Thư viện", () => {
 });
 
 describe("controller: lựa chọn của job, Thử lại, Hoàn tác", () => {
+  it("lựa chọn của hộp thoại Dịch (lượt soát, dịch lại từ đầu, dải trang) đè Cài đặt cho đúng lần đó, không ghi vào Cài đặt", async () => {
+    const { result: h } = await setup();
+    await act(async () => h.current.changeSettings({ pages: "9-10", noReview: false, ignoreCache: false }));
+    await act(async () => h.current.openPdf("/d/a.pdf"));
+    await flush();
+    let ok = false;
+    await act(async () => void (ok = await h.current.translate(null, { review: false, fresh: true, pages: null })));
+    await flush();
+    expect(ok).toBe(true);
+    expect(starts()[0].options).toMatchObject({ pages: null, noReview: true, ignoreCache: true });
+    expect(h.current.state.settings).toMatchObject({ pages: "9-10", noReview: false, ignoreCache: false });
+  });
+
+  it("dịch nhiều file: mỗi bài một job dịch cả tài liệu với cùng lựa chọn; bài đã có trong hàng đợi bị bỏ", async () => {
+    const { result: h } = await setup();
+    await queueDocs(h, ["/d/a.pdf"]);
+    let added = 0;
+    await act(async () => void (added = await h.current.translateFiles([{ pdf: "/d/a.pdf", estimate: null }, { pdf: "/d/b.pdf", estimate: null }, { pdf: "/d/c.pdf", estimate: null }, { pdf: "/d/b.pdf", estimate: null }], { review: false, fresh: false })));
+    expect(added).toBe(2);
+    expect(h.current.state.queue.jobs.map((j) => [j.pdf, j.pages, j.options.noReview])).toEqual([
+      ["/d/a.pdf", null, false],
+      ["/d/b.pdf", null, true],
+      ["/d/c.pdf", null, true],
+    ]);
+    expect(h.current.state.notice).toContain("Đã thêm 2 bài vào hàng đợi");
+    expect(h.current.state.notice).toContain("1 bài đã có trong hàng đợi");
+  });
+
   it("job dịch thường giữ lựa chọn lúc xếp hàng dù Cài đặt đổi sau đó", async () => {
     const { result: h } = await setup();
     await queueDocs(h, ["/d/a.pdf"]);

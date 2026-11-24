@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
-import { ESC_OWNERS } from "../ui/use-reading";
+
+/** Esc đến từ trong các phần tử này thuộc về chúng (đóng hộp thoại, thoát ô nhập): không xóa vùng chọn của trang. */
+export const ESC_OWNERS = "input, textarea, select, dialog, [role='dialog'], [contenteditable='true']";
 
 export interface ShortcutHandlers {
   open(): void;

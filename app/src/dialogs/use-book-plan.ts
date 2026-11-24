@@ -27,10 +27,10 @@ export interface BookView {
   version: number;
 }
 
-const CONCURRENCY = 6;
+export const COUNT_CONCURRENCY = 6;
 
-/** Số chữ của một trang: tổng độ dài các đoạn chữ pdf.js đọc được. */
-async function countPage(doc: PDFDocumentProxy, page: number): Promise<number> {
+/** Số chữ của một trang: tổng độ dài các đoạn chữ pdf.js đọc được (bộ đếm duy nhất của app cho ước tính). */
+export async function countPage(doc: PDFDocumentProxy, page: number): Promise<number> {
   const content = await (await doc.getPage(page)).getTextContent();
   return content.items.reduce((n, item) => n + ("str" in item ? item.str.length : 0), 0);
 }
@@ -83,7 +83,7 @@ export function useBookPlan(reader: Reader | null, translation: Translation | nu
           if (next % 10 === 0) setVersion((v) => v + 1);
         }
       };
-      void Promise.all(Array.from({ length: Math.min(CONCURRENCY, wanted.length) }, worker)).then(() => cache.current === state && setVersion((v) => v + 1));
+      void Promise.all(Array.from({ length: Math.min(COUNT_CONCURRENCY, wanted.length) }, worker)).then(() => cache.current === state && setVersion((v) => v + 1));
     },
     // cache.current đổi theo doc và stamp
     // eslint-disable-next-line react-hooks/exhaustive-deps

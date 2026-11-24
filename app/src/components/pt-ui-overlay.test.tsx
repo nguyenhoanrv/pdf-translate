@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -10,6 +11,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { Overlay } from "../pdf/overlay";
 import type { SyncScroll } from "../pdf/sync-scroll";
 import type { PdfPane } from "../pdf/viewer";
+import { ESC_OWNERS } from "../shell/shortcuts";
 
 afterEach(() => {
   cleanup();
@@ -94,6 +96,23 @@ describe("lớp pt-ui của component shadcn nổi", () => {
     expect(backdrop).toBeTruthy();
     expect(await pointerUpReadsSelection(backdrop)).toBe(false);
     expect(await pointerUpReadsSelection(content)).toBe(false);
+  });
+
+  it("dialog: nền và nội dung không đọc vùng chọn; Esc từ trong hộp thoại thuộc về nó (ESC_OWNERS nhận role=dialog)", async () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>tiêu đề</DialogTitle>
+          <button>nội dung</button>
+        </DialogContent>
+      </Dialog>,
+    );
+    const content = await slot("dialog-content");
+    const backdrop = document.querySelector('[data-slot="dialog-overlay"]')!;
+    expect(backdrop).toBeTruthy();
+    expect(await pointerUpReadsSelection(backdrop)).toBe(false);
+    expect(await pointerUpReadsSelection(content)).toBe(false);
+    expect(screen.getByText("nội dung").closest(ESC_OWNERS)).not.toBeNull();
   });
 
   it("drawer: nền, khung nhìn và nội dung không đọc vùng chọn", async () => {

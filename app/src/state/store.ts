@@ -79,7 +79,8 @@ export interface AppState {
   chatFocus: number;
 }
 
-export type SidebarTab = "outline" | "search" | "glossary" | "notes" | "chat";
+/** Tab của thanh bên: nhóm Đọc (mục lục, tìm, các trang) và nhóm Làm việc (bản dịch, thuật ngữ, ghi chú, hỏi AI). */
+export type SidebarTab = "outline" | "search" | "pages" | "report" | "glossary" | "notes" | "chat";
 
 export const initialState: AppState = {
   doc: null,
