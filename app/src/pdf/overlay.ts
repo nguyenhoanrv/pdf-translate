@@ -89,6 +89,7 @@ export class Overlay {
   private lastProgrammatic = new Map<PdfPane, number>();
   private selectListeners = new Set<(s: PaneSelection | null) => void>();
   private dismissListeners = new Set<() => void>();
+  private jumpListeners = new Set<(side: Side) => void>();
   private clickListeners = new Set<(c: ParagraphClick | null) => void>();
   private textCache: TextCache = new WeakMap();
   private cleanup: (() => void)[] = [];
@@ -161,6 +162,12 @@ export class Overlay {
     return () => this.dismissListeners.delete(fn);
   }
 
+  /** Chương trình đưa một bên tới highlight của bên đó (danh sách ghi chú): khung hẹp chỉ hiện một bên thì chuyển sang bên này. */
+  onJump(fn: (side: Side) => void): () => void {
+    this.jumpListeners.add(fn);
+    return () => this.jumpListeners.delete(fn);
+  }
+
   setMode(mode: OverlayMode): void {
     if (mode === this.mode) return;
     this.mode = mode;
@@ -230,6 +237,7 @@ export class Overlay {
   revealHighlight(h: Highlight): boolean {
     const pane = this.mode === "split" ? this.panes[h.side] : this.panes.src;
     if (!pane.doc) return false;
+    this.jumpListeners.forEach((fn) => fn(this.mode === "split" ? h.side : "src"));
     const rects = h.rects.length ? h.rects : null;
     if (this.mode === "split") {
       if (rects) this.reveal(h.side, h.page, rects, false);

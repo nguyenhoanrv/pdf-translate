@@ -24,7 +24,7 @@ import { editsLocked, useAppState, useDispatch, type SidebarTab } from "../state
 import type { ExportReport } from "../translate/client";
 import { ChatTab } from "./ChatTab";
 import { NotesTab } from "./NotesTab";
-import { useReaderSnapshot, useSearchSnapshot } from "./use-reader";
+import { useReaderSnapshot, useSearchSnapshot } from "../reader/use-reader";
 
 const TABS: { id: SidebarTab; label: string }[] = [
   { id: "outline", label: "Mục lục" },

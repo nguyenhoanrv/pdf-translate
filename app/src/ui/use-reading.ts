@@ -8,7 +8,7 @@ import { editProblem, pendingChanges, rejectedOverrides, type OverrideEntry } fr
 import type { ListSnapshot } from "../state/sidecar-list";
 import { highlightsFromSelection, rebindHighlights } from "../state/notes";
 import { newRequestId } from "../translate/assist";
-import { useReaderSnapshot } from "./use-reader";
+import { useReaderSnapshot } from "../reader/use-reader";
 
 export interface ExplainOpen {
   /** Khóa của thẻ: thẻ mới có khóa mới, React unmount thẻ cũ nên request cũ bị hủy. */

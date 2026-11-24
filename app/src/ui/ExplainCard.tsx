@@ -8,7 +8,7 @@ import { answerReducer, initialAnswer, isActive, pump } from "../state/answer";
 import { MAX_SELECTION } from "../state/chat";
 import { ask as realAsk, type AskHandle, type AskRequest } from "../translate/assist";
 import { Floating } from "./floating";
-import { SafeMarkdown } from "./safe-markdown";
+import { SafeMarkdown } from "../reader/safe-markdown";
 
 export type AskFn = (request: AskRequest) => AskHandle;
 

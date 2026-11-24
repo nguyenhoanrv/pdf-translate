@@ -15,7 +15,7 @@ import { MAX_NOTE, sortHighlights, type NotesStore } from "../state/notes";
 import { useAppState } from "../state/store";
 import type { ExportReport } from "../translate/client";
 import type { Highlight } from "../translate/sidecar";
-import { SafeMarkdown } from "./safe-markdown";
+import { SafeMarkdown } from "../reader/safe-markdown";
 
 const EMPTY = { status: "loading" as const, items: [] as Highlight[], error: null };
 const none = () => () => undefined;

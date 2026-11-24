@@ -15,7 +15,7 @@ import { isActive } from "../state/answer";
 import { showQuote, type ChatSnapshot, type ChatStore } from "../state/chat";
 import { useAppState, useDispatch } from "../state/store";
 import type { ChatEntry } from "../translate/sidecar";
-import { SafeMarkdown } from "./safe-markdown";
+import { SafeMarkdown } from "../reader/safe-markdown";
 
 const EMPTY: ChatSnapshot = { status: "loading", items: [], error: null, live: null, lastError: null };
 const none = () => () => undefined;

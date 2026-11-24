@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/plugin-store", () => ({ load: vi.fn() }));
 
 import type { EnvCheck } from "../translate/client";
-import { shortcutFor } from "../ui/shortcuts";
+import { shortcutFor } from "../shell/shortcuts";
 import { modelArg, modelError, modelSource, sanitizeSettings, settingsNotices, translateBlocker } from "./settings";
 import { initialState, reducer } from "./store";
 

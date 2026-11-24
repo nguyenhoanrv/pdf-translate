@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { shortcutFor } from "../ui/shortcuts";
+import { shortcutFor } from "../shell/shortcuts";
 import { parseCsv, parseGlossary } from "./glossary-csv";
 import { activeNode, flatten, loadOutline, type OutlineNode } from "./outline";
 

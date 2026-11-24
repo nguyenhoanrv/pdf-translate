@@ -1,0 +1,71 @@
+// @vitest-environment happy-dom
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Controller } from "../state/controller";
+import { initialState } from "../state/store";
+import { AppShell } from "./app-shell";
+
+type DropPayload = { type: "enter" | "over"; paths?: string[] } | { type: "drop"; paths: string[] } | { type: "leave" };
+let dropHandler: ((event: { payload: DropPayload }) => void) | null = null;
+
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({
+    onDragDropEvent: (fn: (event: { payload: DropPayload }) => void) => {
+      dropHandler = fn;
+      return Promise.resolve(() => (dropHandler = null));
+    },
+  }),
+}));
+
+afterEach(cleanup);
+
+function fakeController(): Controller {
+  const async = () => vi.fn(async () => undefined);
+  return {
+    state: { ...initialState, settingsLoaded: true, core: { status: "ok" } },
+    dispatch: vi.fn(),
+    pickPdf: async(),
+    forgetRecent: async(),
+    openPdf: vi.fn(),
+    openOrAdd: async(),
+    translate: async(),
+    appendPages: vi.fn(async () => false),
+    rebuild: async(),
+    cancelJob: vi.fn(async () => null),
+    removeJob: vi.fn(() => null),
+    restoreJob: vi.fn(() => false),
+    retryJob: vi.fn(),
+    reportPage: vi.fn(),
+    refreshRunStats: async(),
+    cancel: async(),
+    closeDoc: vi.fn(),
+    changeSettings: vi.fn(),
+    pickEnvFile: async(),
+    pickCore: async(),
+    recheckCore: async(),
+    recheckEnv: async(),
+    exportNotes: vi.fn(async () => null),
+    notes: null,
+    chat: null,
+    overrides: null,
+    userGlossary: null,
+    baseline: null,
+  };
+}
+
+describe("khung ứng dụng: kéo thả", () => {
+  it("đang kéo thì hiện lớp phủ; thả nhiều file chỉ chuyển cho openOrAdd, không xếp lần dịch nào", async () => {
+    const controller = fakeController();
+    render(<AppShell controller={controller} screen="library" />);
+    await act(async () => undefined);
+    expect(screen.getByRole("button", { name: "Mở PDF" })).toBeTruthy();
+    act(() => dropHandler?.({ payload: { type: "enter", paths: ["/d/a.pdf"] } }));
+    expect(screen.getByText("Thả PDF để thêm vào Thư viện")).toBeTruthy();
+    act(() => dropHandler?.({ payload: { type: "drop", paths: ["/d/a.pdf", "/d/b.pdf"] } }));
+    expect(screen.queryByText("Thả PDF để thêm vào Thư viện")).toBeNull();
+    expect(controller.openOrAdd).toHaveBeenCalledWith(["/d/a.pdf", "/d/b.pdf"]);
+    expect(controller.translate).not.toHaveBeenCalled();
+    expect(controller.appendPages).not.toHaveBeenCalled();
+    expect(controller.rebuild).not.toHaveBeenCalled();
+  });
+});

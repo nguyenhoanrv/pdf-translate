@@ -1,13 +1,21 @@
 import { readFile } from "@tauri-apps/plugin-fs";
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { usePanelRef } from "react-resizable-panels";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { useEffect, useRef } from "react";
 import { Reader } from "../pdf/reader";
+import type { NarrowPane } from "../shell/title-bar";
 import { useAppState, useDispatch } from "../state/store";
-import { translationTag } from "./use-reading";
+import { translationTag } from "../ui/use-reading";
+import { SplitView } from "./split-view";
+
+interface Props {
+  onReader: (reader: Reader | null) => void;
+  /** Cửa sổ hẹp: chỉ hiện khung `pane`. */
+  narrow: boolean;
+  pane: NarrowPane;
+  onPane(pane: NarrowPane): void;
+}
 
 /** Một khung khi chỉ có bản gốc (hoặc bản dual), hai khung cuộn đồng bộ khi có bản dịch. */
-export function Panes({ onReader }: { onReader: (reader: Reader | null) => void }) {
+export function Panes({ onReader, narrow, pane, onPane }: Props) {
   const { doc, translation, view, resumePage } = useAppState();
   const dispatch = useDispatch();
   const leftEl = useRef<HTMLDivElement>(null);
@@ -34,22 +42,46 @@ export function Panes({ onReader }: { onReader: (reader: Reader | null) => void 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Khung phải co về 0 khi chưa có bản dịch. Phải chạy trước hai effect mở file bên dưới để container đã có bề rộng thật
-  // trước khi PDF.js tính "page-width".
-  const rightPanel = usePanelRef();
   const split = rightPath !== null;
-  useLayoutEffect(() => {
-    if (split) rightPanel.current?.resize("50%");
-    else rightPanel.current?.collapse();
-  }, [split, rightPanel]);
+  const single = narrow && split;
+  const shown: NarrowPane = single ? pane : "src";
 
-  // Bề rộng đổi (kéo xong thanh chia, hoặc thu mở khung phải): áp lại tỉ lệ preset; gộp các lần liên tiếp.
-  const relayoutTimer = useRef<number>(0);
-  const relayout = () => {
-    window.clearTimeout(relayoutTimer.current);
-    relayoutTimer.current = window.setTimeout(() => void reader.current?.relayout(), 120);
-  };
-  useEffect(() => () => window.clearTimeout(relayoutTimer.current), []);
+  // Bề rộng của một khung đổi (kéo vạch chia, mở thanh bên, Tập trung, đổi cỡ cửa sổ): mỗi khung vừa lại theo bề rộng của nó.
+  // Gộp các lần liên tiếp.
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined" || !leftEl.current || !rightEl.current) return;
+    let timer = 0;
+    const observer = new ResizeObserver(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void reader.current?.relayout(), 120);
+    });
+    observer.observe(leftEl.current);
+    observer.observe(rightEl.current);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  // Một khung: chuyển khung thì khung mới tới đúng chỗ đang đọc ở khung cũ (kể cả khi tắt cuộn đồng bộ).
+  const lastShown = useRef(shown);
+  useEffect(() => {
+    const r = reader.current;
+    const from = lastShown.current;
+    lastShown.current = shown;
+    if (!r || from === shown || !r.left.doc || !r.right.doc) return;
+    const [leader, follower] = shown === "dst" ? [r.left, r.right] : [r.right, r.left];
+    r.sync.align(leader, follower);
+  }, [shown]);
+
+  // Một khung: nhảy tới highlight của bên đang ẩn (danh sách ghi chú) thì chuyển sang bên đó.
+  const onPaneRef = useRef(onPane);
+  onPaneRef.current = onPane;
+  useEffect(() => {
+    const r = reader.current;
+    if (!r || !single) return;
+    return r.overlay.onJump((side) => onPaneRef.current(side));
+  }, [single]);
 
   const read = async (path: string | null) => (path ? await readFile(path) : null);
   // Đường dẫn đang mở ở khung trái: mở lại đúng file đó (bản song ngữ vừa dịch lại hay dựng lại) thì giữ trang đang đọc.
@@ -98,20 +130,20 @@ export function Panes({ onReader }: { onReader: (reader: Reader | null) => void 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rightTag, dispatch]);
 
+  const section = (side: NarrowPane, ref: React.RefObject<HTMLDivElement | null>, label: string) => (
+    <section className="relative h-full min-w-0 bg-desk" aria-label={label} inert={(side === "dst" && !split) || (single && shown !== side)}>
+      <div className="absolute inset-0 overflow-auto" data-pane-scroll={side} ref={ref} />
+    </section>
+  );
+
   return (
-    <ResizablePanelGroup orientation="horizontal" className="absolute inset-0" onLayoutChanged={relayout}>
-      <ResizablePanel id="left" minSize="20%" defaultSize="100%">
-        <section className="relative h-full min-w-0" aria-label={split ? "Bản gốc" : "Tài liệu"}>
-          <div className="absolute inset-0 overflow-auto" ref={leftEl} />
-        </section>
-      </ResizablePanel>
-      <ResizableHandle className={`pt-ui ${split ? "" : "hidden"}`} disabled={!split} withHandle />
-      {/* collapsedThreshold bằng minSize: kéo tay không bao giờ làm sập khung phải; chỉ collapse() trong code mới thu nó về 0 */}
-      <ResizablePanel id="right" panelRef={rightPanel} collapsible collapsedSize="0%" minSize="20%" collapsedThreshold="20%" maxSize="80%" defaultSize="0%">
-        <section className="relative h-full min-w-0" aria-label="Bản dịch" inert={!split}>
-          <div className="absolute inset-0 overflow-auto" ref={rightEl} />
-        </section>
-      </ResizablePanel>
-    </ResizablePanelGroup>
+    <SplitView
+      split={split}
+      narrow={narrow}
+      pane={shown}
+      onSwipe={(direction) => onPane(direction === "next" ? "dst" : "src")}
+      left={section("src", leftEl, split ? "Bản gốc" : "Tài liệu")}
+      right={section("dst", rightEl, "Bản dịch")}
+    />
   );
 }
