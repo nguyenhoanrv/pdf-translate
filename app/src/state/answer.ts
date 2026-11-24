@@ -20,7 +20,7 @@ export const initialAnswer: AnswerState = { status: "waiting", text: "", error: 
 
 export const isActive = (s: AnswerStatus): boolean => s === "waiting" || s === "streaming" || s === "stopping";
 
-/** Câu trả lời dài nhất giữ trong bộ nhớ (ký tự); lõi cũng giới hạn số token trả về. */
+/** Câu trả lời dài nhất giữ trong bộ nhớ (ký tự); phía lõi còn giới hạn số token trả về. */
 export const MAX_ANSWER = 100_000;
 
 export function answerReducer(state: AnswerState, action: AnswerAction): AnswerState {

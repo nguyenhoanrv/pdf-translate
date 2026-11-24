@@ -1,89 +1,132 @@
 import { describe, expect, it } from "vitest";
-import { fromRanges, emptySet } from "../pdf/page-set";
-import type { Segment } from "./client";
-import { DEFAULT_SECONDS_PER_CHAR, DEFAULT_USD_PER_CHAR, IMAGE_PAGE_CHARS, estimate, formatEstimate, wordsOf } from "./estimate";
+import { emptySet, fromRanges } from "../pdf/page-set";
+import type { RunRecord } from "./sidecar";
+import { DEFAULT_SECONDS_PER_CHAR, DEFAULT_USD_PER_CHAR, IMAGE_PAGE_CHARS, ROUGH_NOTE, estimate, formatEstimate, learnable, wordsOf } from "./estimate";
 
-const seg = (extra: Partial<Segment> = {}): Segment => ({ pages: "1-10", model: "m", finished_at: "x", translate_s: 400, setup_s: 20, glossary_usd: 0.02, translate_usd: 0.4, ...extra });
-const flat = (n: number) => (): number | null => n;
+const flat = (n: number) => () => n;
+const pages = fromRanges([[1, 10]]);
+const M = "openrouter/deepseek/deepseek-chat";
+const zero = { prompt_tokens: 0, completion_tokens: 0, calls: 0, cost_usd: 0 };
+
+/** Một dòng runs.jsonl: `seconds` là thời gian thật từ started_at tới finished_at. */
+const run = (over: Partial<RunRecord> & { seconds?: number } = {}): RunRecord => {
+  const { seconds = 600, ...rest } = over;
+  const start = Date.parse("2026-11-20T10:00:00+07:00");
+  return {
+    pdf: "/a.pdf",
+    out_dir: "/a-vi",
+    run_id: "r",
+    kind: "translate",
+    status: "ok",
+    started_at: new Date(start).toISOString(),
+    finished_at: new Date(start + seconds * 1000).toISOString(),
+    model: M,
+    review_model: M,
+    pages: "1-20",
+    page_count: 20,
+    chars: 20000,
+    usage: { glossary: zero, draft: zero, review: zero },
+    cost_usd: 0.6,
+    timing: { ocr_s: null, glossary_s: 40, translate_s: 500, map_s: 20 },
+    reviewed_items: 0,
+    changed_items: 0,
+    ...rest,
+  };
+};
 
 describe("wordsOf", () => {
-  it("cộng số chữ của các trang được chọn; null khi còn trang chưa đếm", () => {
-    expect(wordsOf(fromRanges([[1, 3], [10, 10]]), flat(1000))).toEqual({ chars: 4000, rough: false });
+  it("cộng số chữ, đếm trang ảnh như một trang trung bình; còn trang chưa đếm thì null", () => {
+    expect(wordsOf(fromRanges([[1, 3], [10, 10]]), flat(1000))).toEqual({ chars: 4000, imagePages: 0 });
     expect(wordsOf(fromRanges([[1, 3]]), (p) => (p === 2 ? null : 1000))).toBeNull();
-    expect(wordsOf(emptySet, flat(1000))).toEqual({ chars: 0, rough: false });
-  });
-  it("trang ảnh (gần như không có chữ) tính như một trang trung bình và đánh dấu thô", () => {
-    expect(wordsOf(fromRanges([[1, 2]]), (p) => (p === 1 ? 5000 : 3))).toEqual({ chars: 5000 + IMAGE_PAGE_CHARS, rough: true });
+    expect(wordsOf(emptySet, flat(1000))).toEqual({ chars: 0, imagePages: 0 });
+    expect(wordsOf(fromRanges([[1, 2]]), (p) => (p === 1 ? 5000 : 3))).toEqual({ chars: 5000 + IMAGE_PAGE_CHARS, imagePages: 1 });
   });
 });
 
-describe("estimate", () => {
-  const pages = fromRanges([[11, 20]]);
-  it("dùng hệ số của các phần cùng model: USD và thời gian tỷ lệ với số chữ cộng phần cố định", () => {
-    const e = estimate({ pages, chars: flat(1000), segments: [{ segment: seg(), chars: 10000 }], model: "m" })!;
-    // 10 trang × 1000 chữ = 10000 chữ, bằng đúng phần cũ: translate_usd 0.4 + glossary 0.02; 400 + 20 giây
-    expect(e.usd).toBeCloseTo(0.42, 6);
-    expect(e.seconds).toBeCloseTo(420, 6);
-    expect(e).toMatchObject({ pages: 10, rough: false, learned: true });
-    const double = estimate({ pages, chars: flat(2000), segments: [{ segment: seg(), chars: 10000 }], model: "m" })!;
-    expect(double.usd).toBeCloseTo(0.82, 6);
-    expect(double.seconds).toBeCloseTo(820, 6);
+describe("estimate: có lịch sử cùng model", () => {
+  it("học tiền và thời gian theo chữ từ các lần chạy cùng model, cùng chế độ soát, của mọi bài", () => {
+    const history = [run({ chars: 20000, cost_usd: 0.6, seconds: 600 }), run({ pdf: "/b.pdf", chars: 10000, cost_usd: 0.2, seconds: 300 })];
+    const e = estimate({ pages, chars: flat(1000), history, model: M, review: true })!;
+    expect(e).toMatchObject({ pages: 10, chars: 10000, rough: false, imagePages: 0, runs: 2 });
+    expect(e.usd).toBeCloseTo(10000 * (0.8 / 30000), 9);
+    expect(e.seconds).toBeCloseTo(10000 * (900 / 30000), 6);
+    // số chữ gấp đôi thì tiền và thời gian gấp đôi
+    const double = estimate({ pages, chars: flat(2000), history, model: M, review: true })!;
+    expect(double.usd! / e.usd!).toBeCloseTo(2, 9);
   });
-  it("trung bình nhiều phần theo tổng chữ, phần cố định lấy trung bình", () => {
-    const e = estimate({
-      pages,
-      chars: flat(1000),
-      segments: [
-        { segment: seg({ translate_usd: 0.4, glossary_usd: 0.02, translate_s: 400, setup_s: 20 }), chars: 10000 },
-        { segment: seg({ translate_usd: 0.2, glossary_usd: 0.04, translate_s: 100, setup_s: 40 }), chars: 10000 },
-      ],
-      model: "m",
-    })!;
-    expect(e.usd).toBeCloseTo(10000 * (0.6 / 20000) + 0.03, 6);
-    expect(e.seconds).toBeCloseTo(10000 * (500 / 20000) + 30, 6);
+
+  it("ước tính từng bước từ timing; OCR chỉ có khi có trang ảnh và tính theo trang", () => {
+    const history = [run({ timing: { ocr_s: 60, glossary_s: 40, translate_s: 500, map_s: 20 } }), run({ timing: { ocr_s: null, glossary_s: 20, translate_s: 300, map_s: null } })];
+    const e = estimate({ pages, chars: flat(1000), history, model: M, review: true })!;
+    expect(e.steps!.glossary).toBeCloseTo(10000 * (60 / 40000), 6);
+    expect(e.steps!.translate).toBeCloseTo(10000 * (800 / 40000), 6);
+    expect(e.steps!.map).toBeCloseTo(10000 * (20 / 20000), 6);
+    expect(e.steps!.ocr).toBeNull();
+    const scanned = estimate({ pages, chars: (p) => (p <= 4 ? 0 : 1000), history, model: M, review: true })!;
+    expect(scanned.imagePages).toBe(4);
+    expect(scanned.steps!.ocr).toBeCloseTo(4 * (60 / 20), 6);
   });
-  it("chưa có phần nào cùng model thì dùng hệ số mặc định (BERT)", () => {
-    const e = estimate({ pages, chars: flat(1000), segments: [{ segment: seg({ model: "khac" }), chars: 10000 }], model: "m" })!;
-    expect(e.learned).toBe(false);
-    expect(e.usd).toBeCloseTo(10000 * DEFAULT_USD_PER_CHAR, 9);
-    expect(e.seconds).toBeCloseTo(10000 * DEFAULT_SECONDS_PER_CHAR, 6);
-    expect(estimate({ pages, chars: flat(1000), segments: [], model: null })!.learned).toBe(false);
+
+  it("bỏ lần dựng lại, lần lỗi hay bị hủy, model khác và chế độ soát khác", () => {
+    const history = [
+      run({ kind: "rebuild", cost_usd: 0.001 }),
+      run({ status: "error", cost_usd: 0.05 }),
+      run({ status: "cancelled" }),
+      run({ model: "openai/gpt-4o", cost_usd: 9 }),
+      run({ review_model: null, cost_usd: 0.3 }),
+      run({ kind: "append", chars: 10000, cost_usd: 0.3, seconds: 300 }),
+    ];
+    expect(history.filter((r) => learnable(r, M, true)).map((r) => r.kind)).toEqual(["append"]);
+    const e = estimate({ pages, chars: flat(1000), history, model: M, review: true })!;
+    expect(e.runs).toBe(1);
+    expect(e.usd).toBeCloseTo(10000 * (0.3 / 10000), 9);
+    const noReview = estimate({ pages, chars: flat(1000), history, model: M, review: false })!;
+    expect(noReview.usd).toBeCloseTo(10000 * (0.3 / 20000), 9);
+  });
+
+  it("không lần nào có giá thì usd là null; lần không có giá bị bỏ khỏi phép tính tiền", () => {
+    const none = estimate({ pages, chars: flat(1000), history: [run({ cost_usd: null })], model: M, review: true })!;
+    expect(none.usd).toBeNull();
+    expect(none.rough).toBe(false);
+    expect(formatEstimate(none)).toContain("chưa biết giá");
+    const mixed = estimate({ pages, chars: flat(1000), history: [run({ cost_usd: null }), run({ chars: 10000, cost_usd: 0.2 })], model: M, review: true })!;
+    expect(mixed.usd).toBeCloseTo(10000 * (0.2 / 10000), 9);
+  });
+});
+
+describe("estimate: chưa có lịch sử", () => {
+  it("dùng hệ số đo từ bài BERT và đánh dấu thô", () => {
+    for (const history of [[], [run({ model: "khac" })], [run({ review_model: null })]]) {
+      const e = estimate({ pages, chars: flat(1000), history, model: M, review: true })!;
+      expect(e).toMatchObject({ rough: true, runs: 0, steps: null });
+      expect(e.usd).toBeCloseTo(10000 * DEFAULT_USD_PER_CHAR, 9);
+      expect(e.seconds).toBeCloseTo(10000 * DEFAULT_SECONDS_PER_CHAR, 6);
+    }
     // mặc định phải ra đúng chi phí đo được của BERT: 62 710 chữ → 0,2734 USD, 5,1 phút
-    const bert = estimate({ pages: fromRanges([[1, 16]]), chars: flat(62710 / 16), segments: [], model: "m" })!;
+    const bert = estimate({ pages: fromRanges([[1, 16]]), chars: flat(62710 / 16), history: [], model: M, review: true })!;
     expect(bert.usd).toBeCloseTo(0.2734, 3);
     expect(bert.seconds / 60).toBeCloseTo(5.1, 2);
+    expect(formatEstimate(bert)).toContain(ROUGH_NOTE);
   });
-  it("phần có USD null bị bỏ khỏi phép tính USD; không phần nào có giá thì usd là null", () => {
-    const priced = estimate({
-      pages,
-      chars: flat(1000),
-      segments: [
-        { segment: seg({ translate_usd: null, glossary_usd: null }), chars: 10000 },
-        { segment: seg({ translate_usd: 0.2, glossary_usd: 0.01 }), chars: 10000 },
-      ],
-      model: "m",
-    })!;
-    expect(priced.usd).toBeCloseTo(10000 * (0.2 / 10000) + 0.01, 6);
-    const none = estimate({ pages, chars: flat(1000), segments: [{ segment: seg({ translate_usd: null, glossary_usd: null }), chars: 10000 }], model: "m" })!;
-    expect(none.usd).toBeNull();
-    expect(none.seconds).toBeGreaterThan(0);
-    expect(formatEstimate(none)).toContain("chưa biết giá");
+
+  it("đang đếm chữ thì null", () => {
+    expect(estimate({ pages, chars: () => null, history: [run()], model: M, review: true })).toBeNull();
   });
-  it("phần chưa đếm xong chữ không được dùng; đang đếm trang được chọn thì null", () => {
-    const e = estimate({ pages, chars: flat(1000), segments: [{ segment: seg(), chars: null }], model: "m" })!;
-    expect(e.learned).toBe(false);
-    expect(estimate({ pages, chars: () => null, segments: [], model: "m" })).toBeNull();
-  });
-  it("có trang ảnh thì đánh dấu thô", () => {
-    const e = estimate({ pages, chars: (p) => (p === 11 ? 0 : 1000), segments: [], model: "m" })!;
-    expect(e.rough).toBe(true);
-    expect(formatEstimate(e)).toContain("ước lượng thô");
+});
+
+describe("estimate: trang ảnh", () => {
+  it("trang ảnh được đếm và ghi là tính thô", () => {
+    const e = estimate({ pages, chars: (p) => (p === 11 || p === 3 ? 0 : 1000), history: [run()], model: M, review: true })!;
+    expect(e.imagePages).toBe(1);
+    expect(e.chars).toBe(9000 + IMAGE_PAGE_CHARS);
+    expect(formatEstimate(e)).toContain("có trang ảnh");
   });
 });
 
 describe("formatEstimate", () => {
   it("dạng \"34 trang · khoảng 0,45 USD · khoảng 6 phút\"", () => {
-    expect(formatEstimate({ pages: 34, usd: 0.449, seconds: 360, rough: false, learned: true })).toBe("34 trang · khoảng 0,45 USD · khoảng 6 phút");
-    expect(formatEstimate({ pages: 2, usd: 0.004, seconds: 30, rough: false, learned: false })).toBe("2 trang · khoảng dưới 0,01 USD · dưới 2 phút");
+    expect(formatEstimate({ pages: 34, usd: 0.449, seconds: 360, rough: false, imagePages: 0 })).toBe("34 trang · khoảng 0,45 USD · khoảng 6 phút");
+    expect(formatEstimate({ pages: 2, usd: 0.004, seconds: 30, rough: false, imagePages: 0 })).toBe("2 trang · khoảng dưới 0,01 USD · dưới 2 phút");
+    expect(formatEstimate({ pages: 2, usd: 0.004, seconds: 30, rough: true, imagePages: 1 })).toBe(`2 trang · khoảng dưới 0,01 USD · dưới 2 phút (${ROUGH_NOTE}; có trang ảnh, tính thô)`);
   });
 });

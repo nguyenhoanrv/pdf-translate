@@ -3,8 +3,6 @@
 
 /* Lớp sáng trên text layer của PDF.js: không nhận chuột để không chặn việc chọn chữ hay bấm link. */
 .pdfViewer .page .pt-layer {
-  --pt-hl: rgba(255, 214, 10, 0.45);
-  --pt-hl-soft: rgba(255, 214, 10, 0.18);
   --pt-cross: rgba(47, 111, 237, 0.16);
   --pt-danger: #c0392b;
   position: absolute;
@@ -20,12 +18,30 @@
   mix-blend-mode: multiply;
 }
 
+/* Màu highlight lấy từ token --hl-* của theme (index.css); bản nhạt ở bên kia đoạn dùng cùng màu, mờ hơn. */
+.pt-layer .pt-color-yellow {
+  --pt-hl: var(--hl-yellow);
+}
+
+.pt-layer .pt-color-blue {
+  --pt-hl: var(--hl-blue);
+}
+
+.pt-layer .pt-color-red {
+  --pt-hl: var(--hl-red);
+}
+
+.pt-layer .pt-color-green {
+  --pt-hl: var(--hl-green);
+}
+
 .pt-layer .pt-hl {
   background: var(--pt-hl);
 }
 
 .pt-layer .pt-hl-soft {
-  background: var(--pt-hl-soft);
+  background: var(--pt-hl);
+  opacity: 0.45;
 }
 
 .pt-layer .pt-review {

@@ -72,6 +72,7 @@ const hl = (over: Partial<Highlight> = {}): Highlight => ({
   paragraph_id: "p1-03-d79da3",
   side: "src",
   page: 1,
+  color: "yellow",
   rects: [[0.27, 0.268, 0.34, 0.277]],
   text: "Abstract",
   offset: 0,
@@ -116,6 +117,14 @@ describe("Overlay drawing", () => {
     overlay.setHighlights([]);
     expect(dst.views[0].div.querySelector(".pt-layer")).toBeNull();
     expect(src.views[0].div.querySelector(".pt-layer")).toBeNull();
+  });
+
+  it("paints each highlight in its own colour on both sides", () => {
+    const { src, dst, overlay } = setup();
+    overlay.setHighlights([hl({ color: "red" }), hl({ id: "h2", color: "green", rects: [[0.28, 0.268, 0.3, 0.277]], text: "bs" })]);
+    const classes = (div: HTMLElement, cls: string) => Array.from(div.querySelectorAll(`.pt-layer > .${cls}`)).map((el) => el.className);
+    expect(classes(src.views[0].div, "pt-hl")).toEqual(["pt-hl pt-color-red", "pt-hl pt-color-green"]);
+    expect(classes(dst.views[0].div, "pt-hl-soft")).toEqual(["pt-hl-soft pt-color-red", "pt-hl-soft pt-color-green"]);
   });
 
   it("draws overlapping highlights separately", () => {

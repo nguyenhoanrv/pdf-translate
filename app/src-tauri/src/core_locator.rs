@@ -8,7 +8,7 @@
 //! `pyproject.toml` có `name = "pdf-translate"` ở thư mục cha của `app/`, đường dẫn biên dịch sẵn nên vẫn đúng khi app
 //! chạy từ /Applications, miễn repo còn ở chỗ cũ); cuối cùng bản cài trên `~/.local/bin`, `/opt/homebrew/bin`,
 //! `/usr/local/bin`, PATH. Repo đứng trước bản cài vì bản cài thường cũ hơn mã nguồn. Mỗi ứng viên phải qua kiểm tra
-//! `translate --help` có `--progress-json`, `assist --help` và `annotate --help` thoát 0, nên một bản lõi cũ thiếu lệnh không
+//! `translate --help` có `--progress-json`, `assist --help` và `annotate --help` thoát 0, nên một bản lõi thiếu lệnh không
 //! được chọn.
 
 use serde::Serialize;

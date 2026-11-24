@@ -45,7 +45,7 @@ function App() {
   const reading = useReading(reader, controller);
   const book = useBookPlan(reader, state.translation, state.queue, state.doc?.path ?? null);
   const locked = editsLocked(state);
-  const { openOrQueue } = controller;
+  const { openOrAdd } = controller;
 
   // Kéo thả PDF vào cửa sổ: một file khi không có gì đang dịch thì mở; nhiều file, hoặc trong lúc đang dịch, thì thêm vào
   // hàng đợi.
@@ -56,14 +56,14 @@ function App() {
       .onDragDropEvent((event) => {
         const payload = event.payload;
         setDragging(payload.type === "enter" || payload.type === "over");
-        if (payload.type === "drop") void openOrQueue(payload.paths);
+        if (payload.type === "drop") void openOrAdd(payload.paths);
       })
       .then((fn) => (disposed ? fn() : (unlisten = fn)));
     return () => {
       disposed = true;
       unlisten?.();
     };
-  }, [openOrQueue]);
+  }, [openOrAdd]);
 
   useShortcuts({
     open: () => void controller.pickPdf(),

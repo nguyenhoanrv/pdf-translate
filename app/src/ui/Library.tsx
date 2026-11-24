@@ -6,35 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Progress } from "@/components/ui/progress";
-import { count, parseSpec } from "../pdf/page-set";
-import { filterLibrary } from "../state/library";
+import { describeRecent, filterLibrary, formatDate } from "../state/library";
 import { isActivePhase, type QueueJob } from "../state/queue";
 import { useAppState } from "../state/store";
-import { baseName, STAGE_LABELS, type RecentView } from "../translate/client";
-
-export function formatDate(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { dateStyle: "medium", timeStyle: "short" });
-}
-
-/** "N/634 trang đã dịch" cho bản dịch không phủ hết cuốn; chuỗi trang không đọc được thì giữ nguyên chuỗi. */
-function translatedOf(pages: string, total: number | null): string {
-  if (!total) return `đã dịch trang ${pages}`;
-  try {
-    return `${count(parseSpec(pages, total))}/${total} trang đã dịch`;
-  } catch {
-    return `đã dịch trang ${pages} trên ${total}`;
-  }
-}
-
-/** Mô tả bản dịch đã dùng: model và các trang đã dịch. */
-export function describeRecent(r: Pick<RecentView, "model" | "pages" | "total_pages">): string {
-  const parts: string[] = [];
-  if (r.pages) parts.push(translatedOf(r.pages, r.total_pages));
-  else if (r.total_pages) parts.push(`${r.total_pages} trang`);
-  if (r.model) parts.push(r.model);
-  return parts.join(" · ");
-}
+import { baseName, STAGE_LABELS } from "../translate/client";
 
 /** Trạng thái của một job trong hàng đợi, người đọc được. */
 export function jobStatus(job: QueueJob): string {

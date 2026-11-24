@@ -39,7 +39,7 @@ const totalCost = (result: TranslateResult): number | null => (typeof result.cos
 
 /**
  * Tóm tắt một dòng cho thanh thông tin, ví dụ "≈ 0,042 USD · 182.345 token vào / 61.020 ra · 6 phút 12 giây".
- * Chuỗi rỗng khi result.json không có `usage` (bản dịch quá cũ), để thanh thông tin giữ như trước.
+ * Chuỗi rỗng khi result.json không có `usage`.
  */
 export function summarizeCost(result: TranslateResult): string {
   const used = passes(result);
@@ -57,13 +57,12 @@ export function summarizeCost(result: TranslateResult): string {
 
 /**
  * Đoạn lấy từ đâu ở lần chạy này (`proxy_stats` của lõi): sửa tay, bộ nhớ dịch hay gọi LLM, ví dụ
- * "2 sửa tay · 61 bộ nhớ dịch · 0 gọi LLM". Chuỗi rỗng với result.json cũ chưa có các bộ đếm này.
+ * "2 sửa tay · 61 bộ nhớ dịch · 0 gọi LLM". Chuỗi rỗng khi result.json không có `proxy_stats` (lần chạy lỗi).
  */
 export function paragraphSources(result: TranslateResult): string {
   const s = result.proxy_stats;
-  if (!s || typeof s.llm_items !== "number") return "";
-  const n = (v: number | undefined) => number.format(typeof v === "number" ? v : 0);
-  return `${n(s.override)} sửa tay · ${n(s.memory)} bộ nhớ dịch · ${n(s.llm_items)} gọi LLM`;
+  if (!s) return "";
+  return `${number.format(s.override)} sửa tay · ${number.format(s.memory)} bộ nhớ dịch · ${number.format(s.llm_items)} gọi LLM`;
 }
 
 /** Một hàng cho mỗi lượt có lời gọi, rồi các dòng thời gian. Lượt bị bỏ qua (dùng lại bảng thuật ngữ, không soát) không có hàng. */
@@ -83,7 +82,7 @@ export function costRows(result: TranslateResult): CostRow[] {
   if (sources) rows.push({ label: "Nguồn của đoạn", value: sources });
   if (rows.length === 0) return [];
   const timing = result.timing ?? {};
-  const timed: [string, number | undefined][] = [
+  const timed: [string, number | null | undefined][] = [
     ["Thời gian OCR", timing.ocr_s],
     ["Thời gian lượt 0", timing.glossary_s],
     ["Thời gian dịch và soát", timing.translate_s],

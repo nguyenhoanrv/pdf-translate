@@ -145,7 +145,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     async (sel: PaneSelection, note?: string): Promise<boolean> => {
       if (!reader || !notes || !sel.side) return false;
       const side = sel.side;
-      const list = await highlightsFromSelection(side, sel.parts, reader.overlay.getMap(), (s, p) => reader.overlay.pageText(s, p), note);
+      const list = await highlightsFromSelection(side, sel.parts, reader.overlay.getMap(), (s, p) => reader.overlay.pageText(s, p), "yellow", note);
       if (!list.length) return false;
       let ok = true;
       for (const h of list) ok = notes.add(h) !== null && ok;

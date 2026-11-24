@@ -1103,7 +1103,7 @@ mod tests {
         assert!(!group_alive(pids[0]), "tiến trình đang khởi động phải bị giết");
         let inner = host.0.inner.lock().await;
         assert!(inner.proc.is_none() && inner.starting.is_none() && inner.waiting.is_empty());
-        assert!(inner.core.is_none(), "lõi cũ không được ghi lại cho cấu hình mới");
+        assert!(inner.core.is_none(), "lõi của cấu hình trước không được ghi lại cho cấu hình mới");
         assert_eq!(rec.1.lock().unwrap().last().unwrap().status, Status::Stopped);
     }
 }

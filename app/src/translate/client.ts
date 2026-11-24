@@ -11,8 +11,32 @@ export interface PassUsage {
   prompt_tokens: number;
   completion_tokens: number;
   calls: number;
-  /** Tiền (USD) do nhà cung cấp trả; null khi không biết giá, thiếu ở result.json tạo trước khi có tính tiền. */
-  cost_usd?: number | null;
+  /** Tiền (USD) do nhà cung cấp trả; null khi không biết giá. */
+  cost_usd: number | null;
+}
+
+/** Bộ đếm của proxy soát trong một lần chạy (`proxy_stats` của result.json). `reviewed`, `rejected` đếm theo request (lô); `changed`, `reviewed_items`, `changed_items` theo đoạn; `resume` là số đoạn lấy lại từ phần dở dang; `override`, `memory`, `llm_items` là nguồn của đoạn (sửa tay, bộ nhớ dịch, gọi LLM). */
+export interface ProxyStats {
+  requests: number;
+  reviewed: number;
+  changed: number;
+  rejected: number;
+  passthrough: number;
+  errors: number;
+  override: number;
+  memory: number;
+  resume: number;
+  llm_items: number;
+  reviewed_items: number;
+  changed_items: number;
+}
+
+/** Thời gian (giây) từng bước; null khi bước đó không chạy. */
+export interface RunTiming {
+  ocr_s: number | null;
+  glossary_s: number | null;
+  translate_s: number | null;
+  map_s: number | null;
 }
 
 /** Một phần của cuốn sách dịch dần (`segments` trong result.json). USD là null khi nhà cung cấp không báo giá. */
@@ -30,7 +54,7 @@ export interface Segment {
 
 export interface TranslateResult {
   version?: string;
-  status?: "ok" | "cancelled" | "error";
+  status: "ok" | "cancelled" | "error";
   input: string;
   out_dir: string;
   pages?: string | null;
@@ -39,12 +63,24 @@ export interface TranslateResult {
   elapsed_s?: number;
   error?: string;
   model?: string;
-  finished_at?: string;
+  /** Model của lượt soát; null khi tắt soát. */
+  review_model?: string | null;
+  finished_at: string;
   total_pages?: number;
   usage?: Partial<Record<PassName, PassUsage>>;
   cost_usd?: number | null;
   cost_note?: string;
-  timing?: { ocr_s?: number; glossary_s?: number; translate_s?: number };
+  timing?: Partial<RunTiming>;
+  /** Lần chạy tạo ra result.json này, và các lần chạy còn góp vào bản dịch hiện tại (dùng để lọc review.jsonl). */
+  run_id: string;
+  run_ids: string[];
+  /** Tên bài (đoạn gắn nhãn `title` trên trang 1, hoặc metadata PDF) và bản dịch của chính nó; null khi không có. */
+  title: string | null;
+  title_vi: string | null;
+  /** Bản đồ đoạn: đường dẫn và số đoạn; `paragraph_map_error` là lý do không dựng được (bản dịch vẫn đọc được, tắt làm sáng chéo). */
+  paragraph_map?: string;
+  paragraph_count?: number;
+  paragraph_map_error?: string;
   /** Bảng thuật ngữ hiệu lực (bảng lượt 0 gộp chỗ người dùng sửa) khi có `glossary-user.csv`. */
   glossary_effective?: string;
   /** Cuốn sách dịch dần (`--append`): mỗi phần một mục; thiếu ở bản dịch cũ, khi đó coi là một phần duy nhất. */
@@ -57,8 +93,7 @@ export interface TranslateResult {
   /** Lần dựng lại (`--rebuild`): `first_run` giữ thông tin lần dịch đầu. */
   rebuild?: boolean;
   first_run?: Partial<Pick<TranslateResult, "model" | "usage" | "cost_usd" | "elapsed_s" | "finished_at">>;
-  /** Đếm nguồn của đoạn: `override` (sửa tay), `memory` (bộ nhớ dịch), `llm_items` (gọi LLM), cùng các bộ đếm khác của proxy. */
-  proxy_stats?: Partial<Record<"requests" | "override" | "memory" | "llm_items" | "errors", number>>;
+  proxy_stats?: ProxyStats;
   /** Bản sửa tay bị chốt chặn từ chối (mã đoạn → lý do); đoạn đó dùng bản dịch của máy. */
   override_rejected?: { id: string; reason: string }[];
 }
@@ -68,8 +103,10 @@ export interface Probe {
   out_dir: string;
   mono: string | null;
   dual: string | null;
-  mtime_s: number;
 }
+
+/** new: PDF đã mở hay thả vào app nhưng chưa dịch; needs_retranslate: result.json không đúng định dạng hiện tại của lõi (Rust `result_state`). */
+export type RecentStatus = "new" | "ok" | "error" | "needs_retranslate";
 
 export interface RecentEntry {
   pdf: string;
@@ -78,8 +115,14 @@ export interface RecentEntry {
   total_pages: number | null;
   model: string | null;
   pages: string | null;
-  status: string;
+  status: RecentStatus;
   opened_at: string;
+  /** Trang đang đọc (từ 1) và lúc đổi trang cuối; chỉ `setLastPage` đặt, Rust giữ giá trị cũ khi mục được ghi lại. */
+  last_page: number | null;
+  last_read_at: string | null;
+  /** Tên bài lấy từ result.json (Rust làm sạch và cắt 300 ký tự). */
+  title: string | null;
+  title_vi: string | null;
 }
 
 export interface RecentView extends RecentEntry {
@@ -91,10 +134,16 @@ export const probeTranslation = (pdfPath: string) => invoke<Probe | null>("probe
 export const listRecents = () => invoke<RecentView[]>("list_recents");
 export const addRecent = (entry: RecentEntry) => invoke<void>("add_recent", { entry });
 export const removeRecent = (pdf: string) => invoke<void>("remove_recent", { pdf });
+/** Nhớ trang đang đọc của mục `pdf` đã có trong thư viện; true nếu có mục được sửa (Rust không tạo mục mới). */
+export const setLastPage = (pdf: string, page: number) => invoke<boolean>("set_last_page", { pdf, page });
 
+/**
+ * `cost_usd` của `stage` và `progress`: tiền lần chạy đã tốn tới lúc đó, không giảm, sự kiện cuối trước `done` bằng `result.cost_usd`;
+ * null khi nhà cung cấp không báo giá.
+ */
 export type TranslateEvent =
-  | { type: "stage"; stage: Stage; message: string }
-  | { type: "progress"; stage: Stage; percent: number; current: number | null; total: number | null; message: string }
+  | { type: "stage"; stage: Stage; message: string; cost_usd: number | null }
+  | { type: "progress"; stage: Stage; percent: number; current: number | null; total: number | null; message: string; cost_usd: number | null }
   | { type: "done"; result: TranslateResult }
   | { type: "error"; message: string; log_path: string | null; cancelled?: boolean };
 
@@ -156,6 +205,25 @@ export interface EnvCheck {
 }
 
 export const checkEnvFile = (envFile: string | null, model: string | null) => invoke<EnvCheck>("check_env_file", { envFile, model });
+
+/** Kết quả `pdf-translate check` của lõi (đã che key): `price_known` là có giá của model. */
+export interface ConnectionCheck {
+  ok: boolean;
+  model: string | null;
+  latency_s: number | null;
+  price_known: boolean | null;
+  error: string | null;
+}
+
+/** Gửi một yêu cầu rẻ nhất tới model qua lõi để kiểm key và kết nối; Rust không tự gọi mạng. */
+export const checkConnection = (envFile: string | null, model: string | null, corePath: string | null) =>
+  invoke<ConnectionCheck>("check_connection", { envFile, model, corePath });
+
+/**
+ * Tạo file cấu hình ở `dest` (do người dùng chọn bằng hộp lưu file) bằng cách chép `.env.example` của repo, rồi mở nó trong trình
+ * soạn thảo chữ. Rust từ chối ghi đè, từ chối tên `.env.example` và chỗ nằm trong repo git mà không bị ignore. Trả đường dẫn đã ghi.
+ */
+export const copyEnvTemplate = (dest: string) => invoke<string>("copy_env_template", { dest });
 
 export const coreInfo = (corePath?: string | null) => invoke<CoreInfo>("core_info", { corePath: corePath ?? null });
 /** Chạy một job; Rust từ chối khi đang có job khác (mỗi lúc chỉ một lõi dịch). `jobId` gắn vào mọi sự kiện của job. */

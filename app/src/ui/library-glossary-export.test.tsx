@@ -28,6 +28,10 @@ const recent = (pdf: string, opened_at: string, over: Partial<RecentView> = {}):
   pages: null,
   status: "ok",
   opened_at,
+  last_page: null,
+  last_read_at: null,
+  title: null,
+  title_vi: null,
   pdf_exists: true,
   outputs_exist: true,
   ...over,
@@ -37,7 +41,7 @@ const translation = (over: Partial<TranslateResult> = {}) => ({
   mono: "/a/b-vi/b.vi.mono.pdf",
   dual: null,
   date: "t",
-  result: { input: "/a/b.pdf", out_dir: "/a/b-vi", outputs: [], glossary: "/a/b-vi/b.glossary.csv", ...over },
+  result: { status: "ok" as const, finished_at: "2026-11-24T10:00:00+07:00", run_id: "r1", run_ids: ["r1"], title: null, title_vi: null, input: "/a/b.pdf", out_dir: "/a/b-vi", outputs: [], glossary: "/a/b-vi/b.glossary.csv", ...over },
 });
 
 describe("Library", () => {
@@ -81,20 +85,20 @@ describe("Library", () => {
 
   it("hàng đợi: đang chờ, đang dịch có thanh tiến độ, xong, lỗi; bỏ và hủy đúng job", () => {
     const queue = queueOf([
-      { type: "add", id: "done", pdf: "/q/xong.pdf", outDir: "/q/xong-vi" },
+      { type: "add", id: "done", pdf: "/q/xong.pdf", outDir: "/q/xong-vi", options: { model: null, noReview: false, ignoreCache: false } },
       { type: "starting", id: "done" },
       { type: "started", id: "done" },
-      { type: "event", id: "done", event: { type: "done", result: { input: "/q/xong.pdf", out_dir: "/q/xong-vi", outputs: [] } } },
+      { type: "event", id: "done", event: { type: "done", result: { status: "ok" as const, finished_at: "2026-11-24T10:00:00+07:00", run_id: "r1", run_ids: ["r1"], title: null, title_vi: null, input: "/q/xong.pdf", out_dir: "/q/xong-vi", outputs: [] } } },
       { type: "exit", id: "done", code: 0, cancelled: false },
-      { type: "add", id: "err", pdf: "/q/loi.pdf", outDir: "/q/loi-vi" },
+      { type: "add", id: "err", pdf: "/q/loi.pdf", outDir: "/q/loi-vi", options: { model: null, noReview: false, ignoreCache: false } },
       { type: "starting", id: "err" },
       { type: "start_failed", id: "err", message: "Không tìm thấy lõi" },
-      { type: "add", id: "run", pdf: "/q/dang.pdf", outDir: "/q/dang-vi" },
-      { type: "add", id: "wait", pdf: "/q/cho.pdf", outDir: "/q/cho-vi" },
+      { type: "add", id: "run", pdf: "/q/dang.pdf", outDir: "/q/dang-vi", options: { model: null, noReview: false, ignoreCache: false } },
+      { type: "add", id: "wait", pdf: "/q/cho.pdf", outDir: "/q/cho-vi", options: { model: null, noReview: false, ignoreCache: false } },
       { type: "starting", id: "run" },
       { type: "started", id: "run" },
-      { type: "event", id: "run", event: { type: "progress", stage: "translate", percent: 42.4, current: null, total: null, message: "" } },
-      { type: "rebuild", id: "rb", pdf: "/q/sua.pdf", outDir: "/q/sua-vi" },
+      { type: "event", id: "run", event: { type: "progress", stage: "translate", percent: 42.4, current: null, total: null, message: "", cost_usd: 0 } },
+      { type: "rebuild", id: "rb", pdf: "/q/sua.pdf", outDir: "/q/sua-vi", options: { model: null, noReview: false, ignoreCache: false } },
     ]);
     const p = props();
     render(withState(<Library {...p} />, { queue }));
@@ -178,7 +182,7 @@ describe("GlossaryTab", () => {
   });
 
   it("đang dựng lại: chỉ xem, không sửa được", async () => {
-    const queue = queueOf([{ type: "rebuild", id: "r", pdf: "/a/b.pdf", outDir: "/a/b-vi" }, { type: "starting", id: "r" }]);
+    const queue = queueOf([{ type: "rebuild", id: "r", pdf: "/a/b.pdf", outDir: "/a/b-vi", options: { model: null, noReview: false, ignoreCache: false } }, { type: "starting", id: "r" }]);
     await setup([], { doc: { path: "/a/b.pdf" }, queue });
     expect((within(cell("encoder")).getByRole("button", { name: "bộ mã hóa" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Thêm" })).toBeNull();

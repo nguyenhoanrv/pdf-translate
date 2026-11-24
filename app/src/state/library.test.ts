@@ -1,7 +1,6 @@
-import { describeRecent } from "../ui/Library";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RecentView } from "../translate/client";
-import { filterLibrary, foldText } from "./library";
+import { describeRecent, filterLibrary, foldText, LastPageSaver } from "./library";
 
 const entry = (pdf: string, opened_at: string): RecentView => ({
   pdf,
@@ -12,6 +11,10 @@ const entry = (pdf: string, opened_at: string): RecentView => ({
   pages: null,
   status: "ok",
   opened_at,
+  last_page: null,
+  last_read_at: null,
+  title: null,
+  title_vi: null,
   pdf_exists: true,
   outputs_exist: true,
 });
@@ -89,5 +92,58 @@ describe("describeRecent: bản dịch một phần", () => {
     expect(describeRecent({ model: "m", pages: null, total_pages: 634 })).toBe("634 trang · m");
     expect(describeRecent({ model: null, pages: "1-3", total_pages: null })).toBe("đã dịch trang 1-3");
     expect(describeRecent({ model: null, pages: "x", total_pages: 10 })).toBe("đã dịch trang x trên 10");
+  });
+});
+
+describe("LastPageSaver: nhớ trang đang đọc", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("ghi một lần, 1 giây sau lần đổi trang cuối, với trang mới nhất", async () => {
+    vi.useFakeTimers();
+    const saved: [string, number][] = [];
+    const saver = new LastPageSaver(async (pdf, page) => void saved.push([pdf, page]));
+    for (const p of [2, 3, 4, 5]) {
+      saver.report("/a.pdf", p);
+      await vi.advanceTimersByTimeAsync(400);
+    }
+    expect(saved).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(saved).toEqual([["/a.pdf", 5]]);
+    saver.report("/a.pdf", 5); // cùng trang: không ghi lại
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(saved).toHaveLength(1);
+  });
+
+  it("đổi tài liệu thì ghi ngay trang của tài liệu trước; flush ghi trang đang chờ", async () => {
+    vi.useFakeTimers();
+    const saved: [string, number][] = [];
+    const saver = new LastPageSaver(async (pdf, page) => void saved.push([pdf, page]));
+    saver.report("/a.pdf", 7);
+    saver.report("/b.pdf", 2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saved).toEqual([["/a.pdf", 7]]);
+    await saver.flush();
+    expect(saved).toEqual([["/a.pdf", 7], ["/b.pdf", 2]]);
+    saver.report("/b.pdf", 0); // trang không hợp lệ bị bỏ
+    await saver.flush();
+    expect(saved).toHaveLength(2);
+  });
+
+  it("ghi lỗi: thử lại rồi mới báo", async () => {
+    let calls = 0;
+    const errors: unknown[] = [];
+    const saver = new LastPageSaver(
+      async () => {
+        calls++;
+        throw new Error("đĩa đầy");
+      },
+      0,
+      (e) => errors.push(e),
+      [1, 1, 1],
+    );
+    saver.report("/a.pdf", 3);
+    await saver.flush();
+    expect(errors).toHaveLength(1);
+    expect(calls).toBe(4);
   });
 });

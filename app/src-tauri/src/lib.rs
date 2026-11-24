@@ -4,6 +4,7 @@ mod assist_integration_tests;
 mod core_locator;
 mod env_check;
 mod export_notes;
+mod onboarding;
 mod recents;
 mod sidecar_files;
 mod translate;
@@ -71,6 +72,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .manage(translate::JobState::default())
         .manage(sidecar_files::KnownDirs::default())
+        .manage(sidecar_files::RunStatsCache::default())
         .manage(export_notes::ExportedFiles::default())
         .manage(ExitGate::default())
         .setup(|app| {
@@ -82,6 +84,7 @@ pub fn run() {
             recents::list_recents,
             recents::add_recent,
             recents::remove_recent,
+            recents::set_last_page,
             translate::core_info,
             translate::start_translate,
             translate::cancel_translate,
@@ -99,6 +102,10 @@ pub fn run() {
             sidecar_files::save_user_glossary,
             sidecar_files::load_paragraph_map,
             sidecar_files::load_rebuild_baseline,
+            sidecar_files::load_review,
+            sidecar_files::list_run_stats,
+            onboarding::copy_env_template,
+            onboarding::check_connection,
             export_notes::export_notes,
             export_notes::open_exported,
             exit_after_flush,

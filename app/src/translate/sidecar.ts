@@ -3,9 +3,14 @@
 // Hợp đồng định dạng nằm ở README gốc (bảng file trong thư mục kết quả) và src/pdf_translate/{edits,annotate}.py.
 import { invoke } from "@tauri-apps/api/core";
 import type { Side } from "./assist";
+import type { PassName, PassUsage, RunTiming } from "./client";
 
 /** Hình chữ nhật chuẩn hóa 0..1 theo khung nhìn của trang (gốc trên trái): [x0, y0, x1, y1]. */
 export type Box = [number, number, number, number];
+
+/** Bốn màu highlight: vàng là ý chính, xanh dương cần xem lại, đỏ dịch sai, xanh lá ghi nhớ (lõi xuất annotation đúng màu này). */
+export const HIGHLIGHT_COLORS = ["yellow", "blue", "red", "green"] as const;
+export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number];
 
 export interface Highlight {
   id: string;
@@ -13,6 +18,7 @@ export interface Highlight {
   side: Side;
   /** Số trang từ 1. */
   page: number;
+  color: HighlightColor;
   rects: Box[];
   /** Chữ đã chọn và vị trí của nó trong `src_text` hoặc `dst_text` của đoạn, để bám lại sau khi dựng lại. */
   text: string;
@@ -24,7 +30,7 @@ export interface Highlight {
 }
 
 export interface NotesFile {
-  version: 1;
+  version: 2;
   highlights: Highlight[];
 }
 
@@ -63,7 +69,7 @@ export interface UserTerm {
 }
 
 const empty = {
-  notes: (): NotesFile => ({ version: 1, highlights: [] }),
+  notes: (): NotesFile => ({ version: 2, highlights: [] }),
   chat: (): ChatFile => ({ version: 1, messages: [] }),
   overrides: (): OverridesFile => ({ version: 1, items: {} }),
 };
@@ -79,7 +85,7 @@ export const saveOverrides = (outDir: string, overrides: OverridesFile) => invok
 export const loadUserGlossary = (outDir: string) => invoke<UserTerm[]>("load_user_glossary", { outDir });
 export const saveUserGlossary = (outDir: string, terms: UserTerm[]) => invoke<void>("save_user_glossary", { outDir, terms });
 
-/** Đọc bản đồ đoạn `paragraphs.json` của lõi (chỉ đọc); null nếu bản dịch cũ chưa có. */
+/** Đọc bản đồ đoạn `paragraphs.json` của lõi (chỉ đọc); null khi lõi không dựng được bản đồ (`paragraph_map_error`). */
 export interface ParagraphRecord {
   id: string;
   page: number;
@@ -106,10 +112,62 @@ export const loadParagraphMap = (outDir: string) => invoke<ParagraphMapFile | nu
 
 /** Những gì lõi đã áp ở lần chạy thành công gần nhất, để đếm thay đổi chưa dựng lại (chỉ đọc). */
 export interface RebuildBaseline {
-  /** `glossary-user.applied.json`; null khi chưa có hoặc hỏng (lõi cũng coi như rỗng). */
+  /** `glossary-user.applied.json`; null khi chưa có hoặc hỏng (lõi coi như rỗng). */
   applied: UserTerm[] | null;
   /** `translations.json`: source_key → bản dịch của máy; null khi chưa có hoặc hỏng. */
   memory: Record<string, string> | null;
 }
 
 export const loadRebuildBaseline = (outDir: string) => invoke<RebuildBaseline>("load_rebuild_baseline", { outDir });
+
+/**
+ * Một chỗ lượt soát đã sửa (`changed`) hoặc bị chốt chặn từ chối (`rejected`), từ `review.jsonl`. Rust chỉ trả dòng của các lần
+ * chạy trong `result.run_ids` và mỗi `source_key` một dòng mới nhất.
+ */
+export interface ReviewEntry {
+  run_id: string;
+  status: "changed" | "rejected";
+  source_key: string;
+  ts?: number;
+  draft?: string;
+  /** Bản cuối được dùng (changed). */
+  final?: string;
+  /** Bản soát bị từ chối (rejected). */
+  edited?: string;
+  reason?: string;
+}
+
+export const loadReview = (outDir: string) => invoke<ReviewEntry[]>("load_review", { outDir });
+
+/** Một dòng của `runs.jsonl` (src/pdf_translate/runs.py) kèm tài liệu của nó. */
+export interface RunRecord {
+  pdf: string;
+  out_dir: string;
+  run_id: string;
+  kind: "translate" | "append" | "rebuild";
+  status: "ok" | "error" | "cancelled";
+  started_at: string;
+  finished_at: string;
+  model: string | null;
+  /** null khi tắt lượt soát. */
+  review_model: string | null;
+  pages: string;
+  page_count: number;
+  /** Số ký tự lớp chữ của các trang của lần chạy (bộ đếm của lõi). */
+  chars: number;
+  usage: Record<PassName, PassUsage>;
+  /** null khi có lượt không biết giá. */
+  cost_usd: number | null;
+  timing: RunTiming & Record<string, number | null>;
+  reviewed_items: number;
+  changed_items: number;
+}
+
+export interface RunStats {
+  runs: RunRecord[];
+  /** Số bài có runs.jsonl không đọc được. */
+  skipped: number;
+}
+
+/** Mọi lần chạy của các bài trong Thư viện (Rust đọc runs.jsonl, nhớ theo mtime). */
+export const listRunStats = () => invoke<RunStats>("list_run_stats");

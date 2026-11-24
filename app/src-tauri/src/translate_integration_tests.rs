@@ -483,10 +483,10 @@ async fn export_notes_writes_annotations_and_refuses_strange_paths() {
     std::fs::write(out.join("paragraphs.json"), serde_json::json!({"version": 1, "source_pdf": "bài báo.pdf", "run_started_at": "t", "paragraphs": [
         {"id": "p1-01-aaaaaa", "page": 1, "kind": "body", "src_box": [0.1, 0.2, 0.9, 0.3], "dst_boxes": [[0.1, 0.2, 0.9, 0.32]], "src_text": "a", "dst_text": "b", "source_key": "k", "src_raw": "a", "dst_raw": "b"}
     ]}).to_string()).unwrap();
-    std::fs::write(out.join("notes.json"), serde_json::json!({"version": 1, "highlights": [
-        {"id": "h1", "paragraph_id": "p1-01-aaaaaa", "side": "src", "page": 1, "rects": [[0.1, 0.2, 0.5, 0.22]], "text": "x", "offset": 0, "note": "Ghi chú có dấu: đúng", "created_at": "t"},
-        {"id": "h2", "paragraph_id": "p1-01-aaaaaa", "side": "dst", "page": 1, "rects": [[0.1, 0.2, 0.3, 0.22]], "text": "y", "offset": 0, "created_at": "t"},
-        {"id": "h3", "paragraph_id": "p9-01-bbbbbb", "side": "src", "page": 99, "rects": [[0.1, 0.1, 0.2, 0.2]], "text": "z", "offset": 0, "created_at": "t"}
+    std::fs::write(out.join("notes.json"), serde_json::json!({"version": 2, "highlights": [
+        {"id": "h1", "paragraph_id": "p1-01-aaaaaa", "side": "src", "page": 1, "color": "yellow", "rects": [[0.1, 0.2, 0.5, 0.22]], "text": "x", "offset": 0, "note": "Ghi chú có dấu: đúng", "created_at": "t"},
+        {"id": "h2", "paragraph_id": "p1-01-aaaaaa", "side": "dst", "page": 1, "color": "blue", "rects": [[0.1, 0.2, 0.3, 0.22]], "text": "y", "offset": 0, "created_at": "t"},
+        {"id": "h3", "paragraph_id": "p9-01-bbbbbb", "side": "src", "page": 99, "color": "red", "rects": [[0.1, 0.1, 0.2, 0.2]], "text": "z", "offset": 0, "created_at": "t"}
     ]}).to_string()).unwrap();
     let dir = check_out_dir(&out.display().to_string(), [out.clone()]).unwrap();
     let core = locate(None).expect("lõi");

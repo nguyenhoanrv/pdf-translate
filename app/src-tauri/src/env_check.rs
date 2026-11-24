@@ -14,8 +14,8 @@ use std::path::Path;
 pub const DEFAULT_MODEL: &str = "openrouter/deepseek/deepseek-chat";
 /// Giá trị giữ chỗ trong `.env.example`: coi như chưa điền key (`config.PLACEHOLDER`).
 const PLACEHOLDER: &str = "DIEN-KEY";
-/// Tên biến cũ của các script spike, lõi chấp nhận làm key dự phòng cho OpenRouter (`config.LEGACY_KEY_VARS`).
-const LEGACY_OPENROUTER_VARS: [&str; 2] = ["PDF2ZH_OPENAI_COMPATIBLE_API_KEY", "PDF2ZH_TERM_OPENAI_COMPATIBLE_API_KEY"];
+/// Tên biến của các script spike, lõi chấp nhận làm key dự phòng cho OpenRouter (danh sách key dự phòng trong `config.py` của lõi).
+const FALLBACK_OPENROUTER_VARS: [&str; 2] = ["PDF2ZH_OPENAI_COMPATIBLE_API_KEY", "PDF2ZH_TERM_OPENAI_COMPATIBLE_API_KEY"];
 /// File env là vài chục dòng; file lớn hơn thế này gần như chắc chắn chọn nhầm.
 const MAX_ENV_FILE_BYTES: u64 = 1 << 20;
 
@@ -141,8 +141,8 @@ pub fn check_text(text: &str, chosen_model: Option<&str>) -> EnvCheck {
                     }
                 }
                 Some(var) => {
-                    let legacy = var == "OPENROUTER_API_KEY" && LEGACY_OPENROUTER_VARS.iter().any(|v| has_real_value(&vars, v));
-                    if !has_real_value(&vars, var) && !legacy && !missing.iter().any(|x| x.model == *m) {
+                    let fallback = var == "OPENROUTER_API_KEY" && FALLBACK_OPENROUTER_VARS.iter().any(|v| has_real_value(&vars, v));
+                    if !has_real_value(&vars, var) && !fallback && !missing.iter().any(|x| x.model == *m) {
                         missing.push(MissingKey { model: m.clone(), key_var: var.to_string() });
                     }
                 }
@@ -293,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_openrouter_key_is_accepted() {
+    fn fallback_openrouter_key_is_accepted() {
         assert_eq!(check_text("PDF2ZH_OPENAI_COMPATIBLE_API_KEY=abc123456\n", Some("openrouter/a/b")).status, EnvStatus::Ok);
     }
 

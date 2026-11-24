@@ -10,11 +10,11 @@ const q = (action: QueueAction): Action => ({ type: "queue", action });
 const result = (pdf = "/a/b.pdf", extra: Partial<TranslateResult> = {}): TranslateResult => {
   const dir = pdf.replace(/\.pdf$/, "-vi");
   const stem = pdf.split("/").pop()!.replace(/\.pdf$/, "");
-  return { input: pdf, out_dir: dir, outputs: [`${dir}/${stem}.vi.dual.pdf`, `${dir}/${stem}.vi.mono.pdf`], finished_at: "2026-11-21T10:00:00+07:00", ...extra };
+  return { status: "ok", input: pdf, out_dir: dir, outputs: [`${dir}/${stem}.vi.dual.pdf`, `${dir}/${stem}.vi.mono.pdf`], finished_at: "2026-11-21T10:00:00+07:00", run_id: "r1", run_ids: ["r1"], title: null, title_vi: null, ...extra };
 };
 const ev = (id: string, event: TranslateEvent) => q({ type: "event", id, event });
 const begin = (id: string, pdf = "/a/b.pdf", kind: "add" | "rebuild" = "add"): Action[] => [
-  q({ type: kind, id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi") }),
+  q(kind === "add" ? { type: "add", id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi"), options: { model: null, noReview: false, ignoreCache: false } } : { type: "rebuild", id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi"), options: { model: null, noReview: false, ignoreCache: false } }),
   q({ type: "starting", id }),
   q({ type: "started", id }),
 ];
@@ -23,7 +23,7 @@ const opened: Action[] = [{ type: "open_doc", path: "/a/b.pdf" }];
 
 describe("reducer: job của tài liệu đang mở", () => {
   it("theo dõi giai đoạn và phần trăm qua docJob", () => {
-    const s = run([...opened, ...begin("j1"), ev("j1", { type: "stage", stage: "glossary", message: "" }), ev("j1", { type: "progress", stage: "glossary", percent: 40, current: 4, total: 10, message: "" })]);
+    const s = run([...opened, ...begin("j1"), ev("j1", { type: "stage", stage: "glossary", message: "", cost_usd: 0 }), ev("j1", { type: "progress", stage: "glossary", percent: 40, current: 4, total: 10, message: "", cost_usd: 0 })]);
     expect(docJob(s)).toMatchObject({ phase: "running", stage: "glossary", percent: 40 });
     expect(editsLocked(s)).toBe(true);
   });
@@ -72,7 +72,7 @@ describe("reducer: tách job khỏi tài liệu đang mở", () => {
     const reading = s.translation;
     s = run([{ type: "open_doc", path: "/c/d.pdf" }, { type: "translation_found", path: "/c/d.pdf", mono: "/c/d-vi/d.vi.mono.pdf", dual: null, result: result("/c/d.pdf"), date: "t" }], s);
     expect(s.translation?.mono).toBe("/c/d-vi/d.vi.mono.pdf");
-    s = run([...begin("j2", "/e/f.pdf"), ev("j2", { type: "progress", stage: "translate", percent: 50, current: null, total: null, message: "" })], s);
+    s = run([...begin("j2", "/e/f.pdf"), ev("j2", { type: "progress", stage: "translate", percent: 50, current: null, total: null, message: "", cost_usd: 0 })], s);
     expect(docJob(s)).toBeNull();
     const queue = s.queue;
     s = run([{ type: "open_doc", path: "/a/b.pdf" }], s);
@@ -91,7 +91,7 @@ describe("reducer: tách job khỏi tài liệu đang mở", () => {
   });
 
   it("đang chờ trong hàng đợi thì docWaiting có job, docJob chưa", () => {
-    const s = run([...opened, ...begin("j0", "/e/f.pdf"), q({ type: "add", id: "j1", pdf: "/a/b.pdf", outDir: "/a/b-vi" })]);
+    const s = run([...opened, ...begin("j0", "/e/f.pdf"), q({ type: "add", id: "j1", pdf: "/a/b.pdf", outDir: "/a/b-vi", options: { model: null, noReview: false, ignoreCache: false } })]);
     expect(docJob(s)).toBeNull();
     expect(docWaiting(s)?.id).toBe("j1");
   });

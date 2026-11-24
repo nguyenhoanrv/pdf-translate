@@ -1,0 +1,6 @@
+{"ts":1,"run_id":"run-cu-da-bi-thay","status":"changed","source_key":"k-old","draft":"nháp cũ","final":"bản cũ"}
+{"ts":2,"run_id":"20261028T091500-a1b2c3","status":"changed","source_key":"k1","draft":"Mô hình được huấn luyện trước","final":"Mô hình huấn luyện trước"}
+{"ts":3,"run_id":"20261028T091500-a1b2c3","status":"rejected","source_key":"k2","reason":"mất placeholder {v1}","draft":"Xem {v1}","edited":"Xem bảng"}
+{"ts":4,"run_id":"20261028T091500-a1b2c3","status":"items","items":[{"id":0,"status":"kept"}]}
+{"ts": 5, "run_id": "20261028T091500-a1b2c3", "status": "changed", hỏng
+{"ts":6,"run_id":"20261102T140000-d4e5f6","status":"changed","source_key":"k1","draft":"Mô hình huấn luyện trước","final":"Mô hình được tiền huấn luyện","reason":null}

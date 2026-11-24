@@ -4,7 +4,7 @@ import { z } from "zod";
 import { mergeRects, rotateBox, type ParagraphMap } from "../pdf/parmap";
 import { bestOccurrence, cleanText, findAll, findNearest, occurrenceRects, spansIn, type PageText } from "../pdf/text-locate";
 import type { Side } from "../translate/assist";
-import { emptySidecar, loadNotes, saveNotes, type Box, type Highlight, type NotesFile } from "../translate/sidecar";
+import { emptySidecar, HIGHLIGHT_COLORS, loadNotes, saveNotes, type Box, type Highlight, type HighlightColor, type NotesFile } from "../translate/sidecar";
 import { SidecarList, type ListSnapshot } from "./sidecar-list";
 
 export interface NotesIO {
@@ -34,7 +34,7 @@ const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
 const boxSchema = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 
 /**
- * Từng trường của một highlight đọc từ đĩa. Trường quyết định giữ hay bỏ mục (`id`, `side`, `page`) không có giá trị
+ * Từng trường của một highlight đọc từ đĩa. Trường quyết định giữ hay bỏ mục (`id`, `side`, `page`, `color`) không có giá trị
  * thay thế; các trường còn lại sai kiểu thì rơi về giá trị mặc định. `rects` nhận mọi thứ để lọc từng hộp riêng
  * (hộp sai bị bỏ, highlight vẫn giữ).
  */
@@ -42,6 +42,7 @@ const highlightSchema = z.object({
   id: z.string().min(1),
   side: z.enum(["src", "dst"]),
   page: z.number().refine((n) => Number.isInteger(n) && n >= 1),
+  color: z.enum(HIGHLIGHT_COLORS),
   rects: z.array(z.unknown()).catch([]),
   paragraph_id: z.string().catch(""),
   text: z.string().catch(""),
@@ -71,6 +72,7 @@ export function sanitizeNotes(raw: unknown): Highlight[] {
       paragraph_id: h.paragraph_id,
       side: h.side,
       page: h.page,
+      color: h.color,
       rects: rects.slice(0, MAX_RECTS),
       text: h.text,
       offset: h.offset,
@@ -98,7 +100,7 @@ export function sameSpot(a: Pick<Highlight, "side" | "page" | "paragraph_id" | "
   return !!ra && !!rb && ra.every((v, i) => Math.abs(v - rb[i]) < 0.002);
 }
 
-export type NewHighlight = Pick<Highlight, "paragraph_id" | "side" | "page" | "rects" | "text" | "offset"> & { note?: string };
+export type NewHighlight = Pick<Highlight, "paragraph_id" | "side" | "page" | "color" | "rects" | "text" | "offset"> & { note?: string };
 
 export class NotesStore extends SidecarList<Highlight> {
   constructor(outDir: string, onError: (message: string) => void, io: NotesIO = defaultIO) {
@@ -107,7 +109,7 @@ export class NotesStore extends SidecarList<Highlight> {
         outDir,
         label: "ghi chú (notes.json)",
         load: async (dir) => (await io.load(dir)) ?? emptySidecar.notes(),
-        save: (dir, highlights) => io.save(dir, { version: 1, highlights }),
+        save: (dir, highlights) => io.save(dir, { version: 2, highlights }),
         sanitize: sanitizeNotes,
         onError,
         rejectOverBudget: true,
@@ -126,6 +128,7 @@ export class NotesStore extends SidecarList<Highlight> {
       paragraph_id: input.paragraph_id,
       side: input.side,
       page: input.page,
+      color: input.color,
       rects,
       text,
       offset: input.offset,
@@ -202,14 +205,15 @@ export interface SelectedPart {
 
 /**
  * Highlight cho một vùng chọn: mỗi trang một highlight (vùng chọn xuyên trang), gắn với đoạn chứa phần lớn phần chọn
- * trên trang đó. Không có bản đồ (bản dịch cũ) thì highlight vẫn lưu theo trang với `paragraph_id` rỗng và `offset` -1.
- * `note` gắn vào highlight của trang có nhiều chữ được chọn nhất.
+ * trên trang đó. Không có bản đồ (lõi không dựng được) thì highlight vẫn lưu theo trang với `paragraph_id` rỗng và `offset` -1.
+ * Mọi highlight mang màu `color`; `note` gắn vào highlight của trang có nhiều chữ được chọn nhất.
  */
 export async function highlightsFromSelection(
   side: Side,
   parts: readonly SelectedPart[],
   map: ParagraphMap | null,
   pageText: (side: Side, page: number) => Promise<PageText | null>,
+  color: HighlightColor,
   note?: string,
 ): Promise<NewHighlight[]> {
   const usable = parts.filter((p) => p.rects.length && cleanText(p.text));
@@ -225,7 +229,7 @@ export async function highlightsFromSelection(
       const page = findAll(paraText, text).length > 1 ? await pageText(side, part.page) : null;
       offset = locateOffset(paraText, text, part.rects, page, map!.boxes(para, side));
     }
-    out.push({ paragraph_id: para?.id ?? "", side, page: part.page, rects: mergeRects(part.rects), text, offset, ...(note && i === main ? { note } : {}) });
+    out.push({ paragraph_id: para?.id ?? "", side, page: part.page, color, rects: mergeRects(part.rects), text, offset, ...(note && i === main ? { note } : {}) });
   }
   return out;
 }
@@ -272,7 +276,7 @@ function rebindCore(h: Highlight, map: ParagraphMap, page: PageText | null, oldM
       const offset = findNearest(paragraphText(found, "src"), h.text, h.offset)?.[0] ?? -1;
       return { highlight: { ...h, paragraph_id: found.id, offset }, changed: true };
     }
-    // highlight làm trên bản dịch cũ chưa có bản đồ: không có gì để so, giữ nguyên
+    // highlight làm khi chưa có bản đồ: không có gì để so, giữ nguyên
     return h.paragraph_id && !h.needs_review ? { highlight: { ...h, needs_review: true }, changed: true } : same;
   }
 

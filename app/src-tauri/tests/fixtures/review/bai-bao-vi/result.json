@@ -1,0 +1,15 @@
+{
+  "version": "0.1.0",
+  "status": "ok",
+  "input": "/khong-dung/bai-bao.pdf",
+  "out_dir": "/khong-dung/bai-bao-vi",
+  "outputs": [],
+  "finished_at": "2026-11-02T14:01:10+07:00",
+  "run_id": "20261102T140000-d4e5f6",
+  "run_ids": [
+    "20261028T091500-a1b2c3",
+    "20261102T140000-d4e5f6"
+  ],
+  "title": "BERT",
+  "title_vi": "BERT"
+}

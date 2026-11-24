@@ -4,9 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { docJob, useAppState, useDispatch } from "../state/store";
-import { describeRecent, formatDate } from "./Library";
+import { describeRecent, formatDate } from "../state/library";
 import { revealLog } from "./LogPanel";
-import { costRows, summarizeCost } from "./run-cost";
+import { costRows, summarizeCost } from "../state/run-cost";
 
 export const INSTALL_COMMAND = "uv tool install --from /đường/dẫn/tới/pdf-translate pdf-translate";
 

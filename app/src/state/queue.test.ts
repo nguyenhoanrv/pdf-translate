@@ -1,11 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { TranslateEvent, TranslateResult } from "../translate/client";
-import { activeJob, appendPlan, emptyQueue, MAX_FINISHED, newJobId, nextJob, pendingFor, pendingNonAppendFor, pendingPagesFor, queueReducer, waitingCount, type QueueAction, type QueueState } from "./queue";
+import type { Estimate } from "../translate/estimate";
+import { activeJob, appendPlan, emptyQueue, MAX_FINISHED, mergeEstimates, newJobId, nextJob, pendingFor, pendingNonAppendFor, pendingPagesFor, queueReducer, waitingCount, type JobOptions, type QueueAction, type QueueState } from "./queue";
 
 const run = (actions: QueueAction[], from: QueueState = emptyQueue) => actions.reduce(queueReducer, from);
-const add = (id: string, pdf = `/d/${id}.pdf`): QueueAction => ({ type: "add", id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi") });
-const rebuild = (id: string, pdf: string): QueueAction => ({ type: "rebuild", id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi") });
-const result = (pdf: string): TranslateResult => ({ input: pdf, out_dir: pdf.replace(/\.pdf$/, "-vi"), outputs: [pdf.replace(/\.pdf$/, "-vi/x.vi.mono.pdf")] });
+const options: JobOptions = { model: null, noReview: false, ignoreCache: false };
+const add = (id: string, pdf = `/d/${id}.pdf`): QueueAction => ({ type: "add", id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi"), options });
+const rebuild = (id: string, pdf: string): QueueAction => ({ type: "rebuild", id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi"), options });
+const result = (pdf: string, cost_usd: number | null = 0.1): TranslateResult => ({
+  status: "ok",
+  input: pdf,
+  out_dir: pdf.replace(/\.pdf$/, "-vi"),
+  outputs: [pdf.replace(/\.pdf$/, "-vi/x.vi.mono.pdf")],
+  finished_at: "2026-11-24T10:00:00+07:00",
+  run_id: "r1",
+  run_ids: ["r1"],
+  title: null,
+  title_vi: null,
+  cost_usd,
+});
 const ev = (id: string, event: TranslateEvent): QueueAction => ({ type: "event", id, event });
 const startAll = (id: string): QueueAction[] => [{ type: "starting", id, now: 1 }, { type: "started", id }];
 const finishOk = (id: string, pdf: string): QueueAction[] => [ev(id, { type: "done", result: result(pdf) }), { type: "exit", id, code: 0, cancelled: false }];
@@ -54,8 +67,8 @@ describe("hàng đợi: chạy lần lượt", () => {
     const q = run([
       add("a"),
       ...startAll("a"),
-      ev("a", { type: "stage", stage: "glossary", message: "Rút thuật ngữ" }),
-      ev("a", { type: "progress", stage: "glossary", percent: 40, current: 4, total: 10, message: "" }),
+      ev("a", { type: "stage", stage: "glossary", message: "Rút thuật ngữ", cost_usd: 0 }),
+      ev("a", { type: "progress", stage: "glossary", percent: 40, current: 4, total: 10, message: "", cost_usd: 0.01 }),
       ...lines,
     ]);
     expect(q.jobs[0]).toMatchObject({ phase: "running", stage: "glossary", percent: 40, message: "Rút thuật ngữ", startedAt: 1 });
@@ -161,7 +174,7 @@ describe("hàng đợi: sự kiện lạc", () => {
   it("sự kiện, nhật ký và exit của job không hoạt động bị bỏ qua", () => {
     const q = run([add("a"), add("b"), ...startAll("a")]);
     for (const stray of [
-      ev("b", { type: "stage", stage: "translate", message: "lạ" }),
+      ev("b", { type: "stage", stage: "translate", message: "lạ", cost_usd: 0 }),
       ev("khong-co", { type: "done", result: result("/d/z.pdf") }),
       { type: "stderr", id: "b", line: "lạ" } as QueueAction,
       { type: "exit", id: "b", code: 0, cancelled: false } as QueueAction,
@@ -200,7 +213,7 @@ describe("hàng đợi: giới hạn và mã job", () => {
 });
 
 describe("hàng đợi: dịch thêm", () => {
-  const append = (id: string, pdf: string, pages: string, numPages = 634): QueueAction => ({ type: "append", id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi"), pages, numPages });
+  const append = (id: string, pdf: string, pages: string, numPages = 634): QueueAction => ({ type: "append", id, pdf, outDir: pdf.replace(/\.pdf$/, "-vi"), pages, numPages, options });
   const book = "/d/book.pdf";
 
   it("job dịch thêm mang dải trang chụp lúc xếp hàng; job dịch thường không có dải trang", () => {
@@ -270,7 +283,80 @@ describe("hàng đợi: dịch thêm", () => {
   });
 
   it("dịch thường có thể mang dải trang riêng (dịch lại các trang đã dịch của cuốn sách)", () => {
-    const q = run([{ type: "add", id: "t", pdf: book, outDir: "/d/custom-vi", pages: "21-62" }]);
+    const q = run([{ type: "add", id: "t", pdf: book, outDir: "/d/custom-vi", pages: "21-62", options }]);
     expect(q.jobs[0]).toMatchObject({ kind: "translate", pages: "21-62", outDir: "/d/custom-vi" });
+  });
+});
+
+describe("hàng đợi: lựa chọn, chi phí, mốc từng bước", () => {
+  const est = (pages: number, usd: number | null): Estimate => ({ pages, chars: pages * 1000, usd, seconds: pages * 10, steps: { ocr: null, glossary: pages, translate: pages * 8, map: pages }, rough: false, imagePages: 0, runs: 2 });
+  const chosen: JobOptions = { model: "openai/gpt-4o", noReview: true, ignoreCache: true };
+
+  it("job giữ lựa chọn và ước tính lúc xếp hàng", () => {
+    const q = run([{ type: "add", id: "a", pdf: "/d/a.pdf", outDir: "/d/a-vi", pages: "1-3", options: chosen, estimate: est(3, 0.05) }]);
+    expect(q.jobs[0]).toMatchObject({ options: chosen, pages: "1-3", estimate: { pages: 3, usd: 0.05 }, costUsd: 0, stageStartedAt: {} });
+  });
+
+  it("tiền đã tốn theo cost_usd của sự kiện, không giảm; null khi không biết giá; lúc xong là cost_usd của kết quả", () => {
+    let q = run([add("a"), ...startAll("a"), ev("a", { type: "stage", stage: "glossary", message: "", cost_usd: 0 }), ev("a", { type: "progress", stage: "glossary", percent: 50, current: 1, total: 2, message: "", cost_usd: 0.02 })]);
+    expect(q.jobs[0].costUsd).toBe(0.02);
+    q = run([ev("a", { type: "progress", stage: "glossary", percent: 60, current: 1, total: 2, message: "", cost_usd: 0.01 })], q);
+    expect(q.jobs[0].costUsd).toBe(0.02);
+    q = run([ev("a", { type: "stage", stage: "translate", message: "", cost_usd: 0.05 }), ...finishOk("a", "/d/a.pdf")], q);
+    expect(q.jobs[0]).toMatchObject({ phase: "done", costUsd: 0.1 });
+    const unknown = run([add("b"), ...startAll("b"), ev("b", { type: "progress", stage: "translate", percent: 5, current: null, total: null, message: "", cost_usd: null })]);
+    expect(unknown.jobs[0].costUsd).toBeNull();
+  });
+
+  it("lần lỗi giữ số tiền đã tốn tới lúc dừng", () => {
+    const q = run([add("a"), ...startAll("a"), ev("a", { type: "progress", stage: "translate", percent: 30, current: null, total: null, message: "", cost_usd: 0.07 }), ev("a", { type: "error", message: "lỗi mạng", log_path: null }), { type: "exit", id: "a", code: 1, cancelled: false }]);
+    expect(q.jobs[0]).toMatchObject({ phase: "error", costUsd: 0.07 });
+  });
+
+  it("ghi mốc bắt đầu của từng bước một lần, theo sự kiện đầu tiên của bước đó", () => {
+    const q = run([
+      add("a"),
+      ...startAll("a"),
+      { type: "event", id: "a", now: 100, event: { type: "stage", stage: "glossary", message: "", cost_usd: 0 } },
+      { type: "event", id: "a", now: 150, event: { type: "progress", stage: "glossary", percent: 50, current: 1, total: 2, message: "", cost_usd: 0 } },
+      { type: "event", id: "a", now: 400, event: { type: "progress", stage: "translate", percent: 1, current: null, total: null, message: "", cost_usd: 0 } },
+      { type: "event", id: "a", now: 500, event: { type: "stage", stage: "translate", message: "", cost_usd: 0 } },
+    ]);
+    expect(q.jobs[0].stageStartedAt).toEqual({ glossary: 100, translate: 400 });
+  });
+
+  it("restore đặt job đang chờ đã bỏ lại đúng chỗ cũ; không đặt lại khi tài liệu đã có job khác", () => {
+    const q = run([add("a"), add("b"), add("c"), ...startAll("a")]);
+    const removed = q.jobs[1];
+    const without = run([{ type: "remove", id: "b" }], q);
+    const back = run([{ type: "restore", job: removed, index: 1 }], without);
+    expect(ids(back)).toEqual(["a", "b", "c"]);
+    expect(back.jobs[1]).toBe(removed);
+    expect(run([{ type: "restore", job: removed, index: 1 }], back)).toBe(back);
+    const readded = run([add("b2", "/d/b.pdf")], without);
+    expect(run([{ type: "restore", job: removed, index: 1 }], readded)).toBe(readded);
+    expect(ids(run([{ type: "restore", job: removed, index: 99 }], without))).toEqual(["a", "c", "b"]);
+  });
+
+  it("retry xếp lại job lỗi cùng loại, cùng lựa chọn và trang, không bỏ cache; job xong hay đang chạy thì không", () => {
+    const failed = run([{ type: "append", id: "a", pdf: "/d/book.pdf", outDir: "/d/book-vi", pages: "43-62", numPages: 634, options: chosen, estimate: est(20, 0.3) }, ...startAll("a"), { type: "exit", id: "a", code: 1, cancelled: false }]);
+    const again = run([{ type: "retry", id: "r", job: failed.jobs[0] }], failed);
+    expect(ids(again)).toEqual(["r"]);
+    expect(again.jobs[0]).toMatchObject({ kind: "append", phase: "waiting", pages: "43-62", numPages: 634, options: { ...chosen, ignoreCache: false }, estimate: { pages: 20 } });
+    const rb = run([rebuild("x", "/d/x.pdf"), ...startAll("x"), { type: "exit", id: "x", code: null, cancelled: true }]);
+    expect(run([{ type: "retry", id: "y", job: rb.jobs[0] }], rb).jobs.map((j) => [j.id, j.kind])).toEqual([["y", "rebuild"]]);
+    const tr = run([add("t"), ...startAll("t"), { type: "exit", id: "t", code: 1, cancelled: false }]);
+    expect(run([{ type: "retry", id: "t2", job: tr.jobs[0] }], tr).jobs[0]).toMatchObject({ id: "t2", kind: "translate" });
+    const done = run([add("d"), ...startAll("d"), ...finishOk("d", "/d/d.pdf")]);
+    expect(run([{ type: "retry", id: "d2", job: done.jobs[0] }], done)).toBe(done);
+  });
+
+  it("gộp hai lần dịch thêm thì cộng ước tính; thiếu một bên thì không có ước tính", () => {
+    const book = "/d/book.pdf";
+    const a = (id: string, pages: string, e: Estimate | null): QueueAction => ({ type: "append", id, pdf: book, outDir: "/d/book-vi", pages, numPages: 634, options, estimate: e });
+    const q = run([a("a", "21-30", est(10, 0.1)), a("b", "41-45", est(5, null))]);
+    expect(q.jobs[0].estimate).toMatchObject({ pages: 15, chars: 15000, usd: null, seconds: 150, steps: { glossary: 15, translate: 120, ocr: null } });
+    expect(run([a("c", "50", null)], q).jobs[0].estimate).toBeNull();
+    expect(mergeEstimates(est(1, 0.01), est(2, 0.02))?.usd).toBeCloseTo(0.03, 9);
   });
 });

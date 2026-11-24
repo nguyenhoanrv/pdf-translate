@@ -5,14 +5,18 @@
 // - Dịch thường: một file chỉ có một job đang chờ hoặc đang chạy, thêm lại file đó là không đổi gì (controller báo người dùng).
 // - "Dựng lại" chen lên đầu hàng đợi: chạy ngay sau job đang chạy, trước các file đang chờ (sau các lần dựng lại đã chen
 //   trước nó). Nhiều lần "Dựng lại" cùng tài liệu được gộp làm một; đã có job dịch chờ hoặc chạy cho tài liệu đó thì cũng
-//   gộp, vì lần dịch nào lõi cũng áp chỗ người dùng sửa.
+//   gộp, vì mọi lần dịch đều áp chỗ người dùng sửa.
 // - "Dịch thêm" (append) mang dải trang chụp lúc xếp hàng. Gặp job dịch thêm đang CHỜ của cùng tài liệu thì hợp hai tập trang vào
 //   job đó; gặp job đang chạy, hay dịch thường hoặc dựng lại đang chờ, thì xếp job mới sau chúng. "Dựng lại" không bao giờ gộp
 //   vào job dịch thêm (dịch thêm không dựng lại trang cũ): nó xếp sau job dịch thêm cuối cùng của tài liệu đó.
+// - Mỗi job chụp lựa chọn lúc xếp hàng (`options`: model, lượt soát, bỏ cache; `pages`) và ước tính lúc đó (`estimate`): đổi Cài đặt
+//   sau khi xếp không đổi job đã xếp. "Thử lại" (`retry`) xếp lại job cùng loại và cùng lựa chọn, nhưng không bỏ cache (lõi lấy lại
+//   phần đã dịch của lần hỏng). "Hoàn tác" sau khi bỏ một job đang chờ (`restore`) đặt nó lại đúng chỗ cũ.
 // - Sự kiện của job không phải job đang hoạt động (job cũ, job lạ) bị bỏ qua.
 // - Job xong, lỗi hay bị hủy ở lại danh sách để người dùng xem cho tới khi bỏ đi. Hàng đợi không được giữ sau khi tắt app.
 import { parseSpec, toSpec, union } from "../pdf/page-set";
 import type { Stage, TranslateEvent, TranslateResult } from "../translate/client";
+import type { Estimate, EstimateStep } from "../translate/estimate";
 
 export type JobKind = "translate" | "rebuild" | "append";
 export type JobPhase = "waiting" | "starting" | "running" | "cancelling" | "done" | "error" | "cancelled";
@@ -24,14 +28,26 @@ export interface JobError {
   tail: string[];
 }
 
+/** Lựa chọn của người dùng chụp lúc xếp hàng. */
+export interface JobOptions {
+  /** Model cho cả dịch lẫn soát (`--model`); null thì lõi lấy `PDF_TRANSLATE_MODEL` trong file env. */
+  model: string | null;
+  noReview: boolean;
+  /** "Dịch lại từ đầu" (`--ignore-cache`); Rust bỏ cờ này với dựng lại và dịch thêm. */
+  ignoreCache: boolean;
+}
+
 export interface QueueJob {
   id: string;
   pdf: string;
   /** Thư mục kết quả của lõi (`<tên>-vi/` cạnh file gốc, hoặc thư mục của bản dịch đang dựng lại). */
   outDir: string;
   kind: JobKind;
-  /** Dải trang chụp lúc xếp hàng (job dịch thêm, hay "Dịch lại cả bản" của cuốn dịch một phần); null thì lõi đọc Cài đặt lúc job chạy. */
+  /** Dải trang chụp lúc xếp hàng; null là cả tài liệu (dựng lại luôn null: lõi dùng lại trang của lần trước). */
   pages: string | null;
+  options: JobOptions;
+  /** Ước tính lúc xếp hàng; null khi không có (ví dụ chưa đếm xong chữ). */
+  estimate: Estimate | null;
   /** Số trang của tài liệu lúc xếp hàng (để hợp các dải trang của job dịch thêm); null khi không biết. */
   numPages: number | null;
   phase: JobPhase;
@@ -39,6 +55,10 @@ export interface QueueJob {
   percent: number;
   message: string;
   startedAt: number | null;
+  /** Lúc bắt đầu từng bước (ms), theo sự kiện `stage` của lõi. */
+  stageStartedAt: Partial<Record<Stage, number>>;
+  /** Tiền lần chạy đã tốn (USD), theo `cost_usd` của sự kiện, không giảm; lúc xong là `result.cost_usd`. null khi không biết giá. */
+  costUsd: number | null;
   stderr: string[];
   /** Sự kiện kết thúc do lõi báo (done/error), chốt khi tiến trình đã thoát hẳn. */
   outcome: { kind: "done"; result: TranslateResult } | { kind: "error"; message: string; logPath: string | null } | null;
@@ -52,16 +72,29 @@ export interface QueueState {
 
 export const emptyQueue: QueueState = { jobs: [] };
 
+/** Phần chung của các yêu cầu xếp hàng. */
+interface Enqueue {
+  id: string;
+  pdf: string;
+  outDir: string;
+  options: JobOptions;
+  estimate?: Estimate | null;
+}
+
 export type QueueAction =
-  | { type: "add"; id: string; pdf: string; outDir: string; pages?: string | null }
-  | { type: "rebuild"; id: string; pdf: string; outDir: string }
-  | { type: "append"; id: string; pdf: string; outDir: string; pages: string; numPages: number }
+  | ({ type: "add"; pages?: string | null } & Enqueue)
+  | ({ type: "rebuild" } & Enqueue)
+  | ({ type: "append"; pages: string; numPages: number } & Enqueue)
+  /** Hoàn tác "Bỏ khỏi hàng đợi": đặt lại job đang chờ đã bỏ vào đúng vị trí cũ. */
+  | { type: "restore"; job: QueueJob; index: number }
+  /** Xếp lại job đã lỗi hay bị hủy: cùng loại, cùng tài liệu và lựa chọn, không bỏ cache. */
+  | { type: "retry"; id: string; job: QueueJob }
   | { type: "remove"; id: string }
   | { type: "cancel"; id: string }
   | { type: "starting"; id: string; now?: number }
   | { type: "started"; id: string }
   | { type: "start_failed"; id: string; message: string }
-  | { type: "event"; id: string; event: TranslateEvent }
+  | { type: "event"; id: string; event: TranslateEvent; now?: number }
   | { type: "stderr"; id: string; line: string }
   | { type: "exit"; id: string; code: number | null; cancelled: boolean };
 
@@ -97,23 +130,55 @@ export const appendPlan = (q: QueueState, pdf: string): "merge" | "queue" => (wa
 
 export const waitingCount = (q: QueueState): number => q.jobs.filter((j) => j.phase === "waiting").length;
 
-const newJob = (id: string, pdf: string, outDir: string, kind: JobKind, pages: string | null = null, numPages: number | null = null): QueueJob => ({
-  id,
-  pdf,
-  outDir,
+/** Mã job của một thao tác hàng đợi. */
+export const actionJobId = (a: QueueAction): string => (a.type === "restore" ? a.job.id : a.id);
+
+const newJob = (a: Enqueue, kind: JobKind, pages: string | null = null, numPages: number | null = null): QueueJob => ({
+  id: a.id,
+  pdf: a.pdf,
+  outDir: a.outDir,
   kind,
   pages,
   numPages,
+  options: a.options,
+  estimate: a.estimate ?? null,
   phase: "waiting",
   stage: null,
   percent: 0,
   message: "",
   startedAt: null,
+  stageStartedAt: {},
+  costUsd: 0,
   stderr: [],
   outcome: null,
   result: null,
   error: null,
 });
+
+const add = (x: number | null, y: number | null): number | null => (x === null || y === null ? null : x + y);
+
+/** Ước tính của hai lần dịch thêm gộp làm một (hai tập trang rời nhau); null khi một trong hai chưa có. */
+export function mergeEstimates(a: Estimate | null, b: Estimate | null): Estimate | null {
+  if (!a || !b) return null;
+  const steps = a.steps && b.steps ? (Object.fromEntries(Object.keys(a.steps).map((k) => [k, add(a.steps![k as EstimateStep], b.steps![k as EstimateStep])])) as Estimate["steps"]) : null;
+  return {
+    pages: a.pages + b.pages,
+    chars: a.chars + b.chars,
+    usd: add(a.usd, b.usd),
+    seconds: a.seconds + b.seconds,
+    steps,
+    rough: a.rough || b.rough,
+    imagePages: a.imagePages + b.imagePages,
+    runs: Math.max(a.runs, b.runs),
+  };
+}
+
+/** Tiền đã tốn sau một sự kiện: không giảm; lõi báo null khi có lời gọi không biết giá. */
+function costAfter(prev: number | null, reported: number | null | undefined): number | null {
+  if (reported === null) return null;
+  if (typeof reported !== "number" || !Number.isFinite(reported)) return prev;
+  return Math.max(prev ?? 0, reported);
+}
 
 function update(q: QueueState, id: string, fn: (j: QueueJob) => QueueJob | null): QueueState {
   const i = q.jobs.findIndex((j) => j.id === id);
@@ -144,14 +209,28 @@ function finish(j: QueueJob, code: number | null, cancelled: boolean): QueueJob 
   return { ...base, phase: "error", error: { message: `Lõi dịch đã thoát bất ngờ (${how}).`, logPath: null, tail } };
 }
 
-function applyEvent(j: QueueJob, e: TranslateEvent): QueueJob {
+function applyEvent(j: QueueJob, e: TranslateEvent, now: number): QueueJob {
   switch (e.type) {
     case "stage":
-      return { ...j, stage: e.stage, percent: 0, message: e.message };
+      return {
+        ...j,
+        stage: e.stage,
+        percent: 0,
+        message: e.message,
+        stageStartedAt: j.stageStartedAt[e.stage] === undefined ? { ...j.stageStartedAt, [e.stage]: now } : j.stageStartedAt,
+        costUsd: costAfter(j.costUsd, e.cost_usd),
+      };
     case "progress":
-      return { ...j, stage: e.stage, percent: e.percent, message: e.message || j.message };
+      return {
+        ...j,
+        stage: e.stage,
+        percent: e.percent,
+        message: e.message || j.message,
+        stageStartedAt: j.stageStartedAt[e.stage] === undefined ? { ...j.stageStartedAt, [e.stage]: now } : j.stageStartedAt,
+        costUsd: costAfter(j.costUsd, e.cost_usd),
+      };
     case "done":
-      return { ...j, outcome: { kind: "done", result: e.result } };
+      return { ...j, outcome: { kind: "done", result: e.result }, costUsd: typeof e.result.cost_usd === "number" ? e.result.cost_usd : null };
     case "error":
       return e.cancelled ? j : { ...j, outcome: { kind: "error", message: e.message, logPath: e.log_path } };
     default:
@@ -164,7 +243,7 @@ export function queueReducer(q: QueueState, a: QueueAction): QueueState {
     case "add": {
       if (q.jobs.some((j) => j.id === a.id) || pendingFor(q, a.pdf)) return q;
       // lần dịch cũ đã kết thúc của cùng file được thay bằng lần mới
-      return { jobs: trimFinished([...q.jobs.filter((j) => j.pdf !== a.pdf), newJob(a.id, a.pdf, a.outDir, "translate", a.pages ?? null)]) };
+      return { jobs: trimFinished([...q.jobs.filter((j) => j.pdf !== a.pdf), newJob(a, "translate", a.pages ?? null)]) };
     }
     case "rebuild": {
       // gộp với lần dịch thường hay dựng lại đã có; job dịch thêm thì không gộp được (nó không dựng lại trang cũ)
@@ -173,7 +252,7 @@ export function queueReducer(q: QueueState, a: QueueAction): QueueState {
       let at = jobs.findIndex((j) => j.phase === "waiting" && j.kind !== "rebuild");
       if (at < 0) at = jobs.length;
       const lastAppend = jobs.reduce((k, j, i) => (j.pdf === a.pdf && j.kind === "append" && isPending(j) ? i : k), -1);
-      jobs.splice(Math.max(at, lastAppend + 1), 0, newJob(a.id, a.pdf, a.outDir, "rebuild"));
+      jobs.splice(Math.max(at, lastAppend + 1), 0, newJob(a, "rebuild"));
       return { jobs: trimFinished(jobs) };
     }
     case "append": {
@@ -182,10 +261,27 @@ export function queueReducer(q: QueueState, a: QueueAction): QueueState {
       if (waiting) {
         const total = Math.max(a.numPages, waiting.numPages ?? 0);
         const merged = toSpec(union(parseSpec(waiting.pages, total), parseSpec(a.pages, total)), total) ?? `1-${total}`;
-        return update(q, waiting.id, (j) => ({ ...j, pages: merged, numPages: total }));
+        return update(q, waiting.id, (j) => ({ ...j, pages: merged, numPages: total, estimate: mergeEstimates(j.estimate, a.estimate ?? null) }));
       }
       const jobs = q.jobs.filter((j) => j.pdf !== a.pdf || isPending(j));
-      return { jobs: trimFinished([...jobs, newJob(a.id, a.pdf, a.outDir, "append", a.pages, a.numPages)]) };
+      return { jobs: trimFinished([...jobs, newJob(a, "append", a.pages, a.numPages)]) };
+    }
+    case "restore": {
+      const job = a.job;
+      // chỉ job đang chờ bị bỏ mới đặt lại được; tài liệu đã có job khác chờ hay chạy (người dùng vừa xếp lại) thì thôi
+      if (job.phase !== "waiting" || q.jobs.some((j) => j.id === job.id) || pendingFor(q, job.pdf)) return q;
+      const jobs = [...q.jobs];
+      jobs.splice(Math.min(Math.max(a.index, 0), jobs.length), 0, job);
+      return { jobs };
+    }
+    case "retry": {
+      const j = a.job;
+      if (!isFinishedPhase(j.phase) || j.phase === "done") return q;
+      const again: Enqueue = { id: a.id, pdf: j.pdf, outDir: j.outDir, options: { ...j.options, ignoreCache: false }, estimate: j.estimate };
+      if (j.kind === "translate") return queueReducer(q, { type: "add", ...again, pages: j.pages });
+      if (j.kind === "rebuild") return queueReducer(q, { type: "rebuild", ...again });
+      if (j.pages === null || j.numPages === null) return q;
+      return queueReducer(q, { type: "append", ...again, pages: j.pages, numPages: j.numPages });
     }
     case "remove":
       return update(q, a.id, (j) => (isActivePhase(j.phase) ? j : null));
@@ -205,7 +301,7 @@ export function queueReducer(q: QueueState, a: QueueAction): QueueState {
         return { ...j, phase: "error", error: { message: a.message, logPath: null, tail: [] } };
       });
     case "event":
-      return update(q, a.id, (j) => (isActivePhase(j.phase) ? applyEvent(j, a.event) : j));
+      return update(q, a.id, (j) => (isActivePhase(j.phase) ? applyEvent(j, a.event, a.now ?? Date.now()) : j));
     case "stderr":
       return update(q, a.id, (j) => (isActivePhase(j.phase) ? { ...j, stderr: [...j.stderr, a.line].slice(-STDERR_KEPT) } : j));
     case "exit":

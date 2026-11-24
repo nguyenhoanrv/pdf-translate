@@ -81,7 +81,7 @@ describe("SelectionToolbar", () => {
 });
 
 describe("ClickToolbar", () => {
-  const h = (note?: string): Highlight => ({ id: "h", paragraph_id: "p", side: "dst", page: 1, rects: [], text: "t", offset: 0, created_at: "", ...(note ? { note } : {}) });
+  const h = (note?: string): Highlight => ({ id: "h", paragraph_id: "p", side: "dst", page: 1, color: "yellow", rects: [], text: "t", offset: 0, created_at: "", ...(note ? { note } : {}) });
 
   it("mọi nút nằm chung một thanh công cụ (một tooltip)", () => {
     render(<ClickToolbar x={400} y={400} edit={{ blocked: null, onEdit: vi.fn() }} highlight={h()} onRemove={vi.fn()} onNote={vi.fn()} onList={vi.fn()} />);
@@ -147,10 +147,10 @@ describe("ClickToolbar", () => {
   });
 });
 
-const hl = (id: string, page: number, over: Partial<Highlight> = {}): Highlight => ({ id, paragraph_id: "p", side: "dst", page, rects: [[0.1, 0.1, 0.2, 0.2]], text: `chữ ${id}`, offset: 0, created_at: "2026-11-21", ...over });
+const hl = (id: string, page: number, over: Partial<Highlight> = {}): Highlight => ({ id, paragraph_id: "p", side: "dst", page, color: "yellow", rects: [[0.1, 0.1, 0.2, 0.2]], text: `chữ ${id}`, offset: 0, created_at: "2026-11-21", ...over });
 
 async function notesStore(highlights: Highlight[]) {
-  const files: Record<string, NotesFile> = { "/d": { version: 1, highlights } };
+  const files: Record<string, NotesFile> = { "/d": { version: 2, highlights } };
   const store = new NotesStore("/d", () => undefined, {
     load: async (d) => files[d],
     save: async (d, n) => void (files[d] = n),

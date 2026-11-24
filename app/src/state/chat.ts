@@ -7,7 +7,7 @@ import { emptySidecar, loadChat, saveChat, type ChatEntry, type ChatFile } from 
 import { answerReducer, initialAnswer, isActive, pump, type AnswerState } from "./answer";
 import { keepNewestWithin, SidecarList, type ListSnapshot } from "./sidecar-list";
 
-/** Số tin gần nhất gửi cho LLM (lõi cũng cắt ở 20). */
+/** Số tin gần nhất gửi cho LLM (phía lõi cắt ở cùng số này). */
 export const MAX_SENT = 20;
 /** Độ dài tối đa của một tin gửi đi (lõi cắt ở 8000 ký tự). */
 export const MAX_MESSAGE_CHARS = 8000;

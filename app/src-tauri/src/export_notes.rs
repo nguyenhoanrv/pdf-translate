@@ -270,7 +270,7 @@ mod tests {
         fs::write(dir.join("result.json"), serde_json::json!({"status": "ok", "input": pdf, "outputs": []}).to_string()).unwrap();
         fs::write(dir.join("bài báo.vi.mono.pdf"), b"%PDF-1.4").unwrap();
         fs::write(dir.join("bài báo.vi.dual.pdf"), b"%PDF-1.4").unwrap();
-        let notes = r#"{"version":1,"highlights":[{"id":"h1","paragraph_id":"p1-01-aaaaaa","side":"src","page":1,"rects":[[0.1,0.1,0.5,0.2]],"text":"x","offset":0,"created_at":"t"}]}"#;
+        let notes = r#"{"version":2,"highlights":[{"id":"h1","paragraph_id":"p1-01-aaaaaa","side":"src","page":1,"color":"yellow","rects":[[0.1,0.1,0.5,0.2]],"text":"x","offset":0,"created_at":"t"}]}"#;
         fs::write(dir.join("notes.json"), notes).unwrap();
         (pdf, dir)
     }
@@ -380,7 +380,7 @@ mod tests {
         let root = scratch("notes");
         let (pdf, dir) = translation(&root);
         let out = s(&root.join("o.pdf"));
-        fs::write(dir.join("notes.json"), r#"{"version":1,"highlights":[]}"#).unwrap();
+        fs::write(dir.join("notes.json"), r#"{"version":2,"highlights":[]}"#).unwrap();
         assert!(check_export(&dir, &s(&pdf), Side::Src, &out).unwrap_err().contains("Chưa có highlight"));
         fs::remove_file(dir.join("notes.json")).unwrap();
         assert!(check_export(&dir, &s(&pdf), Side::Src, &out).unwrap_err().contains("Chưa có highlight"));

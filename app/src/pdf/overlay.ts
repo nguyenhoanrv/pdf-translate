@@ -375,10 +375,10 @@ export class Overlay {
       const flash = h.id === this.flashId ? " pt-flash" : "";
       if (h.side === side && h.page === page) {
         const review = h.needs_review ? " pt-review" : "";
-        for (const r of h.rects) out.push({ box: r, cls: `pt-hl${review}${flash}`, id: h.id });
+        for (const r of h.rects) out.push({ box: r, cls: `pt-hl pt-color-${h.color}${review}${flash}`, id: h.id });
       } else if (h.side !== side && map) {
         const p = map.byId(h.paragraph_id);
-        if (p && p.page === page) for (const b of map.boxes(p, side)) out.push({ box: rotateBox(b, rotation), cls: `pt-hl-soft${flash}`, id: h.id });
+        if (p && p.page === page) for (const b of map.boxes(p, side)) out.push({ box: rotateBox(b, rotation), cls: `pt-hl-soft pt-color-${h.color}${flash}`, id: h.id });
       }
     }
     if (this.active?.sides.includes(side) && map) {

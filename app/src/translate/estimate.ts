@@ -1,86 +1,153 @@
-// Ước tính tiền và thời gian của một lần dịch thêm, từ số chữ của các trang được chọn và các phần đã dịch của cuốn sách.
-// Hàm thuần: số chữ do người gọi đếm bằng MỘT bộ đếm duy nhất (pdf.js `getTextContent` trên bản gốc, ở khung trái) cho cả trang được chọn
-// lẫn trang của các phần đã dịch, nên hệ số học từ `segments` và số chữ cần ước tính cùng một đơn vị.
+// Ước tính tiền và thời gian của một lần dịch: nguồn ước tính duy nhất của app. Hàm thuần: số chữ của các trang sẽ dịch do người gọi
+// đếm (pdf.js `getTextContent` trên bản gốc), hệ số học từ sổ lần chạy `runs.jsonl` của mọi bài trong Thư viện cùng model và cùng chế
+// độ soát (Rust `list_run_stats`). Số chữ trong sổ do bộ đếm của lõi đếm trên lớp chữ của cùng các trang, nên hai đơn vị gần nhau
+// nhưng không trùng tuyệt đối; ước tính là ước lượng.
 import { count, type PageSet } from "../pdf/page-set";
-import type { Segment } from "./client";
+import type { RunTiming } from "./client";
+import type { RunRecord } from "./sidecar";
 
 /**
- * Hệ số mặc định khi cuốn sách chưa có phần nào cùng model: lần dịch BERT (16 trang) cuối cùng sau khi tối ưu chi phí, 0,2734 USD và
- * 5,1 phút (plans/reports/eval-261120-toi-uu-chi-phi.md), trên 62 710 chữ do chính bộ đếm pdf.js này đếm trên samples/bert/bert.pdf.
+ * Hệ số khi chưa có lịch sử: lần dịch BERT (16 trang) sau khi tối ưu chi phí, 0,2734 USD và 5,1 phút với model mặc định
+ * (plans/reports/eval-261120-toi-uu-chi-phi.md), trên 62 710 chữ do bộ đếm pdf.js đếm trên samples/bert/bert.pdf.
  */
 export const DEFAULT_CHARS = 62710;
 export const DEFAULT_USD = 0.2734;
 export const DEFAULT_SECONDS = 5.1 * 60;
 export const DEFAULT_USD_PER_CHAR = DEFAULT_USD / DEFAULT_CHARS;
 export const DEFAULT_SECONDS_PER_CHAR = DEFAULT_SECONDS / DEFAULT_CHARS;
-/** Trang ảnh không có lớp chữ để đếm: tính như một trang chữ trung bình của BERT (3 919 chữ), và ước tính được ghi là thô. */
+/** Trang ảnh không có lớp chữ để đếm: tính như một trang chữ trung bình của BERT (3 919 chữ). */
 export const IMAGE_PAGE_CHARS = Math.round(DEFAULT_CHARS / 16);
 /** Dưới ngần này chữ thì trang được coi là trang ảnh. */
 export const IMAGE_PAGE_MAX_CHARS = 40;
+/** Lời ghi cạnh ước tính khi chưa có lịch sử. */
+export const ROUGH_NOTE = "ước tính thô, đo từ một bài với model mặc định";
+
+export type EstimateStep = "ocr" | "glossary" | "translate" | "map";
+export const ESTIMATE_STEPS: readonly EstimateStep[] = ["ocr", "glossary", "translate", "map"];
+const STEP_KEY: Record<EstimateStep, keyof RunTiming> = { ocr: "ocr_s", glossary: "glossary_s", translate: "translate_s", map: "map_s" };
 
 export interface Estimate {
   /** Số trang sẽ dịch. */
   pages: number;
-  /** null khi không phần nào có giá (nhà cung cấp không báo): hiện "chưa biết giá". */
+  /** Số chữ sẽ dịch (trang ảnh tính như `IMAGE_PAGE_CHARS`). */
+  chars: number;
+  /** null khi có lịch sử mà không lần nào có giá (nhà cung cấp không báo): hiện "chưa biết giá". */
   usd: number | null;
   seconds: number;
-  /** Có trang ảnh (đếm theo số trang) nên ước tính chỉ là ước lượng thô. */
+  /**
+   * Giây của từng bước, học từ `timing` của các lần chạy; bước chưa từng đo được thì null. OCR chỉ có khi có trang ảnh (tài liệu
+   * có lớp chữ không chạy OCR). null cả nhóm khi chưa có lịch sử.
+   */
+  steps: Record<EstimateStep, number | null> | null;
+  /** Chưa có lần chạy nào cùng model và cùng chế độ soát: dùng hệ số mặc định (`ROUGH_NOTE`). */
   rough: boolean;
-  /** Hệ số lấy từ các phần đã dịch của cuốn sách (true) hay mặc định (false). */
-  learned: boolean;
+  /** Số trang ảnh trong các trang sẽ dịch. */
+  imagePages: number;
+  /** Số lần chạy làm hệ số. */
+  runs: number;
 }
 
 export interface EstimateInput {
   pages: PageSet;
   /** Số chữ của một trang (từ 1); null khi chưa đếm xong. */
   chars(page: number): number | null;
-  /** Các phần đã dịch kèm số chữ của các trang của từng phần (cùng bộ đếm); phần chưa đếm xong thì `chars` là null. */
-  segments: { segment: Segment; chars: number | null }[];
-  /** Model sẽ dùng; phần cùng model mới được dùng làm hệ số (model khác giá khác). Rỗng thì mọi phần đều dùng được. */
+  /** Sổ lần chạy của mọi bài trong Thư viện. */
+  history: readonly RunRecord[];
+  /** Model sẽ dùng (Cài đặt, rồi file env, rồi mặc định của lõi); null thì mọi model đều dùng được làm hệ số. */
   model: string | null;
+  /** Có lượt soát không. */
+  review: boolean;
 }
 
-/** Tổng số chữ cần dịch, đếm trang ảnh như `IMAGE_PAGE_CHARS`; null khi còn trang chưa đếm. `rough` báo có trang ảnh. */
-export function wordsOf(pages: PageSet, chars: (page: number) => number | null): { chars: number; rough: boolean } | null {
+/** Tổng số chữ cần dịch, đếm trang ảnh như `IMAGE_PAGE_CHARS`; null khi còn trang chưa đếm. */
+export function wordsOf(pages: PageSet, chars: (page: number) => number | null): { chars: number; imagePages: number } | null {
   let total = 0;
-  let rough = false;
+  let imagePages = 0;
   for (const [a, b] of pages)
     for (let p = a; p <= b; p++) {
       const n = chars(p);
       if (n === null) return null;
       if (n < IMAGE_PAGE_MAX_CHARS) {
-        rough = true;
+        imagePages++;
         total += IMAGE_PAGE_CHARS;
       } else total += n;
     }
-  return { chars: total, rough };
+  return { chars: total, imagePages };
 }
 
-const mean = (xs: number[]): number => xs.reduce((s, x) => s + x, 0) / xs.length;
+/**
+ * Lần chạy dùng được làm hệ số: dịch thường hay dịch thêm đã xong (dựng lại lấy bản dịch từ bộ nhớ nên rẻ hơn hẳn; lần lỗi hay bị hủy
+ * dừng giữa chừng), có chữ, cùng model, cùng chế độ soát (`review_model` null là tắt soát).
+ */
+export function learnable(run: RunRecord, model: string | null, review: boolean): boolean {
+  return run.status === "ok" && run.kind !== "rebuild" && run.chars > 0 && (!model || run.model === model) && (run.review_model !== null) === review;
+}
+
+const sum = (xs: number[]): number => xs.reduce((s, x) => s + x, 0);
+
+/** Thời gian thật của lần chạy (giây), từ `started_at` tới `finished_at`; null khi mốc hỏng. */
+function wallSeconds(run: RunRecord): number | null {
+  const s = (Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1000;
+  return Number.isFinite(s) && s > 0 ? s : null;
+}
+
+/** Hệ số tổng(giá trị) / tổng(đơn vị) trên các lần chạy có giá trị; null khi không có lần nào. */
+function rate(runs: readonly RunRecord[], value: (r: RunRecord) => number | null | undefined, unit: (r: RunRecord) => number): number | null {
+  const pairs = runs.flatMap((r) => {
+    const v = value(r);
+    return typeof v === "number" && Number.isFinite(v) && unit(r) > 0 ? [[v, unit(r)]] : [];
+  });
+  return pairs.length ? sum(pairs.map(([v]) => v)) / sum(pairs.map(([, u]) => u)) : null;
+}
 
 /** Ước tính; null khi còn đang đếm chữ (giao diện hiện "đang ước tính…"). */
 export function estimate(input: EstimateInput): Estimate | null {
   const words = wordsOf(input.pages, input.chars);
   if (!words) return null;
-  const same = input.segments.filter((s) => s.chars !== null && s.chars > 0 && (!input.model || !s.segment.model || s.segment.model === input.model));
-  if (same.length === 0) {
-    return { pages: count(input.pages), usd: words.chars * DEFAULT_USD_PER_CHAR, seconds: words.chars * DEFAULT_SECONDS_PER_CHAR, rough: words.rough, learned: false };
+  const pages = count(input.pages);
+  const runs = input.history.filter((r) => learnable(r, input.model, input.review));
+  const wallRate = rate(runs, wallSeconds, (r) => r.chars);
+  if (!runs.length || wallRate === null) {
+    return {
+      pages,
+      chars: words.chars,
+      usd: words.chars * DEFAULT_USD_PER_CHAR,
+      seconds: words.chars * DEFAULT_SECONDS_PER_CHAR,
+      steps: null,
+      rough: true,
+      imagePages: words.imagePages,
+      runs: 0,
+    };
   }
-  const chars = same.reduce((s, x) => s + (x.chars as number), 0);
-  const priced = same.filter((s) => s.segment.translate_usd !== null);
-  const glossary = same.map((s) => s.segment.glossary_usd).filter((x): x is number => x !== null);
-  let usd: number | null = null;
-  if (priced.length) {
-    const perChar = priced.reduce((s, x) => s + (x.segment.translate_usd as number), 0) / priced.reduce((s, x) => s + (x.chars as number), 0);
-    usd = words.chars * perChar + (glossary.length ? mean(glossary) : 0);
-  }
-  const seconds = mean(same.map((s) => s.segment.setup_s)) + (words.chars * same.reduce((s, x) => s + x.segment.translate_s, 0)) / chars;
-  return { pages: count(input.pages), usd, seconds, rough: words.rough, learned: true };
+  const usdRate = rate(runs, (r) => r.cost_usd, (r) => r.chars);
+  const steps = Object.fromEntries(
+    ESTIMATE_STEPS.map((step) => {
+      const key = STEP_KEY[step];
+      if (step === "ocr") {
+        // OCR tỷ lệ với số trang ảnh, không với số chữ
+        const perPage = rate(runs, (r) => r.timing[key], (r) => r.page_count);
+        return [step, words.imagePages && perPage !== null ? perPage * words.imagePages : null];
+      }
+      const perChar = rate(runs, (r) => r.timing[key], (r) => r.chars);
+      return [step, perChar === null ? null : perChar * words.chars];
+    }),
+  ) as Record<EstimateStep, number | null>;
+  return {
+    pages,
+    chars: words.chars,
+    usd: usdRate === null ? null : usdRate * words.chars,
+    seconds: wallRate * words.chars,
+    steps,
+    rough: false,
+    imagePages: words.imagePages,
+    runs: runs.length,
+  };
 }
 
-/** "34 trang · khoảng 0,45 USD · khoảng 6 phút" (hay "chưa biết giá"; "ước lượng thô" khi có trang ảnh). */
-export function formatEstimate(e: Estimate): string {
+/** "34 trang · khoảng 0,45 USD · khoảng 6 phút" (hay "chưa biết giá"), kèm lời ghi khi ước tính thô hoặc có trang ảnh. */
+export function formatEstimate(e: Pick<Estimate, "pages" | "usd" | "seconds" | "rough" | "imagePages">): string {
   const price = e.usd === null ? "chưa biết giá" : `khoảng ${e.usd < 0.01 ? "dưới 0,01" : e.usd.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
   const minutes = e.seconds < 90 ? "dưới 2 phút" : `khoảng ${Math.round(e.seconds / 60)} phút`;
-  return `${e.pages} trang · ${price} · ${minutes}${e.rough ? " (ước lượng thô, có trang ảnh)" : ""}`;
+  const notes = [e.rough ? ROUGH_NOTE : null, e.imagePages ? "có trang ảnh, tính thô" : null].filter(Boolean);
+  return `${e.pages} trang · ${price} · ${minutes}${notes.length ? ` (${notes.join("; ")})` : ""}`;
 }

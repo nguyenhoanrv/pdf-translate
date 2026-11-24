@@ -24,6 +24,7 @@ const hl = (id: string, side: "src" | "dst", paragraph: typeof target, text: str
   rects: [[0.2, 0.3, 0.4, 0.32]],
   text,
   offset: (side === "src" ? paragraph.src_text : paragraph.dst_text).indexOf(text),
+  color: "yellow",
   created_at: "t",
 });
 

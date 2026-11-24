@@ -15,7 +15,7 @@ const show = (result: TranslateResult) => {
     </StateContext.Provider>,
   );
 };
-const base: TranslateResult = { input: "/a/b.pdf", out_dir: "/a/b-vi", outputs: [], model: "m" };
+const base: TranslateResult = { status: "ok", finished_at: "2026-11-24T10:00:00+07:00", run_id: "r1", run_ids: ["r1"], title: null, title_vi: null, input: "/a/b.pdf", out_dir: "/a/b-vi", outputs: [], model: "m" };
 
 describe("InfoBar cost", () => {
   it("shows the summary and one row per pass", async () => {
@@ -27,8 +27,8 @@ describe("InfoBar cost", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("shows tokens and an unknown price for an older result", () => {
-    show({ ...base, usage: { draft: { prompt_tokens: 10, completion_tokens: 5, calls: 2 } } });
+  it("shows tokens and an unknown price when the provider gives no price", () => {
+    show({ ...base, cost_usd: null, usage: { draft: { prompt_tokens: 10, completion_tokens: 5, calls: 2, cost_usd: null } } });
     expect(screen.getByRole("button", { name: /chưa rõ giá/ })).toBeTruthy();
   });
 

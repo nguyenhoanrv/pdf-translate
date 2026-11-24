@@ -10,6 +10,7 @@ const tauri = vi.hoisted(() => {
   const listeners = new Map<string, Set<Handler>>();
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
   const probes = new Map<string, unknown>();
+  const recents: Record<string, unknown>[] = [];
   let startError: string | null = null;
   let saved: string | null = null;
   // Lần ghi notes.json đang treo (test đóng/mở lại tài liệu giữa lúc ghi).
@@ -24,11 +25,15 @@ const tauri = vi.hoisted(() => {
       case "probe_translation":
         return probes.get(String(args.pdfPath)) ?? null;
       case "list_recents":
-        return [];
+        return recents;
+      case "list_run_stats":
+        return { runs: [], skipped: 0 };
+      case "set_last_page":
+        return true;
       case "load_paragraph_map":
         return null;
       case "load_notes":
-        return { version: 1, highlights: [] };
+        return { version: 2, highlights: [] };
       case "load_chat":
         return { version: 1, messages: [] };
       case "load_overrides":
@@ -56,6 +61,7 @@ const tauri = vi.hoisted(() => {
   return {
     calls,
     probes,
+    recents,
     failNextStart: (m: string) => (startError = m),
     setSaved: (p: string | null) => (saved = p),
     holdNotesSave: (gate: Promise<void> | null) => (notesGate = gate),
@@ -71,6 +77,7 @@ const tauri = vi.hoisted(() => {
     reset() {
       calls.length = 0;
       probes.clear();
+      recents.length = 0;
       startError = null;
       notesGate = null;
     },
@@ -93,8 +100,22 @@ const flush = async () => {
 const result = (pdf: string, extra: Partial<TranslateResult> = {}): TranslateResult => {
   const dir = pdf.replace(/\.pdf$/, "-vi");
   const stem = pdf.split("/").pop()!.replace(/\.pdf$/, "");
-  return { status: "ok", input: pdf, out_dir: dir, outputs: [`${dir}/${stem}.vi.mono.pdf`, `${dir}/${stem}.vi.dual.pdf`], finished_at: "lần 1", model: "openai/stub", total_pages: 3, ...extra };
+  return {
+    status: "ok",
+    input: pdf,
+    out_dir: dir,
+    outputs: [`${dir}/${stem}.vi.mono.pdf`, `${dir}/${stem}.vi.dual.pdf`],
+    finished_at: "lần 1",
+    model: "openai/stub",
+    total_pages: 3,
+    run_id: "r1",
+    run_ids: ["r1"],
+    title: "Tên bài",
+    title_vi: "Tên bài tiếng Việt",
+    ...extra,
+  };
 };
+const recentCalls = () => tauri.calls.filter((c) => c.cmd === "add_recent").map((c) => c.args.entry as { pdf: string; status: string; title: string | null });
 const starts = () => tauri.calls.filter((c) => c.cmd === "start_translate").map((c) => c.args as { jobId: string; input: string; options: Record<string, unknown> });
 const event = (jobId: string, e: TranslateEvent) => act(() => tauri.emit("translate://event", { job_id: jobId, event: e }));
 const exit = (jobId: string, code: number | null = 0, cancelled = false) => act(() => tauri.emit("translate://exit", { job_id: jobId, code, cancelled }));
@@ -108,6 +129,15 @@ async function setup() {
   const hook = renderHook(() => useController());
   await flush();
   return hook;
+}
+
+/** Mở từng tài liệu rồi bấm Dịch (mọi lần dịch đi qua tài liệu đang mở). */
+async function queueDocs(h: { current: ReturnType<typeof useController> }, pdfs: string[]) {
+  for (const pdf of pdfs) {
+    await act(async () => h.current.openPdf(pdf));
+    await act(async () => void (await h.current.translate()));
+  }
+  await flush();
 }
 
 beforeEach(() => tauri.reset());
@@ -130,36 +160,31 @@ describe("controller: hàng đợi", () => {
     await act(() => tauri.emit("translate://exit", { code: 0, cancelled: false }));
     await exit("job-la");
     expect(activeJob(h.current.state.queue)?.stage).toBeNull();
-    await event(s.jobId, { type: "stage", stage: "translate", message: "Dịch" });
+    await event(s.jobId, { type: "stage", stage: "translate", message: "Dịch", cost_usd: 0.01 });
     await act(() => tauri.emit("translate://stderr", { job_id: s.jobId, line: "một dòng" }));
-    expect(activeJob(h.current.state.queue)).toMatchObject({ stage: "translate", stderr: ["một dòng"] });
+    expect(activeJob(h.current.state.queue)).toMatchObject({ stage: "translate", stderr: ["một dòng"], costUsd: 0.01 });
     await finish(s.jobId, result("/d/a.pdf"));
     expect(h.current.state.translation?.mono).toBe("/d/a-vi/a.vi.mono.pdf");
-    const recents = tauri.calls.filter((c) => c.cmd === "add_recent").map((c) => (c.args.entry as { pdf: string }).pdf);
-    expect(recents).toContain("/d/a.pdf");
+    expect(recentCalls().find((e) => e.pdf === "/d/a.pdf" && e.status === "ok")).toMatchObject({ title: "Tên bài" });
     expect(h.current.overrides).not.toBeNull();
     expect(h.current.userGlossary).not.toBeNull();
   });
 
   it("nhiều file: chạy lần lượt; file dịch nền xong không thay bản đang đọc nhưng vào thư viện", async () => {
-    tauri.probes.set("/d/doc.pdf", { result: result("/d/doc.pdf", { finished_at: "cũ" }), out_dir: "/d/doc-vi", mono: "/d/doc-vi/doc.vi.mono.pdf", dual: null, mtime_s: 1 });
+    tauri.probes.set("/d/doc.pdf", { result: result("/d/doc.pdf", { finished_at: "cũ" }), out_dir: "/d/doc-vi", mono: "/d/doc-vi/doc.vi.mono.pdf", dual: null });
     const { result: h } = await setup();
+    await queueDocs(h, ["/d/b.pdf", "/d/c.pdf"]);
+    expect(h.current.state.queue.jobs.map((j) => j.pdf)).toEqual(["/d/b.pdf", "/d/c.pdf"]);
+    expect(h.current.state.notice).toContain("Đã thêm vào hàng đợi");
+    expect(starts().map((s) => s.input)).toEqual(["/d/b.pdf"]);
+    // dịch lại file đang chờ thì báo, không thêm job
+    await act(async () => void (await h.current.translate()));
+    expect(h.current.state.notice).toContain("đã có trong hàng đợi");
+    await queueDocs(h, ["/d/e.pdf"]);
+    expect(h.current.state.queue.jobs.map((j) => j.pdf)).toEqual(["/d/b.pdf", "/d/c.pdf", "/d/e.pdf"]);
     await act(async () => h.current.openPdf("/d/doc.pdf"));
     await flush();
     expect(h.current.state.translation?.date).toBe("cũ");
-    await act(async () => h.current.openOrQueue(["/d/b.pdf", "/d/c.pdf", "/d/b.pdf", "/d/khong.txt"]));
-    await flush();
-    expect(h.current.state.queue.jobs.map((j) => j.pdf)).toEqual(["/d/b.pdf", "/d/c.pdf"]);
-    expect(h.current.state.notice).toContain("Đã thêm 2 file");
-    expect(starts().map((s) => s.input)).toEqual(["/d/b.pdf"]);
-    // đang dịch: thả thêm một file thì cũng vào hàng đợi, kể cả file đã có thì báo
-    await act(async () => h.current.openOrQueue(["/d/c.pdf"]));
-    await flush();
-    expect(h.current.state.notice).toContain("đã có trong hàng đợi");
-    await act(async () => h.current.openOrQueue(["/d/e.pdf"]));
-    await flush();
-    expect(h.current.state.queue.jobs.map((j) => j.pdf)).toEqual(["/d/b.pdf", "/d/c.pdf", "/d/e.pdf"]);
-    expect(h.current.state.doc?.path).toBe("/d/doc.pdf");
     await finish(starts()[0].jobId, result("/d/b.pdf"));
     expect(h.current.state.translation?.date).toBe("cũ");
     expect(tauri.calls.some((c) => c.cmd === "add_recent" && (c.args.entry as { pdf: string }).pdf === "/d/b.pdf")).toBe(true);
@@ -168,11 +193,12 @@ describe("controller: hàng đợi", () => {
 
   it("hủy file đang dịch: cancel_translate đúng job_id, rồi file kế chạy; bỏ file đang chờ không gọi Rust", async () => {
     const { result: h } = await setup();
-    await act(async () => h.current.openOrQueue(["/d/a.pdf", "/d/b.pdf", "/d/c.pdf"]));
-    await flush();
+    await queueDocs(h, ["/d/a.pdf", "/d/b.pdf", "/d/c.pdf"]);
     const [a] = starts();
     const c = h.current.state.queue.jobs[2];
-    await act(async () => h.current.cancelJob(c.id));
+    let removed: Awaited<ReturnType<typeof h.current.cancelJob>> = null;
+    await act(async () => void (removed = await h.current.cancelJob(c.id)));
+    expect(removed).toMatchObject({ index: 2, job: { id: c.id } });
     expect(h.current.state.queue.jobs.map((j) => j.pdf)).toEqual(["/d/a.pdf", "/d/b.pdf"]);
     expect(tauri.calls.filter((x) => x.cmd === "cancel_translate")).toHaveLength(0);
     await act(async () => h.current.cancelJob(a.jobId));
@@ -187,36 +213,153 @@ describe("controller: hàng đợi", () => {
   it("không spawn được lõi: job lỗi, giữ lỗi để xem, job kế vẫn chạy", async () => {
     const { result: h } = await setup();
     tauri.failNextStart("Không tìm thấy lõi dịch");
-    await act(async () => h.current.openOrQueue(["/d/a.pdf", "/d/b.pdf"]));
-    await flush();
+    await queueDocs(h, ["/d/a.pdf", "/d/b.pdf"]);
     expect(h.current.state.queue.jobs[0]).toMatchObject({ phase: "error", error: { message: "Không tìm thấy lõi dịch" } });
     expect(activeJob(h.current.state.queue)?.pdf).toBe("/d/b.pdf");
   });
 });
 
-describe("controller: kéo thả", () => {
-  it("đang dịch file khác: thả một file đã có bản dịch thì mở để đọc; chưa có thì vào hàng đợi", async () => {
+describe("controller: kéo thả và Thư viện", () => {
+  it("thả một file thì mở nó, kể cả khi đang dịch file khác; không thêm job", async () => {
     const { result: h } = await setup();
-    await act(async () => h.current.openPdf("/d/a.pdf"));
-    await act(async () => void h.current.translate());
-    await flush();
+    await queueDocs(h, ["/d/a.pdf"]);
     expect(starts()).toHaveLength(1);
-    tauri.probes.set("/d/doneb.pdf", { result: result("/d/doneb.pdf"), out_dir: "/d/doneb-vi", mono: "/d/doneb-vi/doneb.vi.mono.pdf", dual: "/d/doneb-vi/doneb.vi.dual.pdf", mtime_s: 1 });
-    await act(async () => h.current.openOrQueue(["/d/doneb.pdf"]));
+    tauri.probes.set("/d/doneb.pdf", { result: result("/d/doneb.pdf"), out_dir: "/d/doneb-vi", mono: "/d/doneb-vi/doneb.vi.mono.pdf", dual: "/d/doneb-vi/doneb.vi.dual.pdf" });
+    await act(async () => h.current.openOrAdd(["/d/doneb.pdf"]));
     await flush();
     expect(h.current.state.doc?.path).toBe("/d/doneb.pdf");
     expect(h.current.state.translation).not.toBeNull();
-    expect(starts()).toHaveLength(1); // không thêm job
-    await act(async () => h.current.openOrQueue(["/d/chua.pdf"]));
+    await act(async () => h.current.openOrAdd(["/d/chua.pdf", "/d/chua.pdf"]));
     await flush();
-    expect(h.current.state.queue.jobs.some((j) => j.pdf === "/d/chua.pdf")).toBe(true);
-    expect(h.current.state.doc?.path).toBe("/d/doneb.pdf"); // vẫn đang đọc file trước
+    expect(h.current.state.doc?.path).toBe("/d/chua.pdf");
+    expect(h.current.state.queue.jobs.map((j) => j.pdf)).toEqual(["/d/a.pdf"]);
+  });
+
+  it("thả nhiều file chỉ thêm vào Thư viện, không vào hàng đợi: có bản dịch thì ok, chưa có thì chưa dịch", async () => {
+    const { result: h } = await setup();
+    tauri.probes.set("/d/xong.pdf", { result: result("/d/xong.pdf"), out_dir: "/d/xong-vi", mono: "/d/xong-vi/xong.vi.mono.pdf", dual: null });
+    await act(async () => h.current.openOrAdd(["/d/xong.pdf", "/d/moi.pdf", "/d/moi.pdf", "/d/khong.txt"]));
+    await flush();
+    expect(h.current.state.queue.jobs).toEqual([]);
+    expect(starts()).toEqual([]);
+    expect(h.current.state.doc).toBeNull();
+    expect(recentCalls().map((e) => [e.pdf, e.status])).toEqual([
+      ["/d/xong.pdf", "ok"],
+      ["/d/moi.pdf", "new"],
+    ]);
+    expect(tauri.calls.find((c) => c.cmd === "add_recent" && (c.args.entry as { pdf: string }).pdf === "/d/moi.pdf")?.args.entry).toMatchObject({ out_dir: "/d/moi-vi", last_page: null });
+    expect(h.current.state.notice).toContain("Đã thêm 2 file vào Thư viện");
+    await act(async () => h.current.openOrAdd(["/d/khong.txt"]));
+    expect(h.current.state.error?.message).toContain("Chỉ mở được file PDF");
+  });
+
+  it("mở PDF chưa dịch thì vào Thư viện là chưa dịch; mục đã có thì giữ trạng thái, chỉ đổi lần mở", async () => {
+    tauri.recents.push({ pdf: "/d/cu.pdf", out_dir: "/d/cu-vi", date: "d", total_pages: 9, model: "m", pages: null, status: "needs_retranslate", opened_at: "o", last_page: 4, last_read_at: "t", title: "Cũ", title_vi: null, pdf_exists: true, outputs_exist: false });
+    const { result: h } = await setup();
+    await act(async () => h.current.openPdf("/d/moi.pdf"));
+    await flush();
+    await act(async () => h.current.openPdf("/d/cu.pdf"));
+    await flush();
+    const calls = tauri.calls.filter((c) => c.cmd === "add_recent").map((c) => c.args.entry as Record<string, unknown>);
+    expect(calls[0]).toMatchObject({ pdf: "/d/moi.pdf", status: "new" });
+    expect(calls[1]).toMatchObject({ pdf: "/d/cu.pdf", status: "needs_retranslate", title: "Cũ", total_pages: 9 });
+    expect(calls[1]).not.toHaveProperty("pdf_exists");
+    expect(calls[1].opened_at).not.toBe("o");
+  });
+
+  it("lần dịch đầu hỏng: mục thư viện báo lỗi; sổ lần chạy được đọc lại", async () => {
+    const { result: h } = await setup();
+    const statsLoads = () => tauri.calls.filter((c) => c.cmd === "list_run_stats").length;
+    const before = statsLoads();
+    await queueDocs(h, ["/d/hong.pdf"]);
+    const [s] = starts();
+    await event(s.jobId, { type: "error", message: "thiếu key", log_path: null });
+    await exit(s.jobId, 1);
+    await flush();
+    expect(recentCalls().map((e) => [e.pdf, e.status])).toEqual([
+      ["/d/hong.pdf", "new"],
+      ["/d/hong.pdf", "error"],
+    ]);
+    expect(statsLoads()).toBeGreaterThan(before);
+  });
+
+  it("trang đang đọc ghi vào Thư viện 1 giây sau lần đổi cuối; đóng tài liệu thì ghi ngay", async () => {
+    const { result: h } = await setup();
+    await act(async () => h.current.openPdf("/d/a.pdf"));
+    await flush();
+    act(() => {
+      h.current.reportPage(2);
+      h.current.reportPage(3);
+    });
+    expect(tauri.calls.filter((c) => c.cmd === "set_last_page")).toHaveLength(0);
+    await act(async () => await new Promise((r) => setTimeout(r, 1100)));
+    expect(tauri.calls.filter((c) => c.cmd === "set_last_page").map((c) => c.args)).toEqual([{ pdf: "/d/a.pdf", page: 3 }]);
+    act(() => h.current.reportPage(5));
+    await act(async () => h.current.closeDoc());
+    await flush();
+    expect(tauri.calls.filter((c) => c.cmd === "set_last_page").map((c) => c.args)).toEqual([
+      { pdf: "/d/a.pdf", page: 3 },
+      { pdf: "/d/a.pdf", page: 5 },
+    ]);
+  });
+});
+
+describe("controller: lựa chọn của job, Thử lại, Hoàn tác", () => {
+  it("job dịch thường giữ lựa chọn lúc xếp hàng dù Cài đặt đổi sau đó", async () => {
+    const { result: h } = await setup();
+    await queueDocs(h, ["/d/a.pdf"]);
+    await act(async () => h.current.changeSettings({ pages: "9-10", model: "openai/gpt-4o", noReview: true, ignoreCache: true }));
+    await queueDocs(h, ["/d/b.pdf"]); // xếp trong lúc a đang chạy
+    await act(async () => h.current.changeSettings({ pages: "1-2", model: "", noReview: false, ignoreCache: false }));
+    await finish(starts()[0].jobId, result("/d/a.pdf"));
+    expect(starts()[0].options).toMatchObject({ pages: null, model: null, noReview: false, ignoreCache: false });
+    expect(starts()[1].input).toBe("/d/b.pdf");
+    expect(starts()[1].options).toMatchObject({ pages: "9-10", model: "openai/gpt-4o", noReview: true, ignoreCache: true, append: false });
+  });
+
+  it("Thử lại job lỗi: cùng loại, trang và model, không bỏ cache", async () => {
+    const { result: h } = await setup();
+    await act(async () => h.current.changeSettings({ pages: "3-4", model: "openai/gpt-4o", ignoreCache: true }));
+    await queueDocs(h, ["/d/a.pdf"]);
+    const [s] = starts();
+    await event(s.jobId, { type: "error", message: "mạng", log_path: null });
+    await exit(s.jobId, 1);
+    await flush();
+    await act(async () => h.current.changeSettings({ pages: "", model: "" }));
+    await act(async () => h.current.retryJob(s.jobId));
+    await flush();
+    const again = starts()[1];
+    expect(again.jobId).not.toBe(s.jobId);
+    expect(again.options).toMatchObject({ pages: "3-4", model: "openai/gpt-4o", ignoreCache: false, rebuild: false, append: false });
+    expect(h.current.state.queue.jobs.map((j) => j.id)).toEqual([again.jobId]);
+  });
+
+  it("bỏ job đang chờ rồi Hoàn tác: về đúng chỗ cũ và vẫn chạy; tài liệu đã có job khác thì không đặt lại được", async () => {
+    const { result: h } = await setup();
+    await queueDocs(h, ["/d/a.pdf", "/d/b.pdf", "/d/c.pdf"]);
+    let removed: ReturnType<typeof h.current.removeJob> = null;
+    act(() => void (removed = h.current.removeJob(h.current.state.queue.jobs[1].id)));
+    expect(removed).toMatchObject({ index: 1 });
+    expect(h.current.state.queue.jobs.map((j) => j.pdf)).toEqual(["/d/a.pdf", "/d/c.pdf"]);
+    let ok = false;
+    act(() => void (ok = h.current.restoreJob(removed!)));
+    expect(ok).toBe(true);
+    expect(h.current.state.queue.jobs.map((j) => j.pdf)).toEqual(["/d/a.pdf", "/d/b.pdf", "/d/c.pdf"]);
+    await finish(starts()[0].jobId, result("/d/a.pdf"));
+    expect(starts().map((s) => s.input)).toEqual(["/d/a.pdf", "/d/b.pdf"]);
+    // bỏ c (đang chờ, qua Dừng), xếp lại c, rồi Hoàn tác lần bỏ trước: không đặt lại (c đã có job chờ)
+    let cancelled: Awaited<ReturnType<typeof h.current.cancelJob>> = null;
+    await act(async () => void (cancelled = await h.current.cancelJob(h.current.state.queue.jobs.find((j) => j.pdf === "/d/c.pdf")!.id)));
+    await queueDocs(h, ["/d/c.pdf"]);
+    act(() => void (ok = h.current.restoreJob(cancelled!)));
+    expect(ok).toBe(false);
+    expect(h.current.state.queue.jobs.filter((j) => j.pdf === "/d/c.pdf")).toHaveLength(1);
   });
 });
 
 describe("controller: dựng lại", () => {
   async function opened() {
-    tauri.probes.set("/d/doc.pdf", { result: result("/d/doc.pdf"), out_dir: "/d/doc-vi", mono: "/d/doc-vi/doc.vi.mono.pdf", dual: "/d/doc-vi/doc.vi.dual.pdf", mtime_s: 1 });
+    tauri.probes.set("/d/doc.pdf", { result: result("/d/doc.pdf"), out_dir: "/d/doc-vi", mono: "/d/doc-vi/doc.vi.mono.pdf", dual: "/d/doc-vi/doc.vi.dual.pdf" });
     const hook = await setup();
     await act(async () => hook.result.current.openPdf("/d/doc.pdf"));
     await flush();
@@ -233,7 +376,7 @@ describe("controller: dựng lại", () => {
     const [s] = starts();
     expect(s.options).toMatchObject({ rebuild: true, out: "/d/doc-vi" });
     expect(h.current.state.translation?.date).toBe("lần 1");
-    await finish(s.jobId, result("/d/doc.pdf", { finished_at: "lần 2", rebuild: true, proxy_stats: { override: 1, memory: 60, llm_items: 0 } }));
+    await finish(s.jobId, result("/d/doc.pdf", { finished_at: "lần 2", rebuild: true }));
     expect(h.current.state.translation?.date).toBe("lần 2");
     expect(mapLoads()).toBeGreaterThan(before[0]);
     expect(baseLoads()).toBeGreaterThan(before[1]);
@@ -242,7 +385,8 @@ describe("controller: dựng lại", () => {
 
   it("đang dịch file khác: dựng lại chen lên đầu hàng đợi, chạy ngay sau file đó", async () => {
     const { result: h } = await opened();
-    await act(async () => h.current.openOrQueue(["/d/x.pdf", "/d/y.pdf"]));
+    await queueDocs(h, ["/d/x.pdf", "/d/y.pdf"]);
+    await act(async () => h.current.openPdf("/d/doc.pdf"));
     await flush();
     await act(async () => h.current.rebuild());
     await act(async () => h.current.rebuild());
@@ -280,7 +424,7 @@ describe("controller: dựng lại", () => {
     const { result: h } = await opened();
     let release = () => {};
     tauri.holdNotesSave(new Promise<void>((r) => (release = r)));
-    await act(async () => void h.current.notes!.add({ paragraph_id: "p1", side: "src", page: 1, rects: [[0.1, 0.1, 0.2, 0.2]], text: "x", offset: 0 }));
+    await act(async () => void h.current.notes!.add({ paragraph_id: "p1", side: "src", page: 1, color: "yellow", rects: [[0.1, 0.1, 0.2, 0.2]], text: "x", offset: 0 }));
     await flush();
     expect(tauri.calls.filter((c) => c.cmd === "save_notes")).toHaveLength(1);
     const loads = () => tauri.calls.filter((c) => c.cmd === "load_notes").length;
@@ -299,7 +443,7 @@ describe("controller: dựng lại", () => {
     const { result: h } = await opened();
     let release = () => {};
     tauri.holdNotesSave(new Promise<void>((r) => (release = r)));
-    await act(async () => void h.current.notes!.add({ paragraph_id: "p1", side: "src", page: 1, rects: [[0.1, 0.1, 0.2, 0.2]], text: "x", offset: 0 }));
+    await act(async () => void h.current.notes!.add({ paragraph_id: "p1", side: "src", page: 1, color: "yellow", rects: [[0.1, 0.1, 0.2, 0.2]], text: "x", offset: 0 }));
     await flush();
     const exits = () => tauri.calls.filter((c) => c.cmd === "exit_after_flush").length;
     act(() => tauri.emit("app://exit-requested", null));
@@ -337,7 +481,7 @@ describe("controller: dựng lại", () => {
 describe("controller: dịch thêm", () => {
   const book = (extra: Partial<TranslateResult> = {}) => result("/d/book.pdf", { pages: "21-42", total_pages: 634, segments: [{ pages: "21-42", model: "openai/stub", finished_at: "lần 1", translate_s: 90, setup_s: 5, glossary_usd: 0.01, translate_usd: 0.04 }], ...extra });
   async function opened(r: TranslateResult = book()) {
-    tauri.probes.set("/d/book.pdf", { result: r, out_dir: "/d/book-vi", mono: "/d/book-vi/book.vi.mono.pdf", dual: "/d/book-vi/book.vi.dual.pdf", mtime_s: 1 });
+    tauri.probes.set("/d/book.pdf", { result: r, out_dir: "/d/book-vi", mono: "/d/book-vi/book.vi.mono.pdf", dual: "/d/book-vi/book.vi.dual.pdf" });
     const hook = await setup();
     await act(async () => hook.result.current.openPdf("/d/book.pdf"));
     await flush();
@@ -363,18 +507,6 @@ describe("controller: dịch thêm", () => {
     expect(s.input).toBe("/d/book.pdf");
     expect(s.options).toMatchObject({ append: true, rebuild: false, pages: "43-62", out: "/d/book-vi" });
     expect(h.current.state.queue.jobs[0]).toMatchObject({ kind: "append", pages: "43-62" });
-  });
-
-  it("dải trang của job dịch thêm là lúc xếp hàng, job dịch thường vẫn đọc Cài đặt lúc chạy", async () => {
-    const { result: h } = await setup();
-    await act(async () => h.current.openOrQueue(["/d/a.pdf", "/d/b.pdf"]));
-    await flush();
-    expect(starts().map((s) => s.input)).toEqual(["/d/a.pdf"]);
-    await act(async () => h.current.changeSettings({ pages: "1-2" })); // đổi trong lúc job a đang chạy, job b còn chờ
-    await act(async () => h.current.changeSettings({ pages: "9-10" }));
-    await finish(starts()[0].jobId, result("/d/a.pdf"));
-    expect(starts()[1].input).toBe("/d/b.pdf");
-    expect(starts()[1].options).toMatchObject({ pages: "9-10", append: false }); // dịch thường: đọc Cài đặt lúc chạy
   });
 
   it("job dịch thêm giữ dải trang chụp dù Cài đặt đổi sau đó", async () => {

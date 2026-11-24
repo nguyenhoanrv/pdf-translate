@@ -19,7 +19,7 @@ function memoryIO(initial: Record<string, NotesFile> = {}) {
   const io: NotesIO = {
     load: async (dir) => {
       if (loadError) throw new Error(loadError);
-      return files[dir] ?? { version: 1, highlights: [] };
+      return files[dir] ?? { version: 2, highlights: [] };
     },
     save: async (dir, notes) => {
       if (delay) await new Promise((r) => setTimeout(r, delay));
@@ -38,7 +38,7 @@ function memoryIO(initial: Record<string, NotesFile> = {}) {
   };
 }
 
-const base = { paragraph_id: "p1-03-d79da3", side: "src" as const, page: 1, rects: [[0.27, 0.27, 0.34, 0.277]] as Box[], text: "Abstract", offset: 0 };
+const base = { paragraph_id: "p1-03-d79da3", side: "src" as const, page: 1, color: "yellow" as const, rects: [[0.27, 0.27, 0.34, 0.277]] as Box[], text: "Abstract", offset: 0 };
 
 describe("WriteQueue", () => {
   it("writes one at a time and coalesces bursts into one more write with the latest state", async () => {
@@ -141,16 +141,20 @@ describe("WriteQueue", () => {
 describe("sanitizeNotes", () => {
   it("keeps valid highlights and drops broken ones", () => {
     const list = sanitizeNotes({
-      version: 1,
+      version: 2,
       highlights: [
         { ...base, id: "a", created_at: "2026-11-21T00:00:00Z", note: "n", rects: [[-1, 0.2, 2, 0.3], "x"] },
         { ...base, id: "a" }, // trùng
         { ...base, id: "b", side: "both" },
         { ...base, id: "c", page: 0 },
         { ...base, id: "d", offset: "x", needs_review: "yes" },
+        { ...base, id: "e", color: "purple" }, // màu ngoài bốn màu
+        { ...base, id: "f", color: undefined }, // thiếu màu
+        { ...base, id: "g", color: "green" },
       ],
     });
-    expect(list.map((h) => h.id)).toEqual(["a", "d"]);
+    expect(list.map((h) => h.id)).toEqual(["a", "d", "g"]);
+    expect(list.map((h) => h.color)).toEqual(["yellow", "yellow", "green"]);
     expect(list[0].rects).toEqual([[0, 0.2, 1, 0.3]]);
     expect(list[1].offset).toBe(-1);
     expect(list[1].needs_review).toBeUndefined();
@@ -199,7 +203,7 @@ describe("NotesStore", () => {
   });
 
   it("keeps edits made before the file finished loading", async () => {
-    const disk = memoryIO({ "/d": { version: 1, highlights: [{ ...base, id: "old", created_at: "2026-01-01" }] } });
+    const disk = memoryIO({ "/d": { version: 2, highlights: [{ ...base, id: "old", created_at: "2026-01-01" }] } });
     disk.setDelay(0);
     const store = new NotesStore("/d", () => undefined, disk.io);
     const loading = store.load();
@@ -212,7 +216,7 @@ describe("NotesStore", () => {
   it("refuses a change that would push notes.json past the size Rust accepts, but still allows deleting", async () => {
     const big = "ữ".repeat(20000); // 60 KB UTF-8, đúng giới hạn MAX_NOTE
     const highlights: Highlight[] = Array.from({ length: 118 }, (_, i) => ({ ...base, id: `h${i}`, page: i + 1, note: big, created_at: "t" }));
-    const disk = memoryIO({ "/d": { version: 1, highlights } });
+    const disk = memoryIO({ "/d": { version: 2, highlights } });
     const errors: string[] = [];
     const store = new NotesStore("/d", (m) => errors.push(m), disk.io);
     await store.load();
@@ -341,6 +345,7 @@ const dstHl = (over: Partial<Highlight> = {}): Highlight => ({
   paragraph_id: "p",
   side: "dst",
   page: 1,
+  color: "blue",
   rects: [[0.2, 0.1, 0.3, 0.125]],
   text: "mô hình",
   offset: 4,
@@ -474,12 +479,13 @@ describe("highlightsFromSelection", () => {
   const map = new ParagraphMap(parseParagraphMap(fixture)!);
 
   it("binds to the paragraph and computes the offset", async () => {
-    const list = await highlightsFromSelection("src", [{ page: 1, rects: [[0.15, 0.3, 0.45, 0.31]], rotation: 0, text: "language representa-\ntion" }], map, async () => null, "ghi chú");
+    const list = await highlightsFromSelection("src", [{ page: 1, rects: [[0.15, 0.3, 0.45, 0.31]], rotation: 0, text: "language representa-\ntion" }], map, async () => null, "red", "ghi chú");
     expect(list).toHaveLength(1);
     expect(list[0].paragraph_id).toBe("p1-04-4ed9f6");
     expect(list[0].text).toBe("language representa- tion");
     expect(list[0].offset).toBe(map.byId("p1-04-4ed9f6")!.src_text.indexOf("language representa"));
     expect(list[0].note).toBe("ghi chú");
+    expect(list[0].color).toBe("red");
   });
 
   it("makes one highlight per page for a selection across pages, note on the main part", async () => {
@@ -492,29 +498,31 @@ describe("highlightsFromSelection", () => {
       ],
       map,
       async () => null,
+      "blue",
       "n",
     );
     expect(list.map((h) => h.page)).toEqual([1, 2]);
+    expect(list.map((h) => h.color)).toEqual(["blue", "blue"]);
     expect(list[1].paragraph_id).toBe(p2.id);
     expect(list[0].note).toBeUndefined();
     expect(list[1].note).toBe("n");
   });
 
   it("still saves by page when there is no map", async () => {
-    const list = await highlightsFromSelection("dst", [{ page: 3, rects: [[0.1, 0.1, 0.2, 0.2]], rotation: 0, text: "chữ" }], null, async () => null);
-    expect(list[0]).toMatchObject({ paragraph_id: "", offset: -1, page: 3, side: "dst" });
+    const list = await highlightsFromSelection("dst", [{ page: 3, rects: [[0.1, 0.1, 0.2, 0.2]], rotation: 0, text: "chữ" }], null, async () => null, "green");
+    expect(list[0]).toMatchObject({ paragraph_id: "", offset: -1, page: 3, side: "dst", color: "green" });
   });
 
   it("skips empty or whitespace-only parts", async () => {
-    expect(await highlightsFromSelection("src", [{ page: 1, rects: [[0, 0, 0.1, 0.1]], rotation: 0, text: "  \n " }], map, async () => null)).toEqual([]);
+    expect(await highlightsFromSelection("src", [{ page: 1, rects: [[0, 0, 0.1, 0.1]], rotation: 0, text: "  \n " }], map, async () => null, "yellow")).toEqual([]);
   });
 
   it("uses the page text to pick which repeated occurrence was selected", async () => {
     const m = mapOf(rec("p", "the cat and the dog", [[0.1, 0.1, 0.9, 0.2]]));
     const page = pageWith(["the cat and", "the dog"]);
     const sel = (y: number) => [{ page: 1, rects: [[0.1, y, 0.3, y + 0.02]] as Box[], rotation: 0 as const, text: "the" }];
-    const [first] = await highlightsFromSelection("dst", sel(0.1), m, async () => page);
-    const [second] = await highlightsFromSelection("dst", sel(0.13), m, async () => page);
+    const [first] = await highlightsFromSelection("dst", sel(0.1), m, async () => page, "yellow");
+    const [second] = await highlightsFromSelection("dst", sel(0.13), m, async () => page, "yellow");
     expect(first.offset).toBe(0);
     expect(second.offset).toBe(12);
   });

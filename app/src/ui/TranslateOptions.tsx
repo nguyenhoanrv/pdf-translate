@@ -14,10 +14,10 @@ import { Label } from "@/components/ui/label";
 import { chapterOf, chapterSet, chapterStatus, type Chapter } from "../pdf/chapters";
 import { count, emptySet, isEmpty, minus, parseSpec, toSpec, union, wholeDoc, type PageSet } from "../pdf/page-set";
 import { translateBlocker } from "../state/settings";
-import type { Settings } from "../state/store";
+import { useAppState, type Settings } from "../state/store";
 import type { EnvCheck } from "../translate/client";
 import { baseName } from "../translate/client";
-import { estimate, formatEstimate, wordsOf } from "../translate/estimate";
+import { estimate, formatEstimate } from "../translate/estimate";
 import type { BookView } from "./use-book-plan";
 
 interface Props {
@@ -115,36 +115,31 @@ export function TranslateOptions({ open, settings, envCheck, hasTranslation, que
   const nothingChosen = isEmpty(selection);
   const wholeBook = !hasTranslation && nothingChosen;
 
-  // Các trang cần đếm chữ: trang sẽ dịch, và trang của các phần đã dịch (để học hệ số); lần dịch lại thì các trang đã dịch.
+  // Các trang cần đếm chữ: trang sẽ dịch; lần dịch lại thì các trang đã dịch (hệ số học từ sổ lần chạy của Thư viện).
   const retranslate = useMemo<PageSet>(() => {
     if (!hasTranslation || !numPages) return emptySet;
     return (book.segments.length > 1 ? book.translated : typed.set.length ? typed.set : book.translated);
   }, [hasTranslation, numPages, book.segments.length, book.translated, typed.set]);
-  const segmentPages = useMemo(
-    () => book.segments.map((s) => (numPages ? parseSpec(s.pages, numPages) : emptySet)),
-    [book.segments, numPages],
-  );
   const toEstimate = wholeBook ? wholeDoc(numPages) : fresh;
   const { request } = book;
   useEffect(() => {
     if (!open || !numPages) return;
     request(toEstimate);
     request(retranslate);
-    segmentPages.forEach(request);
-  }, [open, numPages, toEstimate, retranslate, segmentPages, request]);
+  }, [open, numPages, toEstimate, retranslate, request]);
 
   const model = settings.model.trim() || envCheck?.model || null;
+  const history = useAppState().runStats?.runs;
   const estimateFor = (pages: PageSet): string | null => {
     if (!numPages || isEmpty(pages)) return null;
-    const segments = book.segments.map((segment, i) => ({ segment, chars: wordsOf(segmentPages[i], book.chars)?.chars ?? null }));
-    const e = estimate({ pages, chars: book.chars, segments, model });
+    const e = estimate({ pages, chars: book.chars, history: history ?? [], model, review: !settings.noReview });
     return e ? formatEstimate(e) : "đang ước tính…";
   };
   // `book.version` đổi khi có thêm số đếm: tính lại
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const line = useMemo(() => estimateFor(toEstimate), [toEstimate, book.version, book.segments, numPages, model]);
+  const line = useMemo(() => estimateFor(toEstimate), [toEstimate, book.version, history, numPages, model, settings.noReview]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const retranslateLine = useMemo(() => estimateFor(retranslate), [retranslate, book.version, book.segments, numPages, model]);
+  const retranslateLine = useMemo(() => estimateFor(retranslate), [retranslate, book.version, history, numPages, model, settings.noReview]);
 
   const blocker = translateBlocker(settings, envCheck);
   const n = count(fresh);

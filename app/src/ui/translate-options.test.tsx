@@ -5,8 +5,9 @@ import fixture from "../pdf/fixtures/optimization-toc.json";
 import { buildChapters } from "../pdf/chapters";
 import type { OutlineNode } from "../pdf/outline";
 import { fromRanges, emptySet, type PageSet } from "../pdf/page-set";
-import type { Settings } from "../state/store";
+import { initialState, StateContext, type Settings } from "../state/store";
 import type { EnvCheck, Segment } from "../translate/client";
+import type { RunRecord } from "../translate/sidecar";
 import { TranslateOptions } from "./TranslateOptions";
 import type { BookView } from "./use-book-plan";
 
@@ -21,11 +22,12 @@ function makeBook(over: Partial<BookView> = {}): BookView {
   return { numPages: 634, chapters, translated: emptySet, queued: emptySet, segments: [], chars: () => 2000, request: vi.fn(), version: 0, ...over };
 }
 
-function setup(over: { book?: Partial<BookView>; settings?: Partial<Settings>; hasTranslation?: boolean; preselectPage?: number | null } = {}) {
+function setup(over: { book?: Partial<BookView>; settings?: Partial<Settings>; hasTranslation?: boolean; preselectPage?: number | null; runs?: RunRecord[] } = {}) {
   const onStart = vi.fn();
   const onAppend = vi.fn();
   const onChange = vi.fn();
   const utils = render(
+    <StateContext.Provider value={{ ...initialState, runStats: { runs: over.runs ?? [], skipped: 0 } }}>
     <TranslateOptions
       open
       settings={{ ...settings, ...over.settings }}
@@ -38,7 +40,8 @@ function setup(over: { book?: Partial<BookView>; settings?: Partial<Settings>; h
       onStart={onStart}
       onAppend={onAppend}
       onClose={vi.fn()}
-    />,
+    />
+    </StateContext.Provider>,
   );
   return { onStart, onAppend, onChange, ...utils };
 }
@@ -118,10 +121,30 @@ describe("hộp Dịch: chọn chương", () => {
     expect(screen.getByRole("status").textContent).toBe("đang ước tính…");
   });
 
-  it("đã có phần cùng model: ước tính theo hệ số của phần đó", () => {
-    setup({ hasTranslation: true, book: { translated: fromRanges([[21, 42]]), segments: [seg("21-42")], chars: () => 1000 } });
+  it("sổ lần chạy có lần cùng model: ước tính theo hệ số của các lần đó", () => {
+    const zero = { prompt_tokens: 0, completion_tokens: 0, calls: 0, cost_usd: 0 };
+    const run: RunRecord = {
+      pdf: "/a/sach.pdf",
+      out_dir: "/a/sach-vi",
+      run_id: "r1",
+      kind: "translate",
+      status: "ok",
+      started_at: "2026-11-20T10:00:00+07:00",
+      finished_at: "2026-11-20T10:07:00+07:00",
+      model: "openai/stub",
+      review_model: "openai/stub",
+      pages: "21-42",
+      page_count: 22,
+      chars: 22000,
+      usage: { glossary: zero, draft: zero, review: zero },
+      cost_usd: 0.42,
+      timing: { ocr_s: null, glossary_s: 20, translate_s: 400, map_s: null },
+      reviewed_items: 0,
+      changed_items: 0,
+    };
+    setup({ hasTranslation: true, book: { translated: fromRanges([[21, 42]]), segments: [seg("21-42")], chars: () => 1000 }, runs: [run] });
     fireEvent.click(checkbox("Derivatives and Gradients"));
-    // 22 trang đã dịch × 1000 chữ = 22 000 chữ tốn 0,4 + 0,02 USD, 420 giây; 20 trang mới = 20 000 chữ
+    // 22 000 chữ tốn 0,42 USD trong 420 giây; 20 trang mới × 1000 chữ = 20 000 chữ
     expect(screen.getByRole("status").textContent).toBe("20 trang · khoảng 0,38 USD · khoảng 6 phút");
   });
 

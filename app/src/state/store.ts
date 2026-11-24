@@ -4,7 +4,8 @@ import { pickOutputs } from "../translate/client";
 import type { ParagraphMap } from "../pdf/parmap";
 import type { AssistState } from "../translate/assist";
 import type { ChatContext } from "./chat";
-import { activeJob, emptyQueue, isFinishedPhase, queueReducer, type QueueAction, type QueueJob, type QueueState } from "./queue";
+import type { RunStats } from "../translate/sidecar";
+import { actionJobId, activeJob, emptyQueue, isFinishedPhase, queueReducer, type QueueAction, type QueueJob, type QueueState } from "./queue";
 
 export interface Translation {
   mono: string | null;
@@ -34,7 +35,7 @@ export interface Settings {
 
 /** Bản đồ đoạn của bản dịch đang mở (`paragraphs.json`). */
 export interface ParmapState {
-  /** none: chưa có bản dịch; missing: bản dịch cũ chưa có bản đồ (tắt sáng chéo, gợi ý dịch lại); error: file hỏng. */
+  /** none: chưa có bản dịch; missing: không có bản đồ vì lõi không dựng được (`paragraph_map_error` của result.json; tắt làm sáng chéo); error: file hỏng. */
   status: "none" | "loading" | "ready" | "missing" | "error";
   outDir: string | null;
   map: ParagraphMap | null;
@@ -51,6 +52,8 @@ export interface AppState {
   doc: { path: string } | null;
   translation: Translation | null;
   recents: RecentView[];
+  /** Sổ lần chạy của các bài trong Thư viện (Thống kê, ước tính); null khi chưa đọc. */
+  runStats: RunStats | null;
   /** Hàng đợi dịch, tách khỏi tài liệu đang mở: mở tài liệu khác không đụng tới nó. */
   queue: QueueState;
   error: AppError | null;
@@ -82,6 +85,7 @@ export const initialState: AppState = {
   doc: null,
   translation: null,
   recents: [],
+  runStats: null,
   queue: emptyQueue,
   error: null,
   notice: null,
@@ -108,6 +112,7 @@ export type Action =
   | { type: "core_checked"; info?: CoreInfo; error?: string }
   | { type: "env_checked"; check: EnvCheck }
   | { type: "recents_loaded"; recents: RecentView[] }
+  | { type: "run_stats_loaded"; stats: RunStats }
   | { type: "translation_found"; path: string; mono: string | null; dual: string | null; result: TranslateResult; date: string }
   | { type: "queue"; action: QueueAction }
   | { type: "set_view"; view: AppState["view"]; page?: number | null }
@@ -150,11 +155,12 @@ function onQueue(state: AppState, action: QueueAction): AppState {
   const queue = queueReducer(state.queue, action);
   if (queue === state.queue) return state;
   const next = { ...state, queue };
-  const job = queue.jobs.find((j) => j.id === action.id);
+  const id = actionJobId(action);
+  const job = queue.jobs.find((j) => j.id === id);
   const mine = !!job && !!state.doc && job.pdf === state.doc.path;
   if (!mine || !job) return next;
   if (action.type === "starting") return { ...next, error: null, notice: null };
-  const before = state.queue.jobs.find((j) => j.id === action.id);
+  const before = state.queue.jobs.find((j) => j.id === id);
   const ended = !!before && !isFinishedPhase(before.phase) && isFinishedPhase(job.phase);
   if (!ended) return next;
   const rebuild = job.kind === "rebuild";
@@ -185,6 +191,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, envCheck: action.check };
     case "recents_loaded":
       return { ...state, recents: action.recents };
+    case "run_stats_loaded":
+      return { ...state, runStats: action.stats };
     case "translation_found":
       // người dùng đã mở tài liệu khác, hoặc một job vừa xong đã đặt bản dịch mới hơn
       if (state.doc?.path !== action.path || state.translation) return state;

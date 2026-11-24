@@ -1,6 +1,6 @@
 //! Nhận ra bản dịch có sẵn cạnh một PDF và quản lý danh sách các bản dịch gần đây (`recents.json` trong thư mục dữ liệu của app).
 
-use crate::sidecar_files::KnownDirs;
+use crate::sidecar_files::{self, KnownDirs};
 use crate::translate::expected_out_dir;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -15,8 +15,17 @@ pub struct Probe {
     pub out_dir: String,
     pub mono: Option<String>,
     pub dual: Option<String>,
-    /// Thời điểm sửa `result.json` (giây Unix), dùng làm ngày dịch khi lõi cũ chưa ghi `finished_at`.
-    pub mtime_s: u64,
+}
+
+/// Trạng thái một mục thư viện. `new`: PDF đã mở hay thả vào app nhưng chưa dịch; `needs_retranslate`: `result.json` không
+/// đúng định dạng hiện tại của lõi (`result_state`), chỉ dịch lại mới đọc được.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RecentStatus {
+    New,
+    Ok,
+    Error,
+    NeedsRetranslate,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -29,9 +38,20 @@ pub struct RecentEntry {
     pub model: Option<String>,
     /// Trang đã dịch (chuỗi `--pages`), None nếu dịch cả tài liệu.
     pub pages: Option<String>,
-    pub status: String,
+    pub status: RecentStatus,
     /// Lần mở gần nhất (ISO 8601); danh sách sắp theo trường này.
     pub opened_at: String,
+    /// Trang đang đọc (từ 1), chỉ `set_last_page` đặt; `upsert` giữ giá trị của mục cũ.
+    #[serde(default)]
+    pub last_page: Option<u32>,
+    /// Lúc đổi `last_page` lần cuối (ISO 8601).
+    #[serde(default)]
+    pub last_read_at: Option<String>,
+    /// Tên bài và tên tiếng Việt lấy từ `result.json` (`clean_title`).
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub title_vi: Option<String>,
 }
 
 /// Mục gửi cho giao diện: kèm cờ cho biết file còn trên đĩa không.
@@ -47,36 +67,78 @@ fn stem_of(pdf: &Path) -> Option<String> {
     pdf.file_stem().map(|s| s.to_string_lossy().into_owned())
 }
 
-fn mtime_s(path: &Path) -> u64 {
-    fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+/// Độ dài tối đa (ký tự) của tên bài lưu trong thư viện.
+const MAX_TITLE_CHARS: usize = 300;
+
+/// Tên bài đọc từ `result.json` (thư mục bản dịch có thể do người khác làm sẵn): bỏ ký tự điều khiển và ký tự đảo chiều
+/// (U+202A–202E, U+2066–2069, dùng được để đổi chỗ chữ hiển thị), cắt khoảng trắng hai đầu, tối đa 300 ký tự.
+pub fn clean_title(raw: &str) -> Option<String> {
+    let bidi = |c: char| ('\u{202A}'..='\u{202E}').contains(&c) || ('\u{2066}'..='\u{2069}').contains(&c);
+    let kept: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|&c| !bidi(c)).collect();
+    let trimmed: String = kept.trim().chars().take(MAX_TITLE_CHARS).collect();
+    let trimmed = trimmed.trim_end();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-/// Bản dịch cạnh `pdf`: thư mục `<tên>-vi/` có `result.json` và ít nhất một PDF kết quả còn trên đĩa.
-/// Đường dẫn kết quả tính từ thư mục hiện tại chứ không lấy từ `outputs` (thư mục có thể đã được dời đi).
-/// `result.json` của lõi cũ không có `status`: coi là `ok` khi có file kết quả.
-pub fn probe(pdf: &Path) -> Option<Probe> {
-    let stem = stem_of(pdf)?;
-    let out_dir = pdf.parent()?.join(format!("{stem}-vi"));
-    let result_path = out_dir.join("result.json");
-    let result: serde_json::Value = serde_json::from_str(&fs::read_to_string(&result_path).ok()?).ok()?;
-    if let Some(status) = result.get("status").and_then(|s| s.as_str())
-        && status != "ok" {
-            return None;
+fn title_field(result: &serde_json::Value, key: &str) -> Option<String> {
+    result.get(key).and_then(|v| v.as_str()).and_then(clean_title)
+}
+
+/// Bản dịch trong một thư mục, theo `result.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultState {
+    /// Lần dịch thành công, đúng định dạng hiện tại: có `status` `ok`, `finished_at`, và `paragraphs.json` hoặc lý do không
+    /// dựng được bản đồ (`paragraph_map_error`: bản dịch vẫn đọc được, chỉ tắt làm sáng chéo).
+    Current,
+    /// Lần dịch lỗi hoặc bị hủy.
+    Failed,
+    /// Thiếu `status`, `finished_at` hay bản đồ đoạn mà không có lý do: cần dịch lại.
+    Outdated,
+}
+
+pub fn result_state(out_dir: &Path, result: &serde_json::Value) -> ResultState {
+    let finished = result.get("finished_at").is_some_and(|v| v.is_string());
+    match result.get("status").and_then(|s| s.as_str()) {
+        Some("ok") if finished => {
+            let map_error = result.get("paragraph_map_error").and_then(|v| v.as_str()).is_some_and(|s| !s.trim().is_empty());
+            if map_error || out_dir.join(sidecar_files::PARAGRAPHS_FILE).is_file() { ResultState::Current } else { ResultState::Outdated }
         }
+        Some("error" | "cancelled") => ResultState::Failed,
+        _ => ResultState::Outdated,
+    }
+}
+
+/// `result.json` của `out_dir` (qua `read_limited`: file thường, không symlink, tối đa 1 MB); None nếu không có hay hỏng.
+fn read_result(out_dir: &Path) -> Option<serde_json::Value> {
+    let bytes = sidecar_files::read_limited(&out_dir.join(sidecar_files::RESULT_FILE), sidecar_files::MAX_RESULT_BYTES).ok()??;
+    let value: serde_json::Value = serde_json::from_slice(sidecar_files::strip_bom(&bytes)).ok()?;
+    value.is_object().then_some(value)
+}
+
+/// Bản mono và dual còn trên đĩa của bản dịch `stem` trong `out_dir`.
+fn outputs_in(out_dir: &Path, stem: &str) -> (Option<String>, Option<String>) {
     let existing = |suffix: &str| {
         let p = out_dir.join(format!("{stem}.vi.{suffix}.pdf"));
         p.is_file().then(|| p.to_string_lossy().into_owned())
     };
-    let (mono, dual) = (existing("mono"), existing("dual"));
+    (existing("mono"), existing("dual"))
+}
+
+/// Bản dịch cạnh `pdf`: thư mục `<tên>-vi/` có `result.json` đúng định dạng hiện tại (`ResultState::Current`) và ít nhất
+/// một PDF kết quả còn trên đĩa. Đường dẫn kết quả tính từ thư mục hiện tại chứ không lấy từ `outputs` (thư mục có thể đã
+/// được dời đi).
+pub fn probe(pdf: &Path) -> Option<Probe> {
+    let stem = stem_of(pdf)?;
+    let out_dir = pdf.parent()?.join(format!("{stem}-vi"));
+    let result = read_result(&out_dir)?;
+    if result_state(&out_dir, &result) != ResultState::Current {
+        return None;
+    }
+    let (mono, dual) = outputs_in(&out_dir, &stem);
     if mono.is_none() && dual.is_none() {
         return None;
     }
-    Some(Probe { result, out_dir: out_dir.to_string_lossy().into_owned(), mono, dual, mtime_s: mtime_s(&result_path) })
+    Some(Probe { result, out_dir: out_dir.to_string_lossy().into_owned(), mono, dual })
 }
 
 /// Đọc danh sách; file hỏng hoặc không có thì trả danh sách rỗng và ghi cảnh báo, không làm app hỏng.
@@ -84,8 +146,18 @@ pub fn read_recents(path: &Path) -> Vec<RecentEntry> {
     let Ok(text) = fs::read_to_string(path) else {
         return Vec::new();
     };
-    match serde_json::from_str::<Vec<RecentEntry>>(&text) {
-        Ok(list) => list,
+    // Từng mục đọc riêng: một mục sai dạng (sửa tay) chỉ làm mất mục đó, không làm thư viện trống.
+    match serde_json::from_str::<Vec<serde_json::Value>>(&text) {
+        Ok(items) => items
+            .into_iter()
+            .filter_map(|item| match serde_json::from_value::<RecentEntry>(item) {
+                Ok(entry) => Some(entry),
+                Err(e) => {
+                    eprintln!("cảnh báo: bỏ một mục sai dạng trong {} ({e})", path.display());
+                    None
+                }
+            })
+            .collect(),
         Err(e) => {
             eprintln!("cảnh báo: {} hỏng ({e}), bắt đầu với danh sách trống", path.display());
             Vec::new()
@@ -105,15 +177,59 @@ fn write_recents(path: &Path, list: &[RecentEntry]) -> Result<(), String> {
 }
 
 /// Đưa mục lên đầu, bỏ mục trùng đường dẫn gốc. Không giới hạn số mục: danh sách này là thư viện của app (mọi tài liệu
-/// đã dịch hoặc đã mở trong app), người dùng tự bỏ mục bằng nút Quên.
-pub fn upsert(list: &mut Vec<RecentEntry>, entry: RecentEntry) {
+/// đã dịch hoặc đã mở trong app), người dùng tự bỏ mục bằng nút Quên. Trang đang đọc (`last_page`, `last_read_at`) do app quản lý
+/// qua `set_last_page`: mục mới không mang thì giữ của mục cũ.
+pub fn upsert(list: &mut Vec<RecentEntry>, mut entry: RecentEntry) {
+    if let Some(old) = list.iter().find(|e| e.pdf == entry.pdf) {
+        if entry.last_page.is_none() {
+            entry.last_page = old.last_page;
+        }
+        if entry.last_read_at.is_none() {
+            entry.last_read_at = old.last_read_at.clone();
+        }
+    }
     list.retain(|e| e.pdf != entry.pdf);
     list.insert(0, entry);
 }
 
-fn view_of(entry: RecentEntry) -> RecentView {
+/// Đặt trang đang đọc của mục trùng `pdf`, chặn trong `1..=total_pages`. Không có mục thì không làm gì (không tạo mục mới);
+/// không đổi thứ tự. Trả true nếu có mục được sửa.
+pub fn set_last_page_in(list: &mut [RecentEntry], pdf: &str, page: u32, now: String) -> bool {
+    let Some(entry) = list.iter_mut().find(|e| e.pdf == pdf) else {
+        return false;
+    };
+    let max = entry.total_pages.unwrap_or(u32::MAX).max(1);
+    entry.last_page = Some(page.clamp(1, max));
+    entry.last_read_at = Some(now);
+    true
+}
+
+/// Trạng thái và tên bài lấy từ `result.json` hiện có trong `out_dir` của mục (ghi đè giá trị đã lưu, vì thư mục có thể đã
+/// được dịch lại ngoài app); không có `result.json` thì giữ trạng thái đã lưu (`new`, hay `error` khi lần dịch hỏng trước khi
+/// ghi được `result.json`).
+fn view_of(mut entry: RecentEntry) -> RecentView {
     let pdf = PathBuf::from(&entry.pdf);
-    RecentView { pdf_exists: pdf.is_file(), outputs_exist: probe(&pdf).is_some(), entry }
+    let out_dir = PathBuf::from(&entry.out_dir);
+    let mut outputs_exist = false;
+    if let Some(result) = read_result(&out_dir) {
+        entry.status = match result_state(&out_dir, &result) {
+            ResultState::Current => {
+                let (mono, dual) = stem_of(&pdf).map(|s| outputs_in(&out_dir, &s)).unwrap_or((None, None));
+                outputs_exist = mono.is_some() || dual.is_some();
+                RecentStatus::Ok
+            }
+            ResultState::Failed => RecentStatus::Error,
+            ResultState::Outdated => RecentStatus::NeedsRetranslate,
+        };
+        entry.title = title_field(&result, "title").or(entry.title);
+        entry.title_vi = title_field(&result, "title_vi").or(entry.title_vi);
+    }
+    RecentView { pdf_exists: pdf.is_file(), outputs_exist, entry }
+}
+
+/// Giờ địa phương dạng ISO 8601 có múi giờ, như lõi ghi (`2026-11-24T13:35:00+07:00`).
+fn now_iso() -> String {
+    chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
 }
 
 pub(crate) fn recents_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -184,12 +300,27 @@ pub fn trusted(list: Vec<RecentEntry>, known: &[PathBuf]) -> Vec<RecentEntry> {
 }
 
 #[tauri::command]
-pub async fn add_recent(app: AppHandle, entry: RecentEntry) -> Result<(), String> {
+pub async fn add_recent(app: AppHandle, mut entry: RecentEntry) -> Result<(), String> {
     let path = recents_path(&app)?;
     let known = app.state::<KnownDirs>().snapshot();
+    entry.title = entry.title.as_deref().and_then(clean_title);
+    entry.title_vi = entry.title_vi.as_deref().and_then(clean_title);
     blocking(move || {
         check_recent_entry(&entry, known)?;
         update_recents(&path, |list| upsert(list, entry))
+    })
+    .await
+}
+
+/// Nhớ trang đang đọc của một mục đã có trong thư viện. Không nhận `out_dir` và không tạo mục mới, nên không mở rộng được tập
+/// thư mục "đã biết" (`sidecar_files::recent_dirs`).
+#[tauri::command]
+pub async fn set_last_page(app: AppHandle, pdf: String, page: u32) -> Result<bool, String> {
+    let path = recents_path(&app)?;
+    blocking(move || {
+        let mut changed = false;
+        update_recents(&path, |list| changed = set_last_page_in(list, &pdf, page, now_iso()))?;
+        Ok(changed)
     })
     .await
 }
@@ -212,19 +343,45 @@ mod tests {
     }
 
     fn entry(pdf: &str) -> RecentEntry {
-        RecentEntry { pdf: pdf.into(), out_dir: format!("{pdf}-vi"), date: "2026-11-20T00:00:00+07:00".into(), total_pages: Some(16), model: Some("openai/stub".into()), pages: None, status: "ok".into(), opened_at: "2026-11-20T00:00:00+07:00".into() }
+        RecentEntry {
+            pdf: pdf.into(),
+            out_dir: format!("{pdf}-vi"),
+            date: "2026-11-20T00:00:00+07:00".into(),
+            total_pages: Some(16),
+            model: Some("openai/stub".into()),
+            pages: None,
+            status: RecentStatus::Ok,
+            opened_at: "2026-11-20T00:00:00+07:00".into(),
+            last_page: None,
+            last_read_at: None,
+            title: None,
+            title_vi: None,
+        }
     }
 
+    /// Bản dịch đúng định dạng hiện tại của lõi: `status`, `finished_at` và `paragraphs.json`.
     fn translated(dir: &Path, status: Option<&str>, files: &[&str]) -> PathBuf {
+        write_translation(dir, status, files, serde_json::json!({}))
+    }
+
+    fn write_translation(dir: &Path, status: Option<&str>, files: &[&str], extra: serde_json::Value) -> PathBuf {
         let pdf = dir.join("bài báo.pdf");
         fs::write(&pdf, b"%PDF").unwrap();
         let out = dir.join("bài báo-vi");
         fs::create_dir_all(&out).unwrap();
-        let mut result = serde_json::json!({"outputs": [], "model": "m"});
+        let mut result = serde_json::json!({"outputs": [], "model": "m", "finished_at": "2026-11-24T10:00:00+07:00"});
         if let Some(s) = status {
             result["status"] = s.into();
         }
+        for (k, v) in extra.as_object().unwrap() {
+            if v.is_null() {
+                result.as_object_mut().unwrap().remove(k);
+            } else {
+                result[k] = v.clone();
+            }
+        }
         fs::write(out.join("result.json"), result.to_string()).unwrap();
+        fs::write(out.join(sidecar_files::PARAGRAPHS_FILE), r#"{"version":1,"paragraphs":[]}"#).unwrap();
         for f in files {
             fs::write(out.join(f), b"%PDF").unwrap();
         }
@@ -241,11 +398,107 @@ mod tests {
     }
 
     #[test]
-    fn probe_accepts_old_results_without_status() {
-        let dir = scratch("legacy");
-        let pdf = translated(&dir, None, &["bài báo.vi.mono.pdf"]);
-        let p = probe(&pdf).unwrap();
-        assert!(p.mono.is_some() && p.dual.is_none());
+    fn probe_and_listing_classify_results_by_the_current_format() {
+        let mono = ["bài báo.vi.mono.pdf"];
+        // Thiếu status hay finished_at: cần dịch lại, không mở được.
+        for (name, status, extra) in [("nostatus", None, serde_json::json!({})), ("nofinish", Some("ok"), serde_json::json!({"finished_at": null}))] {
+            let dir = scratch(name);
+            let pdf = write_translation(&dir, status, &mono, extra);
+            assert!(probe(&pdf).is_none(), "{name}");
+            let mut e = entry(&pdf.to_string_lossy());
+            e.out_dir = dir.join("bài báo-vi").to_string_lossy().into_owned();
+            let v = view_of(e);
+            assert_eq!(v.entry.status, RecentStatus::NeedsRetranslate, "{name}");
+            assert!(!v.outputs_exist);
+        }
+        // Thiếu paragraphs.json: không có lý do thì cần dịch lại; có `paragraph_map_error` thì vẫn đọc được.
+        let dir = scratch("nomap");
+        let pdf = translated(&dir, Some("ok"), &mono);
+        fs::remove_file(dir.join("bài báo-vi").join(sidecar_files::PARAGRAPHS_FILE)).unwrap();
+        assert!(probe(&pdf).is_none());
+        let dir = scratch("maperror");
+        let pdf = write_translation(&dir, Some("ok"), &mono, serde_json::json!({"paragraph_map_error": "BabelDOC không trả IL"}));
+        fs::remove_file(dir.join("bài báo-vi").join(sidecar_files::PARAGRAPHS_FILE)).unwrap();
+        assert!(probe(&pdf).is_some());
+        // Lần dịch lỗi: mục thư viện báo lỗi.
+        let dir = scratch("failedrun");
+        let pdf = translated(&dir, Some("error"), &mono);
+        let mut e = entry(&pdf.to_string_lossy());
+        e.out_dir = dir.join("bài báo-vi").to_string_lossy().into_owned();
+        assert_eq!(view_of(e).entry.status, RecentStatus::Error);
+    }
+
+    #[test]
+    fn new_entries_keep_their_status_until_a_result_exists() {
+        let dir = scratch("newentry");
+        let pdf = dir.join("chưa dịch.pdf");
+        fs::write(&pdf, b"%PDF").unwrap();
+        let mut e = entry(&pdf.to_string_lossy());
+        e.status = RecentStatus::New;
+        let v = view_of(e);
+        assert_eq!(v.entry.status, RecentStatus::New);
+        assert!(v.pdf_exists && !v.outputs_exist);
+    }
+
+    #[test]
+    fn titles_come_from_the_result_and_are_cleaned() {
+        assert_eq!(clean_title("  Attention\u{202E}  Is\nAll  "), Some("Attention  Is All".into()));
+        assert_eq!(clean_title("\u{2066}\u{2069}\t"), None);
+        assert_eq!(clean_title(&"x".repeat(400)).unwrap().chars().count(), 300);
+        let dir = scratch("title");
+        let pdf = write_translation(&dir, Some("ok"), &["bài báo.vi.mono.pdf"], serde_json::json!({"title": "BERT\u{202E}: Pre-training", "title_vi": "BERT: Huấn luyện trước"}));
+        let mut e = entry(&pdf.to_string_lossy());
+        e.out_dir = dir.join("bài báo-vi").to_string_lossy().into_owned();
+        e.title = Some("tên cũ".into());
+        let v = view_of(e);
+        assert_eq!(v.entry.title.as_deref(), Some("BERT: Pre-training"));
+        assert_eq!(v.entry.title_vi.as_deref(), Some("BERT: Huấn luyện trước"));
+    }
+
+    #[test]
+    fn adding_again_after_set_last_page_keeps_the_page() {
+        let mut list = vec![entry("/a.pdf"), entry("/b.pdf")];
+        assert!(set_last_page_in(&mut list, "/b.pdf", 7, "2026-11-24T10:00:00+07:00".into()));
+        assert_eq!(list[1].pdf, "/b.pdf", "đổi trang không đổi thứ tự");
+        upsert(&mut list, entry("/b.pdf"));
+        assert_eq!(list[0].pdf, "/b.pdf");
+        assert_eq!(list[0].last_page, Some(7));
+        assert_eq!(list[0].last_read_at.as_deref(), Some("2026-11-24T10:00:00+07:00"));
+        // Mục mới có trang thì lấy trang mới.
+        let mut moved = entry("/b.pdf");
+        moved.last_page = Some(2);
+        upsert(&mut list, moved);
+        assert_eq!(list[0].last_page, Some(2));
+    }
+
+    #[test]
+    fn set_last_page_clamps_and_never_adds_entries() {
+        let mut list = vec![entry("/a.pdf")];
+        assert!(!set_last_page_in(&mut list, "/la.pdf", 3, "t".into()));
+        assert_eq!(list.len(), 1);
+        set_last_page_in(&mut list, "/a.pdf", 99, "t".into());
+        assert_eq!(list[0].last_page, Some(16), "chặn ở total_pages");
+        set_last_page_in(&mut list, "/a.pdf", 0, "t".into());
+        assert_eq!(list[0].last_page, Some(1));
+        list[0].total_pages = None;
+        set_last_page_in(&mut list, "/a.pdf", 500, "t".into());
+        assert_eq!(list[0].last_page, Some(500));
+    }
+
+    #[test]
+    fn recents_without_the_new_fields_still_load_and_bad_items_are_skipped() {
+        let dir = scratch("oldfields");
+        let path = dir.join("recents.json");
+        let text = r#"[
+            {"pdf": "/a.pdf", "out_dir": "/a-vi", "date": "d", "total_pages": 3, "model": null, "pages": null, "status": "ok", "opened_at": "o"},
+            {"pdf": "/b.pdf", "out_dir": "/b-vi", "date": "d", "total_pages": null, "model": null, "pages": null, "status": "không rõ", "opened_at": "o"},
+            {"pdf": "/c.pdf", "out_dir": "/c-vi", "date": "d", "total_pages": null, "model": null, "pages": null, "status": "new", "opened_at": "o", "last_page": 2}
+        ]"#;
+        fs::write(&path, text).unwrap();
+        let list = read_recents(&path);
+        assert_eq!(list.iter().map(|e| e.pdf.as_str()).collect::<Vec<_>>(), ["/a.pdf", "/c.pdf"]);
+        assert_eq!((list[0].last_page, list[0].title.clone()), (None, None));
+        assert_eq!((list[1].status, list[1].last_page), (RecentStatus::New, Some(2)));
     }
 
     #[test]
@@ -367,10 +620,12 @@ mod tests {
     fn view_flags_missing_files() {
         let dir = scratch("view");
         let pdf = translated(&dir, Some("ok"), &["bài báo.vi.mono.pdf"]);
-        let v = view_of(entry(&pdf.to_string_lossy()));
+        let mut e = entry(&pdf.to_string_lossy());
+        e.out_dir = dir.join("bài báo-vi").to_string_lossy().into_owned();
+        let v = view_of(e.clone());
         assert!(v.pdf_exists && v.outputs_exist);
         fs::remove_file(dir.join("bài báo-vi/bài báo.vi.mono.pdf")).unwrap();
-        let v = view_of(entry(&pdf.to_string_lossy()));
+        let v = view_of(e);
         assert!(v.pdf_exists && !v.outputs_exist);
         let gone = view_of(entry("/khong/co/file.pdf"));
         assert!(!gone.pdf_exists && !gone.outputs_exist);
