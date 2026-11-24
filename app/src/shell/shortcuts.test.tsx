@@ -4,7 +4,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Floating, FloatingCard } from "../reader/floating/floating";
-import { plainKeyFor, shortcutFor, useShortcuts, type ShortcutHandlers } from "./shortcuts";
+import { escapeStep, plainKeyFor, shortcutFor, soloKeyFor, useShortcuts, type ShortcutHandlers } from "./shortcuts";
 
 afterEach(cleanup);
 
@@ -16,6 +16,8 @@ function Harness({ children }: { children?: React.ReactNode }) {
   const [help, setHelp] = useState(0);
   const [page, setPage] = useState(5);
   const [esc, setEsc] = useState(0);
+  const [solo, setSolo] = useState("both");
+  const [fit, setFit] = useState(0);
   const handlers: ShortcutHandlers = {
     open: noop,
     settings: noop,
@@ -24,12 +26,15 @@ function Harness({ children }: { children?: React.ReactNode }) {
     findPrev: noop,
     zoomIn: noop,
     zoomOut: noop,
-    zoomFit: noop,
+    zoomFit: () => setFit((n) => n + 1),
     sidebar: noop,
     help: () => setHelp((n) => n + 1),
     nextPage: () => setPage((p) => p + 1),
     prevPage: () => setPage((p) => p - 1),
     focus: () => setFocus((on) => !on),
+    soloSource: () => setSolo((s) => (s === "src" ? "both" : "src")),
+    soloTranslation: () => setSolo((s) => (s === "dst" ? "both" : "dst")),
+    bothPanes: () => setSolo("both"),
     escape: () => {
       setEsc((n) => n + 1);
       setFocus(false);
@@ -38,7 +43,7 @@ function Harness({ children }: { children?: React.ReactNode }) {
   useShortcuts(handlers);
   return (
     <div>
-      <output data-testid="state">{`focus=${focus} help=${help} page=${page} esc=${esc}`}</output>
+      <output data-testid="state">{`focus=${focus} help=${help} page=${page} esc=${esc} solo=${solo} fit=${fit}`}</output>
       <textarea aria-label="ghi chú" />
       {/* ô soạn của CodeMirror là một div contenteditable */}
       <div className="cm-content" contentEditable suppressContentEditableWarning role="textbox" aria-label="bản dịch">
@@ -76,7 +81,7 @@ describe("phím tắt", () => {
     for (const target of [screen.getByLabelText("ghi chú"), screen.getByRole("textbox", { name: "bản dịch" })]) {
       for (const k of ["f", " ", "ArrowRight", "ArrowLeft", "?"]) key(target, { key: k });
     }
-    expect(state()).toBe("focus=false help=0 page=5 esc=0");
+    expect(state()).toBe("focus=false help=0 page=5 esc=0 solo=both fit=0");
   });
 
   it("đang soạn chữ bằng bộ gõ (Telex), có Alt, hay Space trên nút: bỏ qua", () => {
@@ -85,7 +90,7 @@ describe("phím tắt", () => {
     key(document.body, { key: "Process" });
     key(document.body, { key: "f", altKey: true });
     key(screen.getByRole("button", { name: "nút" }), { key: " " });
-    expect(state()).toBe("focus=false help=0 page=5 esc=0");
+    expect(state()).toBe("focus=false help=0 page=5 esc=0 solo=both fit=0");
   });
 
   it("Esc trong ô nhập thuộc về ô đó, không tới bộ nghe toàn cục", () => {
@@ -131,11 +136,66 @@ describe("phím tắt", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("⇧⌘1, ⇧⌘2 bật tắt xem riêng một bên, ⇧⌘0 về hai khung; xét phím vật lý nên ⇧⌘0 không thành ⌘0", () => {
+    render(<Harness />);
+    key(document.body, { key: "!", code: "Digit1", metaKey: true, shiftKey: true });
+    expect(state()).toContain("solo=src");
+    key(document.body, { key: "!", code: "Digit1", metaKey: true, shiftKey: true });
+    expect(state()).toContain("solo=both");
+    key(document.body, { key: "@", code: "Digit2", metaKey: true, shiftKey: true });
+    expect(state()).toContain("solo=dst");
+    key(document.body, { key: "!", code: "Digit1", ctrlKey: true, shiftKey: true });
+    expect(state()).toContain("solo=src");
+    // bàn phím gõ số bằng Shift: key là "0" nhưng có Shift, vẫn là về hai khung chứ không phải vừa khung
+    key(document.body, { key: "0", code: "Digit0", metaKey: true, shiftKey: true });
+    expect(state()).toContain("solo=both");
+    expect(state()).toContain("fit=0");
+    key(document.body, { key: "0", code: "Digit0", metaKey: true });
+    expect(state()).toContain("fit=1");
+  });
+
+  it("⇧⌘1, ⇧⌘2, ⇧⌘0 bị bỏ qua khi đang gõ, bộ gõ đang soạn hay có hộp thoại mở", async () => {
+    const { rerender } = render(<Harness />);
+    for (const target of [screen.getByLabelText("ghi chú"), screen.getByRole("textbox", { name: "bản dịch" })]) {
+      key(target, { key: "!", code: "Digit1", metaKey: true, shiftKey: true });
+      key(target, { key: "@", code: "Digit2", metaKey: true, shiftKey: true });
+    }
+    key(document.body, { key: "!", code: "Digit1", metaKey: true, shiftKey: true, isComposing: true });
+    expect(state()).toContain("solo=both");
+    rerender(
+      <Harness>
+        <Dialog open>
+          <DialogContent>
+            <DialogTitle>hộp thoại</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </Harness>,
+    );
+    await screen.findByRole("dialog");
+    key(document.body, { key: "@", code: "Digit2", metaKey: true, shiftKey: true });
+    expect(state()).toContain("solo=both");
+  });
+
+  it("Esc: thanh nổi trước, rồi Tập trung, rồi về hai khung", () => {
+    expect(escapeStep({ floatingOpen: true, focus: true, solo: true })).toBeNull();
+    expect(escapeStep({ floatingOpen: false, focus: true, solo: true })).toBe("focus");
+    expect(escapeStep({ floatingOpen: false, focus: false, solo: true })).toBe("solo");
+    expect(escapeStep({ floatingOpen: false, focus: false, solo: false })).toBeNull();
+  });
+
   it("ánh xạ tổ hợp có ⌘ và phím thường", () => {
     const k = (key: string, extra: Partial<KeyboardEvent> = {}) => ({ key, metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, ...extra });
     expect(shortcutFor(k("\\"))).toBe("sidebar");
     expect(shortcutFor(k("/"))).toBe("help");
     expect(shortcutFor(k("\\", { metaKey: false }))).toBeNull();
+    const s = (code: string, extra: Partial<KeyboardEvent> = {}) => ({ ...k("", extra), code, shiftKey: true, ...extra });
+    expect(soloKeyFor(s("Digit1"))).toBe("soloSource");
+    expect(soloKeyFor(s("Digit2"))).toBe("soloTranslation");
+    expect(soloKeyFor(s("Digit0"))).toBe("bothPanes");
+    expect(soloKeyFor(s("Digit1", { shiftKey: false }))).toBeNull();
+    expect(soloKeyFor(s("Digit1", { altKey: true }))).toBeNull();
+    expect(soloKeyFor(s("Digit1", { metaKey: false }))).toBeNull();
+    expect(soloKeyFor(s("Digit3"))).toBeNull();
     const p = (key: string, extra: Partial<KeyboardEvent> = {}) => ({ key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, isComposing: false, ...extra });
     expect(plainKeyFor(p("PageUp"))).toBe("prevPage");
     expect(plainKeyFor(p("F", { shiftKey: true }))).toBeNull();

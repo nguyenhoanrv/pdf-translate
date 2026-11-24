@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { useGroupRef, usePanelRef, type Layout } from "react-resizable-panels";
 import { cn } from "@/lib/utils";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import type { AppState } from "../state/store";
 import type { NarrowPane } from "../shell/title-bar";
 
 /** Tỉ lệ khung gốc (phần trăm): mặc định chia đều, kéo trong khoảng 25–75. */
@@ -16,6 +17,19 @@ const WHEEL_LOCK_MS = 600;
 
 const EVEN: Layout = { left: SPLIT_DEFAULT, right: 100 - SPLIT_DEFAULT };
 
+/** Xem một bên hết vùng đọc ("chỉ bản gốc", "chỉ bản dịch"); null là hai khung. */
+export type Solo = NarrowPane | null;
+
+/** Bấm nút hay phím của một bên: đang xem riêng bên đó thì về hai khung, không thì xem riêng nó. */
+export const toggleSolo = (current: Solo, side: NarrowPane): Solo => (current === side ? null : side);
+
+/**
+ * Có hai khung (bản gốc và khung bản dịch): chế độ Song song, có bản mono hay chưa có bản dịch (khung bản dịch báo trạng thái).
+ * Song ngữ, hay bản dịch chỉ có bản dual, là một khung.
+ */
+export const twoPanes = (view: AppState["view"], translation: AppState["translation"]): boolean =>
+  view === "split" && (!translation || translation.mono !== null);
+
 interface Props {
   left: ReactNode;
   right: ReactNode;
@@ -24,6 +38,11 @@ interface Props {
   /** Cửa sổ hẹp: chỉ hiện một khung (`pane`), vuốt để chuyển. */
   narrow: boolean;
   pane: NarrowPane;
+  /**
+   * Xem riêng một bên ở cửa sổ rộng: khung kia ẩn, vạch chia ẩn. Bố cục của nhóm khung không đổi (chỉ CSS), nên về hai khung là đúng tỉ lệ cũ.
+   * Bỏ qua khi chỉ có một khung (`split` tắt) hay ở cửa sổ hẹp (đã một khung, theo `pane`).
+   */
+  solo?: Solo;
   /** Vuốt sang trái (`next`, tới bản dịch) hay sang phải (`prev`, về bản gốc). */
   onSwipe(direction: "next" | "prev"): void;
 }
@@ -36,13 +55,14 @@ const pansSideways = (target: EventTarget | null) => {
 
 /**
  * Hai khung chia bằng vạch kéo được (`react-resizable-panels`): mũi tên đổi 5%, Home/End tới biên, bấm đúp hay Enter về 50%.
- * Ở cửa sổ hẹp hai khung chồng lên nhau (vẫn đủ bề rộng để PDF.js dựng trang và cuộn đồng bộ), chỉ khung `pane` hiện.
+ * Xem riêng một bên (`solo`) và cửa sổ hẹp dùng chung cách hiện một khung: hai khung chồng lên nhau (vẫn đủ bề rộng để PDF.js dựng trang và cuộn đồng bộ), chỉ khung `pane` hiện.
  */
-export function SplitView({ left, right, split, narrow, pane, onSwipe }: Props) {
+export function SplitView({ left, right, split, narrow, pane, solo = null, onSwipe }: Props) {
   const group = useGroupRef();
   const rightPanel = usePanelRef();
   const [leftSize, setLeftSize] = useState(SPLIT_DEFAULT);
   const single = narrow && split;
+  const only: Solo = single ? pane : split ? solo : null;
 
   // Khung phải co về 0 khi chưa có bản dịch. Chạy ở layout effect, trước effect mở file của cha, để PDF.js tính "page-width"
   // theo bề rộng thật.
@@ -107,8 +127,8 @@ export function SplitView({ left, right, split, narrow, pane, onSwipe }: Props) 
   return (
     <div
       ref={groupEl}
-      data-single={single || undefined}
-      data-pane={single ? pane : undefined}
+      data-single={only !== null || undefined}
+      data-pane={only ?? undefined}
       className={cn(
         "absolute inset-0",
         // một khung: hai khung chồng lên nhau, khung kia ẩn (visibility) nhưng vẫn giữ bố cục

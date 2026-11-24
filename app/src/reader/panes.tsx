@@ -8,7 +8,7 @@ import { baseName } from "../translate/client";
 import { translationTag } from "./use-reading";
 import { PaneHead, translationDetail } from "./pane-head";
 import { announceResume, resumePageOf, usePageReport } from "./resume-reading";
-import { SplitView } from "./split-view";
+import { SplitView, toggleSolo, twoPanes, type Solo } from "./split-view";
 import { TranslatedPaneState, translatedPaneViewOf } from "./translated-pane-state";
 
 interface Props {
@@ -17,6 +17,9 @@ interface Props {
   narrow: boolean;
   pane: NarrowPane;
   onPane(pane: NarrowPane): void;
+  /** Xem riêng một bên ở cửa sổ rộng (bên gọi đã bỏ qua khi chỉ có một khung hay cửa sổ hẹp). */
+  solo: Solo;
+  onSolo(solo: Solo): void;
   /** Chế độ Tập trung: đầu khung mờ đi. */
   focus?: boolean;
   /** Trang đang đọc của bản gốc đổi (ghi vào Thư viện). */
@@ -32,7 +35,7 @@ interface Props {
  * Hai khung (bản gốc và bản dịch) cuộn đồng bộ, mỗi khung có đầu khung. Chưa có bản dịch thì khung bản dịch báo trạng thái (chưa dịch, đang
  * dịch, đang chờ, lỗi). Chế độ Song ngữ là một khung mở bản dual của lõi, dùng đầu khung bản dịch.
  */
-export function Panes({ onReader, narrow, pane, onPane, focus = false, onReportPage, onTranslate, onRetry, onOpenSettings, onShowLog }: Props) {
+export function Panes({ onReader, narrow, pane, onPane, solo, onSolo, focus = false, onReportPage, onTranslate, onRetry, onOpenSettings, onShowLog }: Props) {
   const state = useAppState();
   const { doc, translation, view, resumePage, recents } = state;
   const dispatch = useDispatch();
@@ -71,9 +74,11 @@ export function Panes({ onReader, narrow, pane, onPane, focus = false, onReportP
 
   const paneView = translatedPaneViewOf(state);
   // Chưa có bản dịch: vẫn hai khung, khung bản dịch báo trạng thái. Có bản dịch mà không có bản mono (chỉ dual) thì một khung như trước.
-  const split = view === "split" && (rightPath !== null || !translation);
+  const split = twoPanes(view, translation);
   const single = narrow && split;
-  const shown: NarrowPane = single ? pane : "src";
+  /** Chỉ một khung hiện (cửa sổ hẹp hay đang xem riêng một bên): khung đó; hai khung thì "src". */
+  const oneShown = single || (split && solo !== null);
+  const shown: NarrowPane = single ? pane : split && solo ? solo : "src";
 
   // Bề rộng của một khung đổi (kéo vạch chia, mở thanh bên, Tập trung, đổi cỡ cửa sổ): mỗi khung vừa lại theo bề rộng của nó.
   // Gộp các lần liên tiếp.
@@ -92,25 +97,26 @@ export function Panes({ onReader, narrow, pane, onPane, focus = false, onReportP
     };
   }, []);
 
-  // Một khung: chuyển khung thì khung mới tới đúng chỗ đang đọc ở khung cũ (kể cả khi tắt cuộn đồng bộ).
-  const lastShown = useRef(shown);
+  // Một khung (kể cả về hai khung từ chỉ bản dịch): chuyển khung thì khung mới tới đúng chỗ đang đọc ở khung cũ (kể cả khi tắt cuộn đồng bộ).
+  // Từ hai khung sang chỉ một bên thì không: cả hai khung đang hiện, khung được chọn giữ nguyên chỗ của nó.
+  const lastShown = useRef({ shown, one: oneShown });
   useEffect(() => {
     const r = reader.current;
     const from = lastShown.current;
-    lastShown.current = shown;
-    if (!r || from === shown || !r.left.doc || !r.right.doc) return;
+    lastShown.current = { shown, one: oneShown };
+    if (!r || !from.one || from.shown === shown || !r.left.doc || !r.right.doc) return;
     const [leader, follower] = shown === "dst" ? [r.left, r.right] : [r.right, r.left];
     r.sync.align(leader, follower);
-  }, [shown]);
+  }, [shown, oneShown]);
 
   // Một khung: nhảy tới highlight của bên đang ẩn (danh sách ghi chú) thì chuyển sang bên đó.
-  const onPaneRef = useRef(onPane);
-  onPaneRef.current = onPane;
+  const onPaneRef = useRef(single ? onPane : onSolo);
+  onPaneRef.current = single ? onPane : onSolo;
   useEffect(() => {
     const r = reader.current;
-    if (!r || !single) return;
+    if (!r || !oneShown) return;
     return r.overlay.onJump((side) => onPaneRef.current(side));
-  }, [single]);
+  }, [oneShown]);
 
   const read = async (path: string | null) => (path ? await readFile(path) : null);
   // Đường dẫn đang mở ở khung trái: mở lại đúng file đó (bản song ngữ vừa dịch lại hay dựng lại) thì giữ trang đang đọc.
@@ -173,9 +179,15 @@ export function Panes({ onReader, narrow, pane, onPane, focus = false, onReportP
   const headOf = (side: NarrowPane): NarrowPane => (side === "src" && view === "dual" && translation?.dual ? "dst" : side);
   const detailOf = (side: NarrowPane) => (side === "src" ? (doc ? baseName(doc.path) : null) : translation ? translationDetail(translation.result.model, translation.date) : null);
 
+  // Nút xem riêng: một khung sẵn (Song ngữ, chỉ có bản dual) thì nút của khung đang hiện bị tắt kèm lý do.
+  const soloOf = (side: NarrowPane) =>
+    split
+      ? { active: solo === side, onToggle: () => onSolo(toggleSolo(solo, side)) }
+      : { active: false, disabled: view === "dual" ? "Song ngữ đã là một khung" : "Chỉ có một khung", onToggle: () => undefined };
+
   const section = (side: NarrowPane, ref: React.RefObject<HTMLDivElement | null>, label: string) => (
-    <section className="group/pane flex h-full min-w-0 flex-col bg-desk" aria-label={label} inert={(side === "dst" && !split) || (single && shown !== side)}>
-      <PaneHead side={headOf(side)} single={single} detail={detailOf(headOf(side))} focus={focus} />
+    <section className="group/pane flex h-full min-w-0 flex-col bg-desk" aria-label={label} inert={(side === "dst" && !split) || (oneShown && shown !== side)}>
+      <PaneHead side={headOf(side)} single={single} detail={detailOf(headOf(side))} focus={focus} solo={single ? undefined : soloOf(side)} />
       <div className="relative min-h-0 flex-1">
         <div className="absolute inset-0 overflow-auto" data-pane-scroll={side} ref={ref} />
         {side === "dst" && paneView && (
@@ -192,6 +204,7 @@ export function Panes({ onReader, narrow, pane, onPane, focus = false, onReportP
       split={split}
       narrow={narrow}
       pane={shown}
+      solo={split ? solo : null}
       onSwipe={(direction) => onPane(direction === "next" ? "dst" : "src")}
       left={section("src", leftEl, split ? "Bản gốc" : view === "dual" ? "Bản song ngữ" : "Tài liệu")}
       right={section("dst", rightEl, "Bản dịch")}

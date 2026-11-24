@@ -16,6 +16,7 @@ import { NoteCard } from "./floating/note-card";
 import { SelectionBar } from "./floating/selection-bar";
 import type { useReading } from "./use-reading";
 import { Panes } from "./panes";
+import type { Solo } from "./split-view";
 import { Sidebar } from "./sidebar/sidebar";
 import { discardOverride, RejectedCard } from "./rejected-card";
 
@@ -33,6 +34,9 @@ interface Props {
   narrow: boolean;
   pane: NarrowPane;
   onPane(pane: NarrowPane): void;
+  /** Xem riêng một bên ở cửa sổ rộng (null: hai khung). */
+  solo: Solo;
+  onSolo(solo: Solo): void;
   /** Mở hộp thoại Dịch (khung bản dịch khi chưa có bản dịch). */
   onTranslate(): void;
   onOpenSettings(): void;
@@ -42,7 +46,7 @@ interface Props {
 }
 
 /** Màn Trình đọc dưới thanh tiêu đề: thanh bên, hai khung, thanh trang nổi, và các thanh nổi khi bôi chọn hay bấm đoạn. */
-export function ReaderScreen({ controller, reader, onReader, reading, focus, onExitFocus, narrow, pane, onPane, onTranslate, onOpenSettings, onShowLog, onOpenReview }: Props) {
+export function ReaderScreen({ controller, reader, onReader, reading, focus, onExitFocus, narrow, pane, onPane, solo, onSolo, onTranslate, onOpenSettings, onShowLog, onOpenReview }: Props) {
   const { state } = controller;
   const latest = useRef(state);
   latest.current = state;
@@ -77,7 +81,7 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
           glossary={controller.userGlossary}
           rejected={reading.rejected}
           edited={sidebarEdited}
-          pagesSide={narrow && pane === "dst" ? "right" : "left"}
+          pagesSide={(narrow ? pane : solo) === "dst" ? "right" : "left"}
           hidden={focus}
           onExport={controller.exportNotes}
           onOpenExported={openExported}
@@ -93,6 +97,8 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
             narrow={narrow}
             pane={pane}
             onPane={onPane}
+            solo={solo}
+            onSolo={onSolo}
             focus={focus}
             onReportPage={controller.reportPage}
             onTranslate={onTranslate}

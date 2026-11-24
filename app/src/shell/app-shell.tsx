@@ -14,8 +14,9 @@ import { useAppDialogs } from "../dialogs/app-dialogs";
 import { useEditDialogs } from "../dialogs/edit-dialogs";
 import { useBookPlan } from "../dialogs/use-book-plan";
 import { useReading } from "../reader/use-reading";
+import { toggleSolo, twoPanes, type Solo } from "../reader/split-view";
 import { LogDialog, type LogSnapshot } from "./log-dialog";
-import { useShortcuts } from "./shortcuts";
+import { escapeStep, useShortcuts } from "./shortcuts";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { linkOffReason, StatusButton, statusOf } from "./status-button";
 import { LibraryTitleBar, ReaderTitleBar, type NarrowPane, type TranslateLabel } from "./title-bar";
@@ -88,6 +89,10 @@ export function AppShell({ controller, screen, onStats, onOnboarding }: { contro
   const [focusMode, setFocusMode] = useState(false);
   const narrow = useMediaQuery(NARROW_QUERY);
   const [pane, setPane] = useState<NarrowPane>("dst");
+  // Xem riêng một bên ở cửa sổ rộng; chỉ có nghĩa khi đang có hai khung (cửa sổ hẹp đã một khung, theo `pane`).
+  const [soloPick, setSolo] = useState<Solo>(null);
+  const hasTwoPanes = twoPanes(state.view, state.translation);
+  const solo = hasTwoPanes && !narrow ? soloPick : null;
   const reading = useReading(reader, controller);
   const book = useBookPlan(reader, state.translation, state.queue, state.doc?.path ?? null);
   const inReader = screen === "reader";
@@ -121,6 +126,9 @@ export function AppShell({ controller, screen, onStats, onOnboarding }: { contro
   // Một khung: mở bài có bản dịch thì xem bản dịch; chưa có thì bản gốc. Gợi ý vuốt chỉ hiện lần đầu.
   const translatedDoc = state.translation?.mono ? state.translation.result.out_dir : null;
   useEffect(() => setPane(translatedDoc ? "dst" : "src"), [translatedDoc]);
+  // Mở bài khác thì về hai khung
+  const docPath = state.doc?.path ?? null;
+  useEffect(() => setSolo(null), [docPath]);
   useEffect(() => {
     if (narrow && inReader && translatedDoc && state.view === "split" && !swipeHintShown()) toasts.show("Vuốt ngang trên trang để chuyển giữa bản gốc và bản dịch.");
   }, [narrow, inReader, translatedDoc, state.view]);
@@ -130,6 +138,12 @@ export function AppShell({ controller, screen, onStats, onOnboarding }: { contro
     if (!state.doc) return;
     setFocusMode(false);
     dispatch({ type: "set_sidebar", open: !(state.sidebar.open && !focus) });
+  };
+  // ⇧⌘1, ⇧⌘2: cửa sổ rộng thì bật tắt xem riêng một bên; cửa sổ hẹp (đã một khung) thì chuyển sang bên đó
+  const soloKey = (side: NarrowPane) => {
+    if (!inReader || !hasTwoPanes) return;
+    if (narrow) setPane(side);
+    else setSolo((current) => toggleSolo(current, side));
   };
   const turn = (delta: number) => {
     if (!inReader || !reader) return;
@@ -154,8 +168,15 @@ export function AppShell({ controller, screen, onStats, onOnboarding }: { contro
     nextPage: () => turn(1),
     prevPage: () => turn(-1),
     focus: () => inReader && setFocusMode((on) => !on),
-    // Esc đóng thanh nổi và thẻ nổi trước, lần sau mới thoát Tập trung
-    escape: () => focus && !floatingOpen && setFocusMode(false),
+    soloSource: () => soloKey("src"),
+    soloTranslation: () => soloKey("dst"),
+    bothPanes: () => setSolo(null),
+    // Esc đóng thanh nổi và thẻ nổi trước, rồi thoát Tập trung, rồi về hai khung
+    escape: () => {
+      const step = escapeStep({ floatingOpen, focus, solo: solo !== null });
+      if (step === "focus") setFocusMode(false);
+      else if (step === "solo") setSolo(null);
+    },
   });
 
   const status = statusOf({
@@ -217,6 +238,8 @@ export function AppShell({ controller, screen, onStats, onOnboarding }: { contro
               narrow={narrow}
               pane={pane}
               onPane={setPane}
+              solo={solo}
+              onSolo={setSolo}
               onTranslate={() => openOptions()}
               onOpenSettings={openSettings}
               onShowLog={showLog}

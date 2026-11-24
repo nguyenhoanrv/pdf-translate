@@ -1,4 +1,8 @@
+import { Maximize2, Minimize2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { NarrowPane } from "../shell/title-bar";
 
@@ -10,6 +14,11 @@ interface Props {
   detail: string | null;
   /** Chế độ Tập trung: đầu khung mờ đi, rê chuột vào khung thì hiện lại. */
   focus?: boolean;
+  /**
+   * Nút xem riêng khung này hết vùng đọc (cửa sổ rộng). `active`: đang xem riêng nó (bấm để về hai khung); `disabled`: lý do không dùng được
+   * (Song ngữ đã là một khung). Không truyền thì không có nút.
+   */
+  solo?: { active: boolean; disabled?: string | null; onToggle(): void };
 }
 
 const LABEL: Record<NarrowPane, { tag: string; name: string; hint: string }> = {
@@ -17,8 +26,49 @@ const LABEL: Record<NarrowPane, { tag: string; name: string; hint: string }> = {
   dst: { tag: "VI", name: "Bản dịch", hint: "Vuốt sang phải để xem bản gốc" },
 };
 
+/** Nhãn và phím của nút xem riêng (khớp `soloKeyFor` trong shell/shortcuts.ts). */
+const SOLO: Record<NarrowPane, { label: string; key: string }> = {
+  src: { label: "Chỉ xem bản gốc", key: "1" },
+  dst: { label: "Chỉ xem bản dịch", key: "2" },
+};
+
+function SoloButton({ side, active, disabled = null, onToggle }: { side: NarrowPane } & NonNullable<Props["solo"]>) {
+  const label = disabled ?? (active ? "Về hai khung" : SOLO[side].label);
+  const Icon = active ? Minimize2 : Maximize2;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="pt-ui text-muted-foreground"
+            aria-label={label}
+            aria-pressed={disabled ? undefined : active}
+            disabled={!!disabled}
+            focusableWhenDisabled
+            onClick={onToggle}
+          />
+        }
+      >
+        <Icon aria-hidden />
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="pt-ui motion-reduce:animate-none">
+        {label}
+        {!disabled && (
+          <KbdGroup>
+            <Kbd>⇧</Kbd>
+            <Kbd>⌘</Kbd>
+            <Kbd>{active ? "0" : SOLO[side].key}</Kbd>
+          </KbdGroup>
+        )}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** Đầu khung đọc: nhãn ngôn ngữ và tên khung, bên phải là tên file hay model và ngày dịch. */
-export function PaneHead({ side, single, detail, focus = false }: Props) {
+export function PaneHead({ side, single, detail, focus = false, solo }: Props) {
   const { tag, name, hint } = LABEL[side];
   return (
     <div
@@ -43,11 +93,14 @@ export function PaneHead({ side, single, detail, focus = false }: Props) {
           </span>
         </span>
       ) : (
-        detail && (
-          <span className="min-w-0 truncate" title={detail}>
-            {detail}
-          </span>
-        )
+        <span className="inline-flex min-w-0 items-center gap-1">
+          {detail && (
+            <span className="min-w-0 truncate" title={detail}>
+              {detail}
+            </span>
+          )}
+          {solo && <SoloButton side={side} {...solo} />}
+        </span>
       )}
     </div>
   );

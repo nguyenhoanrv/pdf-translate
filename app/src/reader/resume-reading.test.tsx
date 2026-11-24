@@ -52,7 +52,7 @@ function show(state: AppState) {
   const view = render(
     <StateContext.Provider value={state}>
       <DispatchContext.Provider value={vi.fn()}>
-        <Panes onReader={vi.fn()} narrow={false} pane="src" onPane={vi.fn()} onReportPage={onReportPage} onTranslate={vi.fn()} onRetry={vi.fn()} onOpenSettings={vi.fn()} onShowLog={vi.fn()} />
+        <Panes onReader={vi.fn()} narrow={false} pane="src" onPane={vi.fn()} solo={null} onSolo={vi.fn()} onReportPage={onReportPage} onTranslate={vi.fn()} onRetry={vi.fn()} onOpenSettings={vi.fn()} onShowLog={vi.fn()} />
       </DispatchContext.Provider>
     </StateContext.Provider>,
   );
