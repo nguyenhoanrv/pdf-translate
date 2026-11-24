@@ -476,6 +476,75 @@ def check_scan_measure_and_tilt() -> None:
         check(bool(dirs) and all(abs(math.atan2(d[1], d[0]) - found[0].frame.angle) < 0.004 for d in dirs), "chữ Việt vẽ lại nghiêng đúng như dòng chữ của trang")
 
 
+def check_parallel_pages() -> None:
+    """Nhiều trang mục lục dịch song song cho đúng kết quả và đúng các request như khi dịch lần lượt từng trang."""
+    import threading
+    import time
+
+    from pdf_translate.llm import LLMError
+    from pdf_translate.resume import ResumeStore
+    from pdf_translate.tocpage.translate import translate_pages
+
+    print("nhiều trang mục lục song song")
+    page_names = [["Contents", "1 Introduction", "1.1 Exercises"], ["2 Methods", "2.1 Exercises", "Summary"], ["3 Results", "3.1 Exercises"], ["4 Notes", "Summary"]]
+
+    def pages():
+        return [SimpleNamespace(keyed=lambda names=names: [(f"e{i}", n) for i, n in enumerate(names)], texts={}) for names in page_names]
+
+    def state(resume: bool, tmp: str, fail_on: str | None = None, delay: float = 0.0):
+        calls: list[list[str]] = []
+        live = {"now": 0, "max": 0}
+        lock = threading.Lock()
+
+        def complete(messages, **_):
+            items = json.loads(messages[0]["content"].split("## Here is the input:", 1)[1])
+            with lock:
+                calls.append([it["input"] for it in items])
+                live["now"] += 1
+                live["max"] = max(live["max"], live["now"])
+            try:
+                time.sleep(delay)
+                if fail_on and any(it["input"] == fail_on for it in items):
+                    raise LLMError("lỗi giả")
+                return json.dumps([{"id": it["id"], "output": "vi " + it["input"]} for it in items], ensure_ascii=False), {}
+            finally:
+                with lock:
+                    live["now"] -= 1
+        store = None
+        if resume:
+            store = ResumeStore(Path(tmp), {"test": 1})
+            store.open(fresh=True)
+        return ProxyState(SimpleNamespace(complete=complete, model="fake"), review=False, resume=store), calls, live
+
+    with tempfile.TemporaryDirectory() as tmp:
+        Path(tmp, "a").mkdir()
+        serial_state, serial_calls, _ = state(True, str(Path(tmp, "a")))
+        serial = pages()
+        serial_ok = [translate_pages([t], serial_state, None, "S")[0] for t in serial]
+        Path(tmp, "b").mkdir()
+        par_state, par_calls, live = state(True, str(Path(tmp, "b")), delay=0.3)
+        par = pages()
+        started = time.monotonic()
+        par_ok = translate_pages(par, par_state, None, "S", workers=4)
+        wall = time.monotonic() - started
+        check(par_ok == serial_ok == [True] * 4, "mọi trang dịch được")
+        check([t.texts for t in par] == [t.texts for t in serial], "bản dịch giống hệt khi dịch lần lượt")
+        check(sorted(map(sorted, par_calls)) == sorted(map(sorted, serial_calls)), f"cùng các request như khi dịch lần lượt ({len(par_calls)} request)")
+        check(par_state.stats == serial_state.stats, "cùng bộ đếm của proxy")
+        check(sum(c.count("Exercises") for c in par_calls) == 1 and sum(c.count("Summary") for c in par_calls) == 1, "tên mục lặp ở nhiều trang chỉ gửi một lần")
+        check(live["max"] > 1 and wall < 0.3 * len(par_calls) * 0.75, f"các request chạy song song (cùng lúc tối đa {live['max']}, {wall:.2f} s)")
+        Path(tmp, "c").mkdir()
+        fail_state, fail_calls, _ = state(True, str(Path(tmp, "c")), fail_on="Contents")
+        failed = pages()
+        fail_ok = translate_pages(failed, fail_state, None, "S", workers=4)
+        check(fail_ok == [False, True, True, True], "trang lỗi giữ bản BabelDOC, trang khác vẫn dịch được")
+        check(failed[1].texts.get("e1") == "2.1 vi Exercises" and ["Exercises"] in fail_calls, "tên mục của trang lỗi được trang sau gửi riêng")
+        plain_state, plain_calls, _ = state(False, tmp)
+        plain = pages()
+        translate_pages(plain, plain_state, None, "S", workers=4)
+        check(sum(c.count("Exercises") for c in plain_calls) == 3, "không có phần dở dang (không tra lại được) thì mỗi trang tự gửi tên của mình, như khi dịch lần lượt")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("pdf", nargs="?", type=Path, help="PDF thật để in danh sách trang mục lục được nhận ra")
@@ -488,6 +557,7 @@ def main() -> int:
     check_edge_cases()
     check_scan()
     check_scan_measure_and_tilt()
+    check_parallel_pages()
     print("trang không phải mục lục")
     check(parse_page(build_prose()[0], 0) is None, "trang văn xuôi không bị nhận nhầm")
     check(parse_page(build_table()[0], 0) is None, "trang bảng số liệu không bị nhận nhầm")

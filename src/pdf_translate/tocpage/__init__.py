@@ -12,7 +12,7 @@ from ..memory import source_key
 from ..review import ProxyState
 from .detect import NEIGHBOR_ENTRIES, TocPage, parse_page
 from .render import apply_to_dual, apply_to_mono, build_pages
-from .translate import split_prefix, translate_page
+from .translate import split_prefix, translate_pages
 
 log = logging.getLogger(__name__)
 
@@ -56,14 +56,16 @@ def paragraph_rows(toc: TocPage) -> list[dict]:
     return rows
 
 
-def retouch_contents(source: Path, outputs: list[Path], pages: list[int] | None, state: ProxyState, glossary: Path | None, system_prompt: str, progress_log=print, ocr: Path | None = None) -> dict:
+def retouch_contents(source: Path, outputs: list[Path], pages: list[int] | None, state: ProxyState, glossary: Path | None, system_prompt: str, progress_log=print, ocr: Path | None = None,
+                     workers: int = 1) -> dict:
     """Thay các trang mục lục trong `outputs` (PDF mono hoặc song ngữ của BabelDOC) bằng bản vẽ lại. Trả về báo cáo cho result.json.
-    `ocr`: PDF scan đã OCR; vị trí chữ lấy từ lớp chữ OCR, còn chữ gốc trên ảnh `source` được tô nền rồi vẽ lại."""
+    `ocr`: PDF scan đã OCR; vị trí chữ lấy từ lớp chữ OCR, còn chữ gốc trên ảnh `source` được tô nền rồi vẽ lại.
+    `workers`: số trang mục lục được dịch cùng lúc (mỗi trang một request nháp và soát)."""
     report: dict = {"pages": [], "skipped": [], "scanned": ocr is not None, "rows": []}
     tocs = find_toc_pages(ocr or source, pages, deskew=ocr is not None)
     translated = []
-    for toc in tocs:
-        if translate_page(toc, state, glossary, system_prompt):
+    for toc, ok in zip(tocs, translate_pages(tocs, state, glossary, system_prompt, workers)):
+        if ok:
             translated.append(toc)
         else:
             report["skipped"].append(toc.index + 1)

@@ -505,7 +505,8 @@ def _map_pass(source: Path, name: str, out_dir: Path, settings: Settings, opts: 
     return records
 
 
-def _toc_step(pdf: Path, outputs: list[Path], page_indexes: list[int] | None, state: ProxyState, glossary: Path, progress: Progress, timing: dict, result: dict, map_rows: dict, ocr: Path | None = None) -> None:
+def _toc_step(pdf: Path, outputs: list[Path], page_indexes: list[int] | None, state: ProxyState, glossary: Path, progress: Progress, timing: dict, result: dict, map_rows: dict, ocr: Path | None = None,
+              workers: int = 1) -> None:
     """Dựng lại trang mục lục theo cột của trang gốc trong `outputs` (PDF mono hoặc song ngữ của BabelDOC); lỗi không làm mất bản dịch đã có."""
     log = progress.log
     toc_start = time.monotonic()
@@ -513,7 +514,7 @@ def _toc_step(pdf: Path, outputs: list[Path], page_indexes: list[int] | None, st
         try:  # không phát sự kiện stage riêng: hợp đồng giai đoạn của app là ocr, glossary, translate
             from .tocpage import retouch_contents
 
-            result["toc"] = retouch_contents(pdf, outputs, page_indexes, state, glossary, resource_path("prompts", "system-vi.txt").read_text(encoding="utf-8"), log, ocr)
+            result["toc"] = retouch_contents(pdf, outputs, page_indexes, state, glossary, resource_path("prompts", "system-vi.txt").read_text(encoding="utf-8"), log, ocr, workers)
             map_rows["toc"] = result["toc"].pop("rows", [])  # hàng cho bản đồ đoạn, không ghi vào result.json
             if result["toc"]["pages"]:
                 log(f"== Mục lục: đã dựng lại trang {', '.join(map(str, result['toc']['pages']))}")
@@ -541,7 +542,7 @@ def _overlay_step(pdf: Path, name: str, out_dir: Path, settings: Settings, opts:
         base_pdf = out_dir / f"{name}.babeldoc-base.pdf"
         shutil.move(str(mono_path), str(base_pdf))
         if opts.toc:
-            _toc_step(pdf, [base_pdf], text_pages, state, glossary, progress, timing, result, map_rows)
+            _toc_step(pdf, [base_pdf], text_pages, state, glossary, progress, timing, result, map_rows, workers=settings.workers)
     if not text_pages:  # có trang chữ thì giai đoạn translate đã được báo ở bước BabelDOC
         progress.stage("translate", "Dịch và vẽ lại trang ảnh")
     log(f"== Dịch {len(image_pages)} trang ảnh rồi vẽ lại (soát: {'bật' if opts.review else 'tắt'}, model: {settings.model})")
@@ -770,7 +771,7 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         timing["translate_s"] = round(time.monotonic() - translate_start, 1)
         state.close()
     if opts.toc and not image_pages:
-        _toc_step(pdf, sorted(out_dir.glob(f"{source.stem}.vi.*.pdf")), selected, state, glossary, progress, timing, result, map_rows, ocr=source if source != pdf else None)  # trước khi bỏ đuôi .ocr khỏi tên kết quả
+        _toc_step(pdf, sorted(out_dir.glob(f"{source.stem}.vi.*.pdf")), selected, state, glossary, progress, timing, result, map_rows, ocr=source if source != pdf else None, workers=settings.workers)  # trước khi bỏ đuôi .ocr khỏi tên kết quả
     if source != pdf and result.get("ocr"):  # pdf2zh_next đặt tên theo file đã OCR: bỏ đuôi .ocr khỏi tên kết quả
         for p in out_dir.glob(f"{source.stem}.vi.*.pdf"):
             p.replace(out_dir / p.name.replace(f"{source.stem}.", f"{name}.", 1))
