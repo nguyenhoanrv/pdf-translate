@@ -78,7 +78,7 @@ describe("chat and notices state", () => {
 describe("readParagraphMap", () => {
   it("returns a map, null for an old translation, or an error", async () => {
     const { readParagraphMap } = await import("./controller");
-    const ok = await readParagraphMap("/a", async () => ({ version: 1, source_pdf: "b.pdf", run_started_at: "t", paragraphs: [{ id: "p", page: 1, src_box: [0, 0, 1, 1] }] }) as never);
+    const ok = await readParagraphMap("/a", async () => ({ version: 1, source_pdf: "b.pdf", run_started_at: "t", paragraphs: [{ id: "p", page: 1, src_box: [0, 0, 1, 1], source_key: "k" }] }) as never);
     expect(ok.map?.size).toBe(1);
     expect(await readParagraphMap("/a", async () => null)).toEqual({ map: null });
     expect((await readParagraphMap("/a", async () => ({ version: 9 }) as never)).error).toContain("sai dạng");

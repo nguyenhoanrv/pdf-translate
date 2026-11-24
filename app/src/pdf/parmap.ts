@@ -105,6 +105,7 @@ export function parseParagraphMap(raw: unknown): ParagraphMapFile | null {
     if (typeof r.id !== "string" || !r.id || seen.has(r.id)) continue;
     if (typeof r.page !== "number" || !Number.isInteger(r.page) || r.page < 1) continue;
     if (!isBox(r.src_box)) continue;
+    if (typeof r.source_key !== "string" || !r.source_key) continue;
     const dst = Array.isArray(r.dst_boxes) ? r.dst_boxes.filter(isBox) : [];
     seen.add(r.id);
     paragraphs.push({
@@ -116,7 +117,7 @@ export function parseParagraphMap(raw: unknown): ParagraphMapFile | null {
       dst_boxes: dst.length ? dst : [r.src_box],
       src_text: typeof r.src_text === "string" ? r.src_text : "",
       dst_text: typeof r.dst_text === "string" ? r.dst_text : "",
-      source_key: typeof r.source_key === "string" ? r.source_key : "",
+      source_key: r.source_key,
       src_raw: typeof r.src_raw === "string" ? r.src_raw : "",
       dst_raw: typeof r.dst_raw === "string" ? r.dst_raw : "",
     });

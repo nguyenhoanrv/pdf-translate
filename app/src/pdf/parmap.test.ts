@@ -99,11 +99,13 @@ describe("parseParagraphMap", () => {
     const file = parseParagraphMap({
       version: 1,
       paragraphs: [
-        { id: "a", page: 1, src_box: [0, 0, 1, 1], dst_boxes: [[0, 0, 1, 1]] },
-        { id: "a", page: 1, src_box: [0, 0, 1, 1] }, // trùng mã
-        { id: "b", page: 0, src_box: [0, 0, 1, 1] }, // trang sai
-        { id: "c", page: 1, src_box: [1, 1, 0, 0] }, // khung ngược
-        { id: "d", page: 2, src_box: [0, 0, 0.5, 0.5], dst_boxes: "x", kind: "weird" },
+        { id: "a", page: 1, src_box: [0, 0, 1, 1], dst_boxes: [[0, 0, 1, 1]], source_key: "ka" },
+        { id: "a", page: 1, src_box: [0, 0, 1, 1], source_key: "ka" }, // trùng mã
+        { id: "b", page: 0, src_box: [0, 0, 1, 1], source_key: "kb" }, // trang sai
+        { id: "c", page: 1, src_box: [1, 1, 0, 0], source_key: "kc" }, // khung ngược
+        { id: "d", page: 2, src_box: [0, 0, 0.5, 0.5], dst_boxes: "x", kind: "weird", source_key: "kd" },
+        { id: "e", page: 1, src_box: [0, 0, 1, 1] }, // thiếu khóa nối với lõi
+        { id: "f", page: 1, src_box: [0, 0, 1, 1], source_key: "" },
         "junk",
       ],
     })!;
@@ -112,6 +114,7 @@ describe("parseParagraphMap", () => {
     expect(d.kind).toBe("body");
     expect(d.dst_boxes).toEqual([[0, 0, 0.5, 0.5]]); // thiếu khung đích thì dùng khung gốc
     expect(d.src_text).toBe("");
+    expect(d.source_key).toBe("kd");
   });
 });
 

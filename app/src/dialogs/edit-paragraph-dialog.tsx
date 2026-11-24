@@ -70,7 +70,7 @@ export function EditParagraphDialog({ paragraph, label, current, rejected, locke
   const numbers = useMemo(() => numberDiff(paragraph.src_raw, text), [paragraph.src_raw, text]);
   const required = useMemo(() => [...new Set(tokensOf(paragraph.src_raw))], [paragraph.src_raw]);
   const unchanged = text === initial;
-  const canSave = !locked && !problem && !unchanged && !!paragraph.source_key;
+  const canSave = !locked && !problem && !unchanged;
   const saveError = formState.errors.root?.message ?? null;
   const why = unchanged ? "Chưa có thay đổi" : undefined;
 
@@ -172,7 +172,7 @@ export function EditParagraphDialog({ paragraph, label, current, rejected, locke
                 Lần sửa trước bị từ chối: {rejected}. Trang đang hiện bản máy dịch; sửa lại cho đúng rồi lưu.
               </p>
             )}
-            {sameSource > 0 && !!paragraph.source_key && (
+            {sameSource > 0 && (
               <p className="flex items-start gap-2 rounded-md bg-warning/10 p-2 text-sm" role="note">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
                 Có {sameSource} đoạn khác có chữ gốc giống hệt. Chúng cũng đổi theo.
@@ -183,7 +183,6 @@ export function EditParagraphDialog({ paragraph, label, current, rejected, locke
                 {locked}
               </p>
             )}
-            {!paragraph.source_key && <p className="text-sm text-destructive">Bản dịch này làm từ phiên bản cũ, đoạn chưa có khóa nối với lõi. Dịch lại để sửa được.</p>}
           </div>
 
           <DialogFooter className="mx-0 mb-0 items-center sm:justify-start">

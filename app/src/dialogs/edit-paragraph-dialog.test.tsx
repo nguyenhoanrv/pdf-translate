@@ -103,13 +103,6 @@ describe("EditParagraphDialog", () => {
     expect(screen.getByText("Lõi đang dựng lại")).toBeTruthy();
   });
 
-  it("đoạn của bản đồ cũ (không có source_key) không lưu được", () => {
-    const { save } = open({ paragraph: { ...p, source_key: "" } });
-    typeInEditor("Giá trị {v1} bằng 3,5 <style id='2'>đây</style>");
-    expect(save.disabled).toBe(true);
-    expect(screen.getByText(/chưa có khóa nối/)).toBeTruthy();
-  });
-
   it("Lưu bị store từ chối thì giữ hộp thoại và báo lỗi; Esc và Hủy đóng mà không lưu; Cmd+Enter lưu", async () => {
     const { save, props } = open({ onSave: vi.fn(() => "Không lưu được bản sửa.") });
     typeInEditor("Giá trị {v1} bằng 3,5 <style id='2'>đây</style>");
