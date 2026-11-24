@@ -12,6 +12,8 @@ Biến riêng của pdf-translate:
   PDF_TRANSLATE_API_BASE      base URL cho máy chủ OpenAI-compatible tự chọn
   PDF_TRANSLATE_QPS           số request mỗi giây tới nhà cung cấp, cũng là số request dịch chạy song song (mặc định 8)
   PDF_TRANSLATE_WORKERS       số luồng song song của lượt 0 rút thuật ngữ (mặc định 8)
+  PDF_TRANSLATE_PROVIDER_SORT với model OpenRouter: chọn nhà cung cấp theo throughput (mặc định), latency hoặc price;
+                              default để OpenRouter tự chia như trước (xem llm.provider_routing)
 """
 import json
 import os

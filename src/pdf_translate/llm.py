@@ -5,6 +5,7 @@ Tiền lấy từ nhà cung cấp (OpenRouter trả `usage.cost` mặc định),
 """
 import asyncio
 import logging
+import os
 import sys
 import threading
 import time
@@ -17,6 +18,28 @@ class LLMError(RuntimeError):
     pass
 
 
+PROVIDER_SORT_VAR = "PDF_TRANSLATE_PROVIDER_SORT"
+PROVIDER_SORTS = ("throughput", "latency", "price")
+DEFAULT_PROVIDER_SORT = "throughput"
+
+
+def provider_routing(model: str, api_base: str | None) -> dict:
+    """Tham số thêm cho body request: với model OpenRouter, chọn nhà cung cấp theo `PDF_TRANSLATE_PROVIDER_SORT` (mặc định throughput).
+
+    Cùng một model trên OpenRouter được nhiều nhà cung cấp phục vụ với tốc độ rất khác nhau (đo 2026-11-24 với deepseek-chat: một nơi
+    khoảng 26 token/s, nơi kia 70-135 token/s, giá mỗi lời gọi gần như nhau), còn cách chia mặc định của OpenRouter chọn ngẫu nhiên giữa
+    chúng. Các lượt dịch chờ chữ ra là chính, nên chọn nơi nhanh nhất rút ngắn mọi lượt mà không đổi model. Giá trị "default" (hoặc rỗng)
+    để OpenRouter tự chia như cũ; nhà cung cấp khác OpenRouter hay máy chủ tự chọn (`api_base`) không bị ảnh hưởng."""
+    if not model.startswith("openrouter/") or api_base:
+        return {}
+    sort = os.environ.get(PROVIDER_SORT_VAR, DEFAULT_PROVIDER_SORT).strip().lower()
+    if sort in ("", "default"):
+        return {}
+    if sort not in PROVIDER_SORTS:
+        raise LLMError(f"{PROVIDER_SORT_VAR}={sort!r} không hợp lệ: dùng {', '.join(PROVIDER_SORTS)} hoặc default")
+    return {"extra_body": {"provider": {"sort": sort}}}
+
+
 class LLM:
     def __init__(self, model: str, qps: float = 4.0, api_base: str | None = None, retries: int = 3):
         import litellm
@@ -27,6 +50,7 @@ class LLM:
         self._litellm = litellm
         self.model = model
         self.api_base = api_base
+        self.routing = provider_routing(model, api_base)
         self.retries = retries
         self.min_interval = 1.0 / qps if qps > 0 else 0.0
         self._last = 0.0
@@ -67,7 +91,7 @@ class LLM:
             try:
                 response = await self._litellm.acompletion(
                     model=self.model, messages=messages, temperature=temperature, api_base=self.api_base, stream=True,
-                    stream_options={"include_usage": True}, **({"max_tokens": max_tokens} if max_tokens else {}),
+                    stream_options={"include_usage": True}, **({"max_tokens": max_tokens} if max_tokens else {}), **self.routing,
                 )
                 async for chunk in response:
                     if getattr(chunk, "usage", None):
@@ -122,7 +146,7 @@ class LLM:
             self._throttle()
             try:
                 resp = self._litellm.completion(
-                    model=self.model, messages=messages, temperature=temperature, api_base=self.api_base, **params
+                    model=self.model, messages=messages, temperature=temperature, api_base=self.api_base, **params, **self.routing
                 )
             except Exception as e:  # noqa: BLE001 - mọi lỗi nhà cung cấp đều thử lại, trừ lỗi xác thực/thanh toán
                 last_error = e
