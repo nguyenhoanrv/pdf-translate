@@ -11,7 +11,7 @@ Biến riêng của pdf-translate:
   PDF_TRANSLATE_GLOSSARY_MODEL model cho lượt 0 rút thuật ngữ, có thể chọn model rẻ (mặc định = model dịch)
   PDF_TRANSLATE_API_BASE      base URL cho máy chủ OpenAI-compatible tự chọn
   PDF_TRANSLATE_QPS           số request mỗi giây tới nhà cung cấp, cũng là số request dịch chạy song song (mặc định 8)
-  PDF_TRANSLATE_WORKERS       số luồng song song của lượt 0 rút thuật ngữ (mặc định 8)
+  PDF_TRANSLATE_WORKERS       số luồng song song của lượt 0 rút thuật ngữ và của các trang mục lục (mặc định 16)
   PDF_TRANSLATE_PROVIDER_SORT với model OpenRouter: chọn nhà cung cấp theo throughput (mặc định), latency hoặc price;
                               default để OpenRouter tự chia như trước (xem llm.provider_routing)
 """
@@ -129,7 +129,7 @@ class Settings:
     glossary_model: str | None = None
     api_base: str | None = None
     qps: float = 8.0
-    workers: int = 8
+    workers: int = 16
 
     @classmethod
     def from_env(cls, env_file: Path | None = None, **overrides) -> "Settings":
@@ -141,7 +141,7 @@ class Settings:
             glossary_model=os.environ.get("PDF_TRANSLATE_GLOSSARY_MODEL") or None,
             api_base=os.environ.get("PDF_TRANSLATE_API_BASE") or None,
             qps=float(os.environ.get("PDF_TRANSLATE_QPS", "8")),
-            workers=int(os.environ.get("PDF_TRANSLATE_WORKERS", "8")),
+            workers=int(os.environ.get("PDF_TRANSLATE_WORKERS", "16")),
         )
         for k, v in overrides.items():
             if v is not None:

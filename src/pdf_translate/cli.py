@@ -33,7 +33,7 @@ def add_llm_args(p: argparse.ArgumentParser):
     p.add_argument("--glossary-model", help="model cho lượt 0 rút thuật ngữ, có thể chọn model rẻ (mặc định = --model)")
     p.add_argument("--api-base", help="base URL máy chủ OpenAI-compatible tự chọn (dùng với model openai/<tên>)")
     p.add_argument("--qps", type=float, help="số request mỗi giây tới nhà cung cấp (mặc định 8)")
-    p.add_argument("--workers", type=int, help="số luồng song song của lượt 0 rút thuật ngữ (mặc định 8)")
+    p.add_argument("--workers", type=int, help="số luồng song song của lượt 0 rút thuật ngữ và của các trang mục lục (mặc định 16)")
 
 
 def settings_of(args) -> Settings:
