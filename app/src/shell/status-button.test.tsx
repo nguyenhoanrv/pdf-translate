@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ParagraphMap } from "../pdf/parmap";
 import type { QueueJob } from "../state/queue";
 import type { ParagraphRecord } from "../translate/sidecar";
-import { StatusButton, statusOf, type StatusInput, type StatusView } from "./status-button";
+import { noParmap, type AppState } from "../state/store";
+import type { TranslateResult } from "../translate/client";
+import { linkOffReason, StatusButton, statusOf, type StatusInput, type StatusView } from "./status-button";
 
 afterEach(cleanup);
 
@@ -99,5 +101,32 @@ describe("bốn dạng của nút trạng thái", () => {
     const h = show({ kind: "rebuild", count: 3 });
     fireEvent.click(screen.getByRole("button", { name: /Dựng lại · 3/ }));
     expect(h.onRebuild).toHaveBeenCalled();
+  });
+});
+
+describe("làm sáng chéo đang tắt", () => {
+  const translation = (result: Partial<TranslateResult> = {}): AppState["translation"] => ({
+    mono: "/d/a-vi/a.vi.mono.pdf",
+    dual: null,
+    date: "2026-11-24T10:00:00+07:00",
+    result: { out_dir: "/d/a-vi", outputs: [], finished_at: "2026-11-24T10:00:00+07:00", run_id: "r1", run_ids: ["r1"], title: null, title_vi: null, ...result } as TranslateResult,
+  });
+
+  it("lý do lấy từ paragraph_map_error của lõi, hay file hỏng; có bản đồ, đang nạp, hay xem Song ngữ thì không báo", () => {
+    expect(linkOffReason({ translation: translation({ paragraph_map_error: "IL đã đổi" }), parmap: { ...noParmap, status: "missing" }, view: "split" })).toBe("Lõi không dựng được bản đồ đoạn: IL đã đổi");
+    expect(linkOffReason({ translation: translation(), parmap: { ...noParmap, status: "missing" }, view: "split" })).toContain("không có bản đồ đoạn");
+    expect(linkOffReason({ translation: translation(), parmap: { ...noParmap, status: "error", error: "JSON hỏng" }, view: "split" })).toContain("JSON hỏng");
+    expect(linkOffReason({ translation: translation(), parmap: { ...noParmap, status: "ready" }, view: "split" })).toBeNull();
+    expect(linkOffReason({ translation: translation(), parmap: { ...noParmap, status: "loading" }, view: "split" })).toBeNull();
+    expect(linkOffReason({ translation: translation(), parmap: { ...noParmap, status: "missing" }, view: "dual" })).toBeNull();
+    expect(linkOffReason({ translation: null, parmap: noParmap, view: "split" })).toBeNull();
+  });
+
+  it("đứng sau mọi dạng khác; bấm thì thấy lý do", async () => {
+    expect(statusOf({ ...none, pending: 1, linkOff: "x" })).toEqual({ kind: "rebuild", count: 1 });
+    expect(statusOf({ ...none, linkOff: "Lõi không dựng được bản đồ đoạn: IL đã đổi" })).toEqual({ kind: "nolink", reason: "Lõi không dựng được bản đồ đoạn: IL đã đổi" });
+    render(<StatusButton view={{ kind: "nolink", reason: "Lõi không dựng được bản đồ đoạn: IL đã đổi" }} onStop={vi.fn()} onUnqueue={vi.fn()} onShowRejected={vi.fn()} onRebuild={vi.fn()} onShowLog={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Làm sáng chéo đang tắt/ }));
+    expect(await screen.findByText("Lõi không dựng được bản đồ đoạn: IL đã đổi")).toBeTruthy();
   });
 });

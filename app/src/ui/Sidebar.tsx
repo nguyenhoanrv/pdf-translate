@@ -15,7 +15,8 @@ import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { parseGlossary, type GlossaryRow } from "../pdf/glossary-csv";
 import { mergeGlossary, pyStrip, type MergedTerm, type UserGlossaryStore } from "../state/edits";
-import { activeNode, loadOutlineWithFallback, type OutlineNode } from "../pdf/outline";
+import { activeNode, loadReaderOutline, type OutlineNode } from "../pdf/outline";
+import { parseSpec, type PageSet } from "../pdf/page-set";
 import type { Reader } from "../pdf/reader";
 import type { SearchPane } from "../pdf/search";
 import type { ChatStore } from "../state/chat";
@@ -70,9 +71,24 @@ export function Sidebar({ reader, notes, chat, glossary, onExport, onOpenExporte
   );
 }
 
+/** Các trang đã dịch của bản dịch đang mở; null là cả tài liệu (chuỗi trang hỏng cũng coi như cả tài liệu). */
+function translatedPagesOf(pages: string | null | undefined, numPages: number): PageSet | null {
+  if (!pages) return null;
+  try {
+    return parseSpec(pages, numPages);
+  } catch {
+    return null;
+  }
+}
+
 function OutlineTab({ reader }: { reader: Reader | null }) {
   const snap = useReaderSnapshot(reader);
+  const { parmap, translation, view } = useAppState();
   const [nodes, setNodes] = useState<OutlineNode[] | null>(null);
+  const [generated, setGenerated] = useState(false);
+  // mục lục tự tạo chỉ dùng bản đồ đoạn khi khung trái là bản gốc (bản song ngữ đánh số trang khác)
+  const map = view === "split" ? parmap.map : null;
+  const pagesSpec = translation?.result.pages;
 
   useEffect(() => {
     if (!reader || !snap.pages) {
@@ -80,25 +96,40 @@ function OutlineTab({ reader }: { reader: Reader | null }) {
       return;
     }
     let current = true;
-    void loadOutlineWithFallback(reader.right.doc, reader.left.doc).then((n) => current && setNodes(n));
+    const translated = map && reader.left.doc ? translatedPagesOf(pagesSpec, reader.left.doc.numPages) : null;
+    void loadReaderOutline(reader.right.doc, reader.left.doc, { map, translated }).then((o) => {
+      if (!current) return;
+      setNodes(o.nodes);
+      setGenerated(o.generated);
+    });
     return () => {
       current = false;
     };
     // nạp lại khi một trong hai khung đổi tài liệu
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reader, snap.docs, snap.pages > 0]);
+  }, [reader, snap.docs, snap.pages > 0, map, pagesSpec]);
 
   const active = useMemo(() => (nodes ? activeNode(nodes, snap.page) : null), [nodes, snap.page]);
   if (nodes === null) return <p className="p-3 text-sm text-muted-foreground">Mở một tài liệu để xem mục lục.</p>;
   if (nodes.length === 0) return <p className="p-3 text-sm text-muted-foreground">Tài liệu không có mục lục.</p>;
+  // nhảy tới một mục: đoạn tiêu đề (mục tự tạo) thì làm sáng và nháy đoạn đó; không thì tới trang và nháy viền trang
+  const go = (node: OutlineNode) => {
+    if (!reader || node.page === null) return;
+    if (node.paragraphId && reader.overlay.revealParagraph(node.paragraphId)) return;
+    reader.goToPage(node.page);
+    reader.overlay.flashPage(node.page);
+  };
   return (
-    <ul className="flex flex-col px-2 pb-2" role="tree">
-      <OutlineItems nodes={nodes} active={active} onGo={(page) => reader?.goToPage(page)} />
-    </ul>
+    <>
+      {generated && <p className="px-3 pb-1 text-xs text-muted-foreground">Mục lục tự tạo: tài liệu không có mục lục, app dựng từ các tiêu đề.</p>}
+      <ul className="flex flex-col px-2 pb-2" role="tree" aria-label={generated ? "Mục lục tự tạo" : "Mục lục"}>
+        <OutlineItems nodes={nodes} active={active} onGo={go} />
+      </ul>
+    </>
   );
 }
 
-function OutlineItems({ nodes, active, onGo }: { nodes: OutlineNode[]; active: OutlineNode | null; onGo(page: number): void }) {
+function OutlineItems({ nodes, active, onGo }: { nodes: OutlineNode[]; active: OutlineNode | null; onGo(node: OutlineNode): void }) {
   return (
     <>
       {nodes.map((n, i) => (
@@ -109,7 +140,7 @@ function OutlineItems({ nodes, active, onGo }: { nodes: OutlineNode[]; active: O
             className="h-auto w-full justify-start py-1 text-left whitespace-normal"
             aria-current={n === active ? "true" : undefined}
             disabled={n.page === null}
-            onClick={() => n.page !== null && onGo(n.page)}
+            onClick={() => onGo(n)}
             title={n.page ? `Trang ${n.page}` : undefined}
           >
             {n.title}

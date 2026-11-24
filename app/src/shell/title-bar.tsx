@@ -1,4 +1,4 @@
-import { ArrowLeft, Columns2, Languages, Layers, Maximize2, PanelLeft, Plus, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ChartColumn, Columns2, Languages, Layers, Maximize2, PanelLeft, Plus, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -44,8 +44,8 @@ function SettingsButton({ onSettings }: { onSettings(): void }) {
   );
 }
 
-/** Thanh tiêu đề của Thư viện: thương hiệu, Mở PDF (chỉ icon ở cửa sổ ≤560px), Cài đặt. */
-export function LibraryTitleBar({ onOpen, onSettings }: { onOpen(): void; onSettings(): void }) {
+/** Thanh tiêu đề của Thư viện và Thống kê: thương hiệu, Mở PDF (chỉ icon ở cửa sổ ≤560px), Thống kê, Cài đặt; nút nào không có hàm thì ẩn. */
+export function LibraryTitleBar({ onOpen, onStats, onSettings }: { onOpen?(): void; onStats?(): void; onSettings(): void }) {
   return (
     <header className={BAR}>
       <div className="flex min-w-0 flex-1 items-center gap-2 font-medium">
@@ -54,10 +54,17 @@ export function LibraryTitleBar({ onOpen, onSettings }: { onOpen(): void; onSett
         </span>
         PDF Translate
       </div>
-      <Button onClick={onOpen} title="Mở PDF (⌘O)" aria-label="Mở PDF">
-        <Plus />
-        <span className="max-[560px]:hidden">Mở PDF</span>
-      </Button>
+      {onOpen && (
+        <Button onClick={onOpen} title="Mở PDF (⌘O)" aria-label="Mở PDF">
+          <Plus />
+          <span className="max-[560px]:hidden">Mở PDF</span>
+        </Button>
+      )}
+      {onStats && (
+        <Button variant="ghost" size="icon" onClick={onStats} aria-label="Thống kê" title="Thống kê: chi phí theo tháng, so sánh model">
+          <ChartColumn />
+        </Button>
+      )}
       <SettingsButton onSettings={onSettings} />
     </header>
   );

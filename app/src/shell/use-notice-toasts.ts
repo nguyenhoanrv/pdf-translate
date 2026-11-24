@@ -15,19 +15,21 @@ export function bookRevMismatch(result: { book_rev?: number } | undefined, file:
 interface Handlers {
   onShowLog(snapshot: LogSnapshot): void;
   onOpenSettings(): void;
-  onRebuild(): void;
+  /** Mở hộp thoại Dịch (không chạy thẳng). */
+  onTranslate(): void;
 }
 
 /**
  * Thông báo của app thành toast (không còn dải banner đẩy vùng đọc): lỗi (kèm "Xem nhật ký" khi có nhật ký lõi, không tự tắt),
- * thông báo thường, lõi chưa cài ("Mở Cài đặt"), bản đồ đoạn lệch với PDF ("Dựng lại"), bản dịch chưa có bản đồ đoạn.
+ * thông báo thường, lõi chưa cài ("Mở Cài đặt"), bản đồ đoạn lệch với PDF ("Dịch lại…" mở hộp thoại Dịch). Bản dịch không có bản đồ đoạn
+ * không thành toast: nút trạng thái nêu "Làm sáng chéo đang tắt" kèm lý do.
  * Lỗi và thông báo đã hiện thì được xóa khỏi state, để lần sau cùng nội dung vẫn hiện lại.
  */
 export function useNoticeToasts(state: AppState, dispatch: Dispatch<Action>, handlers: Handlers, toasts: Toasts = appToasts): void {
   const latest = useRef(handlers);
   latest.current = handlers;
 
-  const { error, notice, core, translation, parmap, view } = state;
+  const { error, notice, core, translation, parmap } = state;
   useEffect(() => {
     if (!error) return;
     const snapshot: LogSnapshot = { tail: error.tail, logPath: error.logPath };
@@ -66,19 +68,8 @@ export function useNoticeToasts(state: AppState, dispatch: Dispatch<Action>, han
     shownRev.current = key;
     toasts.error("Bản dịch và bản đồ đoạn không cùng một lần ghi", {
       scope: outDir,
-      description: "Có thể app bị tắt đột ngột lúc đang dịch thêm, nên làm sáng chéo có thể lệch. Hãy dựng lại để đồng bộ; trước đó chưa dịch thêm được.",
-      action: { label: "Dựng lại", onClick: () => latest.current.onRebuild() },
+      description: "Có thể app bị tắt đột ngột lúc đang dịch thêm, nên làm sáng chéo có thể lệch. Hãy dịch lại để đồng bộ; trước đó chưa dịch thêm được.",
+      action: { label: "Dịch lại…", onClick: () => latest.current.onTranslate() },
     });
   }, [mismatch, outDir, translation, toasts]);
-
-  // Bản dịch không có bản đồ đoạn: làm sáng chéo tắt. Báo một lần cho mỗi thư mục (đóng là không hiện lại).
-  const hint = !!translation?.mono && view === "split" && !running && !parmap.hintHidden && (parmap.status === "missing" || parmap.status === "error") ? parmap.status : null;
-  useEffect(() => {
-    if (!hint || !outDir) return;
-    toasts.show(hint === "missing" ? "Bản dịch này chưa có bản đồ đoạn" : "Không đọc được bản đồ đoạn (paragraphs.json)", {
-      scope: outDir,
-      description: "Làm sáng chéo giữa hai bên đang tắt; dịch lại để bật. Highlight, Giải thích và Chat vẫn dùng được.",
-    });
-    dispatch({ type: "parmap_hint_hidden" });
-  }, [hint, outDir, dispatch, toasts]);
 }

@@ -41,8 +41,17 @@ export interface ParagraphClick {
   highlightId?: string;
 }
 
-/** Dấu nhỏ trên đoạn ở bên dịch: edited là đoạn đã sửa tay, rejected là bản sửa bị chốt chặn của lõi từ chối. */
+/**
+ * Dấu trên đoạn ở bên dịch: edited là đoạn đã sửa tay mà PDF chưa dựng lại (gạch đứt dưới đoạn), rejected là bản sửa bị chốt chặn của lõi
+ * từ chối (gạch lượn sóng màu nguy hiểm, kèm nhãn "Bị từ chối" bấm được).
+ */
 export type ParagraphMark = "edited" | "rejected";
+
+/** Bấm nhãn "Bị từ chối" của một đoạn: `anchor` là khung của nhãn trên màn hình (px, theo viewport của cửa sổ). */
+export interface RejectedClick {
+  id: string;
+  anchor: { top: number; bottom: number; left: number; right: number };
+}
 
 /** split: hai khung gốc và dịch, có sáng chéo; single: một khung (chỉ chọn chữ); off: chưa có bản dịch, không làm gì. */
 export type OverlayMode = "split" | "single" | "off";
@@ -83,6 +92,10 @@ export class Overlay {
   private marks = new Map<string, ParagraphMark>();
   private active: Active | null = null;
   private flashId: string | null = null;
+  /** Đoạn vừa được nhảy tới (mục lục, Chat, danh sách cần kiểm tra): nháy sáng một lần ở cả hai bên. */
+  private flashParagraphId: string | null = null;
+  private pageFlash = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
+  private rejectedListeners = new Set<(c: RejectedClick) => void>();
   private flashTimer: ReturnType<typeof setTimeout> | undefined;
   private drawn = new Map<PdfPane, Set<number>>();
   private down: { x: number; y: number } | null = null;
@@ -142,6 +155,13 @@ export class Overlay {
   destroy(): void {
     this.cleanup.forEach((fn) => fn());
     clearTimeout(this.flashTimer);
+    this.pageFlash.forEach((timer) => clearTimeout(timer));
+  }
+
+  /** Bấm nhãn "Bị từ chối" trên một đoạn của khung bản dịch: giao diện mở thẻ lý do. */
+  onRejectedClick(fn: (c: RejectedClick) => void): () => void {
+    this.rejectedListeners.add(fn);
+    return () => this.rejectedListeners.delete(fn);
   }
 
   /** Nhận vùng chọn mới (null khi vùng chọn bị bỏ hoặc rỗng). */
@@ -254,18 +274,41 @@ export class Overlay {
     return true;
   }
 
-  /** Nhảy tới đoạn (thẻ trích dẫn trong Chat) và làm sáng nó ở cả hai bên. */
+  /** Nhảy tới đoạn (mục lục tự tạo, thẻ trích dẫn trong Chat, danh sách cần kiểm tra), làm sáng nó ở cả hai bên và nháy sáng một lần. */
   revealParagraph(id: string): boolean {
-    if (this.mode !== "split") return false;
-    return this.activate(id, ["src", "dst"], ["src", "dst"]);
+    if (this.mode !== "split" || !this.activate(id, ["src", "dst"], ["src", "dst"])) return false;
+    this.flash(null, id);
+    return true;
   }
 
-  private flash(id: string): void {
+  /** Nháy sáng một lần trang `page` ở các khung đang mở (nhảy tới một mục lục không có đoạn cụ thể). */
+  flashPage(page: number): void {
+    for (const pane of [this.panes.src, this.panes.dst]) {
+      const div = pane.doc ? (pane.viewer.getPageView(page - 1)?.div as HTMLElement | undefined) : undefined;
+      if (!div) continue;
+      clearTimeout(this.pageFlash.get(div));
+      div.classList.remove("pt-page-flash");
+      // đọc bố cục để trình duyệt chạy lại hiệu ứng khi nháy cùng trang hai lần liền
+      void div.offsetWidth;
+      div.classList.add("pt-page-flash");
+      this.pageFlash.set(
+        div,
+        setTimeout(() => {
+          div.classList.remove("pt-page-flash");
+          this.pageFlash.delete(div);
+        }, FLASH_MS),
+      );
+    }
+  }
+
+  private flash(highlightId: string | null, paragraphId: string | null = null): void {
     clearTimeout(this.flashTimer);
-    this.flashId = id;
+    this.flashId = highlightId;
+    this.flashParagraphId = paragraphId;
     this.redrawAll();
     this.flashTimer = setTimeout(() => {
       this.flashId = null;
+      this.flashParagraphId = null;
       this.redrawAll();
     }, FLASH_MS);
   }
@@ -332,21 +375,37 @@ export class Overlay {
       this.bannered.delete(page);
       return;
     }
+    // Thẻ giữa trang kiểu `empty` của shadcn, dựng bằng DOM vì nằm trong trang của PDF.js (ngoài React); kiểu ở pdf-layer.css.
     const el = existing ?? document.createElement("div");
     el.className = "pt-banner pt-ui";
     const title = banner.titleOf(page);
     const queued = banner.queued(page);
-    const text = document.createElement("span");
+    const card = document.createElement("div");
+    card.className = "pt-banner-card";
+    card.setAttribute("role", "note");
+    const heading = document.createElement("p");
+    heading.className = "pt-banner-title";
+    heading.textContent = title ?? `Trang ${page}`;
+    const text = document.createElement("p");
     text.className = "pt-banner-text";
-    text.textContent = queued ? "Đang chờ dịch" : title ? `Chương này chưa dịch: ${title}` : "Trang này chưa dịch";
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = title ? "Dịch chương này" : "Dịch trang này";
-    button.addEventListener("click", (e) => {
-      e.stopPropagation();
-      banner.onTranslate(page);
-    });
-    el.replaceChildren(text, button);
+    text.textContent = title ? "Chương này chưa dịch" : "Trang này chưa dịch";
+    let action: HTMLElement;
+    if (queued) {
+      action = document.createElement("p");
+      action.className = "pt-banner-status";
+      action.textContent = "Đang chờ dịch";
+    } else {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = title ? "Dịch chương này" : "Dịch trang này";
+      button.addEventListener("click", (e) => {
+        e.stopPropagation();
+        banner.onTranslate(page);
+      });
+      action = button;
+    }
+    card.replaceChildren(heading, text, action);
+    el.replaceChildren(card);
     if (div.lastElementChild !== el) div.append(el);
     this.bannered.add(page);
   }
@@ -371,12 +430,14 @@ export class Overlay {
         if (p) pages.add(p.page);
       }
     }
+    const flashed = this.map?.byId(this.flashParagraphId);
+    if (flashed) pages.add(flashed.page);
     return pages;
   }
 
   /** Các khung cần vẽ trên trang `page` bên `side`, ở khung hiển thị. */
-  private boxesFor(side: Side, page: number, rotation: Rotation): { box: Box; cls: string; id?: string; mark?: boolean }[] {
-    const out: { box: Box; cls: string; id?: string; mark?: boolean }[] = [];
+  private boxesFor(side: Side, page: number, rotation: Rotation): { box: Box; cls: string; id?: string }[] {
+    const out: { box: Box; cls: string; id?: string }[] = [];
     if (this.mode !== "split") return out;
     const map = this.map;
     for (const h of this.highlights) {
@@ -391,15 +452,27 @@ export class Overlay {
     }
     if (this.active?.sides.includes(side) && map) {
       const p = map.byId(this.active.id);
-      if (p && p.page === page) for (const b of map.boxes(p, side)) out.push({ box: rotateBox(b, rotation), cls: "pt-active" });
+      const flash = this.flashParagraphId === this.active.id ? " pt-flash" : "";
+      if (p && p.page === page) for (const b of map.boxes(p, side)) out.push({ box: rotateBox(b, rotation), cls: `pt-active${flash}` });
     }
     if (side === "dst" && map) {
       for (const [id, kind] of this.marks) {
         const p = map.byId(id);
-        const first = p && p.page === page ? map.boxes(p, side)[0] : undefined;
-        // dấu ở góc trên phải của khung đầu tiên (khung hiển thị)
-        if (first) out.push({ box: rotateBox(first, rotation), cls: `pt-mark pt-mark-${kind}`, id: `mark-${id}`, mark: true });
+        if (p && p.page === page) for (const b of map.boxes(p, side)) out.push({ box: rotateBox(b, rotation), cls: `pt-${kind}` });
       }
+    }
+    return out;
+  }
+
+  /** Nhãn "Bị từ chối" ở góc trên trái của đoạn bị từ chối trên trang `page` của khung bản dịch, ở khung hiển thị. */
+  private flagsFor(page: number, rotation: Rotation): { id: string; box: Box }[] {
+    const map = this.map;
+    if (this.mode !== "split" || !map) return [];
+    const out: { id: string; box: Box }[] = [];
+    for (const [id, kind] of this.marks) {
+      const p = map.byId(id);
+      const first = kind === "rejected" && p && p.page === page ? map.boxes(p, "dst")[0] : undefined;
+      if (first) out.push({ id, box: rotateBox(first, rotation) });
     }
     return out;
   }
@@ -415,6 +488,7 @@ export class Overlay {
       return;
     }
     const rotation = normalizeRotation(view?.viewport?.rotation ?? 0);
+    if (side === "dst") this.drawFlags(div, page, rotation);
     const boxes = this.boxesFor(side, page, rotation);
     let layer = div.querySelector<HTMLDivElement>(":scope > .pt-layer");
     if (!boxes.length) {
@@ -430,16 +504,9 @@ export class Overlay {
     // luôn đặt cuối để nằm trên text layer (PDF.js có thể chèn lớp mới sau lớp của ta)
     if (div.lastElementChild !== layer) div.append(layer);
     layer.replaceChildren(
-      ...boxes.map(({ box, cls, id, mark }) => {
+      ...boxes.map(({ box, cls, id }) => {
         const el = document.createElement("div");
         el.className = cls;
-        if (mark) {
-          // cỡ dấu cố định bằng CSS, chỉ đặt vị trí
-          el.dataset.mark = id?.slice(5) ?? "";
-          el.style.left = percent(box[2]);
-          el.style.top = percent(box[1]);
-          return el;
-        }
         if (id) el.dataset.highlight = id;
         el.style.left = percent(box[0]);
         el.style.top = percent(box[1]);
@@ -449,6 +516,43 @@ export class Overlay {
       }),
     );
     drawn.add(page);
+  }
+
+  /**
+   * Nhãn "Bị từ chối" trên trang của khung bản dịch: lớp riêng (không `aria-hidden` như lớp sáng, vì nhãn là nút bấm được), mang `pt-ui`
+   * để bấm vào không bị coi là chọn chữ hay bấm đoạn.
+   */
+  private drawFlags(div: HTMLDivElement, page: number, rotation: Rotation): void {
+    const flags = this.flagsFor(page, rotation);
+    let host = div.querySelector<HTMLDivElement>(":scope > .pt-flags");
+    if (!flags.length) {
+      host?.remove();
+      return;
+    }
+    if (!host) {
+      host = document.createElement("div");
+      host.className = "pt-flags pt-ui";
+    }
+    if (div.lastElementChild !== host) div.append(host);
+    host.replaceChildren(
+      ...flags.map(({ id, box }) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "pt-flag";
+        button.dataset.paragraph = id;
+        button.textContent = "Bị từ chối";
+        button.setAttribute("aria-label", "Chỗ sửa bị từ chối. Xem lý do");
+        button.style.left = percent(box[0]);
+        button.style.top = percent(box[1]);
+        button.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const r = button.getBoundingClientRect();
+          const click: RejectedClick = { id, anchor: { top: r.top, bottom: r.bottom, left: r.left, right: r.right } };
+          this.rejectedListeners.forEach((fn) => fn(click));
+        });
+        return button;
+      }),
+    );
   }
 
   /** Điểm bấm (px màn hình) → vị trí chuẩn hóa trên trang. */

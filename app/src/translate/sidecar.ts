@@ -90,6 +90,8 @@ export interface ParagraphRecord {
   id: string;
   page: number;
   kind: "body" | "toc" | "image";
+  /** Nhãn bố cục của BabelDOC (`title` là tên bài hay tiêu đề mục, `text`, `caption`…); null khi lõi không gắn nhãn. */
+  layout_label?: string | null;
   src_box: Box;
   dst_boxes: Box[];
   src_text: string;

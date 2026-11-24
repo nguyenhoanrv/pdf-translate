@@ -1,10 +1,15 @@
 import { readFile } from "@tauri-apps/plugin-fs";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Reader } from "../pdf/reader";
 import type { NarrowPane } from "../shell/title-bar";
+import type { QueueJob } from "../state/queue";
 import { useAppState, useDispatch } from "../state/store";
+import { baseName } from "../translate/client";
 import { translationTag } from "../ui/use-reading";
+import { PaneHead, translationDetail } from "./pane-head";
+import { announceResume, resumePageOf, usePageReport } from "./resume-reading";
 import { SplitView } from "./split-view";
+import { TranslatedPaneState, translatedPaneViewOf } from "./translated-pane-state";
 
 interface Props {
   onReader: (reader: Reader | null) => void;
@@ -12,15 +17,35 @@ interface Props {
   narrow: boolean;
   pane: NarrowPane;
   onPane(pane: NarrowPane): void;
+  /** Chế độ Tập trung: đầu khung mờ đi. */
+  focus?: boolean;
+  /** Trang đang đọc của bản gốc đổi (ghi vào Thư viện). */
+  onReportPage(page: number): void;
+  /** Khung bản dịch khi chưa có bản dịch: mở hộp thoại Dịch, Thử lại job lỗi, Mở Cài đặt, Xem nhật ký. */
+  onTranslate(): void;
+  onRetry(id: string): void;
+  onOpenSettings(): void;
+  onShowLog(job: QueueJob): void;
 }
 
-/** Một khung khi chỉ có bản gốc (hoặc bản dual), hai khung cuộn đồng bộ khi có bản dịch. */
-export function Panes({ onReader, narrow, pane, onPane }: Props) {
-  const { doc, translation, view, resumePage } = useAppState();
+/**
+ * Hai khung (bản gốc và bản dịch) cuộn đồng bộ, mỗi khung có đầu khung. Chưa có bản dịch thì khung bản dịch báo trạng thái (chưa dịch, đang
+ * dịch, đang chờ, lỗi). Chế độ Song ngữ là một khung mở bản dual của lõi, dùng đầu khung bản dịch.
+ */
+export function Panes({ onReader, narrow, pane, onPane, focus = false, onReportPage, onTranslate, onRetry, onOpenSettings, onShowLog }: Props) {
+  const state = useAppState();
+  const { doc, translation, view, resumePage, recents } = state;
   const dispatch = useDispatch();
   const leftEl = useRef<HTMLDivElement>(null);
   const rightEl = useRef<HTMLDivElement>(null);
   const reader = useRef<Reader | null>(null);
+  const [mounted, setMounted] = useState<Reader | null>(null);
+  /** Khung trái đã mở xong bản gốc (kể cả nhảy tới trang đọc lần trước): từ lúc này mới ghi trang đang đọc. */
+  const [sourceReady, setSourceReady] = useState(false);
+  /** Tài liệu đã được xét "đọc tiếp" (chỉ một lần mỗi lần mở tài liệu). */
+  const resumedDoc = useRef<string | null>(null);
+  const recentsRef = useRef(recents);
+  recentsRef.current = recents;
 
   const leftPath = view === "dual" && translation?.dual ? translation.dual : (doc?.path ?? null);
   const rightPath = view === "split" ? (translation?.mono ?? null) : null;
@@ -32,17 +57,21 @@ export function Panes({ onReader, narrow, pane, onPane }: Props) {
     if (!leftEl.current || !rightEl.current) return;
     const r = new Reader(leftEl.current, rightEl.current);
     reader.current = r;
+    setMounted(r);
     onReader(r);
     return () => {
       r.destroy();
       reader.current = null;
+      setMounted(null);
       onReader(null);
     };
     // onReader là setter ổn định của App
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const split = rightPath !== null;
+  const paneView = translatedPaneViewOf(state);
+  // Chưa có bản dịch: vẫn hai khung, khung bản dịch báo trạng thái. Có bản dịch mà không có bản mono (chỉ dual) thì một khung như trước.
+  const split = view === "split" && (rightPath !== null || !translation);
   const single = narrow && split;
   const shown: NarrowPane = single ? pane : "src";
 
@@ -92,13 +121,21 @@ export function Panes({ onReader, narrow, pane, onPane }: Props) {
     if (!r) return;
     let current = true;
     const keep = leftOpened.current === leftPath && r.left.doc ? r.left.viewer.currentPageNumber : null;
+    const source = view === "split" && !!doc && leftPath === doc.path;
+    // mở tài liệu lần đầu (không phải đổi chế độ xem hay mở lại bản dual): tới trang đọc lần trước
+    const resume = source && doc && resumedDoc.current !== doc.path && resumePage === null ? resumePageOf(recentsRef.current, doc.path) : null;
+    if (doc) resumedDoc.current = doc.path;
+    setSourceReady(false);
     void (async () => {
       try {
         const bytes = await read(leftPath);
         if (!current) return;
-        await r.openLeft(bytes, resumePage ?? keep);
+        await r.openLeft(bytes, resumePage ?? resume ?? keep);
         leftOpened.current = leftPath;
         if (resumePage) dispatch({ type: "resume_page_used" });
+        if (!current) return;
+        if (resume && r.left.viewer.currentPageNumber === resume) announceResume(resume, () => r.goToPage(1));
+        setSourceReady(source && !!bytes);
       } catch (error) {
         if (current) dispatch({ type: "set_error", message: `Không mở được ${leftPath}: ${String(error)}` });
       }
@@ -130,9 +167,23 @@ export function Panes({ onReader, narrow, pane, onPane }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rightTag, dispatch]);
 
+  usePageReport(mounted, sourceReady && view === "split", onReportPage);
+
+  // Song ngữ (một khung mở bản dual) dùng đầu khung bản dịch
+  const headOf = (side: NarrowPane): NarrowPane => (side === "src" && view === "dual" && translation?.dual ? "dst" : side);
+  const detailOf = (side: NarrowPane) => (side === "src" ? (doc ? baseName(doc.path) : null) : translation ? translationDetail(translation.result.model, translation.date) : null);
+
   const section = (side: NarrowPane, ref: React.RefObject<HTMLDivElement | null>, label: string) => (
-    <section className="relative h-full min-w-0 bg-desk" aria-label={label} inert={(side === "dst" && !split) || (single && shown !== side)}>
-      <div className="absolute inset-0 overflow-auto" data-pane-scroll={side} ref={ref} />
+    <section className="group/pane flex h-full min-w-0 flex-col bg-desk" aria-label={label} inert={(side === "dst" && !split) || (single && shown !== side)}>
+      <PaneHead side={headOf(side)} single={single} detail={detailOf(headOf(side))} focus={focus} />
+      <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-0 overflow-auto" data-pane-scroll={side} ref={ref} />
+        {side === "dst" && paneView && (
+          <div className="absolute inset-0 overflow-auto bg-desk">
+            <TranslatedPaneState view={paneView} onTranslate={onTranslate} onRetry={onRetry} onOpenSettings={onOpenSettings} onShowLog={onShowLog} />
+          </div>
+        )}
+      </div>
     </section>
   );
 
@@ -142,7 +193,7 @@ export function Panes({ onReader, narrow, pane, onPane }: Props) {
       narrow={narrow}
       pane={shown}
       onSwipe={(direction) => onPane(direction === "next" ? "dst" : "src")}
-      left={section("src", leftEl, split ? "Bản gốc" : "Tài liệu")}
+      left={section("src", leftEl, split ? "Bản gốc" : view === "dual" ? "Bản song ngữ" : "Tài liệu")}
       right={section("dst", rightEl, "Bản dịch")}
     />
   );

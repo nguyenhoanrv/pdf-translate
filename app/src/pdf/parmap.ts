@@ -111,6 +111,7 @@ export function parseParagraphMap(raw: unknown): ParagraphMapFile | null {
       id: r.id,
       page: r.page,
       kind: r.kind === "toc" || r.kind === "image" ? r.kind : "body",
+      layout_label: typeof r.layout_label === "string" && r.layout_label ? r.layout_label : null,
       src_box: r.src_box,
       dst_boxes: dst.length ? dst : [r.src_box],
       src_text: typeof r.src_text === "string" ? r.src_text : "",

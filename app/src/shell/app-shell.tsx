@@ -3,12 +3,14 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { chapterOf } from "../pdf/chapters";
 import { count, has } from "../pdf/page-set";
 import type { Reader } from "../pdf/reader";
+import { LibraryScreen } from "../library/library-screen";
+import { useJobToasts } from "../library/use-job-toasts";
 import { ReaderScreen } from "../reader/reader-screen";
+import { StatsScreen } from "../stats/stats-screen";
 import type { Controller } from "../state/controller";
 import { activeJob } from "../state/queue";
 import { DispatchContext, docJob, docWaiting, StateContext } from "../state/store";
 import { toasts } from "../state/toasts";
-import { Library } from "../ui/Library";
 import { SettingsDialog } from "../ui/SettingsDialog";
 import { TranslateOptions } from "../ui/TranslateOptions";
 import { useBookPlan } from "../ui/use-book-plan";
@@ -16,12 +18,12 @@ import { useReading } from "../ui/use-reading";
 import { LogDialog, type LogSnapshot } from "./log-dialog";
 import { useShortcuts } from "./shortcuts";
 import { ShortcutsDialog } from "./shortcuts-dialog";
-import { StatusButton, statusOf } from "./status-button";
+import { linkOffReason, StatusButton, statusOf } from "./status-button";
 import { LibraryTitleBar, ReaderTitleBar, type NarrowPane, type TranslateLabel } from "./title-bar";
 import { useNoticeToasts } from "./use-notice-toasts";
 
 /** Màn đang hiện; App chọn theo trạng thái. */
-export type Screen = "library" | "reader";
+export type Screen = "library" | "reader" | "stats";
 
 /**
  * Điểm ngắt của app (mục 8 trong design/redesign-report.md), viết bằng tiền tố Tailwind `max-[…px]:` (bề rộng nhỏ hơn giá trị):
@@ -79,7 +81,7 @@ function useFileDrop(onDrop: (paths: string[]) => void): boolean {
 }
 
 /** Khung ứng dụng: thanh tiêu đề, màn đang chọn, hộp thoại, toast thông báo, phím tắt, chế độ Tập trung, kéo thả. */
-export function AppShell({ controller, screen }: { controller: Controller; screen: Screen }) {
+export function AppShell({ controller, screen, onStats }: { controller: Controller; screen: Screen; onStats?(open: boolean): void }) {
   const { state, dispatch } = controller;
   const [reader, setReader] = useState<Reader | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -101,7 +103,8 @@ export function AppShell({ controller, screen }: { controller: Controller; scree
     setSettingsOpen(true);
   }, []);
   const showLog = useCallback((snapshot: LogSnapshot | null) => setLog({ open: true, snapshot }), []);
-  useNoticeToasts(state, dispatch, { onShowLog: showLog, onOpenSettings: openSettings, onRebuild: () => void controller.rebuild() });
+  useJobToasts(controller);
+  useNoticeToasts(state, dispatch, { onShowLog: showLog, onOpenSettings: openSettings, onTranslate: () => openOptions() });
 
   // Thả hay chọn một file thì mở nó; nhiều file thì chỉ thêm vào Thư viện (mọi lần dịch đi qua hộp thoại Dịch).
   const { openOrAdd } = controller;
@@ -172,6 +175,7 @@ export function AppShell({ controller, screen }: { controller: Controller; scree
     map: reading.map,
     pending: reading.pending.total,
     mapLoading: state.parmap.status === "loading",
+    linkOff: linkOffReason(state),
   });
   const showRejected = (id: string) => {
     if (narrow) setPane("dst");
@@ -217,8 +221,11 @@ export function AppShell({ controller, screen }: { controller: Controller; scree
               }
             />
           )}
-          {screen === "library" && <LibraryTitleBar onOpen={() => void controller.pickPdf()} onSettings={openSettings} />}
-          {inReader ? (
+          {screen === "library" && <LibraryTitleBar onOpen={() => void controller.pickPdf()} onStats={onStats && (() => onStats(true))} onSettings={openSettings} />}
+          {screen === "stats" && <LibraryTitleBar onSettings={openSettings} />}
+          {screen === "stats" ? (
+            <StatsScreen stats={state.runStats} recents={state.recents} onLibrary={() => onStats?.(false)} onOpen={() => void controller.pickPdf()} />
+          ) : inReader ? (
             <ReaderScreen
               controller={controller}
               reader={reader}
@@ -229,15 +236,21 @@ export function AppShell({ controller, screen }: { controller: Controller; scree
               narrow={narrow}
               pane={pane}
               onPane={setPane}
+              onTranslate={() => openOptions()}
+              onOpenSettings={openSettings}
+              onShowLog={showLog}
             />
           ) : (
             <div className="relative min-h-0 flex-1">
-              <Library
-                onPick={() => void controller.pickPdf()}
-                onOpen={controller.openPdf}
-                onForget={(pdf) => void controller.forgetRecent(pdf)}
-                onCancelJob={(id) => void controller.cancelJob(id)}
-                onRemoveJob={controller.removeJob}
+              <LibraryScreen
+                controller={controller}
+                onTranslate={(pdf) => {
+                  controller.openPdf(pdf);
+                  openOptions();
+                }}
+                onSettings={openSettings}
+                onShowLog={showLog}
+                onStats={onStats && (() => onStats(true))}
               />
             </div>
           )}

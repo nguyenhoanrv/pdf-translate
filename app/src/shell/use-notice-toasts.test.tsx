@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { initialState, type Action, type AppState } from "../state/store";
+import type { ParagraphMap } from "../pdf/parmap";
+import { initialState, noParmap, type Action, type AppState } from "../state/store";
+import type { TranslateResult } from "../translate/client";
 import type { Toasts, ToastOptions } from "../state/toasts";
 import { bookRevMismatch, useNoticeToasts } from "./use-notice-toasts";
 
@@ -14,7 +16,7 @@ function fakeToasts() {
 function setup(state: AppState) {
   const toasts = fakeToasts();
   const dispatch = vi.fn<(a: Action) => void>();
-  const handlers = { onShowLog: vi.fn(), onOpenSettings: vi.fn(), onRebuild: vi.fn() };
+  const handlers = { onShowLog: vi.fn(), onOpenSettings: vi.fn(), onTranslate: vi.fn() };
   const hook = renderHook((s: AppState) => useNoticeToasts(s, dispatch, handlers, toasts), { initialProps: state });
   return { toasts, dispatch, handlers, hook };
 }
@@ -49,6 +51,33 @@ describe("thông báo thành toast", () => {
     toasts.closeScope.mockClear();
     hook.rerender({ ...initialState, core: { status: "ok" } });
     expect(toasts.closeScope).toHaveBeenCalledWith(options?.scope);
+  });
+
+  const translated = (result: Partial<TranslateResult>, parmap: AppState["parmap"]): AppState => ({
+    ...initialState,
+    doc: { path: "/d/a.pdf" },
+    translation: { mono: "/d/a-vi/a.vi.mono.pdf", dual: null, date: "2026-11-24T10:00:00+07:00", result: { out_dir: "/d/a-vi", outputs: [], finished_at: "2026-11-24T10:00:00+07:00", run_id: "r1", run_ids: ["r1"], title: null, title_vi: null, ...result } as TranslateResult },
+    parmap,
+  });
+
+  it("bản đồ đoạn lệch lần ghi: toast lỗi có Dịch lại… mở hộp thoại Dịch, không dựng lại thẳng; mỗi bản dịch một lần", () => {
+    const map = { file: { book_rev: 1 } } as unknown as ParagraphMap;
+    const state = translated({ book_rev: 2 }, { ...noParmap, status: "ready", outDir: "/d/a-vi", map });
+    const { toasts, handlers, hook } = setup(state);
+    expect(toasts.error).toHaveBeenCalledTimes(1);
+    const [, options] = toasts.error.mock.calls[0];
+    expect(options?.action?.label).toBe("Dịch lại…");
+    expect(options?.scope).toBe("/d/a-vi");
+    act(() => options?.action?.onClick());
+    expect(handlers.onTranslate).toHaveBeenCalledTimes(1);
+    hook.rerender({ ...state });
+    expect(toasts.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("bản dịch không có bản đồ đoạn không thành toast (nút trạng thái nêu lý do)", () => {
+    const { toasts } = setup(translated({ paragraph_map_error: "IL đã đổi" }, { ...noParmap, status: "missing", outDir: "/d/a-vi" }));
+    expect(toasts.show).not.toHaveBeenCalled();
+    expect(toasts.error).not.toHaveBeenCalled();
   });
 
   it("so lần ghi của cuốn sách", () => {

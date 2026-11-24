@@ -219,24 +219,60 @@ describe("Overlay interaction", () => {
     expect(hitHighlight([], "src", 1, 0.3, 0.272)).toBeNull();
   });
 
-  it("vẽ dấu nhỏ ở góc trên phải của đoạn đã sửa, chỉ bên dịch; bản bị từ chối có lớp riêng", () => {
+  it("đoạn đã sửa chưa dựng lại có gạch đứt theo khung đích, chỉ bên dịch; bản bị từ chối có gạch lượn sóng và nhãn bấm được", () => {
     const { src, dst, overlay } = setup();
     overlay.setMarks(new Map([["p1-03-d79da3", "edited"], ["p2-01-khongco", "edited"]]));
-    const marks = dst.views[0].div.querySelectorAll<HTMLElement>(".pt-layer > .pt-mark-edited");
-    expect(marks).toHaveLength(1);
     const p = map().byId("p1-03-d79da3")!;
-    expect(parseFloat(marks[0].style.left) / 100).toBeCloseTo(p.dst_boxes[0][2], 4);
-    expect(parseFloat(marks[0].style.top) / 100).toBeCloseTo(p.dst_boxes[0][1], 4);
-    expect(marks[0].style.width).toBe("");
-    expect(src.views[0].div.querySelector(".pt-mark")).toBeNull();
+    const lines = dst.views[0].div.querySelectorAll<HTMLElement>(".pt-layer > .pt-edited");
+    expect(lines).toHaveLength(p.dst_boxes.length);
+    expect(parseFloat(lines[0].style.left) / 100).toBeCloseTo(p.dst_boxes[0][0], 4);
+    expect(parseFloat(lines[0].style.top) / 100).toBeCloseTo(p.dst_boxes[0][1], 4);
+    expect(src.views[0].div.querySelector(".pt-edited")).toBeNull();
+    expect(dst.views[0].div.querySelector(".pt-flags")).toBeNull();
+
     overlay.setMarks(new Map([["p1-03-d79da3", "rejected"]]));
-    expect(dst.views[0].div.querySelectorAll(".pt-mark-rejected")).toHaveLength(1);
-    expect(dst.views[0].div.querySelector(".pt-mark-edited")).toBeNull();
+    expect(dst.views[0].div.querySelectorAll(".pt-layer > .pt-rejected")).toHaveLength(p.dst_boxes.length);
+    expect(dst.views[0].div.querySelector(".pt-edited")).toBeNull();
+    const flags = dst.views[0].div.querySelector<HTMLElement>(":scope > .pt-flags")!;
+    expect(flags.classList.contains("pt-ui")).toBe(true);
+    expect(flags.getAttribute("aria-hidden")).toBeNull();
+    const flag = flags.querySelector<HTMLButtonElement>("button")!;
+    expect(flag.textContent).toBe("Bị từ chối");
+    expect(parseFloat(flag.style.left) / 100).toBeCloseTo(p.dst_boxes[0][0], 4);
+    const got: unknown[] = [];
+    const clicks: unknown[] = [];
+    overlay.onRejectedClick((c) => got.push(c));
+    overlay.onParagraphClick((c) => clicks.push(c));
+    flag.click();
+    expect(got).toEqual([expect.objectContaining({ id: "p1-03-d79da3", anchor: expect.any(Object) })]);
+    expect(clicks).toEqual([]); // bấm nhãn không phải bấm đoạn
+
     overlay.setMarks(new Map());
-    expect(dst.views[0].div.querySelector(".pt-mark")).toBeNull();
-    overlay.setMarks(new Map([["p1-03-d79da3", "edited"]]));
+    expect(dst.views[0].div.querySelector(".pt-rejected")).toBeNull();
+    expect(dst.views[0].div.querySelector(".pt-flags")).toBeNull();
+    overlay.setMarks(new Map([["p1-03-d79da3", "rejected"]]));
     overlay.setMode("single");
-    expect(dst.views[0].div.querySelector(".pt-mark")).toBeNull();
+    expect(dst.views[0].div.querySelector(".pt-rejected")).toBeNull();
+    expect(dst.views[0].div.querySelector(".pt-flags")).toBeNull();
+  });
+
+  it("revealParagraph làm sáng đoạn ở hai bên và nháy sáng một lần rồi thôi; flashPage nháy viền trang", () => {
+    vi.useFakeTimers();
+    const { src, dst, overlay } = setup();
+    const id = map().onPage(2)[0].id;
+    expect(overlay.revealParagraph(id)).toBe(true);
+    expect(src.views[1].div.querySelectorAll(".pt-active.pt-flash")).toHaveLength(1);
+    expect(dst.views[1].div.querySelectorAll(".pt-active.pt-flash").length).toBeGreaterThan(0);
+    vi.advanceTimersByTime(2000);
+    expect(src.views[1].div.querySelector(".pt-flash")).toBeNull();
+    expect(src.views[1].div.querySelectorAll(".pt-active")).toHaveLength(1);
+    overlay.flashPage(2);
+    expect(src.views[1].div.classList.contains("pt-page-flash")).toBe(true);
+    expect(dst.views[1].div.classList.contains("pt-page-flash")).toBe(true);
+    vi.advanceTimersByTime(2000);
+    expect(src.views[1].div.classList.contains("pt-page-flash")).toBe(false);
+    expect(overlay.revealParagraph("khong-co")).toBe(false);
+    vi.useRealTimers();
   });
 
   it("clicks on a rotated page hit the right paragraph", () => {
@@ -342,7 +378,8 @@ describe("băng chưa dịch", () => {
     overlay.setTranslatedPages(fromRanges([[1, 1]]), info());
     expect(bannerOf(dst.views[0].div)).toBeNull();
     const banner = bannerOf(dst.views[1].div)!;
-    expect(banner.textContent).toContain("Chương này chưa dịch: Chương 2");
+    expect(banner.querySelector(".pt-banner-title")!.textContent).toBe("Chương 2");
+    expect(banner.querySelector(".pt-banner-text")!.textContent).toBe("Chương này chưa dịch");
     expect(banner.querySelector("button")!.textContent).toBe("Dịch chương này");
     expect(banner.classList.contains("pt-ui")).toBe(true);
     expect(src.views.map((v) => bannerOf(v.div))).toEqual([null, null]);
@@ -352,10 +389,11 @@ describe("băng chưa dịch", () => {
     const { dst, overlay } = setup();
     overlay.setTranslatedPages(fromRanges([[1, 1]]), info({ titleOf: () => null }));
     expect(bannerOf(dst.views[1].div)!.textContent).toContain("Trang này chưa dịch");
+    expect(bannerOf(dst.views[1].div)!.querySelector(".pt-banner-title")!.textContent).toBe("Trang 2");
     expect(bannerOf(dst.views[1].div)!.querySelector("button")!.textContent).toBe("Dịch trang này");
     overlay.setTranslatedPages(fromRanges([[1, 1]]), info({ queued: (p) => p === 2 }));
     expect(bannerOf(dst.views[1].div)!.textContent).toContain("Đang chờ dịch");
-    expect(bannerOf(dst.views[1].div)!.querySelector("button")).not.toBeNull(); // vẫn bấm được để hợp vào lần chờ
+    expect(bannerOf(dst.views[1].div)!.querySelector("button")).toBeNull(); // đã nằm trong lần dịch đang chờ: thay nút bằng trạng thái
   });
 
   it("nút gọi onTranslate đúng trang và không làm sáng đoạn nào", () => {

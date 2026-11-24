@@ -268,8 +268,9 @@ export function queueReducer(q: QueueState, a: QueueAction): QueueState {
     }
     case "restore": {
       const job = a.job;
-      // chỉ job đang chờ bị bỏ mới đặt lại được; tài liệu đã có job khác chờ hay chạy (người dùng vừa xếp lại) thì thôi
-      if (job.phase !== "waiting" || q.jobs.some((j) => j.id === job.id) || pendingFor(q, job.pdf)) return q;
+      // job đang chờ bị bỏ (tài liệu chưa có job khác chờ hay chạy: người dùng có thể vừa xếp lại), hoặc thẻ lỗi hay đã dừng bị bỏ
+      if (q.jobs.some((j) => j.id === job.id)) return q;
+      if (job.phase === "waiting" ? pendingFor(q, job.pdf) : !(job.phase === "error" || job.phase === "cancelled")) return q;
       const jobs = [...q.jobs];
       jobs.splice(Math.min(Math.max(a.index, 0), jobs.length), 0, job);
       return { jobs };

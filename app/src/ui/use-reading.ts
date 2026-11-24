@@ -90,10 +90,14 @@ export function useReading(reader: Reader | null, controller: Controller) {
     for (const o of overridesSnap.items) {
       const p = map.byId(o.id) ?? map.byId(byKey.get(o.source_key));
       if (!p) continue;
-      out.set(p.id, rejected.has(o.id) || editProblem(p.src_raw, o.translation) ? "rejected" : "edited");
+      // bản sửa đã nằm trong PDF (đã dựng lại) thì không còn dấu; chỉ bản chưa dựng lại có gạch đứt
+      if (rejected.has(o.id) || editProblem(p.src_raw, o.translation)) out.set(p.id, "rejected");
+      else if (pending.edited.includes(o.id)) out.set(p.id, "edited");
     }
+    // đoạn vừa bỏ bản sửa mà PDF còn chữ sửa: cũng chờ dựng lại
+    for (const id of pending.restored) if (!out.has(id) && map.byId(id)) out.set(id, "edited");
     return out;
-  }, [map, overridesSnap.items, rejected]);
+  }, [map, overridesSnap.items, rejected, pending]);
   useEffect(() => reader?.overlay.setMarks(marks), [reader, marks]);
 
   // Esc: ẩn thanh công cụ và tắt làm sáng chéo. Thẻ Explain chỉ đóng bằng ✕ (xem ExplainCard).

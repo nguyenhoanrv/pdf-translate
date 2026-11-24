@@ -273,6 +273,15 @@ export class OverridesStore extends SidecarList<OverrideEntry> {
   restore(id: string): boolean {
     return this.apply((items) => (items.some((o) => o.id === id) ? items.filter((o) => o.id !== id) : items));
   }
+
+  /**
+   * Hoàn tác việc bỏ một bản sửa: đặt lại đúng mục cũ, kể cả khi chốt chặn từ chối nó (bản bị từ chối vẫn là chữ người dùng đã gõ).
+   * Đoạn đã có bản sửa khác (người dùng vừa sửa lại) thì không đè, trả false.
+   */
+  reinstate(entry: OverrideEntry): boolean {
+    if (this.items.some((o) => o.id === entry.id)) return false;
+    return this.apply((items) => (items.some((o) => o.id === entry.id) ? items : [...items, entry]));
+  }
 }
 
 export interface UserGlossaryIO {

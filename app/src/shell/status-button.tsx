@@ -1,4 +1,4 @@
-import { CircleAlert, Hourglass, RefreshCw } from "lucide-react";
+import { CircleAlert, Hourglass, RefreshCw, Unlink } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
@@ -6,6 +6,7 @@ import { Progress } from "@/components/ui/progress";
 import type { ParagraphMap } from "../pdf/parmap";
 import type { QueueJob } from "../state/queue";
 import { formatDuration, formatUsd } from "../state/run-cost";
+import type { AppState } from "../state/store";
 import { STAGE_LABELS } from "../translate/client";
 
 /** Dạng của nút trạng thái trên thanh tiêu đề, theo thứ tự ưu tiên giảm dần. */
@@ -14,6 +15,7 @@ export type StatusView =
   | { kind: "queued"; job: QueueJob }
   | { kind: "rejected"; count: number; firstId: string }
   | { kind: "rebuild"; count: number }
+  | { kind: "nolink"; reason: string }
   | null;
 
 export interface StatusInput {
@@ -28,6 +30,16 @@ export interface StatusInput {
   pending: number;
   /** Bản đồ đoạn mới đang nạp sau khi dựng lại: số đếm theo bản đồ cũ có thể sai, nên chưa hiện "Dựng lại". */
   mapLoading: boolean;
+  /** Lý do làm sáng chéo đang tắt (bản dịch không có bản đồ đoạn hay file hỏng); null khi bật. */
+  linkOff?: string | null;
+}
+
+/** Bản dịch đang mở ở hai khung mà không có bản đồ đoạn (`paragraph_map_error` của lõi, hay file hỏng): lý do để nút trạng thái nêu. */
+export function linkOffReason(state: Pick<AppState, "translation" | "parmap" | "view">): string | null {
+  const { translation, parmap, view } = state;
+  if (!translation?.mono || view !== "split" || (parmap.status !== "missing" && parmap.status !== "error")) return null;
+  if (parmap.status === "error") return `Không đọc được bản đồ đoạn (paragraphs.json)${parmap.error ? `: ${parmap.error}` : "."}`;
+  return translation.result.paragraph_map_error ? `Lõi không dựng được bản đồ đoạn: ${translation.result.paragraph_map_error}` : "Bản dịch này không có bản đồ đoạn (paragraphs.json).";
 }
 
 /** Đoạn bị từ chối đứng đầu tài liệu (theo trang, rồi theo thứ tự trong bản đồ). */
@@ -37,12 +49,13 @@ function firstRejected(rejected: ReadonlyMap<string, string>, map: ParagraphMap 
   return ids.reduce((best, id) => (page(id) < page(best) ? id : best), ids[0]);
 }
 
-/** Đang dịch hay dựng lại bài này > dựng lại đã xếp hàng > chỗ sửa bị từ chối > "Dựng lại · N". */
-export function statusOf({ job, waiting, rejected, map, pending, mapLoading }: StatusInput): StatusView {
+/** Đang dịch hay dựng lại bài này > dựng lại đã xếp hàng > chỗ sửa bị từ chối > "Dựng lại · N" > làm sáng chéo đang tắt. */
+export function statusOf({ job, waiting, rejected, map, pending, mapLoading, linkOff = null }: StatusInput): StatusView {
   if (job) return { kind: "busy", job };
   if (waiting) return { kind: "queued", job: waiting };
   if (rejected.size) return { kind: "rejected", count: rejected.size, firstId: firstRejected(rejected, map) };
   if (pending > 0 && !mapLoading) return { kind: "rebuild", count: pending };
+  if (linkOff) return { kind: "nolink", reason: linkOff };
   return null;
 }
 
@@ -173,6 +186,22 @@ export function StatusButton({ view, onStop, onUnqueue, onShowRejected, onRebuil
         </Button>
       );
     }
+    case "nolink":
+      return (
+        <Popover>
+          <PopoverTrigger render={<Button variant="ghost" className="text-muted-foreground" aria-label="Làm sáng chéo đang tắt. Bấm để xem lý do" />}>
+            <Unlink />
+            <Label long="Làm sáng chéo đang tắt" />
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-80">
+            <PopoverHeader>
+              <PopoverTitle>Làm sáng chéo đang tắt</PopoverTitle>
+              <PopoverDescription>{view.reason}</PopoverDescription>
+            </PopoverHeader>
+            <p className="text-[13px] text-muted-foreground">Bản dịch vẫn đọc được. Highlight, Giải thích và Chat vẫn dùng được; dịch lại để bật làm sáng chéo.</p>
+          </PopoverContent>
+        </Popover>
+      );
     case "rebuild": {
       const text = `Dựng lại · ${view.count}`;
       return (

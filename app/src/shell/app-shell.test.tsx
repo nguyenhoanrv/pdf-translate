@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Controller } from "../state/controller";
 import { initialState } from "../state/store";
@@ -58,7 +58,7 @@ describe("khung ứng dụng: kéo thả", () => {
     const controller = fakeController();
     render(<AppShell controller={controller} screen="library" />);
     await act(async () => undefined);
-    expect(screen.getByRole("button", { name: "Mở PDF" })).toBeTruthy();
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Mở PDF" })).toBeTruthy();
     act(() => dropHandler?.({ payload: { type: "enter", paths: ["/d/a.pdf"] } }));
     expect(screen.getByText("Thả PDF để thêm vào Thư viện")).toBeTruthy();
     act(() => dropHandler?.({ payload: { type: "drop", paths: ["/d/a.pdf", "/d/b.pdf"] } }));

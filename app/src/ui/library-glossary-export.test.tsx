@@ -10,124 +10,20 @@ import { UserGlossaryStore } from "../state/edits";
 import { emptyQueue, queueReducer, type QueueAction, type QueueState } from "../state/queue";
 import { initialState, StateContext, type AppState } from "../state/store";
 import { settle } from "../test/fake-assist";
-import type { RecentView, TranslateResult } from "../translate/client";
+import type { TranslateResult } from "../translate/client";
 import type { UserTerm } from "../translate/sidecar";
-import { Library } from "./Library";
 import { ExportNotes } from "./NotesTab";
 import { GlossaryTab } from "./Sidebar";
 
 afterEach(cleanup);
 
 const withState = (node: ReactNode, state: Partial<AppState>) => <StateContext.Provider value={{ ...initialState, ...state }}>{node}</StateContext.Provider>;
-const recent = (pdf: string, opened_at: string, over: Partial<RecentView> = {}): RecentView => ({
-  pdf,
-  out_dir: pdf.replace(/\.pdf$/, "-vi"),
-  date: "2026-11-20T10:00:00+07:00",
-  total_pages: 16,
-  model: "openai/stub",
-  pages: null,
-  status: "ok",
-  opened_at,
-  last_page: null,
-  last_read_at: null,
-  title: null,
-  title_vi: null,
-  pdf_exists: true,
-  outputs_exist: true,
-  ...over,
-});
 const queueOf = (actions: QueueAction[]): QueueState => actions.reduce(queueReducer, emptyQueue);
 const translation = (over: Partial<TranslateResult> = {}) => ({
   mono: "/a/b-vi/b.vi.mono.pdf",
   dual: null,
   date: "t",
   result: { status: "ok" as const, finished_at: "2026-11-24T10:00:00+07:00", run_id: "r1", run_ids: ["r1"], title: null, title_vi: null, input: "/a/b.pdf", out_dir: "/a/b-vi", outputs: [], glossary: "/a/b-vi/b.glossary.csv", ...over },
-});
-
-describe("Library", () => {
-  const props = () => ({ onPick: vi.fn(), onOpen: vi.fn(), onForget: vi.fn(), onCancelJob: vi.fn(), onRemoveJob: vi.fn() });
-  const recents = [
-    recent("/a/Bài báo BERT.pdf", "2026-11-20T10:00:00+07:00"),
-    recent("/a/Đường đi.pdf", "2026-11-21T10:00:00+07:00", { pages: "1-3" }),
-    recent("/a/mat.pdf", "2026-11-19T10:00:00+07:00", { pdf_exists: false, outputs_exist: false }),
-  ];
-
-  it("liệt kê tên, ngày dịch, số trang, model, xếp theo lần mở gần nhất; mục mất file mờ và có nút Quên", () => {
-    const p = props();
-    render(withState(<Library {...p} />, { recents }));
-    const items = within(screen.getByRole("region", { name: "Thư viện" })).getAllByRole("listitem");
-    expect(items.map((li) => li.querySelector("strong")!.textContent)).toEqual(["Đường đi.pdf", "Bài báo BERT.pdf", "mat.pdf"]);
-    expect(items[0].textContent).toContain("3/16 trang đã dịch");
-    expect(items[1].textContent).toContain("16 trang · openai/stub");
-    expect(items[2].getAttribute("data-missing")).toBe("true");
-    expect(items[2].textContent).toContain("Không tìm thấy file gốc");
-    expect((within(items[2]).getByRole("button", { name: "Mở để dịch lại" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Quên mat.pdf" }));
-    expect(p.onForget).toHaveBeenCalledWith("/a/mat.pdf");
-    fireEvent.click(within(items[1]).getByRole("button", { name: "Mở" }));
-    expect(p.onOpen).toHaveBeenCalledWith("/a/Bài báo BERT.pdf");
-  });
-
-  it("ô tìm lọc ngay khi gõ, không phân biệt dấu và hoa thường", () => {
-    render(withState(<Library {...props()} />, { recents }));
-    const search = screen.getByRole("searchbox", { name: "Tìm theo tên file" });
-    const names = () => within(screen.getByRole("region", { name: "Thư viện" })).queryAllByRole("listitem").map((li) => li.querySelector("strong")!.textContent);
-    fireEvent.change(search, { target: { value: "BAI BAO" } });
-    expect(names()).toEqual(["Bài báo BERT.pdf"]);
-    fireEvent.change(search, { target: { value: "duong" } });
-    expect(names()).toEqual(["Đường đi.pdf"]);
-    fireEvent.change(search, { target: { value: "không có" } });
-    expect(names()).toEqual([]);
-    expect(screen.getByText(/Không có tài liệu nào/)).toBeTruthy();
-    fireEvent.change(search, { target: { value: "" } });
-    expect(names()).toHaveLength(3);
-  });
-
-  it("hàng đợi: đang chờ, đang dịch có thanh tiến độ, xong, lỗi; bỏ và hủy đúng job", () => {
-    const queue = queueOf([
-      { type: "add", id: "done", pdf: "/q/xong.pdf", outDir: "/q/xong-vi", options: { model: null, noReview: false, ignoreCache: false } },
-      { type: "starting", id: "done" },
-      { type: "started", id: "done" },
-      { type: "event", id: "done", event: { type: "done", result: { status: "ok" as const, finished_at: "2026-11-24T10:00:00+07:00", run_id: "r1", run_ids: ["r1"], title: null, title_vi: null, input: "/q/xong.pdf", out_dir: "/q/xong-vi", outputs: [] } } },
-      { type: "exit", id: "done", code: 0, cancelled: false },
-      { type: "add", id: "err", pdf: "/q/loi.pdf", outDir: "/q/loi-vi", options: { model: null, noReview: false, ignoreCache: false } },
-      { type: "starting", id: "err" },
-      { type: "start_failed", id: "err", message: "Không tìm thấy lõi" },
-      { type: "add", id: "run", pdf: "/q/dang.pdf", outDir: "/q/dang-vi", options: { model: null, noReview: false, ignoreCache: false } },
-      { type: "add", id: "wait", pdf: "/q/cho.pdf", outDir: "/q/cho-vi", options: { model: null, noReview: false, ignoreCache: false } },
-      { type: "starting", id: "run" },
-      { type: "started", id: "run" },
-      { type: "event", id: "run", event: { type: "progress", stage: "translate", percent: 42.4, current: null, total: null, message: "", cost_usd: 0 } },
-      { type: "rebuild", id: "rb", pdf: "/q/sua.pdf", outDir: "/q/sua-vi", options: { model: null, noReview: false, ignoreCache: false } },
-    ]);
-    const p = props();
-    render(withState(<Library {...p} />, { queue }));
-    const items = within(screen.getByRole("region", { name: "Hàng đợi dịch" })).getAllByRole("listitem");
-    const text = items.map((li) => li.textContent);
-    expect(text[0]).toContain("Đã dịch xong");
-    expect(text[1]).toContain("Lỗi: Không tìm thấy lõi");
-    expect(text[2]).toContain("Đang dịch: Dịch và dựng lại PDF 42%");
-    expect(text[3]).toContain("Đang chờ dựng lại");
-    expect(text[3]).toContain("Dựng lại");
-    expect(text[4]).toContain("Đang chờ dịch");
-    expect(within(items[2]).getByRole("progressbar")).toBeTruthy();
-    fireEvent.click(within(items[2]).getByRole("button", { name: "Hủy" }));
-    expect(p.onCancelJob).toHaveBeenCalledWith("run");
-    fireEvent.click(within(items[4]).getByRole("button", { name: "Bỏ khỏi hàng đợi" }));
-    expect(p.onCancelJob).toHaveBeenCalledWith("wait");
-    fireEvent.click(within(items[1]).getByRole("button", { name: /Bỏ loi.pdf/ }));
-    expect(p.onRemoveJob).toHaveBeenCalledWith("err");
-    fireEvent.click(within(items[0]).getByRole("button", { name: "Mở" }));
-    expect(p.onOpen).toHaveBeenCalledWith("/q/xong.pdf");
-    expect(within(items[2]).queryByRole("button", { name: /Bỏ/ })).toBeNull();
-  });
-
-  it("chưa có gì: chỉ nút Mở", () => {
-    render(withState(<Library {...props()} />, {}));
-    expect(screen.queryByRole("region", { name: "Hàng đợi dịch" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Thư viện" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Mở PDF…" })).toBeTruthy();
-  });
 });
 
 describe("GlossaryTab", () => {

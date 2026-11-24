@@ -35,6 +35,11 @@ export function createPane(container: HTMLDivElement): PdfPane {
   const findController = new PDFFindController({ linkService, eventBus });
   const viewer = new PDFViewer({ container, viewer: viewerEl, eventBus, linkService, findController, l10n: new GenericL10n("vi") });
   linkService.setViewer(viewer);
+  // Trang tải dần (kiểu ở pdf-layer.css): trang vẽ xong thì mang data-pt-ready để hết lấp lánh và hiện dần. PDF.js giữ div của trang khi
+  // vẽ lại (đổi zoom), nên dấu chỉ đặt một lần mỗi trang.
+  eventBus.on("pagerendered", ({ pageNumber }: { pageNumber: number }) => {
+    viewer.getPageView(pageNumber - 1)?.div?.setAttribute("data-pt-ready", "");
+  });
   // pdf.js chỉ giải phóng bộ nhớ khi rảnh nếu bên nhúng nối onIdle (viewer.html của pdf.js cũng làm vậy).
   (viewer.renderingQueue as unknown as { onIdle: () => void }).onIdle = () => {
     viewer.cleanup();
@@ -51,6 +56,16 @@ export function createPane(container: HTMLDivElement): PdfPane {
     task: null,
     async load(data, scale = "page-width") {
       await pane.close();
+      // khung chờ lúc PDF.js còn đọc file; setDocument xóa nội dung của viewerEl nên khung tự mất khi các trang được dựng
+      viewerEl.replaceChildren(
+        ...Array.from({ length: 2 }, () => {
+          const el = document.createElement("div");
+          el.className = "pt-skeleton";
+          el.setAttribute("aria-hidden", "true");
+          return el;
+        }),
+      );
+      container.setAttribute("aria-busy", "true");
       pane.task = getDocument({ data });
       const doc = await pane.task.promise;
       const ready = new Promise<void>((resolve) => eventBus.on("pagesinit", () => resolve(), { once: true }));
@@ -58,6 +73,7 @@ export function createPane(container: HTMLDivElement): PdfPane {
       linkService.setDocument(doc, null);
       await ready;
       viewer.currentScaleValue = scale;
+      container.removeAttribute("aria-busy");
       pane.doc = doc;
       return doc;
     },

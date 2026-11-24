@@ -1,6 +1,8 @@
 import { Kbd } from "@/components/ui/kbd";
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { RejectedClick } from "../pdf/overlay";
+import type { LogSnapshot } from "../shell/log-dialog";
 import type { Reader } from "../pdf/reader";
 import type { Controller } from "../state/controller";
 import { sameSourceCount } from "../state/edits";
@@ -16,6 +18,10 @@ import { SelectionToolbar } from "../ui/SelectionToolbar";
 import { Sidebar } from "../ui/Sidebar";
 import type { useReading } from "../ui/use-reading";
 import { Panes } from "./panes";
+import { discardOverride, RejectedCard } from "./rejected-card";
+
+/** Thẻ đoạn bị từ chối thành ngăn kéo từ đáy ở cửa sổ hẹp hơn mức này (mục 8 của design/redesign-report.md). */
+const COMPACT_QUERY = "(max-width: 559.98px)";
 
 const LOCKED = "Lõi đang dịch hoặc dựng lại tài liệu này; chờ xong rồi sửa.";
 
@@ -30,11 +36,28 @@ interface Props {
   narrow: boolean;
   pane: NarrowPane;
   onPane(pane: NarrowPane): void;
+  /** Mở hộp thoại Dịch (khung bản dịch khi chưa có bản dịch). */
+  onTranslate(): void;
+  onOpenSettings(): void;
+  onShowLog(snapshot: LogSnapshot | null): void;
 }
 
 /** Màn Trình đọc dưới thanh tiêu đề: thanh bên, hai khung, thanh trang nổi, và các thanh nổi khi bôi chọn hay bấm đoạn. */
-export function ReaderScreen({ controller, reader, onReader, reading, focus, onExitFocus, narrow, pane, onPane }: Props) {
+export function ReaderScreen({ controller, reader, onReader, reading, focus, onExitFocus, narrow, pane, onPane, onTranslate, onOpenSettings, onShowLog }: Props) {
   const { state, dispatch } = controller;
+  const latest = useRef(state);
+  latest.current = state;
+  // Nhãn "Bị từ chối" trên trang: mở thẻ lý do (≤560px là ngăn kéo).
+  const [rejectedAt, setRejectedAt] = useState<(RejectedClick & { compact: boolean }) | null>(null);
+  useEffect(() => {
+    if (!reader) return;
+    return reader.overlay.onRejectedClick((click) => setRejectedAt({ ...click, compact: typeof window.matchMedia === "function" && window.matchMedia(COMPACT_QUERY).matches }));
+  }, [reader]);
+  const rejectedReason = rejectedAt ? (reading.rejected.get(rejectedAt.id) ?? null) : null;
+  // đoạn hết bị từ chối (đã bỏ chỗ sửa, dựng lại xong) hay đổi tài liệu: đóng thẻ
+  useEffect(() => {
+    if (rejectedAt && rejectedReason === null) setRejectedAt(null);
+  }, [rejectedAt, rejectedReason]);
   const [area, setArea] = useState<HTMLDivElement | null>(null);
   const locked = editsLocked(state);
   const editTarget = reading.editTarget;
@@ -52,7 +75,18 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
           </div>
         )}
         <div ref={setArea} className="relative min-w-0 flex-1 bg-desk">
-          <Panes onReader={onReader} narrow={narrow} pane={pane} onPane={onPane} />
+          <Panes
+            onReader={onReader}
+            narrow={narrow}
+            pane={pane}
+            onPane={onPane}
+            focus={focus}
+            onReportPage={controller.reportPage}
+            onTranslate={onTranslate}
+            onRetry={controller.retryJob}
+            onOpenSettings={onOpenSettings}
+            onShowLog={(job) => onShowLog(job.error ? { tail: job.error.tail, logPath: job.error.logPath } : null)}
+          />
           <PageBar reader={reader} area={area} canSync={canSync} />
           {focus && (
             <Button variant="secondary" className="pt-ui absolute top-3 left-1/2 z-30 -translate-x-1/2 shadow-lg" onClick={onExitFocus}>
@@ -91,6 +125,25 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
           initial={reading.composing.initial}
           onSave={reading.saveComposed}
           onClose={reading.closeComposer}
+        />
+      )}
+      {rejectedAt && rejectedReason !== null && (
+        <RejectedCard
+          key={rejectedAt.id}
+          target={rejectedAt}
+          reason={rejectedReason}
+          attempt={reading.overrides.items.find((o) => o.id === rejectedAt.id)?.translation ?? null}
+          locked={locked ? LOCKED : overridesBroken}
+          compact={rejectedAt.compact}
+          onClose={() => setRejectedAt(null)}
+          onFix={() => {
+            setRejectedAt(null);
+            reading.openEditor(rejectedAt.id);
+          }}
+          onDiscard={() => {
+            setRejectedAt(null);
+            if (controller.overrides) discardOverride(controller.overrides, rejectedAt.id, () => editsLocked(latest.current), state.translation?.result.out_dir ?? null);
+          }}
         />
       )}
       {editing && controller.overrides && (
