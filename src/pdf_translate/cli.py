@@ -13,8 +13,11 @@ Key và model đọc từ biến môi trường hoặc file .env trong thư mụ
 import argparse
 import json
 import os
+import re
+import shutil
 import signal
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -51,7 +54,44 @@ def raise_on_sigterm(signum, frame):
     raise KeyboardInterrupt
 
 
+ONNX_TEMP = re.compile(r"^onnxruntime-[0-9A-Fa-f-]{36}-(\d+)-")
+
+
+def sweep_onnx_temp(own_pid: int | None = None) -> int:
+    """onnxruntime (CoreML) để lại ~13 MB mỗi lần chạy trong thư mục tạm của hệ thống và không tự xóa; macOS bỏ qua TMPDIR đổi giữa chừng nên không gom được vào thư mục riêng.
+    Tên file mang pid của tiến trình tạo ra: xóa file của tiến trình đã chết hoặc của chính tiến trình này, giữ file của tiến trình khác còn sống. Trả về số mục đã xóa."""
+    own_pid = os.getpid() if own_pid is None else own_pid
+    removed = 0
+    for entry in Path(tempfile.gettempdir()).glob("onnxruntime-*"):
+        m = ONNX_TEMP.match(entry.name)
+        if not m:
+            continue
+        pid = int(m.group(1))
+        if pid != own_pid:
+            try:
+                os.kill(pid, 0)
+                continue  # còn sống: của tiến trình khác
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                continue
+        try:
+            shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def cmd_translate(args):
+    sweep_onnx_temp()  # dọn phần của các lần chạy trước bị kill cứng
+    try:
+        _cmd_translate(args)
+    finally:
+        sweep_onnx_temp()
+
+
+def _cmd_translate(args):
     from .pipeline import TranslateOptions, translate
 
     progress = Progress(jsonl=args.progress_json, out=isolate_stdout() if args.progress_json else None)
@@ -66,6 +106,7 @@ def cmd_translate(args):
     except KeyboardInterrupt:
         progress.error("Đã hủy", cancelled=True)
         progress.log("đã hủy")
+        sweep_onnx_temp()  # os._exit bỏ qua finally
         os._exit(130)  # không chờ các luồng LLM đang dở
     except (Exception, SystemExit) as e:  # SystemExit: argparse của pdf2zh_next thoát khi nhận tham số thêm sai
         if not args.progress_json:
