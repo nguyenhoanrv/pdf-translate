@@ -144,12 +144,33 @@ async def run_pdf2zh(settings, source: Path, progress: Progress, log, base: floa
 
 
 def previous_ok(result_path: Path) -> bool:
-    """result.json hiện có là của một lần dịch thành công (kể cả bản cũ chưa có `status`) và file kết quả còn đó."""
+    """result.json hiện có là của một lần dịch thành công (`book.result_ok`) và file kết quả còn đó."""
     try:
         old = json.loads(result_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return old.get("status", "ok") == "ok" and any(Path(p).is_file() for p in old.get("outputs", []))
+    outputs = old.get("outputs") if isinstance(old, dict) else None
+    return _book.result_ok(old) and isinstance(outputs, list) and any(isinstance(p, str) and Path(p).is_file() for p in outputs)
+
+
+def prune_review_log(out_dir: Path, run_ids: list[str]) -> None:
+    """Chỉ giữ các dòng của `review.jsonl` thuộc `run_ids` (dòng hỏng cũng bỏ). Gọi sau khi lần dịch thường đã ghi result.json tốt:
+    trước đó bản dịch cũ vẫn là bản hiện hành nên nhật ký soát của nó phải còn nguyên."""
+    path = out_dir / REVIEW_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return
+    keep = set(run_ids)
+    kept = []
+    for line in text.splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rec, dict) and rec.get("run_id") in keep:
+            kept.append(line + "\n")
+    atomic_write_text(path, "".join(kept))
 
 
 def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress | None = None) -> dict:
@@ -206,8 +227,6 @@ def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progre
         "run_id": run.run_id, "run_ids": [run.run_id],  # dịch thêm và dựng lại nối run_ids của bản cũ lúc commit (book._commit, _rebuild)
     }
     run.result = result
-    if run.kind == "translate":
-        (out_dir / REVIEW_FILE).unlink(missing_ok=True)  # dịch thường làm bản dịch mới: nhật ký soát của bản cũ không còn đúng
 
     def write_result() -> None:
         result["elapsed_s"] = round(time.monotonic() - start)
@@ -248,6 +267,12 @@ def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progre
         root.setLevel(saved_level)
         file_handler.close()
         write_result()
+        if run.kind == "translate" and result["status"] == "ok":
+            # dịch thường xong là bản dịch mới: bỏ nhật ký soát của bản cũ. Lần hỏng hay bị hủy không đụng tới, vì bản cũ vẫn là bản hiện hành
+            try:
+                prune_review_log(out_dir, result["run_ids"])
+            except OSError as e:  # app đã lọc theo run_ids, dọn không được chỉ để file lớn hơn
+                log(f"   cảnh báo: không dọn được nhật ký soát cũ {out_dir / REVIEW_FILE}: {e}")
     return result
 
 

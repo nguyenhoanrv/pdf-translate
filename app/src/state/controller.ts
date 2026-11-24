@@ -194,12 +194,13 @@ const recentOf = (pdf: string, result: TranslateResult): RecentEntry => ({
   title_vi: result.title_vi,
 });
 
-/** Mục thư viện cho một PDF chưa có bản dịch đọc được: giữ mục đã có (chỉ đổi lần mở), không thì mục mới "chưa dịch". */
+/** Mục thư viện cho một PDF chưa có bản dịch đọc được: giữ mục đã có (chỉ đổi lần mở), không thì mục mới "chưa dịch". Trang đang
+ * đọc không gửi (như `recentOf`): bản trong `recents` có thể đã cũ so với lần `set_last_page` mới nhất, Rust giữ giá trị đã lưu. */
 const untranslatedOf = (pdf: string, existing: RecentView | undefined, status: RecentEntry["status"] = "new"): RecentEntry => {
   const now = new Date().toISOString();
   if (existing) {
     const { pdf_exists: _p, outputs_exist: _o, ...entry } = existing;
-    return { ...entry, status: status === "new" ? entry.status : status, opened_at: now };
+    return { ...entry, status: status === "new" ? entry.status : status, opened_at: now, last_page: null, last_read_at: null };
   }
   return { pdf, out_dir: defaultOutDir(pdf), date: now, total_pages: null, model: null, pages: null, status, opened_at: now, last_page: null, last_read_at: null, title: null, title_vi: null };
 };

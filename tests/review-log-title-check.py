@@ -7,6 +7,9 @@
   - proxy_stats.reviewed_items và changed_items đếm theo đoạn, các trường cũ giữ nguyên nghĩa;
   - ResumeStore: dùng lại khi cùng dấu vân tay, bỏ khi khác hoặc khi "dịch lại từ đầu"; proxy tra nó sau chỗ sửa và bộ nhớ, ghi bản dịch mới vào đó;
     lượt 0 dùng lại tóm tắt và khối đã rút, không gọi LLM;
+  - đoạn lấy từ phần dở dang ghi lại dòng changed/rejected của lần bị ngắt dưới run_id mới (mỗi đoạn một lần), không gọi LLM;
+  - dịch thường xong chỉ giữ dòng review.jsonl của run_ids mới (chỉ dọn sau khi thành công);
+  - result.json thiếu status (hay finished_at) không phải bản dịch tốt: không được giữ khi dịch lại hỏng, không dịch thêm vào được;
   - tên bài từ các đoạn layout_label "title" liền nhau đầu tiên của trang 1, rồi metadata PDF khác tên file, rồi null;
   - paragraphs.json mang layout_label từ IL của BabelDOC;
   - sự kiện stage và progress mang cost_usd; Run ghi sổ một dòng, không ghi khi chưa bắt đầu.
@@ -22,10 +25,11 @@ import pymupdf
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from pdf_translate import parmap  # noqa: E402
+from pdf_translate.book import BookError, check_not_overwriting, open_book, result_ok
 from pdf_translate.events import Progress  # noqa: E402
 from pdf_translate.glossary import extract_glossary  # noqa: E402
 from pdf_translate.memory import TranslationMemory, source_key  # noqa: E402
-from pdf_translate.pipeline import document_title  # noqa: E402
+from pdf_translate.pipeline import document_title, previous_ok, prune_review_log  # noqa: E402
 from pdf_translate.resume import ResumeStore  # noqa: E402
 from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, ProxyState  # noqa: E402
 from pdf_translate.runs import LEDGER_FILE, Run  # noqa: E402
@@ -261,11 +265,107 @@ def check_events_and_ledger(tmp: Path) -> None:
     check(rec2["cost_usd"] is None and rec2["kind"] == "append" and rec2["run_id"] != rec["run_id"], "lượt không biết giá: cost_usd null; run_id khác nhau")
 
 
+def check_resume_reviews(tmp: Path) -> None:
+    print("== phần dở dang giữ dòng soát, lần chạy lại ghi lại dưới run_id mới")
+    home = tmp / "resume-review"
+    home.mkdir()
+    log = home / "review.jsonl"
+    fp = {"pdf_sha256": "def", "pages": None, "model": "m"}
+    body = "We train the model for 3 epochs with a batch size of 32 on the corpus."
+    bad = body.replace("the corpus", "corpus two")
+    kept = "This paragraph is reviewed and kept exactly as the draft by the reviewer."
+    edited_ok = "Chúng tôi huấn luyện mô hình 3 epoch với lô cỡ 32 trên kho ngữ liệu."
+    draft = json.dumps([{"id": 1, "output": "Nháp 3 epoch lô 32 kho ngữ liệu."}, {"id": 2, "output": "Nháp 3 epoch lô 32 đoạn hai."},
+                        {"id": 3, "output": "Đoạn ba giữ nguyên như bản nháp."}], ensure_ascii=False)
+    reviewed = json.dumps([{"id": 1, "output": edited_ok}, {"id": 2, "output": "Nháp 4 epoch lô 32 đoạn hai."}, {"id": 3, "output": "Đoạn ba giữ nguyên như bản nháp."}], ensure_ascii=False)
+    first = ResumeStore(home, fp)
+    first.open()
+    state = ProxyState(ScriptedLLM([draft]), ScriptedLLM([reviewed]), review=True, log_path=log, resume=first, run_id="run-1")
+    code, _ = state.handle(batch_request({1: body, 2: bad, 3: kept}))
+    first.save(force=True)  # lần chạy bị ngắt: phần dở dang được ghi lần cuối
+    old = [line for line in log_lines(log) if line["status"] in ("changed", "rejected")]
+    check(code == 200 and {(m["status"], m["source_key"]) for m in old} == {("changed", source_key(body)), ("rejected", source_key(bad))}, f"lần đầu ghi một dòng changed và một dòng rejected ({len(old)})")
+    saved = json.loads(first.path.read_text(encoding="utf-8"))["items"]
+    check(len(saved[source_key(body)].get("reviews", [])) == 1 and "run_id" not in saved[source_key(body)]["reviews"][0] and "reviews" not in saved[source_key(kept)],
+          "phần dở dang lưu dòng soát (chưa có run_id) cùng đoạn; đoạn không đổi không có dòng soát")
+
+    again = ResumeStore(home, dict(fp))
+    check(again.open() == 3 and len(again.reviews(source_key(bad))) == 1, "nạp lại phần dở dang có cả dòng soát")
+    state2 = ProxyState(ScriptedLLM([]), ScriptedLLM([]), review=True, log_path=log, resume=again, run_id="run-2")  # gọi LLM là lỗi (danh sách trả lời rỗng)
+    for _ in range(2):  # BabelDOC có thể hỏi lại cùng đoạn: dòng soát chỉ được ghi lại một lần
+        code, _ = state2.handle(batch_request({1: body, 2: bad, 3: kept}))
+    state2.handle(single_request(body))
+    new = [line for line in log_lines(log) if line.get("run_id") == "run-2"]
+
+    def strip(m: dict) -> dict:
+        return {k: v for k, v in m.items() if k != "run_id"}
+
+    check(code == 200 and state2.stats["resume"] == 7 and state2.stats["llm_items"] == 0, f"chạy lại lấy cả ba đoạn từ phần dở dang, không gọi LLM ({state2.stats})")
+    check(sorted(map(json.dumps, map(strip, new))) == sorted(map(json.dumps, map(strip, old))), f"dòng soát của lần bị ngắt được ghi lại đúng một lần dưới run_id mới ({len(new)} dòng)")
+
+    again.put(source_key(body), body.strip(), edited_ok)
+    check(len(again.reviews(source_key(body))) == 1, "ghi lại cùng bản dịch không kèm dòng soát (đường bổ sung bộ nhớ) giữ dòng soát đã có")
+    again.put(source_key(body), body.strip(), "Bản dịch khác")
+    check(again.reviews(source_key(body)) == [], "bản dịch đổi thì dòng soát cũ bị bỏ")
+    again.path.write_text(json.dumps({"version": 1, "fingerprint": fp, "items": {"k": {"src": "a", "out": "b", "reviews": "hỏng"}, "j": {"src": "c", "out": "d", "reviews": [1, {"status": "changed", "run_id": "x"}]}}}), encoding="utf-8")
+    loaded = ResumeStore(home, dict(fp))
+    check(loaded.open() == 2 and loaded.reviews("k") == [] and loaded.reviews("j") == [{"status": "changed"}], "dòng soát hỏng trong file bị bỏ, đoạn vẫn dùng được; run_id lỡ có bị bỏ")
+
+
+def check_review_prune_and_status(tmp: Path) -> None:
+    print("== dọn nhật ký soát sau dịch thường, result.json thiếu status")
+    home = tmp / "prune"
+    home.mkdir()
+    log = home / "review.jsonl"
+    log.write_text("\n".join([json.dumps({"run_id": "old", "status": "changed", "source_key": "a"}), "{hỏng",
+                              json.dumps({"run_id": "new", "status": "rejected", "source_key": "b"}), json.dumps({"run_id": "new", "status": "items", "items": []})]) + "\n", encoding="utf-8")
+    prune_review_log(home, ["new"])
+    check([line["run_id"] for line in log_lines(log)] == ["new", "new"], "chỉ còn dòng của run_ids mới, dòng hỏng bị bỏ")
+    prune_review_log(home / "khong-co", ["new"])  # chưa có nhật ký: không lỗi
+
+    out = home / "doc-vi"
+    out.mkdir()
+    pdf = out / "doc.vi.mono.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    good = {"status": "ok", "finished_at": "2026-11-24T10:00:00+07:00", "outputs": [str(pdf)]}
+    legacy = {"outputs": [str(pdf)]}
+    path = out / "result.json"
+    for value, want, what in ((good, True, "status ok và finished_at"), (legacy, False, "thiếu status (bản cũ)"), ({**good, "finished_at": None}, False, "thiếu finished_at"),
+                              ({**good, "status": "error"}, False, "status error"), ({**good, "outputs": [str(out / "mat.pdf")]}, False, "file kết quả không còn")):
+        path.write_text(json.dumps(value), encoding="utf-8")
+        check(previous_ok(path) is want, f"previous_ok: {what} -> {want}")
+    check(result_ok(good) and not result_ok(legacy) and not result_ok({**good, "finished_at": None}) and not result_ok(None), "result_ok cần status ok và finished_at")
+    path.write_text("[1, 2]", encoding="utf-8")
+    check(previous_ok(path) is False and result_ok([1, 2]) is False, "result.json không phải object: không tốt, không lỗi")
+
+    segments = [{"pages": "1"}, {"pages": "2"}]
+    path.write_text(json.dumps({**legacy, "pages": "1-2", "total_pages": 3, "segments": segments}), encoding="utf-8")
+    try:
+        check_not_overwriting(out, 3, "3")
+        check(True, "thư mục bản cũ thiếu status: không chặn dịch thường (app coi là phải dịch lại)")
+    except BookError as e:
+        check(False, f"thư mục bản cũ thiếu status bị chặn: {e}")
+    path.write_text(json.dumps({**good, "pages": "1-2", "total_pages": 3, "segments": segments}), encoding="utf-8")
+    try:
+        check_not_overwriting(out, 3, "3")
+        check(False, "bản dịch tốt nhiều phần phải chặn dịch thường không phủ trang đã dịch")
+    except BookError:
+        check(True, "bản dịch tốt nhiều phần vẫn chặn dịch thường không phủ trang đã dịch")
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    try:
+        open_book(home / "doc.pdf", out, "3")
+        check(False, "dịch thêm vào thư mục bản cũ thiếu status phải bị từ chối")
+    except BookError as e:
+        check("chưa có bản dịch tốt" in str(e), f"dịch thêm vào thư mục bản cũ thiếu status bị từ chối ({e})")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         check_review_log(tmp)
         check_resume(tmp)
+        check_resume_reviews(tmp)
+        check_review_prune_and_status(tmp)
         check_title(tmp)
         check_events_and_ledger(tmp)
     print("ĐẠT" if not FAILURES else f"{len(FAILURES)} KIỂM TRA HỎNG: " + "; ".join(FAILURES))

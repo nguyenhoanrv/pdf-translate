@@ -42,6 +42,12 @@ class BookError(RuntimeError):
     """Lần dịch thêm bị từ chối trước khi chạy; thông báo dành cho người dùng."""
 
 
+def result_ok(result: dict | None) -> bool:
+    """result.json của một lần chạy thành công theo định dạng hiện tại: có `status` "ok" và `finished_at`. Bản cũ chưa có
+    `status` không được coi là tốt (app cũng xếp thư mục đó vào loại phải dịch lại)."""
+    return isinstance(result, dict) and result.get("status") == "ok" and isinstance(result.get("finished_at"), str)
+
+
 def read_result(out_dir: Path) -> dict | None:
     try:
         data = json.loads((out_dir / "result.json").read_text(encoding="utf-8"))
@@ -95,7 +101,7 @@ def stale_workdirs(out_dir: Path) -> None:
 def check_not_overwriting(out_dir: Path, pdf_total: int, pages_spec: str | None) -> None:
     """Lần dịch thường vào thư mục đã có hơn một phần phải phủ mọi trang đã dịch: không thì nó biến các phần còn lại về tiếng Anh."""
     old = read_result(out_dir)
-    if not old or old.get("status", "ok") != "ok":
+    if not result_ok(old):
         return
     segments = old.get("segments")
     if not isinstance(segments, list) or len(segments) < 2:
@@ -122,7 +128,7 @@ def open_book(pdf: Path, out_dir: Path, pages_spec: str | None) -> Book:
     if not pages_spec or not pages_spec.strip():
         raise BookError("--append cần --pages: hãy chọn trang cần dịch thêm")
     old = read_result(out_dir)
-    if old is None or old.get("status", "ok") != "ok":
+    if not result_ok(old):
         raise BookError(f"chưa có bản dịch tốt trong {out_dir} để dịch thêm: hãy dịch phần đầu trước")
     name = pdf.stem
     outputs = [(out_dir / f"{name}.vi.mono.pdf"), (out_dir / f"{name}.vi.dual.pdf")]

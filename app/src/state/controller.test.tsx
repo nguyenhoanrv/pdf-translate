@@ -265,6 +265,8 @@ describe("controller: kéo thả và Thư viện", () => {
     expect(calls[1]).toMatchObject({ pdf: "/d/cu.pdf", status: "needs_retranslate", title: "Cũ", total_pages: 9 });
     expect(calls[1]).not.toHaveProperty("pdf_exists");
     expect(calls[1].opened_at).not.toBe("o");
+    // Trang đang đọc trong danh sách có thể đã cũ: không gửi lại, Rust giữ trang đã lưu qua set_last_page.
+    expect(calls[1]).toMatchObject({ last_page: null, last_read_at: null });
   });
 
   it("lần dịch đầu hỏng: mục thư viện báo lỗi; sổ lần chạy được đọc lại", async () => {
@@ -281,6 +283,19 @@ describe("controller: kéo thả và Thư viện", () => {
       ["/d/hong.pdf", "error"],
     ]);
     expect(statsLoads()).toBeGreaterThan(before);
+  });
+
+  it("lần dịch đầu hỏng của mục đã có trang đang đọc: không gửi lại trang cũ trong danh sách", async () => {
+    tauri.recents.push({ pdf: "/d/doc.pdf", out_dir: "/d/doc-vi", date: "d", total_pages: 30, model: null, pages: null, status: "new", opened_at: "o", last_page: 3, last_read_at: "t", title: null, title_vi: null, pdf_exists: true, outputs_exist: false });
+    const { result: h } = await setup();
+    await queueDocs(h, ["/d/doc.pdf"]);
+    const [s] = starts();
+    await event(s.jobId, { type: "error", message: "thiếu key", log_path: null });
+    await exit(s.jobId, 1);
+    await flush();
+    const failed = recentCalls().filter((e) => e.status === "error");
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ pdf: "/d/doc.pdf", last_page: null, last_read_at: null });
   });
 
   it("trang đang đọc ghi vào Thư viện 1 giây sau lần đổi cuối; đóng tài liệu thì ghi ngay", async () => {

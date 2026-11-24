@@ -192,7 +192,10 @@ class ProxyState:
     lại mới gọi LLM. `token` khác None thì mọi request phải mang `Authorization: Bearer <token>`.
 
     `resume` (ResumeStore) là phần dở dang của lần chạy trước bị lỗi hay hủy cùng dấu vân tay: được tra sau chỗ sửa và bộ nhớ dịch, kể cả
-    khi không `replay`, và mọi bản dịch mới được ghi thêm vào đó. `run_id` được ghi vào mọi dòng của `review.jsonl`."""
+    khi không `replay`, và mọi bản dịch mới được ghi thêm vào đó cùng các dòng changed/rejected của đoạn. Đoạn lấy từ phần dở dang thì các
+dòng soát đã lưu được ghi lại vào `review.jsonl` dưới `run_id` của lần này (mỗi đoạn một lần), nên Báo cáo không mất phần soát của
+lần bị ngắt; các bộ đếm (reviewed_items, changed_items, dòng `items`) chỉ tính phần lần này thật sự soát. `run_id` được ghi vào mọi dòng
+của `review.jsonl`."""
 
     def __init__(self, llm: LLM, review_llm: LLM | None = None, review: bool = True, log_path=None, dump_path=None,
                  memory: TranslationMemory | None = None, overrides: dict[str, str] | None = None, replay: bool = False, token: str | None = None,
@@ -210,6 +213,8 @@ class ProxyState:
         self.resume = resume
         self.run_id = run_id
         self.rejected: dict[str, str] = {}  # source_key -> lý do chỗ sửa bị chốt chặn từ chối
+        self._pending_reviews: dict[str, list[dict]] = {}  # source_key -> dòng soát chưa gắn vào phần dở dang (chờ remember)
+        self._replayed: set[str] = set()  # source_key đã ghi lại dòng soát từ phần dở dang trong lần này
         # reviewed, rejected: đếm theo request (lô); changed, reviewed_items, changed_items: đếm theo đoạn
         self.stats = {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "resume": 0, "llm_items": 0,
                       "reviewed_items": 0, "changed_items": 0}
@@ -230,21 +235,43 @@ class ProxyState:
         if self.resume is not None:
             hit = self.resume.get(key)
             if hit is not None:
+                self._replay_reviews(key)
                 return hit, "resume"
         return None
 
     def remember(self, source: str, final: str) -> None:
-        self.memory.put(source_key(source), source.strip(), final)
+        key = source_key(source)
+        self.memory.put(key, source.strip(), final)
         if self.resume is not None:
-            self.resume.put(source_key(source), source.strip(), final)
+            with self.lock:
+                reviews = self._pending_reviews.pop(key, None)
+            self.resume.put(key, source.strip(), final, reviews=reviews)
 
     def log(self, record: dict):
+        """Ghi một dòng vào review.jsonl. Dòng của một đoạn (có source_key) được giữ lại để gắn vào phần dở dang khi đoạn đó xong."""
+        key = record.get("source_key")
+        if self.resume is not None and isinstance(key, str):
+            with self.lock:
+                self._pending_reviews.setdefault(key, []).append(dict(record))
+        self._write_log(record)
+
+    def _write_log(self, record: dict) -> None:
         if not self.log_path:
             return
         line = json.dumps({**record, "run_id": self.run_id}, ensure_ascii=False)
         with self.lock:
             with open(self.log_path, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
+
+    def _replay_reviews(self, key: str) -> None:
+        """Ghi lại các dòng soát đã lưu của đoạn lấy từ phần dở dang, dưới run_id của lần này; mỗi đoạn chỉ một lần dù được tra nhiều lần."""
+        assert self.resume is not None
+        with self.lock:
+            if key in self._replayed:
+                return
+            self._replayed.add(key)
+        for record in self.resume.reviews(key):
+            self._write_log(record)
 
     def bump(self, key: str, n: int = 1):
         with self.lock:

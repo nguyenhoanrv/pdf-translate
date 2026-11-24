@@ -7,7 +7,8 @@ Cổng 9927 (stub thường), 9928 (trả 401 sau vài request: lỗi giữa ch�
     dịch thêm, dựng lại theo trang);
   - runs.jsonl có đúng một dòng cho mỗi lần chạy (ok, error, cancelled), khớp run_id, tiền và usage của result.json hay last-run.json; không bị viết lại;
   - result.json có run_id và run_ids: dịch thường đặt lại, dịch thêm và dựng lại nối thêm; title, title_vi từ trang 1;
-  - review.jsonl: mọi dòng có run_id; dựng lại (cả bản và theo trang) và dịch thêm nối vào log cũ; dịch thường xóa log cũ;
+  - review.jsonl: mọi dòng có run_id; dựng lại (cả bản và theo trang) và dịch thêm nối vào log cũ; dịch thường xong mới bỏ dòng của bản cũ,
+    dịch thường lại mà hỏng giữa chừng thì result.json và review.jsonl của bản dịch tốt còn nguyên;
   - hủy một lần dịch thêm giữa chừng rồi chạy lại cùng dấu vân tay: các đoạn và khối thuật ngữ đã xong không gọi LLM lại
     (llm_items + resume bằng llm_items của một lần chạy trọn, không request rút thuật ngữ nào), phần dở dang bị xóa khi xong.
 """
@@ -235,6 +236,15 @@ def run_book(tmp: Path, log: Path) -> None:
     lines = review_lines(out)
     check(bool(lines) and all(line["run_id"] == res["run_id"] for line in lines), f"review.jsonl chỉ còn dòng của lần dịch thường mới ({len(lines)} dòng)")
     check(res["run_ids"] == [res["run_id"]], "dịch thường đặt lại run_ids")
+
+    print("== dịch thường lại hỏng giữa chừng (stub trả 401 sau 3 request): bản dịch tốt giữ nhật ký soát")
+    good, review_good = result_of(out), review_lines(out)
+    code, events, err = run(out, "--pages", "1-6", "--ignore-cache", port=FAIL_PORT)
+    check(code != 0 and result_of(out) == good, f"dịch lại hỏng, result.json cũ còn nguyên (mã {code})")
+    check_ledger_line("dịch lại hỏng", out, "translate", "error", result_of(out, "last-run.json"), 9)
+    kept = review_lines(out)
+    check(bool(review_good) and kept[: len(review_good)] == review_good and all(line["run_id"] != good["run_id"] for line in kept[len(review_good):]),
+          f"review.jsonl của bản dịch tốt còn nguyên ({len(review_good)} dòng), dòng thêm (nếu có) không mang run_id của nó")
 
 
 def main() -> int:

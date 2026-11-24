@@ -111,14 +111,38 @@ pub(crate) fn result_ok(dir: &Path) -> bool {
 
 /// Thư mục đã biết: tập của phiên này cộng `out_dir` của các mục recents.
 pub fn known_out_dir(app: &AppHandle, known: &KnownDirs, raw: &str) -> Result<PathBuf, String> {
-    check_out_dir(raw, known.snapshot().into_iter().chain(recent_dirs(app)))
+    check_out_dir(raw, known.snapshot().into_iter().chain(recent_dirs_for(app, raw)))
 }
 
 /// `out_dir` của các mục thư viện qua được phép kiểm như lúc thêm (`recents::trusted`), như `list_recents` hiện ra.
+///
+/// Phép kiểm canonicalize thư mục của từng mục, nên tốn với thư viện lớn hay ổ ngoài đang ngủ; lệnh chạy thường xuyên (lưu
+/// ghi chú, chat) dùng `recent_dirs_for`.
 pub(crate) fn recent_dirs(app: &AppHandle) -> Vec<PathBuf> {
     let known = app.state::<KnownDirs>().snapshot();
     let list = recents::recents_path(app).map(|p| recents::read_recents(&p)).unwrap_or_default();
     recents::trusted(list, &known).into_iter().map(|e| PathBuf::from(e.out_dir)).collect()
+}
+
+/// Như `recent_dirs` nhưng chỉ xét các mục trỏ tới `raw` (`recent_entries_for`): mỗi lệnh chỉ chạm đĩa cho thư mục nó cần,
+/// không cho cả thư viện.
+fn recent_dirs_for(app: &AppHandle, raw: &str) -> Vec<PathBuf> {
+    let known = app.state::<KnownDirs>().snapshot();
+    let list = recents::recents_path(app).map(|p| recents::read_recents(&p)).unwrap_or_default();
+    let canonical = fs::canonicalize(raw).ok();
+    let candidates = recent_entries_for(list, Path::new(raw), canonical.as_deref());
+    recents::trusted(candidates, &known).into_iter().map(|e| PathBuf::from(e.out_dir)).collect()
+}
+
+/// Mục thư viện có `out_dir` viết đúng như `raw` hoặc như dạng canonicalize của nó. So từng thành phần đường dẫn (dấu `/`
+/// cuối không tính), không chạm đĩa. Giao diện gửi lại đúng `out_dir` nó nhận từ thư viện nên so nguyên văn là đủ.
+fn recent_entries_for(list: Vec<recents::RecentEntry>, raw: &Path, canonical: Option<&Path>) -> Vec<recents::RecentEntry> {
+    list.into_iter()
+        .filter(|e| {
+            let out = Path::new(&e.out_dir);
+            out == raw || canonical.is_some_and(|c| out == c)
+        })
+        .collect()
 }
 
 pub(crate) fn strip_bom(bytes: &[u8]) -> &[u8] {
@@ -775,7 +799,8 @@ async fn on_dir<T: Send + 'static>(
 ) -> Result<T, String> {
     let snapshot = known.snapshot();
     tauri::async_runtime::spawn_blocking(move || {
-        let dir = check_out_dir(&out_dir, snapshot.into_iter().chain(recent_dirs(&app)))?;
+        let dirs = recent_dirs_for(&app, &out_dir);
+        let dir = check_out_dir(&out_dir, snapshot.into_iter().chain(dirs))?;
         work(&dir)
     })
     .await
@@ -911,6 +936,52 @@ mod tests {
         // `result.json` thiếu `status`: không phải bản dịch dùng được.
         let missing = translation(&root.join("thiếu-vi"), None);
         assert!(check_out_dir(&s(&missing), [missing.clone()]).unwrap_err().contains("thiếu status"));
+    }
+
+    fn recent(pdf: &Path, out_dir: &str) -> recents::RecentEntry {
+        recents::RecentEntry {
+            pdf: s(pdf),
+            out_dir: out_dir.into(),
+            date: "d".into(),
+            total_pages: None,
+            model: None,
+            pages: None,
+            status: recents::RecentStatus::Ok,
+            opened_at: "o".into(),
+            last_page: None,
+            last_read_at: None,
+            title: None,
+            title_vi: None,
+        }
+    }
+
+    #[test]
+    fn only_library_entries_for_the_requested_dir_are_checked() {
+        let root = scratch("recentfor");
+        let out = translation(&root.join("bài báo-vi"), Some("ok"));
+        let raw = s(&out);
+        let mine = recent(&root.join("bài báo.pdf"), &raw);
+        // Mục của các bài khác, có mục trên ổ không còn gắn: không được đụng tới khi kiểm thư mục của bài này.
+        let others = [recent(Path::new("/Volumes/o-ngu/sach.pdf"), "/Volumes/o-ngu/sach-vi"), recent(&root.join("khác.pdf"), &s(&root.join("khác-vi")))];
+        let list = || others.iter().cloned().chain([mine.clone()]).collect::<Vec<_>>();
+        let canonical = fs::canonicalize(&raw).ok();
+        assert_eq!(recent_entries_for(list(), Path::new(&raw), canonical.as_deref()), vec![mine.clone()]);
+        // Dấu `/` cuối vẫn là cùng thư mục.
+        assert_eq!(recent_entries_for(list(), Path::new(&format!("{raw}/")), canonical.as_deref()), vec![mine.clone()]);
+        // Mục lưu dạng canonicalize, giao diện gửi đường dẫn khác dạng trỏ cùng chỗ.
+        let alias = root.join("lối tắt-vi");
+        symlink(&out, &alias).unwrap();
+        assert_eq!(recent_entries_for(list(), &alias, fs::canonicalize(&alias).ok().as_deref()), vec![mine.clone()]);
+        // Thư mục không có mục nào: không còn ứng viên, phép kiểm từ chối như trước.
+        let stray = translation(&root.join("lạ-vi"), Some("ok"));
+        let none = recent_entries_for(list(), &stray, fs::canonicalize(&stray).ok().as_deref());
+        assert!(none.is_empty());
+        assert!(check_out_dir(&s(&stray), recents::trusted(none, &[]).into_iter().map(|e| PathBuf::from(e.out_dir))).is_err());
+        // Ứng viên vẫn qua đúng phép kiểm của thư viện: mục trỏ tới thư mục không suy ra từ PDF thì bị bỏ.
+        let planted = recent(&root.join("giả.pdf"), &s(&stray));
+        assert!(recents::trusted(recent_entries_for(vec![planted], &stray, None), &[]).is_empty());
+        let dirs: Vec<PathBuf> = recents::trusted(recent_entries_for(list(), Path::new(&raw), canonical.as_deref()), &[]).into_iter().map(|e| PathBuf::from(e.out_dir)).collect();
+        assert_eq!(check_out_dir(&raw, dirs).unwrap(), out);
     }
 
     #[test]

@@ -141,35 +141,71 @@ pub fn probe(pdf: &Path) -> Option<Probe> {
     Some(Probe { result, out_dir: out_dir.to_string_lossy().into_owned(), mono, dual })
 }
 
-/// Đọc danh sách; file hỏng hoặc không có thì trả danh sách rỗng và ghi cảnh báo, không làm app hỏng.
-pub fn read_recents(path: &Path) -> Vec<RecentEntry> {
-    let Ok(text) = fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    // Từng mục đọc riêng: một mục sai dạng (sửa tay) chỉ làm mất mục đó, không làm thư viện trống.
-    match serde_json::from_str::<Vec<serde_json::Value>>(&text) {
-        Ok(items) => items
-            .into_iter()
-            .filter_map(|item| match serde_json::from_value::<RecentEntry>(item) {
-                Ok(entry) => Some(entry),
-                Err(e) => {
-                    eprintln!("cảnh báo: bỏ một mục sai dạng trong {} ({e})", path.display());
-                    None
-                }
-            })
-            .collect(),
-        Err(e) => {
-            eprintln!("cảnh báo: {} hỏng ({e}), bắt đầu với danh sách trống", path.display());
-            Vec::new()
-        }
-    }
+/// Nội dung `recents.json` như đọc được: các mục đọc được, các mục bản này không đọc được (giữ nguyên văn để ghi lại), và
+/// cờ cho biết cả file hỏng (không phải mảng JSON).
+#[derive(Debug, Default)]
+struct Stored {
+    entries: Vec<RecentEntry>,
+    unreadable: Vec<serde_json::Value>,
+    damaged: bool,
 }
 
+/// Đọc `recents.json`. Không có file: danh sách rỗng. Không đọc được file (quyền, lỗi đĩa): lỗi, để không ai ghi đè nó.
+fn read_stored(path: &Path) -> Result<Stored, String> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Stored::default()),
+        Err(e) => return Err(format!("Không đọc được {}: {e}", path.display())),
+    };
+    let items = match serde_json::from_slice::<Vec<serde_json::Value>>(sidecar_files::strip_bom(&bytes)) {
+        Ok(items) => items,
+        Err(e) => {
+            eprintln!("cảnh báo: {} hỏng ({e}), bắt đầu với danh sách trống", path.display());
+            return Ok(Stored { damaged: true, ..Stored::default() });
+        }
+    };
+    // Từng mục đọc riêng: một mục bản này không đọc được (sửa tay, bản app mới hơn thêm trạng thái) không làm thư viện trống,
+    // và được ghi lại nguyên văn ở lần ghi sau.
+    let mut stored = Stored::default();
+    for item in items {
+        match serde_json::from_value::<RecentEntry>(item.clone()) {
+            Ok(entry) => stored.entries.push(entry),
+            Err(e) => {
+                eprintln!("cảnh báo: bỏ qua một mục không đọc được trong {} ({e}), mục vẫn được giữ trong file", path.display());
+                stored.unreadable.push(item);
+            }
+        }
+    }
+    Ok(stored)
+}
+
+/// Đọc danh sách; file hỏng hoặc không đọc được thì trả danh sách rỗng và ghi cảnh báo, không làm app hỏng.
+pub fn read_recents(path: &Path) -> Vec<RecentEntry> {
+    read_stored(path).map(|s| s.entries).unwrap_or_else(|e| {
+        eprintln!("cảnh báo: {e}");
+        Vec::new()
+    })
+}
+
+#[cfg(test)]
 fn write_recents(path: &Path, list: &[RecentEntry]) -> Result<(), String> {
+    write_json(path, list)
+}
+
+/// Ghi danh sách các mục đọc được rồi đến các mục không đọc được còn giữ. Mục không đọc được trùng `pdf` với một mục đọc được
+/// thì bỏ: mục mới đã thay nó.
+fn write_stored(path: &Path, entries: &[RecentEntry], unreadable: Vec<serde_json::Value>) -> Result<(), String> {
+    let mut items = entries.iter().map(serde_json::to_value).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    let replaced = |item: &serde_json::Value| item.get("pdf").and_then(|p| p.as_str()).is_some_and(|p| entries.iter().any(|e| e.pdf == p));
+    items.extend(unreadable.into_iter().filter(|item| !replaced(item)));
+    write_json(path, &items)
+}
+
+fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let text = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     // Ghi ra file tạm rồi đổi tên để mất điện giữa chừng không làm hỏng danh sách.
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, text).map_err(|e| e.to_string())?;
@@ -178,15 +214,12 @@ fn write_recents(path: &Path, list: &[RecentEntry]) -> Result<(), String> {
 
 /// Đưa mục lên đầu, bỏ mục trùng đường dẫn gốc. Không giới hạn số mục: danh sách này là thư viện của app (mọi tài liệu
 /// đã dịch hoặc đã mở trong app), người dùng tự bỏ mục bằng nút Quên. Trang đang đọc (`last_page`, `last_read_at`) do app quản lý
-/// qua `set_last_page`: mục mới không mang thì giữ của mục cũ.
+/// qua `set_last_page`: mục đã có thì luôn giữ giá trị đã lưu, kể cả khi mục gửi lên mang trang khác (giao diện có thể gửi lại
+/// bản danh sách đã cũ hơn lần `set_last_page` cuối).
 pub fn upsert(list: &mut Vec<RecentEntry>, mut entry: RecentEntry) {
     if let Some(old) = list.iter().find(|e| e.pdf == entry.pdf) {
-        if entry.last_page.is_none() {
-            entry.last_page = old.last_page;
-        }
-        if entry.last_read_at.is_none() {
-            entry.last_read_at = old.last_read_at.clone();
-        }
+        entry.last_page = old.last_page;
+        entry.last_read_at = old.last_read_at.clone();
     }
     list.retain(|e| e.pdf != entry.pdf);
     list.insert(0, entry);
@@ -264,11 +297,17 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 /// nhau hay dùng chung file tạm cùng lúc.
 static RECENTS_LOCK: Mutex<()> = Mutex::new(());
 
+/// Đọc-sửa-ghi `recents.json`. Mục không đọc được được ghi lại nguyên văn; file hỏng cả được chép sang `recents.json.corrupt`
+/// trước khi bị thay (chép không được thì không ghi), để không mất thư viện chỉ vì một lần ghi.
 fn update_recents(path: &Path, change: impl FnOnce(&mut Vec<RecentEntry>)) -> Result<(), String> {
     let _guard = RECENTS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut list = read_recents(path);
-    change(&mut list);
-    write_recents(path, &list)
+    let Stored { mut entries, unreadable, damaged } = read_stored(path)?;
+    if damaged {
+        let backup = path.with_extension("json.corrupt");
+        fs::copy(path, &backup).map_err(|e| format!("Không chép được {} hỏng sang {}: {e}", path.display(), backup.display()))?;
+    }
+    change(&mut entries);
+    write_stored(path, &entries, unreadable)
 }
 
 /// Lệnh dò đĩa chạy ở luồng nền: ổ mạng hay ổ ngoài đang ngủ không làm đơ cửa sổ.
@@ -464,11 +503,59 @@ mod tests {
         assert_eq!(list[0].pdf, "/b.pdf");
         assert_eq!(list[0].last_page, Some(7));
         assert_eq!(list[0].last_read_at.as_deref(), Some("2026-11-24T10:00:00+07:00"));
-        // Mục mới có trang thì lấy trang mới.
-        let mut moved = entry("/b.pdf");
-        moved.last_page = Some(2);
-        upsert(&mut list, moved);
-        assert_eq!(list[0].last_page, Some(2));
+        // Mục gửi lên mang trang cũ hơn (danh sách của giao diện chưa đọc lại sau set_last_page): giữ trang đã lưu.
+        let mut stale = entry("/b.pdf");
+        stale.last_page = Some(2);
+        stale.last_read_at = Some("2026-11-20T00:00:00+07:00".into());
+        upsert(&mut list, stale);
+        assert_eq!(list[0].last_page, Some(7));
+        assert_eq!(list[0].last_read_at.as_deref(), Some("2026-11-24T10:00:00+07:00"));
+    }
+
+    #[test]
+    fn stale_last_page_from_the_webview_does_not_overwrite_the_saved_one_on_disk() {
+        let dir = scratch("stalepage");
+        let path = dir.join("recents.json");
+        update_recents(&path, |list| upsert(list, entry("/a.pdf"))).unwrap();
+        update_recents(&path, |list| assert!(set_last_page_in(list, "/a.pdf", 12, "t2".into()))).unwrap();
+        let mut stale = entry("/a.pdf");
+        stale.last_page = Some(3);
+        stale.last_read_at = Some("t1".into());
+        update_recents(&path, |list| upsert(list, stale)).unwrap();
+        let list = read_recents(&path);
+        assert_eq!((list[0].last_page, list[0].last_read_at.as_deref()), (Some(12), Some("t2")));
+    }
+
+    #[test]
+    fn unreadable_entries_survive_later_writes_unchanged() {
+        let dir = scratch("unreadable");
+        let path = dir.join("recents.json");
+        let future = serde_json::json!({"pdf": "/tương lai.pdf", "out_dir": "/tương lai-vi", "date": "d", "total_pages": 4, "model": null, "pages": null, "status": "queued_remote", "opened_at": "o", "extra": {"x": 1}});
+        let good = serde_json::to_value(entry("/a.pdf")).unwrap();
+        fs::write(&path, serde_json::to_string(&vec![future.clone(), good]).unwrap()).unwrap();
+        assert_eq!(read_recents(&path), vec![entry("/a.pdf")]);
+        update_recents(&path, |list| assert!(set_last_page_in(list, "/a.pdf", 2, "t".into()))).unwrap();
+        update_recents(&path, |list| upsert(list, entry("/b.pdf"))).unwrap();
+        update_recents(&path, |list| list.retain(|e| e.pdf != "/b.pdf")).unwrap();
+        let raw: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw.len(), 2);
+        assert!(raw.contains(&future), "mục không đọc được còn nguyên văn");
+        assert_eq!(read_recents(&path)[0].last_page, Some(2));
+        // Thêm lại đúng PDF đó bằng mục đọc được: mục mới thay mục cũ, không thành hai mục.
+        update_recents(&path, |list| upsert(list, entry("/tương lai.pdf"))).unwrap();
+        let raw: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw.iter().filter(|i| i["pdf"] == "/tương lai.pdf").count(), 1);
+        assert!(!raw.contains(&future));
+    }
+
+    #[test]
+    fn a_corrupt_file_is_backed_up_before_the_first_write() {
+        let dir = scratch("backup");
+        let path = dir.join("recents.json");
+        fs::write(&path, "[{ hỏng").unwrap();
+        update_recents(&path, |list| upsert(list, entry("/a.pdf"))).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("recents.json.corrupt")).unwrap(), "[{ hỏng");
+        assert_eq!(read_recents(&path), vec![entry("/a.pdf")]);
     }
 
     #[test]
