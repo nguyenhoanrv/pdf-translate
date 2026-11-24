@@ -6,6 +6,7 @@
   pdf-translate proxy     [--port 8765] [--log FILE] [--dump FILE] [--no-review]
   pdf-translate annotate  <file.pdf> --notes <out>/notes.json --side src|dst --out <annotated.pdf>   (xuất highlight và ghi chú thành annotation PDF)
   pdf-translate assist    --stdio [--env-file FILE] [--api-base URL]   (trợ lý đọc: request JSONL vào stdin, sự kiện JSONL ra stdout)
+  pdf-translate check     --env-file FILE [--model M]   (kiểm cấu hình và kết nối tới model: in một dòng JSON {ok, model, latency_s, price_known, error})
 
 Key và model đọc từ biến môi trường hoặc file .env trong thư mục hiện tại (xem .env.example).
 """
@@ -14,10 +15,11 @@ import json
 import os
 import signal
 import sys
+import time
 from pathlib import Path
 
 from . import __version__, resource_path
-from .config import Settings, install_redaction
+from .config import DEFAULT_MODEL, Settings, install_redaction
 from .events import Progress, cancel_requested
 
 
@@ -118,6 +120,38 @@ def cmd_annotate(args):
         sys.exit(f"lỗi: {e}")
 
 
+def check_connection(env_file: Path, model: str | None) -> dict:
+    """Đọc cấu hình rồi gửi một yêu cầu rẻ nhất (một token ra) tới model. Không ném lỗi: mọi lỗi nằm trong `error`, đã che key."""
+    from .config import redact
+    from .llm import LLM
+
+    report: dict = {"ok": False, "model": model, "latency_s": None, "price_known": None, "error": None}
+    try:
+        if not env_file.is_file():
+            raise RuntimeError(f"không đọc được file cấu hình {env_file}")
+        s = Settings.from_env(env_file, model=model)
+        report["model"] = s.model
+        llm = LLM(s.model, qps=0, api_base=s.api_base, retries=1)  # kiểm kết nối: không thử lại, lỗi báo ngay
+        started = time.monotonic()
+        llm.complete([{"role": "user", "content": "ping"}], max_tokens=1)
+        report["latency_s"] = round(time.monotonic() - started, 2)
+        report["price_known"] = llm.usage_report()["cost_usd"] is not None
+        report["ok"] = True
+    except Exception as e:  # noqa: BLE001 - thiếu key, sai model, lỗi mạng hay xác thực đều là kết quả của lệnh kiểm
+        report["error"] = redact(str(e) or type(e).__name__)
+        if report["model"] is None:  # cấu hình hỏng trước khi có Settings: model mà lần dịch sẽ dùng (file đã được nạp vào môi trường)
+            report["model"] = os.environ.get("PDF_TRANSLATE_MODEL") or DEFAULT_MODEL
+    return report
+
+
+def cmd_check(args):
+    out = isolate_stdout()  # LiteLLM có thể in ra stdout: stdout chỉ còn một dòng JSON
+    report = check_connection(args.env_file, args.model)
+    out.write(json.dumps(report, ensure_ascii=False) + "\n")
+    out.flush()
+    sys.exit(0 if report["ok"] else 1)
+
+
 def cmd_assist(args):
     from .assist import run
 
@@ -188,6 +222,11 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--env-file", type=Path, default=Path(".env"), help="file biến môi trường chứa key (mặc định .env trong thư mục hiện tại)")
     a.add_argument("--api-base", help="base URL máy chủ OpenAI-compatible tự chọn")
     a.set_defaults(func=cmd_assist)
+
+    c = sub.add_parser("check", help="kiểm file cấu hình và kết nối tới model bằng một yêu cầu rẻ nhất; in một dòng JSON {ok, model, latency_s, price_known, error}")
+    c.add_argument("--env-file", type=Path, required=True, help="file biến môi trường chứa key")
+    c.add_argument("--model", help="model cần kiểm (mặc định PDF_TRANSLATE_MODEL trong file, rồi model mặc định)")
+    c.set_defaults(func=cmd_check)
     return ap
 
 

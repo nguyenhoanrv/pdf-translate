@@ -2,8 +2,11 @@
 
   pdf-translate annotate <pdf> --notes <out>/notes.json --side src|dst --out <file> [--map <out>/paragraphs.json]
 
-`notes.json`: {"version": 1, "highlights": [{"id", "paragraph_id", "side": "src|dst", "page", "rects": [[x0, y0, x1, y1]], "text", "offset",
-"note", "created_at", "needs_review"}]}, tọa độ chuẩn hóa 0..1 gốc trên trái.
+`notes.json`: {"version": 2, "highlights": [{"id", "paragraph_id", "side": "src|dst", "page", "rects": [[x0, y0, x1, y1]], "text", "offset",
+"color": "yellow|blue|red|green", "note", "created_at", "needs_review"}]}, tọa độ chuẩn hóa 0..1 gốc trên trái. Phiên bản khác bị từ chối.
+
+Màu annotation là màu highlight của app (token `hl-*`, bỏ độ trong: trình xem PDF tự trộn highlight với chữ bên dưới):
+vàng là ý chính, xanh dương là cần xem lại, đỏ là dịch sai, xanh lá là ghi nhớ. Highlight thiếu màu hay màu lạ bị bỏ qua kèm lý do.
 
 Highlight làm ở đúng bên `--side` được vẽ theo từng hình chữ nhật đã lưu, trừ highlight "cần xem lại" (chữ không còn tìm thấy sau khi dựng lại)
 thì vẽ cả đoạn. Highlight làm ở bên kia được quy đổi thành highlight cả đoạn tương ứng (khung lấy từ `paragraphs.json`).
@@ -17,6 +20,13 @@ import pymupdf
 from .memory import atomic_write_text
 
 MAX_RECTS = 500
+NOTES_VERSION = 2
+COLORS = {  # RGB của token hl-yellow, hl-blue, hl-red, hl-green (design/styles.css)
+    "yellow": (255, 205, 0),
+    "blue": (56, 132, 255),
+    "red": (240, 68, 56),
+    "green": (52, 168, 83),
+}
 
 
 class AnnotateError(RuntimeError):
@@ -57,6 +67,8 @@ def annotate(pdf: Path, notes_path: Path, side: str, out: Path, map_path: Path |
     if side not in ("src", "dst"):
         raise AnnotateError("--side phải là src hoặc dst")
     notes = _load(notes_path, "file ghi chú")
+    if notes.get("version") != NOTES_VERSION:
+        raise AnnotateError(f"file ghi chú {notes_path} có phiên bản {notes.get('version')!r}, lệnh này chỉ đọc phiên bản {NOTES_VERSION} (highlight có màu)")
     highlights = notes.get("highlights")
     if not isinstance(highlights, list):
         raise AnnotateError("file ghi chú không có danh sách highlights")
@@ -74,6 +86,10 @@ def annotate(pdf: Path, notes_path: Path, side: str, out: Path, map_path: Path |
             hid = str(h.get("id", f"#{i}")) if isinstance(h, dict) else f"#{i}"
             if not isinstance(h, dict):
                 skipped.append({"id": hid, "reason": "mục sai dạng"})
+                continue
+            color = h.get("color")
+            if not isinstance(color, str) or color not in COLORS:
+                skipped.append({"id": hid, "reason": f"màu {color!r} không hợp lệ (cần {', '.join(COLORS)})"})
                 continue
             page_no = h.get("page")
             if not isinstance(page_no, int) or isinstance(page_no, bool) or not 1 <= page_no <= len(doc):
@@ -97,6 +113,7 @@ def annotate(pdf: Path, notes_path: Path, side: str, out: Path, map_path: Path |
                 skipped.append({"id": hid, "reason": "không thêm được annotation"})
                 continue
             note = h.get("note")
+            annot.set_colors(stroke=tuple(c / 255 for c in COLORS[color]))
             info = {"title": "pdf-translate"}
             if isinstance(note, str) and note.strip():
                 info["content"] = note.strip()

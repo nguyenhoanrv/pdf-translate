@@ -175,7 +175,7 @@ def _merge_cache(old: Path, work: Path) -> None:
 
 
 def run_append(pdf: Path, settings, opts, progress) -> dict:
-    """Dịch thêm `opts.pages` vào cuốn sách ở `opts.out_dir`. Phát sự kiện `done` khi xong."""
+    """Dịch thêm `opts.pages` vào cuốn sách ở `opts.out_dir`. Người gọi (`pipeline.translate`) phát sự kiện `done`."""
     from . import pipeline as P
 
     start = time.monotonic()
@@ -223,7 +223,6 @@ def run_append(pdf: Path, settings, opts, progress) -> dict:
         result = _commit(book, work, result, start)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    progress.done(result)
     return result
 
 
@@ -283,6 +282,8 @@ def _commit(book: Book, work: Path, result: dict, start: float, mode: str = "app
 
     `mode` "append": các trang mới thêm một phần vào `segments`. "rebuild": các trang dựng lại đã nằm trong cuốn sách; `segments` không đổi
     (chi phí của lần đầu không bị thay bằng chi phí phát lại gần 0) và chỗ sửa thuật ngữ được ghi nhận là đã áp."""
+    from . import pipeline as P
+
     out_dir, total, old = book.out_dir, book.total, book.old
     final = json.loads(json.dumps(result, ensure_ascii=False).replace(str(work), str(out_dir)))
     if mode == "append":
@@ -298,6 +299,9 @@ def _commit(book: Book, work: Path, result: dict, start: float, mode: str = "app
     final["source_sha256"] = book.sha
     final["book_rev"] = book.book_rev
     final["first_run"] = old.get("first_run") or {k: old[k] for k in FIRST_RUN_KEYS if k in old}
+    final["run_ids"] = [*(old.get("run_ids") or []), final["run_id"]]  # nhật ký soát của mọi lần chạy còn góp vào bản dịch này
+    merged_map = parmap.read_map(work)  # bản đồ đã gộp: trang 1 có thể không nằm trong lần chạy này
+    final.update(P.document_title(Path(final["input"]), merged_map["paragraphs"] if merged_map else []))
     final["elapsed_s"] = round(time.monotonic() - start)
     final["finished_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
     # Đổi chỗ không bị SIGTERM ngắt giữa chừng: nửa bản mới nửa bản cũ còn tệ hơn cả hai. Tín hiệu đến lúc này được giữ lại và xử lý sau.
@@ -318,7 +322,7 @@ def _commit(book: Book, work: Path, result: dict, start: float, mode: str = "app
 
 def rebuild_pages(pdf: Path, settings, opts, progress, out_dir: Path, old: dict, pages: list[int], glossary: Path, start: float) -> dict:
     """Dựng lại chỉ các trang `pages` (chỉ số từ 0) của cuốn sách đã dịch: chạy chúng trong thư mục tạm với bộ nhớ dịch phát lại và chỗ người dùng
-    sửa, ghép vào PDF của cuốn (thay đúng các trang đó), gộp bản đồ đoạn theo trang rồi đổi chỗ. Các trang khác giữ nguyên file. Phát sự kiện `done`."""
+    sửa, ghép vào PDF của cuốn (thay đúng các trang đó), gộp bản đồ đoạn theo trang rồi đổi chỗ. Các trang khác giữ nguyên file. Người gọi phát sự kiện `done`."""
     from . import pipeline as P
 
     name = pdf.stem
@@ -357,7 +361,6 @@ def rebuild_pages(pdf: Path, settings, opts, progress, out_dir: Path, old: dict,
         result = _commit(book, work, result, start, "rebuild")
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    progress.done(result)
     return result
 
 

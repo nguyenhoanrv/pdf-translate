@@ -290,12 +290,13 @@ def reusable_glossary(out_csv: Path, expected: dict) -> bool:
         return False
 
 
-def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print, progress=None, pages: list[int] | None = None, pages_spec: str | None = None, chunk_tokens: int = CHUNK_TOKENS, identity: Path | None = None) -> dict:
+def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print, progress=None, pages: list[int] | None = None, pages_spec: str | None = None, chunk_tokens: int = CHUNK_TOKENS, identity: Path | None = None, resume=None) -> dict:
     """`progress(current, total)` được gọi sau mỗi khối rút xong (từ nhiều luồng, đã khóa).
 
     `pages` là chỉ số trang (từ 0) sẽ được dịch; chỉ các trang đó, và không kể phần tham khảo, được dùng để rút thuật ngữ.
     Tóm tắt và đoán ngành vẫn đọc phần đầu tài liệu để có ngữ cảnh.
-    `identity` là PDF gốc dùng để tính dấu vân tay khi `pdf` là bản đã qua OCR (bản OCR có thể khác byte giữa các lần chạy)."""
+    `identity` là PDF gốc dùng để tính dấu vân tay khi `pdf` là bản đã qua OCR (bản OCR có thể khác byte giữa các lần chạy).
+    `resume` (ResumeStore): tóm tắt và các khối đã rút xong ở lần chạy trước bị lỗi hay hủy được dùng lại, không gọi LLM; khối mới rút xong được ghi vào đó."""
     raw_pages = raw_page_texts(pdf)
     all_pages = [flatten(r) for r in raw_pages]
     summary_text = " ".join(all_pages)[:6000]
@@ -309,7 +310,12 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
     max_terms = 30 * chunk_tokens // BASE_CHUNK_TOKENS
     log(f"{pdf.name}: {len(all_pages)} trang ({len(kept)} trang dùng để rút), {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục")
 
-    summary_raw = parse_json_array(llm.ask(SUMMARY_PROMPT.format(text=summary_text)))
+    summary_answer = resume.summary() if resume is not None else None
+    if summary_answer is None:
+        summary_answer = llm.ask(SUMMARY_PROMPT.format(text=summary_text))
+        if resume is not None and summary_answer:  # chuỗi rỗng là lời gọi lỗi: lần sau hỏi lại
+            resume.put_summary(summary_answer)
+    summary_raw = parse_json_array(summary_answer)
     summary_obj = summary_raw[0] if summary_raw and isinstance(summary_raw[0], dict) else {}
     domain = summary_obj.get("domain") or "không rõ"
     summary = summary_obj.get("summary") or ""
@@ -320,13 +326,19 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
 
     def extract(chunk: str):
         nonlocal done_chunks
-        prompt = EXTRACT_PROMPT.format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk, max_terms=max_terms)
-        pairs = []
-        for it in parse_json_array(llm.ask(prompt)) or []:
-            if isinstance(it, dict) and it.get("src") and it.get("tgt"):
-                src, tgt = str(it["src"]).strip(), str(it["tgt"]).strip()
-                if 0 < len(src) < 100 and tgt:
-                    pairs.append((src, tgt))
+        pairs = resume.chunk(chunk) if resume is not None else None
+        if pairs is None:
+            prompt = EXTRACT_PROMPT.format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk, max_terms=max_terms)
+            answer = llm.ask(prompt)
+            pairs = []
+            for it in parse_json_array(answer) or []:
+                if isinstance(it, dict) and it.get("src") and it.get("tgt"):
+                    src, tgt = str(it["src"]).strip(), str(it["tgt"]).strip()
+                    if 0 < len(src) < 100 and tgt:
+                        pairs.append((src, tgt))
+            if resume is not None and answer:  # chuỗi rỗng là lời gọi lỗi: lần sau rút lại khối này
+                resume.put_chunk(chunk, pairs)
+                resume.save()
         if progress:
             with done_lock:
                 done_chunks += 1

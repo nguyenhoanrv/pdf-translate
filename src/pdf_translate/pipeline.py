@@ -17,13 +17,15 @@ from pathlib import Path
 from . import __version__, resource_path
 from .config import Settings, redact
 from .events import Progress, cancel_requested
-from .glossary import extract_glossary, fingerprint, merge_book_glossary, reusable_glossary
+from .glossary import extract_glossary, fingerprint, merge_book_glossary, reusable_glossary, sha256_of
 from . import book as _book, edits, parmap
 from .llm import LLM
 from .memory import TranslationMemory, atomic_write_text, source_key
 from .ocr import MIN_CHARS_PER_PAGE, chars_per_page, is_scanned, ocr_pdf
-from .pages import canonical, covered, parse_pages
+from .pages import canonical, covered, parse_pages, to_spec
+from .resume import ResumeStore
 from .review import Proxy, ProxyState
+from .runs import Run, usage_of
 
 
 @dataclass
@@ -46,6 +48,7 @@ class TranslateOptions:
     append: bool = False  # dịch thêm `pages` chưa dịch vào bản dịch của cuốn sách đã có trong out_dir (xem book.py)
     appending: bool = False  # nội bộ: lần chạy con của `append` (hoặc dựng lại theo trang): rút thuật ngữ cho các trang này rồi gộp vào bảng của cuốn, không dùng hết chỗ sửa thuật ngữ đang chờ
     book_glossary: Path | None = None  # nội bộ: bảng thuật ngữ hiện có của cuốn sách; hàng của nó thắng hàng mới
+    run: Run | None = None  # nội bộ: lần chạy đang làm (sổ runs.jsonl, chi phí trực tiếp, phần dở dang); `translate` tạo
     port: int = 8765
     timeout: int = 600
     extra_args: list[str] = field(default_factory=list)  # tham số thêm chuyển thẳng cho pdf2zh_next
@@ -150,15 +153,35 @@ def previous_ok(result_path: Path) -> bool:
 
 
 def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress | None = None) -> dict:
-    """Dịch một PDF (hoặc dựng lại nếu `opts.rebuild`). Luôn ghi `result.json` (kể cả khi lỗi hoặc bị hủy, với `status` tương ứng) rồi mới ném lỗi."""
+    """Dịch một PDF (hoặc dựng lại nếu `opts.rebuild`, dịch thêm nếu `opts.append`). Luôn ghi `result.json` (kể cả khi lỗi hoặc bị hủy, với
+    `status` tương ứng) rồi mới ném lỗi. Mỗi lần gọi ghi đúng một dòng vào `runs.jsonl` (xem runs.py), trước sự kiện `done`."""
     progress = progress or Progress()
-    if opts.append:
-        return _book.run_append(pdf, settings, opts, progress)
-    if opts.rebuild:
-        return _rebuild(pdf, settings, opts, progress)
-    out = (opts.out_dir or pdf.resolve().parent / f"{pdf.stem}-vi").resolve()
-    _book.check_not_overwriting(out, _book.page_count(pdf), opts.pages)  # dịch thường không được ghi đè cuốn sách đã dịch nhiều phần
-    result = _run(pdf, settings, opts, progress)
+    kind = "append" if opts.append else "rebuild" if opts.rebuild else "translate"
+    home = opts.out_dir.resolve() if opts.out_dir else None if opts.append else (pdf.resolve().parent / f"{pdf.stem}-vi").resolve()
+    run = Run(kind=kind, home=home, model=settings.model, review_model=settings.review_model if opts.review else None, fresh=opts.ignore_cache)
+    opts = dataclasses.replace(opts, run=run)
+    progress.set_cost_source(run.cost)
+    status = "error"
+    try:
+        if opts.append:
+            result = _book.run_append(pdf, settings, opts, progress)
+        elif opts.rebuild:
+            result = _rebuild(pdf, settings, opts, progress)
+        else:
+            assert home is not None
+            _book.check_not_overwriting(home, _book.page_count(pdf), opts.pages)  # dịch thường không được ghi đè cuốn sách đã dịch nhiều phần
+            result = _run(pdf, settings, opts, progress)
+        status = "ok"
+    except KeyboardInterrupt:
+        status = "cancelled"
+        raise
+    finally:
+        try:
+            run.write(status)
+            if status == "ok" and run.resume is not None:
+                run.resume.discard()  # lần chạy xong: phần dở dang không còn cần
+        except OSError as e:  # sổ không ghi được không làm hỏng bản dịch đã xong
+            progress.log(f"   cảnh báo: không ghi được sổ lần chạy hoặc dọn phần dở dang: {e}")
     progress.done(result)
     return result
 
@@ -172,11 +195,19 @@ def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progre
     out_dir = (opts.out_dir or pdf.parent / f"{name}-vi").resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     run_log = out_dir / "run.log"
+    if opts.run is None:
+        opts = dataclasses.replace(opts, run=Run(kind="translate", home=out_dir, model=settings.model, review_model=settings.review_model if opts.review else None))
+    run = opts.run
+    run.started = True
     result: dict = {
         "version": __version__, "status": "error", "input": str(pdf), "out_dir": str(out_dir), "pages": opts.pages,
         "model": settings.model, "review_model": settings.review_model if opts.review else None,
         "qps": settings.qps, "workers": settings.workers,
+        "run_id": run.run_id, "run_ids": [run.run_id],  # dịch thêm và dựng lại nối run_ids của bản cũ lúc commit (book._commit, _rebuild)
     }
+    run.result = result
+    if run.kind == "translate":
+        (out_dir / REVIEW_FILE).unlink(missing_ok=True)  # dịch thường làm bản dịch mới: nhật ký soát của bản cũ không còn đúng
 
     def write_result() -> None:
         result["elapsed_s"] = round(time.monotonic() - start)
@@ -205,7 +236,14 @@ def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progre
         result["error"] = redact(str(e))
         raise
     finally:
-        (out_dir / MEMORY_TMP).unlink(missing_ok=True)  # lần chạy hỏng hoặc bị hủy: bỏ bộ nhớ dở dang, translations.json cũ còn nguyên
+        (out_dir / MEMORY_TMP).unlink(missing_ok=True)  # bản chép làm việc của bộ nhớ; phần dở dang để chạy lại nằm ở run.resume
+        if "usage" not in result and run.llms:  # lần chạy lỗi hay bị hủy vẫn ghi số tiền đã tốn
+            result["usage"], result["cost_usd"] = usage_of(run.llms)
+        if run.resume is not None:
+            try:
+                run.resume.save(force=True)
+            except OSError as e:
+                log(f"   cảnh báo: không ghi được phần dở dang {run.resume.path}: {e}")
         root.removeHandler(file_handler)
         root.setLevel(saved_level)
         file_handler.close()
@@ -215,6 +253,7 @@ def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progre
 
 MEMORY_FILE = "translations.json"
 MEMORY_TMP = ".translations.new.json"
+REVIEW_FILE = "review.jsonl"
 REBUILD_KEEP = {edits.OVERRIDES_FILE, edits.USER_GLOSSARY_FILE, "notes.json", "chat.json"}  # file của app: dựng lại không đụng tới
 REBUILD_SEED = ["translations.json", edits.OVERRIDES_FILE, edits.USER_GLOSSARY_FILE, edits.APPLIED_FILE]
 
@@ -255,7 +294,8 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
     else:
         affected = set(translated)  # không có bản đồ đoạn dùng được, hay bản đồ và PDF lệch lần commit: dựng lại mọi trang đã dịch
     if not affected:
-        return _rebuild_nothing(pdf, out_dir, old, progress, memory)
+        assert opts.run is not None
+        return _rebuild_nothing(pdf, out_dir, old, progress, memory, opts.run)
     if affected != translated:
         return _book.rebuild_pages(pdf, settings, opts, progress, out_dir, old, sorted(affected), glossary, time.monotonic())
     work = out_dir.parent / f".{out_dir.name}.rebuild-{uuid.uuid4().hex[:8]}"
@@ -291,8 +331,8 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
             for src in sorted(work.iterdir()):
                 if not src.is_file() or src.name in REBUILD_KEEP:
                     continue
-                if src.name == "run.log":
-                    with open(out_dir / "run.log", "a", encoding="utf-8") as f:
+                if src.name in ("run.log", REVIEW_FILE):  # nhật ký nối vào nhật ký cũ: dòng của các lần chạy trước còn thuộc bản dịch này (run_ids)
+                    with open(out_dir / src.name, "a", encoding="utf-8") as f:
                         f.write(src.read_text(encoding="utf-8"))
                     continue
                 if src.name == "result.json":
@@ -307,6 +347,7 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
             result = json.loads(json.dumps(result, ensure_ascii=False).replace(str(work), str(out_dir)))
             result["book_rev"] = rev
             result["rebuild"] = True
+            result["run_ids"] = [*(old.get("run_ids") or []), result["run_id"]]
             result["segments"] = _book.segments_of(old, result["total_pages"])  # chi phí của lần đầu không bị thay bằng chi phí phát lại gần 0
             if "source_sha256" in old:
                 result["source_sha256"] = old["source_sha256"]
@@ -317,21 +358,23 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
             signal.pthread_sigmask(signal.SIG_UNBLOCK, blocked)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    progress.done(result)
     return result
 
 
-def _rebuild_nothing(pdf: Path, out_dir: Path, old: dict, progress: Progress, memory: TranslationMemory) -> dict:
+def _rebuild_nothing(pdf: Path, out_dir: Path, old: dict, progress: Progress, memory: TranslationMemory, run: Run) -> dict:
     """Không trang nào bị ảnh hưởng: không chạy BabelDOC, không gọi LLM. Chỉ ghi nhận chỗ sửa thuật ngữ đã áp (không trang nào chứa chúng)
     và ghi lại result.json."""
     start = time.monotonic()
+    run.started = True
     progress.log("== Không có thay đổi nào cần dựng lại: các trang giữ nguyên")
     edits.save_applied(out_dir, edits.load_user_glossary(out_dir))
     zero = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0.0}
     result = {
         **old, "rebuild": True, "status": "ok", "rebuilt_pages": "", "elapsed_s": round(time.monotonic() - start),
         "finished_at": datetime.now().astimezone().isoformat(timespec="seconds"), "cost_usd": 0.0,
-        "proxy_stats": {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "llm_items": 0},
+        "proxy_stats": {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "resume": 0, "llm_items": 0,
+                        "reviewed_items": 0, "changed_items": 0},
+        "run_id": run.run_id, "run_ids": [*(old.get("run_ids") or []), run.run_id],
         "usage": {"glossary": dict(zero), "draft": dict(zero), "review": dict(zero)}, "paragraph_map_llm_items": 0,
         "segments": _book.segments_of(old, old.get("total_pages") or _book.page_count(pdf)),
     }
@@ -343,11 +386,10 @@ def _rebuild_nothing(pdf: Path, out_dir: Path, old: dict, progress: Progress, me
     else:
         result.pop("override_rejected", None)
     atomic_write_text(out_dir / "result.json", json.dumps(result, ensure_ascii=False, indent=2))
-    progress.done(result)
     return result
 
 
-def _glossary_step(pdf: Path, source: Path, name: str, out_dir: Path, settings: Settings, opts: TranslateOptions, progress: Progress, result: dict, timing: dict, llm: LLM, total_pages: int) -> Path:
+def _glossary_step(pdf: Path, source: Path, name: str, out_dir: Path, settings: Settings, opts: TranslateOptions, progress: Progress, result: dict, timing: dict, llm: LLM, total_pages: int, resume: ResumeStore | None = None) -> Path:
     """Lượt 0: dùng bảng thuật ngữ có sẵn, dùng lại bản cũ, hoặc rút và soát từ `source` (PDF có lớp chữ). Trả về đường dẫn CSV."""
     log = progress.log
     glossary = opts.glossary
@@ -364,7 +406,7 @@ def _glossary_step(pdf: Path, source: Path, name: str, out_dir: Path, settings: 
             progress.stage("glossary", "Rút và soát bảng thuật ngữ")
             log(f"== Lượt 0: rút và soát bảng thuật ngữ (model: {settings.glossary_model}) -> {glossary}")
             page_indexes = parse_pages(opts.pages, total_pages)
-            report = extract_glossary(source, glossary, llm, core_csv=core_csv, workers=settings.workers, review=opts.review, log=log, progress=progress.callback("glossary"), pages=page_indexes, pages_spec=opts.pages, identity=pdf)
+            report = extract_glossary(source, glossary, llm, core_csv=core_csv, workers=settings.workers, review=opts.review, log=log, progress=progress.callback("glossary"), pages=page_indexes, pages_spec=opts.pages, identity=pdf, resume=resume)
             result["glossary_usage"] = report["usage"]
             if opts.appending:  # bảng của cuốn: hàng đã có giữ nguyên bản dịch, hàng mới được thêm
                 merge_book_glossary(opts.book_glossary, glossary, glossary)
@@ -510,8 +552,8 @@ def _overlay_step(pdf: Path, name: str, out_dir: Path, settings: Settings, opts:
 
 
 def _paragraph_map_step(pdf: Path, name: str, out_dir: Path, settings: Settings, opts: TranslateOptions, glossary: Path, state: ProxyState, source: Path, flags: list[str], image_pages: list[int],
-                        text_pages: list[int] | None, started_at: float, progress: Progress, result: dict, timing: dict, map_rows: dict) -> None:
-    """Ghi `paragraphs.json`. Lỗi ở bước này chỉ là cảnh báo: bản dịch đã xong không được hỏng vì bản đồ."""
+                        text_pages: list[int] | None, started_at: float, progress: Progress, result: dict, timing: dict, map_rows: dict) -> list[dict]:
+    """Ghi `paragraphs.json` và trả về các đoạn của nó. Lỗi ở bước này chỉ là cảnh báo (trả về danh sách rỗng): bản dịch đã xong không được hỏng vì bản đồ."""
     log = progress.log
     map_start = time.monotonic()
     pages = opts.pages
@@ -540,7 +582,39 @@ def _paragraph_map_step(pdf: Path, name: str, out_dir: Path, settings: Settings,
         (out_dir / parmap.FILE_NAME).unlink(missing_ok=True)  # bản đồ của lần chạy trước không còn khớp với PDF vừa tạo
         result["paragraph_map_error"] = str(e)
         log(f"   cảnh báo: không dựng được bản đồ đoạn: {e}")
+        records = []
     timing["map_s"] = round(time.monotonic() - map_start, 1)
+    return records
+
+
+def document_title(pdf: Path, records: list[dict]) -> dict:
+    """`title` và `title_vi` của result.json, không gọi LLM: các đoạn tên bài trên trang 1 của bản đồ đoạn (bản dịch là bản dịch của chính
+    các đoạn đó), không có thì tên trong metadata của PDF nếu khác tên file (`title_vi` null), không có nữa thì cả hai null."""
+    found = parmap.title_of(records)
+    if found:
+        return {"title": found[0], "title_vi": found[1] or None}
+    try:
+        import pymupdf
+
+        with pymupdf.open(str(pdf)) as doc:
+            meta = " ".join(str((doc.metadata or {}).get("title") or "").split())
+    except Exception:  # noqa: BLE001 - PDF đọc được để dịch mà metadata hỏng thì chỉ là không có tên
+        meta = ""
+    if meta and meta.casefold() not in {pdf.stem.casefold(), pdf.name.casefold()}:
+        return {"title": meta, "title_vi": None}
+    return {"title": None, "title_vi": None}
+
+
+def _resume_fingerprint(pdf: Path, out_dir: Path, settings: Settings, opts: TranslateOptions, total_pages: int) -> dict:
+    """Mọi thứ làm đổi bản dịch của một đoạn hay một khối thuật ngữ: chỉ phần dở dang cùng dấu vân tay mới được dùng lại."""
+    selected = parse_pages(opts.pages, total_pages)
+    return {
+        "pdf_sha256": sha256_of(pdf), "pages": None if selected is None else to_spec(selected),
+        "core_sha256": sha256_of(opts.core or resource_path("data", "ai-vi.csv")), "glossary_sha256": sha256_of(opts.glossary),
+        "book_glossary_sha256": sha256_of(opts.book_glossary), "user_glossary_sha256": sha256_of(out_dir / edits.USER_GLOSSARY_FILE),
+        "model": settings.model, "review_model": settings.review_model if opts.review else None, "glossary_model": settings.glossary_model,
+        "review": opts.review, "version": __version__,
+    }
 
 
 def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Settings, opts: TranslateOptions, progress: Progress, result: dict, start: float) -> None:
@@ -550,6 +624,10 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
     # pdf2zh_next đã giới hạn --qps ở phía nó, proxy không giới hạn thêm (mỗi request cần 2 lần gọi: nháp và soát)
     draft_llm = LLM(settings.model, qps=0, api_base=settings.api_base)
     review_llm = LLM(settings.review_model, qps=0, api_base=settings.api_base)
+    run = opts.run
+    assert run is not None  # _run luôn gán
+    run.llms = {"glossary": llm, "draft": draft_llm, "review": review_llm}
+    progress.set_cost_source(run.cost)  # mọi sự kiện từ đây mang tiền đã tốn của ba LLM này
     pdf2zh_flags: list[str] = []
     counts = chars_per_page(pdf)
     total_pages = len(counts)
@@ -562,6 +640,13 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
     # trang chỉ có ảnh đi đường vẽ lại; chỉ tài liệu có trang ít chữ mới phải xét (tài liệu toàn trang có chữ đi thẳng đường cũ)
     image_pages: list[int] = []
     selected = parse_pages(opts.pages, total_pages)
+    run_pages = list(range(total_pages)) if selected is None else selected
+    run.pages, run.page_count, run.chars = to_spec(run_pages), len(run_pages), sum(counts[i] for i in run_pages)
+    resume = ResumeStore(run.home or out_dir, _resume_fingerprint(pdf, out_dir, settings, opts, total_pages))
+    reused = resume.open(fresh=run.fresh)
+    run.resume = resume
+    if reused:
+        log(f"== Dùng lại {reused} đoạn đã dịch của lần chạy trước bị lỗi hoặc hủy ({resume.path.name})")
     if opts.image_mode != "babeldoc" and opts.ocr != "force" and any(c < MIN_CHARS_PER_PAGE for c in counts):
         from .imagepage import detect_pages
 
@@ -607,7 +692,7 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         result["ocr"] = str(source)
         timing["ocr_s"] = round(time.monotonic() - ocr_start, 1)
 
-    glossary = _glossary_step(pdf, source, name, out_dir, settings, opts, progress, result, timing, llm, total_pages)
+    glossary = _glossary_step(pdf, source, name, out_dir, settings, opts, progress, result, timing, llm, total_pages, resume)
 
     # chỗ người dùng sửa (overrides.json, glossary-user.csv) được áp ở mọi lần chạy
     memory_final = out_dir / MEMORY_FILE
@@ -644,7 +729,8 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
             log(f"   bỏ qua bản sửa của đoạn {r['id']}: {r['reason']}")
 
     translate_start = time.monotonic()
-    state = ProxyState(draft_llm, review_llm, review=opts.review, log_path=out_dir / "review.jsonl", memory=memory, overrides=overrides, replay=use_memory, token=secrets.token_hex(16))
+    state = ProxyState(draft_llm, review_llm, review=opts.review, log_path=out_dir / "review.jsonl", memory=memory, overrides=overrides, replay=use_memory, token=secrets.token_hex(16),
+                       resume=resume, run_id=run.run_id)
     try:
         if image_pages:
             _overlay_step(pdf, name, out_dir, settings, opts, progress, result, timing, glossary, state, image_pages, lines, text_pages, total_pages, map_rows)
@@ -660,13 +746,6 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         state.close()
     if opts.toc and not image_pages:
         _toc_step(pdf, sorted(out_dir.glob(f"{source.stem}.vi.*.pdf")), selected, state, glossary, progress, timing, result, map_rows, ocr=source if source != pdf else None)  # trước khi bỏ đuôi .ocr khỏi tên kết quả
-    result["usage"] = {"glossary": llm.usage_report(), "draft": draft_llm.usage_report(), "review": review_llm.usage_report()}
-    costs = [u["cost_usd"] for u in result["usage"].values() if u["calls"]]  # lượt bị bỏ qua không có lời gọi nên không tính
-    if any(c is None for c in costs):
-        result["cost_usd"] = None
-        result["cost_note"] = "có lượt không biết giá (nhà cung cấp không trả tiền và LiteLLM không có bảng giá của model)"
-    else:
-        result["cost_usd"] = round(sum(costs), 6)
     if source != pdf and result.get("ocr"):  # pdf2zh_next đặt tên theo file đã OCR: bỏ đuôi .ocr khỏi tên kết quả
         for p in out_dir.glob(f"{source.stem}.vi.*.pdf"):
             p.replace(out_dir / p.name.replace(f"{source.stem}.", f"{name}.", 1))
@@ -675,7 +754,13 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         detail = f" ({state.stats['errors']} request tới nhà cung cấp bị lỗi)" if state.stats["errors"] else ""
         raise RuntimeError(f"{'không' if image_pages else 'pdf2zh_next không'} tạo được PDF{detail}; xem {run_log}")
     result["proxy_stats"] = dict(state.stats)
-    _paragraph_map_step(pdf, name, out_dir, settings, opts, glossary, state, source, pdf2zh_flags, image_pages, text_pages if image_pages else None, run_started, progress, result, timing, map_rows)
+    records = _paragraph_map_step(pdf, name, out_dir, settings, opts, glossary, state, source, pdf2zh_flags, image_pages, text_pages if image_pages else None, run_started, progress, result, timing, map_rows)
+    result.update(document_title(pdf, records))
+    # Sau bản đồ đoạn (lượt đó có thể gọi LLM cho đoạn thiếu): tiền của mọi lời gọi của lần chạy. Lượt bị bỏ qua không có lời gọi nên không tính.
+    result["usage"], result["cost_usd"] = usage_of(run.llms)
+    if result["cost_usd"] is None:
+        result["cost_note"] = "có lượt không biết giá (nhà cung cấp không trả tiền và LiteLLM không có bảng giá của model)"
+    progress.set_cost_source(lambda cost=result["cost_usd"]: cost)  # chốt: các sự kiện sau (ghép trang của dịch thêm) mang đúng tổng của result
     if not opts.appending:
         edits.save_applied(out_dir, user_terms)
     memory.save(force=True)

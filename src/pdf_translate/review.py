@@ -189,10 +189,14 @@ class ProxyState:
 
     `lookup(key)` là chỗ tra duy nhất cho mọi đường (BabelDOC, trang ảnh, trang mục lục): chỗ người dùng sửa
     (`overrides`) luôn thắng; bộ nhớ dịch chỉ được dùng khi `replay` bật (dựng lại và lượt lấy bản đồ đoạn); còn
-    lại mới gọi LLM. `token` khác None thì mọi request phải mang `Authorization: Bearer <token>`."""
+    lại mới gọi LLM. `token` khác None thì mọi request phải mang `Authorization: Bearer <token>`.
+
+    `resume` (ResumeStore) là phần dở dang của lần chạy trước bị lỗi hay hủy cùng dấu vân tay: được tra sau chỗ sửa và bộ nhớ dịch, kể cả
+    khi không `replay`, và mọi bản dịch mới được ghi thêm vào đó. `run_id` được ghi vào mọi dòng của `review.jsonl`."""
 
     def __init__(self, llm: LLM, review_llm: LLM | None = None, review: bool = True, log_path=None, dump_path=None,
-                 memory: TranslationMemory | None = None, overrides: dict[str, str] | None = None, replay: bool = False, token: str | None = None):
+                 memory: TranslationMemory | None = None, overrides: dict[str, str] | None = None, replay: bool = False, token: str | None = None,
+                 resume=None, run_id: str | None = None):
         self.llm = llm
         self.review_llm = review_llm or llm
         self.review = review
@@ -203,11 +207,15 @@ class ProxyState:
         self.overrides = overrides or {}
         self.replay = replay
         self.token = token
+        self.resume = resume
+        self.run_id = run_id
         self.rejected: dict[str, str] = {}  # source_key -> lý do chỗ sửa bị chốt chặn từ chối
-        self.stats = {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "llm_items": 0}
+        # reviewed, rejected: đếm theo request (lô); changed, reviewed_items, changed_items: đếm theo đoạn
+        self.stats = {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "resume": 0, "llm_items": 0,
+                      "reviewed_items": 0, "changed_items": 0}
 
     def lookup(self, key: str, source_text: str | None = None) -> tuple[str, str] | None:
-        """(bản dịch, nguồn) nếu đã có chỗ sửa hoặc (khi `replay`) bộ nhớ dịch; nguồn là "override" hoặc "memory".
+        """(bản dịch, nguồn) nếu đã có chỗ sửa, (khi `replay`) bộ nhớ dịch, hoặc phần dở dang; nguồn là "override", "memory" hoặc "resume".
 
         Chỗ sửa qua được chốt chặn (placeholder, số) so với `source_text` thì mới dùng; không thì bị ghi vào `rejected` và coi như không có."""
         if key in self.overrides:
@@ -219,17 +227,24 @@ class ProxyState:
             hit = self.memory.get(key)
             if hit is not None:
                 return hit, "memory"
+        if self.resume is not None:
+            hit = self.resume.get(key)
+            if hit is not None:
+                return hit, "resume"
         return None
 
     def remember(self, source: str, final: str) -> None:
         self.memory.put(source_key(source), source.strip(), final)
+        if self.resume is not None:
+            self.resume.put(source_key(source), source.strip(), final)
 
     def log(self, record: dict):
         if not self.log_path:
             return
+        line = json.dumps({**record, "run_id": self.run_id}, ensure_ascii=False)
         with self.lock:
             with open(self.log_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+                f.write(line + "\n")
 
     def bump(self, key: str, n: int = 1):
         with self.lock:
@@ -246,13 +261,14 @@ class ProxyState:
             return draft, "rejected"
         edited_by_id = {str(it.get("id")): str(it.get("output", "")) for it in edited_items if isinstance(it, dict)}
         sources = sources_of_batch(request_text)
+        self.bump("reviewed_items", len(draft_items))
         final_items, changed, outcomes = [], 0, []
         for it in draft_items:
             d = str(it["output"])
             src = sources.get(str(it["id"]), "")
             if src and is_reference_entry(src):
                 if d.strip() != src.strip():
-                    self.log({"ts": time.time(), "status": "changed", "reason": "reference kept verbatim", "draft": d, "final": src})
+                    self.log({"ts": time.time(), "status": "changed", "reason": "reference kept verbatim", "source_key": source_key(src), "draft": d, "final": src})
                     changed += 1
                 final_items.append({"id": it["id"], "output": src})
                 continue
@@ -265,11 +281,12 @@ class ProxyState:
                     final_items.append({"id": it["id"], "output": e})
                     changed += 1
                     outcome["changed"] = True
-                    self.log({"ts": time.time(), "status": "changed", "draft": d, "final": e, "src_chars": len(src)})
+                    self.log({"ts": time.time(), "status": "changed", "source_key": source_key(src), "draft": d, "final": e, "src_chars": len(src)})
                     continue
-                self.log({"ts": time.time(), "status": "rejected", "reason": reason, "draft": d, "edited": e})
+                self.log({"ts": time.time(), "status": "rejected", "reason": reason, "source_key": source_key(src), "draft": d, "edited": e})
             final_items.append({"id": it["id"], "output": d})
         self.log({"ts": time.time(), "status": "items", "items": outcomes})  # mọi đoạn đã soát, kể cả đoạn không đổi: dữ liệu để chọn luật soát chọn lọc
+        self.bump("changed_items", changed)
         if changed == 0:
             return draft, "kept"
         return json.dumps(final_items, ensure_ascii=False), f"changed:{changed}"
@@ -278,14 +295,22 @@ class ProxyState:
         """Trả về (bản cuối, trạng thái): kept | changed | rejected."""
         src = source_of_single(request_text)
         if src and is_reference_entry(src):
-            return (src, "changed") if draft.strip() != src.strip() else (draft, "kept")
+            self.bump("reviewed_items")
+            if draft.strip() == src.strip():
+                return draft, "kept"
+            self.bump("changed_items")
+            self.log({"ts": time.time(), "status": "changed", "reason": "reference kept verbatim", "source_key": source_key(src), "draft": draft, "final": src})
+            return src, "changed"
         edited = self.review_llm.complete([{"role": "user", "content": REVIEW_PROMPT.format(request=request_text, draft=draft)}])[0].strip()
+        self.bump("reviewed_items")
         if not edited or edited == draft.strip():
             return draft, "kept"
         reason = acceptable(src, draft, edited)
         if reason:
-            self.log({"ts": time.time(), "status": "rejected", "reason": reason, "draft": draft, "edited": edited})
+            self.log({"ts": time.time(), "status": "rejected", "reason": reason, "source_key": source_key(src), "draft": draft, "edited": edited})
             return draft, "rejected"
+        self.bump("changed_items")
+        self.log({"ts": time.time(), "status": "changed", "source_key": source_key(src), "draft": draft, "final": edited, "src_chars": len(src)})
         return edited, "changed"
 
     def _draft_and_review(self, messages: list[dict], req: dict, request_text: str, kind: str | None) -> tuple[str, str, dict]:
@@ -300,8 +325,6 @@ class ProxyState:
             self.bump("reviewed")
             if status.startswith("changed"):
                 self.bump("changed", int(status.split(":")[1]) if ":" in status else 1)
-                if kind == "single":
-                    self.log({"ts": time.time(), "status": "changed", "draft": draft, "final": final})
             elif status == "rejected":
                 self.bump("rejected")
         else:
@@ -394,6 +417,8 @@ class ProxyState:
             self.bump("errors")
             return 502, {"error": {"message": str(e), "type": "upstream_error"}}
         self.memory.save()
+        if self.resume is not None:
+            self.resume.save()
         return code, payload
 
     def close(self):

@@ -137,6 +137,7 @@ def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
                     "id": paragraph_id(page_no, index, src_text),
                     "page": page_no,
                     "kind": "body",
+                    "layout_label": p.get("layout_label"),  # nhãn bố cục của BabelDOC: "title" (tên bài, tiêu đề mục), "text", "caption"...
                     "src_box": normalize_box(p["box"], crop),
                     "dst_boxes": [normalize_box(dst_boxes.get((pi, p["debug_id"]), p["box"]), crop)],
                     "src_text": src_text,
@@ -194,11 +195,28 @@ def records_from_rows(kind: str, rows: list[dict]) -> list[dict]:
         src = " ".join(str(row["src"]).split())
         counters[row["page"]] += 1
         records.append({
-            "id": paragraph_id(row["page"] + 1, counters[row["page"]], src), "page": row["page"] + 1, "kind": kind,
+            "id": paragraph_id(row["page"] + 1, counters[row["page"]], src), "page": row["page"] + 1, "kind": kind, "layout_label": None,
             "src_box": box, "dst_boxes": [box], "src_text": src, "dst_text": " ".join(re.sub(r"</?b>", "", str(row["dst"])).split()),
             "source_key": row["source_key"], "src_raw": str(row.get("src_raw", row["src"])).strip(), "dst_raw": str(row.get("dst_raw", row["dst"])).strip(),
         })
     return records
+
+
+def title_of(records: list[dict]) -> tuple[str, str] | None:
+    """(tên bài, bản dịch) từ các đoạn `layout_label: "title"` liền nhau đầu tiên trên trang 1 (tên bài hay trải hai dòng thành hai đoạn).
+
+    Không dùng dòng chữ to nhất trang 1: đó thường là dấu arXiv xoay dọc lề trái."""
+    first = sorted((r for r in records if r.get("page") == 1 and r.get("kind") == "body"), key=lambda r: int(str(r["id"]).split("-")[1]))
+    picked: list[dict] = []
+    for r in first:
+        if r.get("layout_label") == "title":
+            picked.append(r)
+        elif picked:
+            break
+    src = " ".join(" ".join(str(r.get("src_text", "")) for r in picked).split())
+    if not src:
+        return None
+    return src, " ".join(" ".join(str(r.get("dst_text", "")) for r in picked).split())
 
 
 def merge_records(body: list[dict], extra: list[dict], replace_pages: set[int] | None = None) -> list[dict]:

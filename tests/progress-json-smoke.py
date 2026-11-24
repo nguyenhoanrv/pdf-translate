@@ -4,8 +4,9 @@ Chạy:  uv run python tests/progress-json-smoke.py [--scan]
 
 Sáu kịch bản (1 đến 4 trên 2 trang đầu của PDF có lớp chữ, 5 và 6 trên trang chỉ có ảnh, cần macOS có Apple Vision):
   1. chạy trọn vẹn: mọi dòng stdout là JSON, có progress của giai đoạn translate với percent không giảm,
-     kết thúc bằng `done` có `outputs` tồn tại và result.json có status ok;
-  2. SIGTERM giữa giai đoạn rút thuật ngữ: thoát mã 130 trong 10 giây, không còn tiến trình con, status cancelled;
+     kết thúc bằng `done` có `outputs` tồn tại và result.json có status ok; mọi stage và progress có `cost_usd` không giảm,
+     sự kiện cuối trước `done` bằng `result.cost_usd`, runs.jsonl có một dòng ok cùng run_id và tiền;
+  2. SIGTERM giữa giai đoạn rút thuật ngữ: thoát mã 130 trong 10 giây, không còn tiến trình con, status cancelled, runs.jsonl có dòng cancelled;
   3. SIGTERM giữa giai đoạn dịch: như trên;
   4. dịch lại vào thư mục đã có bản dịch tốt rồi hủy: result.json vẫn là bản tốt, lần hủy ghi vào last-run.json;
   5. PDF chỉ có ảnh (slide) và tài liệu trộn (2 trang BERT + 1 slide): đường vẽ lại, đủ ba giai đoạn ocr, glossary, translate,
@@ -96,6 +97,12 @@ def full_run(pdf: Path, out: Path, scan: bool) -> None:
     on_disk = json.loads((out / "result.json").read_text(encoding="utf-8"))
     check(on_disk["status"] == "ok" and on_disk["pages"] == "1-2" and on_disk["version"], "result.json có status ok, pages, version")
     check(on_disk["model"] == "openai/stub" and on_disk["total_pages"] > 2 and on_disk["finished_at"], "result.json có model, total_pages, finished_at")
+    ticks = [e for e in events if e["type"] in ("stage", "progress")]
+    costs = [e.get("cost_usd", "thiếu") for e in ticks]
+    check(all(isinstance(c, (int, float)) for c in costs) and costs == sorted(costs), f"mọi stage và progress có cost_usd không giảm ({len(costs)} sự kiện)")
+    check(costs[-1] == result["cost_usd"] == on_disk["cost_usd"], f"cost_usd của sự kiện cuối trước done bằng result.cost_usd ({costs[-1]} / {on_disk['cost_usd']})")
+    runs = [json.loads(line) for line in (out / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
+    check(len(runs) == 1 and runs[0]["status"] == "ok" and runs[0]["run_id"] == on_disk["run_id"] and runs[0]["cost_usd"] == on_disk["cost_usd"], "runs.jsonl có một dòng ok cùng run_id và tiền với result.json")
 
 
 def cancel_run(pdf: Path, out: Path, stage: str, extra: list[str], result_file: str = "result.json", pages: str | None = "1-2", delay: float | None = None) -> None:
@@ -119,8 +126,10 @@ def cancel_run(pdf: Path, out: Path, stage: str, extra: list[str], result_file: 
     time.sleep(1.0)
     left = [p for p in tree if alive(p)]
     check(not left, f"không còn tiến trình con ({len(tree)} tiến trình đã theo dõi, còn {left})")
-    status = json.loads((out / result_file).read_text(encoding="utf-8"))["status"]
-    check(status == "cancelled", f"{result_file} có status cancelled")
+    written = json.loads((out / result_file).read_text(encoding="utf-8"))
+    check(written["status"] == "cancelled", f"{result_file} có status cancelled")
+    runs = [json.loads(line) for line in (out / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
+    check(runs[-1]["status"] == "cancelled" and runs[-1]["run_id"] == written["run_id"], "runs.jsonl có dòng cancelled cùng run_id")
 
 
 def image_runs(tmp_dir: Path) -> None:

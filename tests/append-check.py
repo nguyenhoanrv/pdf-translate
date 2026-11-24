@@ -81,8 +81,8 @@ def sha(path: Path) -> str:
 
 
 def snapshot(out: Path) -> dict[str, str]:
-    """Băm mọi file của thư mục kết quả (trừ run.log và last-run.json mà lần hỏng được phép ghi)."""
-    return {p.name: sha(p) for p in sorted(out.iterdir()) if p.is_file() and p.name not in ("run.log", "last-run.json")}
+    """Băm mọi file của thư mục kết quả (trừ run.log, last-run.json, sổ runs.jsonl và phần dở dang .resume.json mà lần hỏng được phép ghi)."""
+    return {p.name: sha(p) for p in sorted(out.iterdir()) if p.is_file() and p.name not in ("run.log", "last-run.json", "runs.jsonl", ".resume.json")}
 
 
 def leftovers(out: Path) -> list[str]:

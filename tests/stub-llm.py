@@ -7,6 +7,9 @@ Nhận diện từng loại prompt của pdf-translate và trả về câu trả
   - `--tag-file FILE`: mỗi request đọc lại file này; có chữ thì bản dịch là "[VI] <tag> <nguồn>" và bản dịch thuật ngữ gắn thêm "-<tag>",
     để test biết một đoạn hay một thuật ngữ do lần chạy nào tạo ra (test ghi tag mới trước mỗi lần chạy; chỉ dùng chữ, không dùng số)
   - `--terms a,b,c`: khi lượt 0 rút thuật ngữ từ một khối chữ, trả về mọi thuật ngữ trong danh sách có trong khối đó ("[VI] a" hoặc "a-<tag>")
+  - `--no-cost`: không ghi `cost` trong usage (nhà cung cấp không báo giá)
+  - `--delay S`: chờ S giây trước khi trả lời mỗi request (để test kịp hủy giữa chừng)
+  - `--fail401-after N`: N request đầu trả lời bình thường, từ request thứ N+1 trả 401 (lỗi giữa chừng có tốn tiền)
 
 Dùng:  uv run python tests/stub-llm.py --port 9911
 Rồi:   OPENAI_API_KEY=stub uv run pdf-translate translate <pdf> --model openai/stub --api-base http://127.0.0.1:9911/v1
@@ -15,6 +18,7 @@ import argparse
 import json
 import socket
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -61,6 +65,11 @@ def answer(text: str) -> str:
 
 
 FAIL401_ALL = False  # --fail401: mọi request đều báo 401 có chứa key
+FAIL401_AFTER: int | None = None  # --fail401-after N
+DELAY = 0.0  # --delay S
+NO_COST = False  # --no-cost
+SERVED = 0
+SERVED_LOCK = threading.Lock()
 LOG_PATH: str | None = None  # --log: ghi mỗi request nhận được (JSON một dòng) để test xem nội dung
 
 
@@ -112,7 +121,13 @@ class Handler(BaseHTTPRequestHandler):
         if LOG_PATH:
             with open(LOG_PATH, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"event": "request", "auth": self.headers.get("Authorization", ""), "body": req}, ensure_ascii=False) + "\n")
-        if FAIL401_ALL or "[FAIL401]" in text:  # lỗi xác thực có chứa key, như nhà cung cấp thật hay làm
+        global SERVED
+        with SERVED_LOCK:
+            SERVED += 1
+            late = FAIL401_AFTER is not None and SERVED > FAIL401_AFTER
+        if DELAY:
+            time.sleep(DELAY)
+        if FAIL401_ALL or late or "[FAIL401]" in text:  # lỗi xác thực có chứa key, như nhà cung cấp thật hay làm
             key = self.headers.get("Authorization", "").replace("Bearer ", "")
             body = json.dumps({"error": {"message": f"Incorrect API key provided: {key}. You can find your API key at https://example.test/keys.", "type": "invalid_request_error", "code": "invalid_api_key"}}).encode()
             self.send_response(401)
@@ -125,11 +140,13 @@ class Handler(BaseHTTPRequestHandler):
         if req.get("stream"):
             sse(self, req, text, content)
             return
+        usage = {"prompt_tokens": len(text) // 4, "completion_tokens": len(content) // 4, "total_tokens": (len(text) + len(content)) // 4}
+        if not NO_COST:
+            usage["cost"] = (len(text) * 0.28 + len(content) * 0.42) / 4e6  # giá giả theo token, để test offline đi qua nhánh có tiền
         body = json.dumps({
             "id": "chatcmpl-stub", "object": "chat.completion", "created": int(time.time()), "model": "stub",
             "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": len(text) // 4, "completion_tokens": len(content) // 4, "total_tokens": (len(text) + len(content)) // 4,
-                      "cost": (len(text) * 0.28 + len(content) * 0.42) / 4e6},  # giá giả theo token, để test offline đi qua nhánh có tiền
+            "usage": usage,
         }).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -144,11 +161,17 @@ if __name__ == "__main__":
     ap.add_argument("--fail401", action="store_true", help="mọi request trả 401 kèm key (để test che key)")
     ap.add_argument("--log", help="ghi mỗi request nhận được vào file này (JSONL)")
     ap.add_argument("--tag-file", help="file chứa mã của lần chạy hiện tại, đọc lại ở mỗi request")
+    ap.add_argument("--no-cost", action="store_true", help="không báo giá trong usage")
+    ap.add_argument("--delay", type=float, default=0.0, help="chờ ngần này giây trước khi trả lời mỗi request")
+    ap.add_argument("--fail401-after", type=int, help="trả 401 cho mọi request sau N request đầu")
     ap.add_argument("--terms", help="các thuật ngữ cách nhau dấu phẩy mà lượt 0 rút ra khi chúng có trong khối chữ")
     args = ap.parse_args()
     TAG_FILE = args.tag_file
     TERMS = [t.strip() for t in (args.terms or "").split(",") if t.strip()]
     LOG_PATH = args.log
     FAIL401_ALL = args.fail401
+    FAIL401_AFTER = args.fail401_after
+    DELAY = args.delay
+    NO_COST = args.no_cost
     print(f"stub LLM tại http://127.0.0.1:{args.port}/v1", flush=True)
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
