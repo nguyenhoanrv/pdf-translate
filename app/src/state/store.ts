@@ -28,6 +28,8 @@ export interface Settings {
   pages: string;
   noReview: boolean;
   ignoreCache: boolean;
+  /** Chủ đề giao diện; `system` theo `prefers-color-scheme`. */
+  theme: "system" | "light" | "dark";
 }
 
 /** Bản đồ đoạn của bản dịch đang mở (`paragraphs.json`). */
@@ -83,7 +85,7 @@ export const initialState: AppState = {
   queue: emptyQueue,
   error: null,
   notice: null,
-  settings: { envFile: null, model: "", corePath: null, pages: "", noReview: false, ignoreCache: false },
+  settings: { envFile: null, model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system" },
   settingsLoaded: false,
   envCheck: null,
   core: { status: "checking" },

@@ -9,7 +9,6 @@
     "core:default",
     "opener:default",
     "opener:allow-reveal-item-in-dir",
-    "opener:allow-open-path",
     "dialog:allow-open",
     "dialog:allow-save",
     "fs:allow-read-file",

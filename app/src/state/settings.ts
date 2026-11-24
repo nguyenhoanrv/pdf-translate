@@ -14,6 +14,7 @@ export const settingsSchema = z.object({
   pages: z.string(),
   noReview: z.boolean(),
   ignoreCache: z.boolean(),
+  theme: z.enum(["system", "light", "dark"]),
 }) satisfies z.ZodType<Settings>;
 
 /** Giữ các khóa đã biết có đúng kiểu (file có thể bị sửa tay); bỏ phần còn lại. Không bao giờ ném lỗi. */

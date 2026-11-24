@@ -1,5 +1,6 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useState } from "react";
+import { readStoredTheme, ThemeProvider } from "./components/theme-provider";
 import { chapterOf } from "./pdf/chapters";
 import { has } from "./pdf/page-set";
 import type { Reader } from "./pdf/reader";
@@ -38,6 +39,9 @@ function App() {
   const [preselectPage, setPreselectPage] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // Trước khi settings.json nạp xong giữ chủ đề của lần chạy trước (main.tsx đã áp nó), để khỏi nháy sang `system`.
+  const [storedTheme] = useState(readStoredTheme);
+  const theme = state.settingsLoaded ? state.settings.theme : storedTheme;
   const reading = useReading(reader, controller);
   const book = useBookPlan(reader, state.translation, state.queue, state.doc?.path ?? null);
   const locked = editsLocked(state);
@@ -106,6 +110,7 @@ function App() {
   const othersRunning = !!activeJob(state.queue) && !docJob(state);
 
   return (
+    <ThemeProvider theme={theme}>
     <StateContext.Provider value={state}>
       <DispatchContext.Provider value={dispatch}>
         <div className="flex h-screen flex-col">
@@ -249,6 +254,7 @@ function App() {
         />
       </DispatchContext.Provider>
     </StateContext.Provider>
+    </ThemeProvider>
   );
 }
 

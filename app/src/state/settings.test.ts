@@ -79,6 +79,15 @@ describe("saved settings", () => {
     expect(sanitizeSettings({ model: 42, envFile: false })).toEqual({});
   });
 
+  it("keeps a valid theme and falls back to system for anything else", () => {
+    for (const theme of ["system", "light", "dark"] as const) expect(sanitizeSettings({ theme })).toEqual({ theme });
+    expect(initialState.settings.theme).toBe("system");
+    for (const theme of ["blue", "Dark", 1, true, ""]) {
+      expect(sanitizeSettings({ theme })).toEqual({});
+      expect(reducer(initialState, { type: "settings_loaded", settings: sanitizeSettings({ theme }) }).settings.theme).toBe("system");
+    }
+  });
+
   it("defaults the model to empty and stores env checks", () => {
     expect(initialState.settings.model).toBe("");
     expect(initialState.envCheck).toBeNull();

@@ -14,7 +14,7 @@ afterEach(cleanup);
 
 const chapters = buildChapters(fixture.outline as OutlineNode[], fixture.numPages);
 const env: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: null, reviewModel: null, glossaryModel: null, customApiBase: true, missing: [], unverified: [] };
-const settings: Settings = { envFile: "/x/stub.settings", model: "", corePath: null, pages: "", noReview: false, ignoreCache: false };
+const settings: Settings = { envFile: "/x/stub.settings", model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system" };
 const seg = (pages: string): Segment => ({ pages, model: "openai/stub", finished_at: "x", translate_s: 400, setup_s: 20, glossary_usd: 0.02, translate_usd: 0.4 });
 
 function makeBook(over: Partial<BookView> = {}): BookView {
