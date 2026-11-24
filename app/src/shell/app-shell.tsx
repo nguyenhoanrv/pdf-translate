@@ -177,7 +177,7 @@ export function AppShell({ controller, screen, onStats, onOnboarding }: { contro
   return (
     <StateContext.Provider value={state}>
       <DispatchContext.Provider value={dispatch}>
-        <div className="flex h-screen flex-col">
+        <div className="flex h-full flex-col overflow-clip" data-app-shell>
           {inReader && !focus && (
             <ReaderTitleBar
               onLibrary={controller.closeDoc}

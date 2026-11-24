@@ -54,6 +54,16 @@ function fakeController(): Controller {
   };
 }
 
+describe("khung ứng dụng: bố cục", () => {
+  it("khung ngoài cao đúng khung nhìn và cắt mọi phần tràn, để cửa sổ không bao giờ có thanh cuộn ngoài cùng", async () => {
+    const { container } = render(<AppShell controller={fakeController()} screen="library" />);
+    await act(async () => undefined);
+    const shell = container.querySelector("[data-app-shell]")!;
+    expect(shell.classList).toContain("h-full");
+    expect(shell.classList).toContain("overflow-clip");
+  });
+});
+
 describe("khung ứng dụng: kéo thả", () => {
   it("đang kéo thì hiện lớp phủ; thả nhiều file chỉ chuyển cho openOrAdd, không xếp lần dịch nào", async () => {
     const controller = fakeController();

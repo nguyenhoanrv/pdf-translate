@@ -183,4 +183,11 @@
   html {
     @apply font-sans antialiased;
     }
+  /* Cửa sổ app không bao giờ cuộn: khung ngoài cao đúng khung nhìn, chỉ các khung bên trong (trang PDF, thanh bên, danh sách)
+     cuộn. Thanh cuộn kiểu cũ của html/body chiếm bề ngang và làm cả bố cục co giật mỗi khi nó hiện ra. */
+  html,
+  body,
+  #root {
+    @apply h-full overflow-hidden;
+    }
 }

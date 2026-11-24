@@ -56,26 +56,36 @@ export function createPane(container: HTMLDivElement): PdfPane {
     task: null,
     async load(data, scale = "page-width") {
       await pane.close();
-      // khung chờ lúc PDF.js còn đọc file; setDocument xóa nội dung của viewerEl nên khung tự mất khi các trang được dựng
-      viewerEl.replaceChildren(
-        ...Array.from({ length: 2 }, () => {
-          const el = document.createElement("div");
-          el.className = "pt-skeleton";
-          el.setAttribute("aria-hidden", "true");
-          return el;
-        }),
-      );
+      // Khung chờ lúc PDF.js còn đọc file. PDF.js chỉ xóa nội dung của viewerEl khi thay một tài liệu đang mở, còn tài liệu đầu
+      // tiên (và mọi lần mở sau close()) thì các trang được nối vào sau khung chờ: khung chờ phải tự gỡ, nếu không nó nằm lại thành
+      // hai trang trắng ở đầu tài liệu.
+      const skeletons = Array.from({ length: 2 }, () => {
+        const el = document.createElement("div");
+        el.className = "pt-skeleton";
+        el.setAttribute("aria-hidden", "true");
+        return el;
+      });
+      viewerEl.replaceChildren(...skeletons);
       container.setAttribute("aria-busy", "true");
-      pane.task = getDocument({ data });
-      const doc = await pane.task.promise;
-      const ready = new Promise<void>((resolve) => eventBus.on("pagesinit", () => resolve(), { once: true }));
-      viewer.setDocument(doc);
-      linkService.setDocument(doc, null);
-      await ready;
-      viewer.currentScaleValue = scale;
-      container.removeAttribute("aria-busy");
-      pane.doc = doc;
-      return doc;
+      const settle = () => {
+        for (const el of skeletons) el.remove();
+        container.removeAttribute("aria-busy");
+      };
+      try {
+        pane.task = getDocument({ data });
+        const doc = await pane.task.promise;
+        const ready = new Promise<void>((resolve) => eventBus.on("pagesinit", () => resolve(), { once: true }));
+        viewer.setDocument(doc);
+        linkService.setDocument(doc, null);
+        await ready;
+        // gỡ khung chờ trước khi áp tỉ lệ: PDF.js cuộn tới trang hiện tại theo vị trí đo lúc áp, khung chờ còn đó thì lệch
+        settle();
+        viewer.currentScaleValue = scale;
+        pane.doc = doc;
+        return doc;
+      } finally {
+        settle();
+      }
     },
     async close() {
       if (!pane.doc) return;

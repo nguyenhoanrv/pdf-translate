@@ -86,7 +86,8 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
           onEditNote={(id) => reading.openHighlight(id)}
           onOpenReview={onOpenReview}
         />
-        <div ref={setArea} className="relative min-w-0 flex-1 bg-desk">
+        {/* overflow-clip: thanh trang tự ẩn bằng cách trượt xuống dưới đáy vùng này; không cắt thì nó đẩy cả cửa sổ dài ra */}
+        <div ref={setArea} className="relative min-w-0 flex-1 overflow-clip bg-desk" data-reader-area>
           <Panes
             onReader={onReader}
             narrow={narrow}
