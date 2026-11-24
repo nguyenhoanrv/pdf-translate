@@ -205,7 +205,7 @@ export function StatusButton({ view, onStop, onUnqueue, onShowRejected, onRebuil
     case "rebuild": {
       const text = `Dựng lại · ${view.count}`;
       return (
-        <Button variant="secondary" onClick={onRebuild} aria-label={`${text} chỗ sửa chưa áp vào PDF`} title="Dựng lại PDF dịch với chỗ sửa; chỉ đoạn chứa thuật ngữ đã sửa mới gọi LLM">
+        <Button variant="secondary" onClick={onRebuild} aria-label={`${text} chỗ sửa chưa áp vào PDF`} title="Xem lại các chỗ sửa rồi dựng lại PDF dịch; chỉ đoạn chứa thuật ngữ đã sửa mới gọi LLM">
           <RefreshCw />
           <Label long={text} short={view.count} />
         </Button>

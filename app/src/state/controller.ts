@@ -19,6 +19,7 @@ import {
   removeRecent,
   startTranslate,
   stem,
+  type EnvStatus,
   type ExportReport,
   type RecentEntry,
   type RecentView,
@@ -56,6 +57,19 @@ export function isValidPagesSpec(text: string): boolean {
 }
 
 const isPdf = (p: string) => p.toLowerCase().endsWith(".pdf");
+
+/** Trạng thái file cấu hình khiến Màn chào tự hiện: không có file (chưa chọn, không thấy, không đọc được) hoặc file không có key. */
+const ONBOARDING_ENV: readonly EnvStatus[] = ["no_file", "not_found", "unreadable", "missing_key"];
+
+/**
+ * Màn chào có tự hiện lúc khởi động không: true khi không tìm thấy lõi, hoặc file cấu hình thiếu hay không có key; null khi chưa kiểm
+ * xong (Cài đặt chưa nạp, lõi đang kiểm, file cấu hình chưa có kết quả).
+ */
+export function onboardingNeeded(state: Pick<AppState, "settingsLoaded" | "envCheck" | "core">): boolean | null {
+  if (!state.settingsLoaded || state.core.status === "checking") return null;
+  if (state.core.status === "missing") return true;
+  return state.envCheck ? ONBOARDING_ENV.includes(state.envCheck.status) : null;
+}
 
 /** Các file cạnh bản dịch đang mở mà người dùng sửa được: ghi chú, chat, bản sửa đoạn, thuật ngữ. */
 export interface DocStores {

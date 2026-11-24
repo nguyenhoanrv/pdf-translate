@@ -5,12 +5,11 @@ import type { RejectedClick } from "../pdf/overlay";
 import type { LogSnapshot } from "../shell/log-dialog";
 import type { Reader } from "../pdf/reader";
 import type { Controller } from "../state/controller";
-import { sameSourceCount } from "../state/edits";
 import { editsLocked } from "../state/store";
 import { PageBar } from "../shell/page-bar";
 import type { NarrowPane } from "../shell/title-bar";
 import { openExported } from "../translate/client";
-import { EditParagraph } from "../ui/EditParagraph";
+import { EDITS_LOCKED as LOCKED } from "../dialogs/edit-dialogs";
 import { pointAnchor } from "./floating/anchor";
 import { ExplainCard } from "./floating/explain-card";
 import { NoteCard } from "./floating/note-card";
@@ -22,8 +21,6 @@ import { discardOverride, RejectedCard } from "./rejected-card";
 
 /** Thẻ đoạn bị từ chối thành ngăn kéo từ đáy ở cửa sổ hẹp hơn mức này (mục 8 của design/redesign-report.md). */
 const COMPACT_QUERY = "(max-width: 559.98px)";
-
-const LOCKED = "Lõi đang dịch hoặc dựng lại tài liệu này; chờ xong rồi sửa.";
 
 interface Props {
   controller: Controller;
@@ -40,10 +37,12 @@ interface Props {
   onTranslate(): void;
   onOpenSettings(): void;
   onShowLog(snapshot: LogSnapshot | null): void;
+  /** Mở hộp thoại các chỗ lượt soát đã sửa (tab Bản dịch). */
+  onOpenReview(): void;
 }
 
 /** Màn Trình đọc dưới thanh tiêu đề: thanh bên, hai khung, thanh trang nổi, và các thanh nổi khi bôi chọn hay bấm đoạn. */
-export function ReaderScreen({ controller, reader, onReader, reading, focus, onExitFocus, narrow, pane, onPane, onTranslate, onOpenSettings, onShowLog }: Props) {
+export function ReaderScreen({ controller, reader, onReader, reading, focus, onExitFocus, narrow, pane, onPane, onTranslate, onOpenSettings, onShowLog, onOpenReview }: Props) {
   const { state } = controller;
   const latest = useRef(state);
   latest.current = state;
@@ -61,7 +60,6 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
   const [area, setArea] = useState<HTMLDivElement | null>(null);
   const locked = editsLocked(state);
   const editTarget = reading.editTarget;
-  const editing = reading.editParagraph;
   const overridesBroken = reading.overrides.status === "broken" ? (reading.overrides.error ?? "Không đọc được overrides.json.") : null;
   const canSync = state.view === "split" && !!state.translation?.mono && !narrow;
   const { composing, explain } = reading;
@@ -86,6 +84,7 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
           onTranslate={onTranslate}
           onRetry={controller.retryJob}
           onEditNote={(id) => reading.openHighlight(id)}
+          onOpenReview={onOpenReview}
         />
         <div ref={setArea} className="relative min-w-0 flex-1 bg-desk">
           <Panes
@@ -165,20 +164,6 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
             setRejectedAt(null);
             if (controller.overrides) discardOverride(controller.overrides, rejectedAt.id, () => editsLocked(latest.current), state.translation?.result.out_dir ?? null);
           }}
-        />
-      )}
-      {editing && controller.overrides && (
-        <EditParagraph
-          key={editing.id}
-          paragraph={editing}
-          current={reading.overrides.items.find((o) => o.id === editing.id) ?? null}
-          rejected={reading.rejected.get(editing.id) ?? null}
-          sameSource={sameSourceCount(state.parmap.map, editing)}
-          locked={locked ? LOCKED : overridesBroken}
-          onSave={(text) => (controller.overrides ? controller.overrides.save(editing, text) : "Chưa có bản dịch.")}
-          onRestore={() => controller.overrides?.restore(editing.id)}
-          onClose={reading.closeEditor}
-          onRebuild={() => void controller.rebuild()}
         />
       )}
       {explain && reading.outDir && (

@@ -11,6 +11,7 @@ import type { Controller } from "../state/controller";
 import { DispatchContext, docJob, docWaiting, StateContext } from "../state/store";
 import { toasts } from "../state/toasts";
 import { useAppDialogs } from "../dialogs/app-dialogs";
+import { useEditDialogs } from "../dialogs/edit-dialogs";
 import { useBookPlan } from "../dialogs/use-book-plan";
 import { useReading } from "../reader/use-reading";
 import { LogDialog, type LogSnapshot } from "./log-dialog";
@@ -79,7 +80,7 @@ function useFileDrop(onDrop: (paths: string[]) => void): boolean {
 }
 
 /** Khung ứng dụng: thanh tiêu đề, màn đang chọn, hộp thoại, toast thông báo, phím tắt, chế độ Tập trung, kéo thả. */
-export function AppShell({ controller, screen, onStats }: { controller: Controller; screen: Screen; onStats?(open: boolean): void }) {
+export function AppShell({ controller, screen, onStats, onOnboarding }: { controller: Controller; screen: Screen; onStats?(open: boolean): void; onOnboarding?(): void }) {
   const { state, dispatch } = controller;
   const [reader, setReader] = useState<Reader | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -93,7 +94,7 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
   const focus = focusMode && inReader;
 
   // Hộp Dịch (một bài, gộp nhiều bài) và Cài đặt: mọi lần dịch đi qua đây
-  const dialogs = useAppDialogs(controller, book);
+  const dialogs = useAppDialogs(controller, book, { onOnboarding });
   const { openSettings, openTranslate: openOptions } = dialogs;
   const showLog = useCallback((snapshot: LogSnapshot | null) => setLog({ open: true, snapshot }), []);
   useJobToasts(controller);
@@ -170,6 +171,8 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
     if (narrow) setPane("dst");
     reader?.overlay.revealParagraph(id);
   };
+  // Sửa bản dịch, xem trước khi dựng lại ("Dựng lại · N" mở hộp này), các chỗ lượt soát đã sửa
+  const editDialogs = useEditDialogs(controller, reading, { onGo: showRejected });
 
   return (
     <StateContext.Provider value={state}>
@@ -193,7 +196,7 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
                   onStop={() => void controller.cancel()}
                   onUnqueue={(id) => void controller.cancelJob(id)}
                   onShowRejected={showRejected}
-                  onRebuild={() => void controller.rebuild()}
+                  onRebuild={editDialogs.openRebuild}
                   onShowLog={() => showLog(null)}
                 />
               }
@@ -217,6 +220,7 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
               onTranslate={() => openOptions()}
               onOpenSettings={openSettings}
               onShowLog={showLog}
+              onOpenReview={editDialogs.openReview}
             />
           ) : (
             <div className="relative min-h-0 flex-1">
@@ -240,6 +244,7 @@ export function AppShell({ controller, screen, onStats }: { controller: Controll
           </div>
         )}
         {dialogs.element}
+        {inReader && editDialogs.element}
         <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
         <LogDialog open={log.open} snapshot={log.snapshot} onClose={() => setLog((l) => ({ ...l, open: false }))} />
       </DispatchContext.Provider>

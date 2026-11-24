@@ -4,6 +4,7 @@ import { isFinishedPhase, type QueueJob } from "../state/queue";
 import { toasts as appToasts, type Toasts } from "../state/toasts";
 import { explainError } from "./job-view";
 import { docTitle, formatUsd } from "./library-model";
+import { paragraphSources } from "../state/run-cost";
 import { baseName } from "../translate/client";
 
 const DONE: Record<QueueJob["kind"], string> = { translate: "Đã dịch xong", rebuild: "Đã dựng lại xong", append: "Đã dịch thêm xong" };
@@ -30,7 +31,9 @@ export function useJobToasts(controller: Pick<Controller, "state" | "openPdf" | 
       seen.current.add(job.id);
       const title = titleOf(job.pdf);
       if (job.phase === "done") {
-        toasts.show(`${DONE[job.kind]} · ${formatUsd(job.costUsd)}`, { description: title, action: { label: "Mở", onClick: () => openPdf(job.pdf) } });
+        // dựng lại: tóm tắt nguồn của đoạn (sửa tay, bộ nhớ dịch, gọi LLM) từ `proxy_stats`
+        const sources = job.kind === "rebuild" && job.result ? paragraphSources(job.result) : "";
+        toasts.show(`${DONE[job.kind]} · ${formatUsd(job.costUsd)}`, { description: sources ? `${title} · ${sources}` : title, action: { label: "Mở", onClick: () => openPdf(job.pdf) } });
         removeJob(job.id);
         continue;
       }

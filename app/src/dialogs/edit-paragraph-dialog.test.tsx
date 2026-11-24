@@ -2,10 +2,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ParagraphMap } from "../pdf/parmap";
-import { REASON_TOKENS, sameSourceCount } from "../state/edits";
+import guardCases from "../state/fixtures/override-guard-cases.json";
+import { editProblem, numberDiff, REASON_NUMBERS, REASON_TOKENS, sameSourceCount } from "../state/edits";
 import type { ParagraphRecord } from "../translate/sidecar";
-import { ChangesBar, describePending, RejectedBanner } from "./ChangesBar";
-import { EditParagraph, explainProblem } from "./EditParagraph";
+import { EditParagraphDialog, explainProblem } from "./edit-paragraph-dialog";
 import { editorText, moveCursor, stubRangeLayout, typeInEditor } from "./token-editor-test-utils";
 
 beforeAll(stubRangeLayout);
@@ -24,14 +24,14 @@ const p: ParagraphRecord = {
   dst_raw: "Giá trị {v1} là 3,5 <style id='2'>đây</style>",
 };
 
-function open(over: Partial<Parameters<typeof EditParagraph>[0]> = {}) {
-  const props = { paragraph: p, current: null, rejected: null, locked: null, onSave: vi.fn(() => null), onRestore: vi.fn(), onClose: vi.fn(), ...over };
-  render(<EditParagraph {...props} />);
-  const save = screen.getByRole("button", { name: "Lưu" }) as HTMLButtonElement;
+function open(over: Partial<Parameters<typeof EditParagraphDialog>[0]> = {}) {
+  const props = { paragraph: p, label: "Trang 2 · đoạn 4", current: null, rejected: null, locked: null, onSave: vi.fn(() => null), onRestore: vi.fn(), onClose: vi.fn(), ...over };
+  render(<EditParagraphDialog {...props} />);
+  const save = screen.getByRole("button", { name: "Lưu chỗ sửa" }) as HTMLButtonElement;
   return { props, save };
 }
 
-describe("EditParagraph", () => {
+describe("EditParagraphDialog", () => {
   it("chữ gốc chỉ đọc (src_text), ô sửa bắt đầu từ bản dịch thô dst_raw, placeholder hiện thành ô riêng", () => {
     const { save } = open();
     expect(screen.getByLabelText("Chữ gốc (chỉ đọc)").textContent).toBe(p.src_text);
@@ -39,11 +39,11 @@ describe("EditParagraph", () => {
     expect(editorText()).toBe(p.dst_raw);
     expect(save.disabled).toBe(true); // chưa đổi gì
     // thẻ hiện thành chip ngay trong ô sửa (không còn khối xem trước riêng); chuỗi thô vẫn là giá trị
-    expect(screen.getByRole("textbox", { name: "Bản dịch (thô)" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Bản dịch" })).toBeTruthy();
     expect([...document.querySelectorAll(".cm-token")].map((c) => (c as HTMLElement).dataset.token)).toEqual(["{v1}", "<style id='2'>", "</style>"]);
     expect(screen.queryByLabelText("Xem trước")).toBeNull();
     expect(screen.getByLabelText("Placeholder và thẻ phải giữ").querySelectorAll("code")).toHaveLength(3);
-    expect(screen.queryByRole("button", { name: "Khôi phục bản máy dịch" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Về bản máy dịch" })).toBeNull();
   });
 
   it("sửa hợp lệ thì Lưu, đổi dấu thập phân cũng được", async () => {
@@ -74,32 +74,32 @@ describe("EditParagraph", () => {
   it("đổi chữ số, thêm placeholder lạ, hay để trống: không cho lưu, có lý do", () => {
     const { save } = open();
     typeInEditor("Giá trị {v1} là 4 <style id='2'>đây</style>");
-    expect(screen.getByRole("alert").textContent).toContain("chữ số");
+    expect(screen.getByRole("alert").textContent).toContain("Thiếu số 3.5 có trong bản gốc; có thêm số 4");
     expect(save.disabled).toBe(true);
     typeInEditor("Giá trị {v1} {v9} là 3,5 <style id='2'>đây</style>");
     expect(screen.getByRole("alert").textContent).toContain("{v9}");
     typeInEditor("   ");
-    expect(screen.getByRole("alert").textContent).toContain("không được để trống");
+    expect(screen.getByRole("alert").textContent).toContain("Bản dịch đang trống");
     expect(save.disabled).toBe(true);
   });
 
-  it("đoạn đã sửa: mở bằng bản sửa, có Khôi phục bản máy dịch; lý do bị lõi từ chối hiện ra", () => {
+  it("đoạn đã sửa: mở bằng bản sửa, có Về bản máy dịch; lý do lần sửa trước bị từ chối hiện ra", () => {
     const current = { id: p.id, source_key: "k1", src_text: p.src_text, translation: "Bản sửa {v1} 3,5 <style id='2'>x</style>" };
     const { props } = open({ current, rejected: REASON_TOKENS });
     expect(editorText()).toBe(current.translation);
     expect(screen.getByText("Đã sửa tay")).toBeTruthy();
     expect(screen.getAllByRole("alert")[0].textContent).toContain(REASON_TOKENS);
-    fireEvent.click(screen.getByRole("button", { name: "Khôi phục bản máy dịch" }));
+    fireEvent.click(screen.getByRole("button", { name: "Về bản máy dịch" }));
     expect(props.onRestore).toHaveBeenCalled();
     expect(props.onClose).toHaveBeenCalled();
   });
 
-  it("đang dựng lại: khóa Lưu và Khôi phục, nêu lý do", () => {
+  it("đang dựng lại: khóa Lưu và Về bản máy dịch, nêu lý do", () => {
     const current = { id: p.id, source_key: "k1", src_text: "", translation: "Bản sửa {v1} 3,5 <style id='2'>x</style>" };
     const { save } = open({ current, locked: "Lõi đang dựng lại" });
     typeInEditor("Khác {v1} 3,5 <style id='2'>x</style>");
     expect(save.disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Khôi phục bản máy dịch" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Về bản máy dịch" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Lõi đang dựng lại")).toBeTruthy();
   });
 
@@ -124,22 +124,23 @@ describe("EditParagraph", () => {
     await waitFor(() => expect(props.onSave).toHaveBeenCalledTimes(2));
   });
 
-  it("có onRebuild: Lưu và dựng lại lưu, đóng rồi dựng lại; Chỉ lưu không dựng lại; Cmd+Enter là Lưu và dựng lại", async () => {
+  it("có onRebuild: Lưu và dựng lại lưu, đóng rồi dựng lại; Lưu chỗ sửa không dựng lại mà báo onSaved; Cmd+Enter là Lưu và dựng lại", async () => {
     const onRebuild = vi.fn();
-    const props = { paragraph: p, current: null, rejected: null, locked: null, onSave: vi.fn(() => null), onRestore: vi.fn(), onClose: vi.fn(), onRebuild };
+    const props = { paragraph: p, label: "Trang 2 · đoạn 4", current: null, rejected: null, locked: null, onSave: vi.fn(() => null), onSaved: vi.fn(), onRestore: vi.fn(), onClose: vi.fn(), onRebuild };
     const valid = "Giá trị {v1} bằng 3,5 <style id='2'>đây</style>";
-    render(<EditParagraph {...props} />);
-    expect(screen.queryByRole("button", { name: "Lưu" })).toBeNull();
+    render(<EditParagraphDialog {...props} />);
     const both = screen.getByRole("button", { name: "Lưu và dựng lại" }) as HTMLButtonElement;
     expect(both.disabled).toBe(true);
     typeInEditor(valid);
-    fireEvent.click(screen.getByRole("button", { name: "Chỉ lưu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Lưu chỗ sửa" }));
     await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(valid));
     expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(props.onSaved).toHaveBeenCalledTimes(1);
     expect(onRebuild).not.toHaveBeenCalled();
     fireEvent.click(both);
     await waitFor(() => expect(onRebuild).toHaveBeenCalledTimes(1));
     expect(props.onSave).toHaveBeenCalledTimes(2);
+    expect(props.onSaved).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Enter", metaKey: true });
     await waitFor(() => expect(onRebuild).toHaveBeenCalledTimes(2));
   });
@@ -147,7 +148,7 @@ describe("EditParagraph", () => {
   it("Lưu và dựng lại: lưu hỏng thì không dựng lại và giữ hộp thoại", async () => {
     const onRebuild = vi.fn();
     const onClose = vi.fn();
-    render(<EditParagraph paragraph={p} current={null} rejected={null} locked={null} onSave={() => "Không lưu được bản sửa."} onRestore={vi.fn()} onClose={onClose} onRebuild={onRebuild} />);
+    render(<EditParagraphDialog paragraph={p} label="Trang 2 · đoạn 4" current={null} rejected={null} locked={null} onSave={() => "Không lưu được bản sửa."} onRestore={vi.fn()} onClose={onClose} onRebuild={onRebuild} />);
     typeInEditor("Giá trị {v1} bằng 3,5 <style id='2'>đây</style>");
     fireEvent.click(screen.getByRole("button", { name: "Lưu và dựng lại" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Không lưu được");
@@ -164,7 +165,7 @@ describe("EditParagraph", () => {
     expect(sameSourceCount(null, p)).toBe(0);
     expect(sameSourceCount(map, { ...p, source_key: "" })).toBe(0);
     open({ sameSource: 2 });
-    expect(screen.getByRole("note").textContent).toBe("Có 2 đoạn khác cùng chữ nguồn sẽ đổi theo.");
+    expect(screen.getByRole("note").textContent).toBe("Có 2 đoạn khác có chữ gốc giống hệt. Chúng cũng đổi theo.");
     cleanup();
     open({ sameSource: 0 });
     expect(screen.queryByRole("note")).toBeNull();
@@ -183,7 +184,7 @@ describe("EditParagraph", () => {
       open();
       expect(content().contains(document.activeElement)).toBe(true);
       (document.activeElement as HTMLElement).blur();
-      fireEvent.click(screen.getByText("Bản dịch (thô)"));
+      fireEvent.click(screen.getByText("Bản dịch"));
       expect(content().contains(document.activeElement)).toBe(true);
     });
 
@@ -215,7 +216,7 @@ describe("EditParagraph", () => {
       expect(tokens()).toEqual(["{v1}"]);
       typeInEditor("A {v1} B {v2} C");
       expect(tokens()).toEqual(["{v1}", "{v2}"]);
-      fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
+      fireEvent.click(screen.getByRole("button", { name: "Lưu chỗ sửa" }));
       await waitFor(() => expect(props.onSave).toHaveBeenCalledWith("A {v1} B {v2} C"));
     });
 
@@ -235,7 +236,7 @@ describe("EditParagraph", () => {
       expect(tokens()).toEqual(["< 3\nvà y >", "{v1}"]);
       expect(editorText()).toBe(raw);
       typeInEditor("X < 3\nvà y > 2 {v1}");
-      fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
+      fireEvent.click(screen.getByRole("button", { name: "Lưu chỗ sửa" }));
       await waitFor(() => expect(props.onSave).toHaveBeenCalledWith("X < 3\nvà y > 2 {v1}"));
     });
 
@@ -267,64 +268,44 @@ describe("EditParagraph", () => {
   });
 
   it("giải thích lý do bằng lời người đọc", () => {
-    expect(explainProblem(REASON_TOKENS, ["{v1}"], ["{v2}"])).toContain("đang thiếu {v1}; có thêm {v2}");
-    expect(explainProblem("lý do lạ", [], [])).toBe("lý do lạ");
+    expect(explainProblem(REASON_TOKENS, { missing: ["{v1}"], extra: ["{v2}"] })).toContain("đang thiếu {v1}; có thêm {v2}");
+    expect(explainProblem(REASON_NUMBERS, { missing: [], extra: [] }, { missing: ["3.5", "10"], extra: [] })).toContain("Thiếu các số 3.5, 10 có trong bản gốc");
+    expect(explainProblem(REASON_NUMBERS, { missing: [], extra: [] }, { missing: [], extra: ["7"] })).toContain("Có thêm số 7 không có trong bản gốc");
+    expect(explainProblem("lý do lạ", { missing: [], extra: [] })).toBe("lý do lạ");
   });
 });
 
-describe("ChangesBar", () => {
-  const pending = (edited: number, restored: number, terms: number) => ({
-    edited: Array.from({ length: edited }, (_, i) => `e${i}`),
-    restored: Array.from({ length: restored }, (_, i) => `r${i}`),
-    terms: Array.from({ length: terms }, (_, i) => `t${i}`),
-    total: edited + restored + terms,
+describe("kiểm số ngay khi gõ, cùng luật chốt chặn của lõi", () => {
+  const numbered: ParagraphRecord = { ...p, src_text: "Năm 2019 x có 3.5", src_raw: "Năm 2019 <style id='3'>x</style> có 3.5 {v1}", dst_raw: "Năm 2019 <style id='3'>x</style> có 3,5 {v1}" };
+
+  it("thiếu số: nêu đúng số như bản gốc viết, không cho lưu", () => {
+    const { save } = open({ paragraph: numbered });
+    typeInEditor("Năm <style id='3'>x</style> có 3,5 {v1} nữa");
+    expect(screen.getByRole("alert").textContent).toContain("Thiếu số 2019 có trong bản gốc");
+    expect(save.disabled).toBe(true);
   });
 
-  it("không có thay đổi: ẩn; có thì hiện số và nút Dựng lại", () => {
-    const onRebuild = vi.fn();
-    const { container, rerender } = render(<ChangesBar pending={pending(0, 0, 0)} running={false} queued={false} onRebuild={onRebuild} />);
-    expect(container.textContent).toBe("");
-    rerender(<ChangesBar pending={pending(2, 1, 1)} running={false} queued={false} onRebuild={onRebuild} />);
-    expect(screen.getByRole("status").textContent).toContain("Có 4 thay đổi chưa dựng lại");
-    expect(screen.getByRole("status").textContent).toContain("2 đoạn sửa tay, 1 đoạn khôi phục bản máy dịch, 1 thuật ngữ");
-    fireEvent.click(screen.getByRole("button", { name: "Dựng lại" }));
-    expect(onRebuild).toHaveBeenCalled();
+  it("thừa số: nêu số thêm vào", () => {
+    open({ paragraph: numbered });
+    typeInEditor("Năm 2019 <style id='3'>x</style> có 3,5 {v1} và 42");
+    expect(screen.getByRole("alert").textContent).toContain("Có thêm số 42 không có trong bản gốc");
   });
 
-  it("đang dựng lại (thanh tiến độ hiện): ẩn; đã xếp hàng: báo và khóa nút", () => {
-    const { container, rerender } = render(<ChangesBar pending={pending(1, 0, 0)} running={true} queued={false} onRebuild={vi.fn()} />);
-    expect(container.textContent).toBe("");
-    rerender(<ChangesBar pending={pending(1, 0, 0)} running={false} queued={true} onRebuild={vi.fn()} />);
-    expect(screen.getByRole("status").textContent).toContain("Đã xếp dựng lại");
-    expect((screen.getByRole("button", { name: "Dựng lại" }) as HTMLButtonElement).disabled).toBe(true);
+  it("số trong thẻ không tính là chữ số; đổi dấu thập phân thì được", () => {
+    const { save } = open({ paragraph: numbered });
+    typeInEditor("Vào năm 2019 <style id='3'>x</style> có 3.5 {v1}");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(save.disabled).toBe(false);
+    expect(numberDiff(numbered.src_raw, "Năm 2019 <style id='9'>x</style> 3,5 {v1}")).toEqual({ missing: [], extra: [] });
   });
 
-  it("mô tả gọn", () => {
-    expect(describePending(pending(0, 0, 3))).toBe("3 thuật ngữ");
-  });
-});
-
-describe("RejectedBanner", () => {
-  const map = new ParagraphMap({ version: 1, source_pdf: "a.pdf", run_started_at: "t", paragraphs: [p] });
-
-  it("liệt kê đoạn bị từ chối kèm lý do, Xem và Sửa đúng đoạn, đóng được", () => {
-    const onShow = vi.fn();
-    const onEdit = vi.fn();
-    const rejected = new Map([[p.id, REASON_TOKENS], ["p9-mat", "số khác chữ nguồn"]]);
-    const { container } = render(<RejectedBanner rejected={rejected} map={map} onShow={onShow} onEdit={onEdit} />);
-    expect(screen.getByRole("alert").textContent).toContain("2 bản sửa bị lõi từ chối");
-    expect(container.textContent).toContain(`Trang 2: ${REASON_TOKENS}`);
-    expect(container.textContent).toContain("Đoạn p9-mat: số khác chữ nguồn");
-    fireEvent.click(screen.getByRole("button", { name: "Xem" }));
-    fireEvent.click(screen.getByRole("button", { name: "Sửa" }));
-    expect(onShow).toHaveBeenCalledWith(p.id);
-    expect(onEdit).toHaveBeenCalledWith(p.id);
-    fireEvent.click(screen.getByRole("button", { name: "Đóng thông báo" }));
-    expect(container.textContent).toBe("");
-  });
-
-  it("không có gì bị từ chối: không hiện", () => {
-    const { container } = render(<RejectedBanner rejected={new Map()} map={map} onShow={vi.fn()} onEdit={vi.fn()} />);
-    expect(container.textContent).toBe("");
+  it("bộ ca dùng chung với lõi: lý do khớp lõi, lý do về số luôn kèm số thiếu hoặc thừa", () => {
+    for (const c of guardCases.cases) {
+      if (c.source === null) continue;
+      expect(editProblem(c.source, c.text), c.what).toBe(c.stripped);
+      const d = numberDiff(c.source, c.text.trim());
+      if (c.stripped === REASON_NUMBERS) expect(d.missing.length + d.extra.length, c.what).toBeGreaterThan(0);
+      if (c.stripped === null) expect(d, c.what).toEqual({ missing: [], extra: [] });
+    }
   });
 });

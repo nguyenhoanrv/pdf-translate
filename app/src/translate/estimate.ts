@@ -104,7 +104,14 @@ function rate(runs: readonly RunRecord[], value: (r: RunRecord) => number | null
 export function estimate(input: EstimateInput): Estimate | null {
   const words = wordsOf(input.pages, input.chars);
   if (!words) return null;
-  const pages = count(input.pages);
+  return estimateWords(count(input.pages), words, input);
+}
+
+/**
+ * Ước tính cho một lượng chữ đã đếm sẵn (ví dụ các đoạn sẽ gọi lại LLM khi dựng lại), cùng hệ số với `estimate`. `pages` là số trang
+ * chứa số chữ đó, chỉ để hiện.
+ */
+export function estimateWords(pages: number, words: { chars: number; imagePages: number }, input: Pick<EstimateInput, "history" | "model" | "review">): Estimate {
   const runs = input.history.filter((r) => learnable(r, input.model, input.review));
   const wallRate = rate(runs, wallSeconds, (r) => r.chars);
   if (!runs.length || wallRate === null) {

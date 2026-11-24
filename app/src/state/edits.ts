@@ -85,6 +85,23 @@ export function tokenDiff(source: string, text: string): { missing: string[]; ex
   return { missing, extra };
 }
 
+/**
+ * Chữ số còn thiếu và thừa so với chữ nguồn, cùng luật với `overrideProblem` (bỏ qua số nằm trong placeholder hay thẻ, dấu phân cách
+ * thập phân hay hàng nghìn đổi tự do). Trả số đúng như đã viết trong chữ nguồn (thiếu) và trong bản sửa (thừa), để báo người dùng.
+ */
+export function numberDiff(source: string, text: string): { missing: string[]; extra: string[] } {
+  const numbers = (s: string) => (s.replace(STRICT_RE, " ").match(NUMBER_RE) ?? []).map((raw) => ({ raw, key: raw.replace(SEPARATOR_RE, "") }));
+  const left = new Map<string, string[]>();
+  for (const n of numbers(source)) left.set(n.key, [...(left.get(n.key) ?? []), n.raw]);
+  const extra: string[] = [];
+  for (const n of numbers(text)) {
+    const rest = left.get(n.key);
+    if (rest?.length) rest.shift();
+    else extra.push(n.raw);
+  }
+  return { missing: [...left.values()].flat(), extra };
+}
+
 // ---------- Thuật ngữ ----------
 
 /** `glossary.norm` của lõi: bỏ khoảng trắng hai đầu, chữ thường, gộp khoảng trắng. Khóa so thuật ngữ. */

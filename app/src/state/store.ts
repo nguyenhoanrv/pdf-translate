@@ -187,7 +187,8 @@ export function reducer(state: AppState, action: Action): AppState {
     case "settings_changed":
       return { ...state, settings: { ...state.settings, ...action.settings } };
     case "core_checked":
-      return { ...state, core: action.info ? { status: "ok", info: action.info } : { status: "missing", error: action.error } };
+      // không có kết quả lẫn lỗi: đang kiểm lại (không phải thiếu lõi)
+      return { ...state, core: action.info ? { status: "ok", info: action.info } : action.error !== undefined ? { status: "missing", error: action.error } : { status: "checking" } };
     case "env_checked":
       return { ...state, envCheck: action.check };
     case "recents_loaded":
