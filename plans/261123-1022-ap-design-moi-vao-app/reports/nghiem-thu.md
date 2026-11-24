@@ -136,3 +136,11 @@ Việc còn lại: xuất một bài có đủ 4 màu rồi mở bằng Preview.
 3. Chụp app Tauri thật và đặt cạnh prototype (tiêu chí 2), kèm thao tác trên app thật cho các dòng của bảng kiểm (tiêu chí 3).
 4. Quyết định với 27 dòng không có test, nhất là dòng 170 ("Xem thêm/Thu gọn" trong chat).
 5. Cảnh báo moderate của `npm audit` (`minimatch` trong CLI `shadcn`): giữ như hiện tại hay nâng CLI.
+
+
+## Bổ sung 2026-11-24: chạy thật
+
+- Dịch thật trang 1 bài BERT (model mặc định): sự kiện `cost_usd` không giảm, 0 → 0,013266 USD, khớp `result.json` và dòng trong `runs.jsonl`; có `title`, `title_vi`, `run_ids`.
+- Hủy giữa chừng trang 2 rồi chạy lại cùng thư mục: sổ ghi 1 dòng `cancelled` (0,004046 USD) và 1 dòng `ok` (0,012232 USD); tổng 0,016278 USD, so với một lần chạy trọn khoảng 0,013 USD, phần chênh là lượt thuật ngữ đã tốn trước khi hủy.
+- Chưa làm: mở PDF xuất ghi chú 4 màu bằng Preview, chụp app Tauri; nút "Xem thêm/Thu gọn" của chat đã thêm (thu gọn còn 2 dòng, cần xem lại độ cao trong app thật).
+- Đã dọn: file tạm onnxruntime (khoảng 75 GB) và cache build Rust; xóa 3 bản dịch cũ và mục thư viện tương ứng theo yêu cầu.

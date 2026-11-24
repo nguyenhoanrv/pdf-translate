@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { cn } from "cn";
 import { Check, Copy, CornerDownRight, Send, X } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -132,7 +133,7 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
                           <span className="line-clamp-2">{e.quote}</span>
                         </Button>
                       )}
-                      <BubbleContent className={e.role === "user" ? "whitespace-pre-wrap" : "font-serif text-base leading-relaxed"}>{e.role === "user" ? e.content : <SafeMarkdown text={e.content} />}</BubbleContent>
+                      {e.role === "user" ? <BubbleContent className="whitespace-pre-wrap">{e.content}</BubbleContent> : <LongAnswer text={e.content} />}
                       {e.role === "assistant" && <CopyButton text={e.content} />}
                     </Bubble>
                   </Message>
@@ -214,6 +215,51 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
         />
       </form>
     </div>
+  );
+}
+
+/**
+ * Câu trả lời đã xong: dài quá hai dòng thì rút gọn còn hai dòng, có nút "Xem thêm"/"Thu gọn" (như `toggle-more` của bản mẫu).
+ * Nút chỉ hiện khi chữ thật sự tràn khung hai dòng; đo lại khi đổi chữ hay đổi bề rộng thanh bên.
+ */
+export function LongAnswer({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const box = useRef<HTMLDivElement | null>(null);
+  const id = useId();
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || open) return;
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text, open]);
+
+  return (
+    <>
+      <BubbleContent ref={box} id={id} className={cn("font-serif text-base leading-relaxed", !open && "line-clamp-2")}>
+        <SafeMarkdown text={text} />
+      </BubbleContent>
+      {(overflows || open) && (
+        <div>
+          <Button
+            type="button"
+            variant="link"
+            size="xs"
+            className="h-auto px-0 transition-colors motion-reduce:transition-none"
+            aria-expanded={open}
+            aria-controls={id}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? "Thu gọn" : "Xem thêm"}
+          </Button>
+        </div>
+      )}
+    </>
   );
 }
 

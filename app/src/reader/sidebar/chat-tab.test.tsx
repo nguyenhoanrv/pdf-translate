@@ -5,10 +5,13 @@ import { ChatStore } from "../../state/chat";
 import { initialState } from "../../state/store";
 import { fakeAssist, settle } from "../../test/fake-assist";
 import type { ChatFile } from "../../translate/sidecar";
-import { ChatTab, SUGGESTIONS } from "./chat-tab";
+import { ChatTab, LongAnswer, SUGGESTIONS } from "./chat-tab";
 import { fakeReader, withState } from "./test-utils";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 async function chatStore(messages: ChatFile["messages"] = []) {
   const a = fakeAssist();
@@ -109,6 +112,31 @@ describe("tab Hỏi AI", () => {
     expect(reader.overlay.revealParagraph).toHaveBeenCalledWith("p1-01");
     expect(document.querySelector("img")).toBeNull();
     expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
+  });
+
+  it("trả lời dài quá hai dòng: rút gọn, Xem thêm mở ra, Thu gọn đóng lại; trả lời vừa hai dòng thì không có nút", () => {
+    // happy-dom không dàn trang: giả chiều cao để chữ tràn khung hai dòng hay không
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(48);
+    const { unmount } = render(<LongAnswer text={"Đoạn một.\n\nĐoạn hai."} />);
+    const more = screen.getByRole("button", { name: "Xem thêm" });
+    expect(more.getAttribute("type")).toBe("button");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    const body = document.getElementById(more.getAttribute("aria-controls") ?? "");
+    expect(body?.className).toContain("line-clamp-2");
+    expect(body?.textContent).toContain("Đoạn hai.");
+    fireEvent.click(more);
+    const less = screen.getByRole("button", { name: "Thu gọn" });
+    expect(less.getAttribute("aria-expanded")).toBe("true");
+    expect(body?.className).not.toContain("line-clamp-2");
+    expect(less.className).toContain("motion-reduce:transition-none");
+    fireEvent.click(less);
+    expect(screen.getByRole("button", { name: "Xem thêm" }).getAttribute("aria-expanded")).toBe("false");
+    expect(body?.className).toContain("line-clamp-2");
+    unmount();
+    tall.mockReturnValue(48);
+    render(<LongAnswer text="Ngắn." />);
+    expect(screen.queryByRole("button", { name: "Xem thêm" })).toBeNull();
   });
 
   it("xóa lịch sử phải xác nhận", async () => {

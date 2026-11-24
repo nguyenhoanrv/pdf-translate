@@ -1,7 +1,7 @@
 ---
 title: "Áp bản redesign trong design/ vào app"
 description: "Dựng lại giao diện app đọc PDF song song theo prototype trong design/, làm đủ chức năng prototype có mà app chưa có, và thiết kế lại theo cùng hệ thống những phần app có mà prototype chưa vẽ."
-status: pending
+status: completed
 priority: P1
 effort: 134h
 branch: feat/redesign-app

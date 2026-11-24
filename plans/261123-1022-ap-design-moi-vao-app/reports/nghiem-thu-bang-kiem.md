@@ -201,7 +201,7 @@ Số trong cột # là số dòng trong `coverage-prototype-to-plan.md` (HĐ-n l
 | 167 | `chat-send`, Enter gửi, ⇧Enter xuống dòng, không gửi khi đang gõ dấu | `reader/sidebar/chat-tab.test.tsx` «Enter khi đang soạn chữ Telex không gửi» | chưa làm (chờ chụp/chạy app thật) | test đơn vị |
 | 168 | Tin người dùng có "Về đoạn: …" | `reader/sidebar/chat-tab.test.tsx` «trích dẫn trong lịch sử nhảy tới đoạn; trả lời được dựng an toàn»<br>`state/chat.test.ts` «inlines the quote of user turns and drops empty messages» | chưa làm (chờ chụp/chạy app thật) | test đơn vị |
 | 169 | Stream câu trả lời, khóa nút gửi khi đang trả lời | `reader/sidebar/chat-tab.test.tsx` «gửi kèm chip ngữ cảnh, stream, có Stop và Sao chép; trả lời dùng chữ serif 16px; chip xóa được»<br>`state/chat.test.ts` «refuses to send empty text or while answering» | chưa làm (chờ chụp/chạy app thật) | test đơn vị |
-| 170 | `toggle-more` "Xem thêm/Thu gọn" câu gốc dài trong câu trả lời | — | chưa làm (chờ chụp/chạy app thật) | không có test ("Xem thêm/Thu gọn" trong câu trả lời chat không có test; plan chưa ghi quyết định bỏ (gap 39 chỉ đề nghị)) |
+| 170 | `toggle-more` "Xem thêm/Thu gọn" câu gốc dài trong câu trả lời | `reader/sidebar/chat-tab.test.tsx` «trả lời dài quá hai dòng: rút gọn, Xem thêm mở ra, Thu gọn đóng lại; trả lời vừa hai dòng thì không có nút» | chưa làm (chờ chụp/chạy app thật) | test đơn vị (câu trả lời thật là markdown, không có khối "Câu gốc tương ứng", nên cả câu trả lời đã xong rút gọn còn hai dòng như bản mẫu; độ tràn đo trên app thật chưa kiểm) |
 
 ## 6. Thanh nổi và thẻ nổi
 
@@ -432,7 +432,7 @@ Số trong cột # là số dòng trong `coverage-prototype-to-plan.md` (HĐ-n l
 | 404 | Gap 36: Thanh trang và vạch chia: chi tiết bàn phím. | xem các dòng 113 (test đơn vị), 109 (test đơn vị), 108 (test đơn vị), 116 (test đơn vị) | chưa làm (chờ chụp/chạy app thật) | theo các dòng đã nêu |
 | 405 | Gap 37: Thanh bên: trạng thái trống và đổi tab. | xem các dòng 136 (không có test), 132 (test đơn vị), 144 (test đơn vị), 154 (test đơn vị), 156 (không có test), 303 (test đơn vị) | chưa làm (chờ chụp/chạy app thật) | theo các dòng đã nêu |
 | 406 | Gap 38: Thanh bôi chọn: các toast và lý do khóa Highlight. | xem các dòng 178 (test đơn vị), 308 (test đơn vị) | chưa làm (chờ chụp/chạy app thật) | theo các dòng đã nêu |
-| 407 | Gap 39: "Xem thêm/Thu gọn" trong câu trả lời và nút "Danh sách" của ClickToolbar. | xem các dòng 170 (không có test), 310 (test đơn vị) | chưa làm (chờ chụp/chạy app thật) | theo các dòng đã nêu |
+| 407 | Gap 39: "Xem thêm/Thu gọn" trong câu trả lời và nút "Danh sách" của ClickToolbar. | xem các dòng 170 (test đơn vị), 310 (test đơn vị) | chưa làm (chờ chụp/chạy app thật) | theo các dòng đã nêu |
 | 408 | Gap 40: Thời điểm đọc lần cuối. | xem các dòng 348 (test đơn vị), 44 (test đơn vị) | chưa làm (chờ chụp/chạy app thật) | theo các dòng đã nêu |
 
 ## Tổng kết
