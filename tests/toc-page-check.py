@@ -425,7 +425,6 @@ def check_scan() -> None:
 
 def check_scan_measure_and_tilt() -> None:
     print("PDF scan: đo từ ảnh, nghiêng")
-    import shutil
     import numpy as np
     from pdf_translate.tocpage import scan as scan_mod
     from pdf_translate.tocpage.render import Fonts
@@ -443,9 +442,6 @@ def check_scan_measure_and_tilt() -> None:
     check(sections and not any(e.lines[0].italic for e in sections), "tên mục con (chữ đứng) không bị nhận là nghiêng")
     numbered = [e for e in toc.entries if e.number is not None]  # Noto rộng hơn Times nên cỡ khớp bề rộng nhỏ hơn cỡ thật vài chục phần trăm
     check(all(0.75 < e.lines[0].size / (10 if e in chapters else 9) < 1.1 for e in numbered) and len({e.lines[0].size for e in sections}) == 1, "cỡ chữ đo từ bề rộng mực (không phải 6,0 của OCR giả) và đồng đều trong cùng cấp")
-    if not shutil.which("tesseract"):
-        print("  (bỏ qua phần scan nghiêng: máy không có tesseract)")
-        return
     import cv2
     from pdf_translate.ocr import ocr_pdf
     from pdf_translate.tocpage import retouch_contents
@@ -457,18 +453,14 @@ def check_scan_measure_and_tilt() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         scan_path, ocr_path = Path(tmp, "tilt.pdf"), Path(tmp, "tilt.ocr.pdf")
         d = pymupdf.open(); q = d.new_page(width=576, height=648); q.insert_image(q.rect, stream=jpg.tobytes()); d.save(str(scan_path))
-        try:
-            import contextlib, os
-            with open(os.devnull, "w") as quiet, contextlib.redirect_stderr(quiet):
-                ocr_pdf(scan_path, ocr_path)
-        except Exception as e:  # noqa: BLE001
-            print(f"  (bỏ qua phần scan nghiêng: OCR không chạy được: {e})")
-            return
+        ocr_pdf(scan_path, ocr_path)
         ocr_dirs = [math.atan2(l["dir"][1], l["dir"][0]) for b in pymupdf.open(str(ocr_path))[0].get_text("dict")["blocks"] if b["type"] == 0 for l in b["lines"]]
-        # --deskew của OCRmyPDF: ước lượng của Tesseract trên trang thưa chữ còn lệch vài phần mười độ; không có nó lớp chữ nghiêng đủ 1 độ
-        residual = math.radians(0.35)
+        print(f"    góc lớp chữ sau xoay thẳng: lớn nhất {math.degrees(max(map(abs, ocr_dirs))):.2f} độ")
+        # --deskew với RapidOCR: không có nó lớp chữ nghiêng đủ 1 độ
+        residual = math.radians(0.15)
         check(len(ocr_dirs) >= 8 and all(abs(a) < residual for a in ocr_dirs), "OCR xoay thẳng scan nghiêng 1 độ: lớp chữ gần ngang (chữ nghiêng bị BabelDOC bỏ qua, cả trang không được dịch)")
         found = find_toc_pages(ocr_path, deskew=True)
+        print(f"    góc khung trang mục lục: {math.degrees(found[0].frame.angle) if found else None}")
         check(len(found) == 1 and len(found[0].entries) >= 8 and abs(found[0].frame.angle) < residual, "scan nghiêng 1 độ vẫn nhận ra trang mục lục, góc còn lại nhỏ sau khi xoay thẳng")
         mono = Path(tmp, "tilt.ocr.vi.mono.pdf")
         m = pymupdf.open(); m.new_page(width=576, height=648); m.save(str(mono))

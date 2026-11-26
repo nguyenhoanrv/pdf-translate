@@ -14,9 +14,9 @@ STUB=$!
 trap 'kill $STUB 2>/dev/null' EXIT
 sleep 2
 LLM="--env-file $CFG --model openai/stub --review-model openai/stub --glossary-model openai/stub --api-base http://127.0.0.1:$PORT/v1"
-R="uv run --with rapidocr==3.10.0 --with onnxruntime==1.32.0 --with regex nice python spike/ocr-scan/scan-ab.py"
-for d in real-scan synth-scan; do
-  for v in ${VARIANTS:-tess tess-deskew plugin pymupdf}; do
+R="uv run nice python spike/ocr-scan/scan-ab.py"
+for d in real-scan synth-scan extra-scan; do
+  for v in ${VARIANTS:-tess-deskew prod}; do
     out=$O/e2e/$d-$v
     [ -f "$out/result.json" ] && continue
     start=$(date +%s)

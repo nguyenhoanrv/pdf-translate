@@ -1,5 +1,9 @@
 """OCR cho PDF scan: phát hiện PDF chỉ có ảnh, chạy OCRmyPDF, rồi đưa lớp chữ lên trên ảnh.
 
+Engine đọc chữ là RapidOCR (plugin pdf_translate.ocr_rapid), không phải Tesseract: bản dịch scan giữ được 97,0% chữ so với
+94,7% của Tesseract + deskew trên bộ thử 12 trang, và máy không phải cài thêm chương trình nào (plans/reports/eval-261125-2133-duong-scan-rapidocr.md).
+OCRmyPDF vẫn lo tách trang, xoay thẳng, dựng lớp chữ và ghép vào PDF.
+
 OCRmyPDF vẽ lớp chữ ẩn TRƯỚC ảnh trong content stream, nên khi BabelDOC thay lớp chữ đó bằng chữ dịch nhìn thấy
 được (chế độ OCR workaround: ô trắng + chữ đen), chữ dịch nằm dưới ảnh và không hiện ra. text_on_top() đảo thứ tự
 vẽ để lớp chữ nằm trên ảnh.
@@ -36,14 +40,16 @@ def ocrmypdf_executable() -> str:
     for candidate in (Path(sys.executable).parent / "ocrmypdf", shutil.which("ocrmypdf")):
         if candidate and Path(candidate).exists():
             return str(candidate)
-    raise FileNotFoundError("không tìm thấy ocrmypdf; cài thêm: uv tool install ocrmypdf, và brew install tesseract")
+    raise FileNotFoundError("không tìm thấy ocrmypdf; cài thêm: uv tool install ocrmypdf")
 
 
 def ocr_pdf(src: Path, dst: Path, lang: str = "eng") -> int:
-    """OCR src thành dst (lớp chữ nằm trên ảnh). Trả về số trang được đảo lớp chữ."""
+    """OCR src thành dst (lớp chữ nằm trên ảnh). Trả về số trang được đảo lớp chữ. Chỉ nhận tiếng Anh (nguồn của app)."""
+    if lang != "eng":
+        raise ValueError(f"OCR chỉ hỗ trợ tiếng Anh (nguồn của app), không phải {lang!r}")
     with tempfile.TemporaryDirectory(prefix="pdf-translate-ocr-") as tmp:
         raw = Path(tmp) / "ocr.pdf"
-        subprocess.run([ocrmypdf_executable(), "-l", lang, "--skip-text", "--deskew", str(src), str(raw)], check=True, stdout=sys.stderr)  # stdout để dành cho JSONL của --progress-json
+        subprocess.run([ocrmypdf_executable(), "--plugin", "pdf_translate.ocr_rapid", "-l", lang, "--skip-text", "--deskew", str(src), str(raw)], check=True, stdout=sys.stderr)  # stdout để dành cho JSONL của --progress-json
         return text_on_top(raw, dst)
 
 

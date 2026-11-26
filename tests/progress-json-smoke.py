@@ -12,7 +12,7 @@ Sáu kịch bản (1 đến 4 trên 2 trang đầu của PDF có lớp chữ, 5 
   5. PDF chỉ có ảnh (slide) và tài liệu trộn (2 trang BERT + 1 slide): đường vẽ lại, đủ ba giai đoạn ocr, glossary, translate,
      cùng số trang và khổ trang, result.json có image_pages; BERT không gọi Vision (không có image_pages);
   6. SIGTERM giữa giai đoạn đọc chữ bằng Vision và giữa giai đoạn dịch trang ảnh: thoát mã 130, status cancelled.
-`--scan` dùng bản scan mẫu (cần Tesseract) và kiểm tra thêm sự kiện giai đoạn ocr.
+`--scan` dùng bản scan mẫu (OCR bằng RapidOCR, lần đầu cần mạng để tải model) và kiểm tra thêm sự kiện giai đoạn ocr.
 Tự bật tests/stub-llm.py ở cổng 9911 nếu chưa có ai nghe ở đó.
 """
 import argparse

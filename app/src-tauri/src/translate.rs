@@ -7,7 +7,7 @@
 //!   `translate://stderr`  payload `{ job_id, line }`, một dòng log
 //!   `translate://exit`    payload `{ job_id, code, cancelled }` khi tiến trình đã kết thúc và dọn xong
 //! Mỗi lúc chỉ một lõi dịch chạy (`JobState` giữ một ô): job thứ hai bị từ chối tới khi job trước thoát hẳn.
-//! Tiến trình chạy trong process group riêng để hủy dọn được cả cây con (BabelDOC, ocrmypdf, tesseract).
+//! Tiến trình chạy trong process group riêng để hủy dọn được cả cây con (BabelDOC, ocrmypdf).
 //!
 //! Cấu hình của lõi chỉ đến từ file env người dùng chọn trong Cài đặt và các cờ của app: môi trường của tiến trình con
 //! được dọn (`scrub_core_env`) và `--env-file` luôn được truyền (`/dev/null` khi chưa chọn), để một file `.env` ở thư mục
@@ -338,7 +338,7 @@ pub fn build_command(core: &CoreInfo, input: &str, options: &TranslateOptions) -
 }
 
 async fn forward_lines<R: AsyncRead + Unpin, S: EventSink>(sink: S, job_id: String, reader: R, is_stdout: bool) {
-    // Đọc theo byte rồi giải mã mềm: một dòng không phải UTF-8 (đầu ra thô của tesseract, ghostscript) không được làm đóng pipe,
+    // Đọc theo byte rồi giải mã mềm: một dòng không phải UTF-8 (đầu ra thô của ghostscript) không được làm đóng pipe,
     // vì khi đó lần ghi tiếp theo của lõi sẽ gặp BrokenPipe và hủy cả lần dịch.
     let mut reader = BufReader::new(reader);
     let mut buf = Vec::new();

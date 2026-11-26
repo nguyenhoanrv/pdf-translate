@@ -11,7 +11,11 @@ dependencies = [
     "litellm>=1.70",
     "pypdfium2>=4.30",
     "pikepdf>=9",
-    "ocrmypdf>=17",
+    # ocr_rapid.py thay check_options của plugin Tesseract trong OCRmyPDF 17 (chi tiết bên trong, không phải API công khai): nâng lên 18 phải chạy lại tests/ocr-rapid-check.py
+    "ocrmypdf>=17,<18",
+    "rapidocr>=3.10,<3.11",
+    "onnxruntime>=1.20",
+    "regex>=2024",
     "pyobjc-framework-vision>=10 ; sys_platform == 'darwin'",
     "numpy>=2",
     "opencv-python-headless>=4.10",

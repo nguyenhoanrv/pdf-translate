@@ -40,18 +40,70 @@ Bỏ được Tesseract và các thư viện đi kèm (leptonica, libtiff, libar
 
 ## Chưa làm, hoặc còn hở
 
-- Chưa dịch bằng LLM thật, nên chưa đo chất lượng câu dịch, chỉ đo chữ và đoạn đưa vào BabelDOC.
+- Chưa dịch bằng LLM thật, nên chưa đo chất lượng câu dịch, chỉ đo chữ và đoạn đưa vào BabelDOC. (Đã dịch thử sau khi đưa vào lõi, xem mục cuối.)
 - Hình vẽ có chữ (trang Attention 3): RapidOCR đọc cả nhãn trong hình nên ra nhiều đoạn hơn (36 so với 21). BabelDOC dịch luôn các nhãn này, nhìn hơi rối nhưng không mất chữ.
 - Cỡ chữ của lớp RapidOCR lớn hơn và dao động hơn Tesseract (trung vị 9,4 so với 8,4 pt). Bản dịch vì thế có chữ to hơn, có đoạn to hơn đoạn bên cạnh.
 - Dòng chữ dọc ở lề trang arXiv bị đọc thành mảnh vụn. Tesseract cũng không đọc tốt dòng này.
-- Mới thử bố cục một và hai cột. Chưa thử trang có bảng, trang ba cột, trang xoay 90° (`--rotate-pages` cần `get_orientation`, plugin đang trả 0), và ảnh chụp bằng điện thoại.
+- Mới thử bố cục một và hai cột. Chưa thử trang xoay 90° (`--rotate-pages` cần `get_orientation`, plugin đang trả 0), và ảnh chụp bằng điện thoại. (Bảng, ba cột, công thức và nghiêng 2° đã thử sau khi đưa vào lõi, xem mục cuối.)
 - Ở chế độ `auto`, app vẫn dùng Apple Vision để phát hiện trang scan dày chữ trước khi sang đường này. Trên Linux phải thay bước đó.
 
 ## Mã
 
 `spike/ocr-scan/`:
-- `ocrmypdf_rapid.py`: plugin.
+- `ocrmypdf_rapid.py`: plugin; đã chuyển vào `src/pdf_translate/ocr_rapid.py` ngày 2026-11-26 và bản trong spike đã xoá.
 - `scan-ab.py`: dựng bộ thử, chạy các cách OCR, chạy pipeline với cách OCR thay thế, chấm điểm.
 - `run-ocr.sh`, `run-e2e.sh`, `make-gallery.py`.
 
-Kết quả nằm ở `spike/out/ocr-scan/` (không commit). Mã sản phẩm chưa đổi.
+Kết quả nằm ở `spike/out/ocr-scan/` (không commit).
+
+## Sau khi đưa vào lõi (2026-11-26)
+
+Plugin chạy trong `src/pdf_translate/ocr_rapid.py`, `ocr_pdf` gọi `ocrmypdf --plugin pdf_translate.ocr_rapid -l eng --skip-text --deskew`. Mọi số dưới đây đo bằng đường thật của pipeline (biến thể `prod`), có Tesseract bị giấu khỏi `PATH`, so với mốc `tess-deskew` (Tesseract + deskew, đường trước đây). LLM giả như trên.
+
+### Cùng ngưỡng với spike
+
+| | Spike | Trong lõi |
+|---|---|---|
+| Phủ chữ, bộ thử 12 trang | 97,0% | 97,0% |
+| Phủ chữ, scan thật 4 trang | 97,7% | 97,7% |
+| Số đoạn, bộ thử | 279 | 280 |
+| Thời gian OCR, bộ thử (2 luồng) | 33 giây | 29,8 giây |
+
+Số luồng ONNX của mỗi engine là 1, OCRmyPDF chạy song song theo trang. OCR vẫn chậm hơn Tesseract + deskew: 29,8 so với 23,4 giây (bộ thử), 12,4 so với 6,1 (scan thật), 32,0 so với 13,8 (nhóm thêm).
+
+### Theo nhóm trang (`scan-ab.py gate tess-deskew prod`)
+
+Có thêm bộ `extra-scan` (14 trang giả scan 150 dpi, đáp án lấy từ lớp chữ của PDF gốc): bảng (Table 1 của Attention, các trang bảng của BERT), ba cột (dựng bằng `pymupdf.Story`), công thức dày (Attention tr.3–5) và nghiêng ±2°.
+
+| Nhóm | Trang | Phủ chữ mốc | Phủ chữ lõi | Chênh | Đoạn dài mốc | Đoạn dài lõi | Trung vị theo trang |
+|---|---|---|---|---|---|---|---|
+| Ba cột | 2 | 96,9% | 98,8% | +1,9 | 24 | 24 | +0% |
+| Bảng | 5 | 92,5% | 98,0% | +5,5 | 74 | 77 | +0% |
+| Công thức | 3 | 92,1% | 93,8% | +1,8 | 27 | 29 | +0% |
+| Giả scan nghiêng nhẹ | 8 | 94,4% | 97,2% | +2,8 | 100 | 101 | +0% |
+| Nghiêng 2° | 4 | 94,9% | 98,3% | +3,4 | 51 | 50 | +0% |
+| Scan thật | 4 | 95,4% | 97,7% | +2,2 | 34 | 37 | +0% |
+| Ảnh sạch | 4 | 95,2% | 96,5% | +1,3 | 34 | 40 | +6% |
+
+Đạt ở mọi nhóm. Hai điều chỉnh cách đếm đoạn, đều làm sau khi gate đầu tiên báo không đạt và đã tìm nguyên nhân (không phải sửa plugin):
+- Chỉ đếm đoạn từ 4 từ trở lên. Nhóm công thức lúc đầu ra +61% đoạn (44 so với 71), toàn bộ phần chênh là nhãn trong hình (Add & Norm, Scale, Linear…) mà RapidOCR đọc còn Tesseract bỏ qua; số đoạn dài ở các trang đó bằng nhau (6 và 6, 9 và 9).
+- So bằng trung vị tỉ lệ theo từng trang, không bằng tổng. Nhóm ảnh sạch lúc đầu ra +18% vì trang 1 của Attention: Tesseract bỏ sót phần lớn bảy khối tác giả (7 đoạn dài, RapidOCR ra 13 đoạn). Ba trang kia là 6 so với 7, 9 so với 8, 12 so với 12.
+
+Phủ chữ đã đạt ở mọi nhóm từ lần chạy đầu, không điều chỉnh gì. Chạy `gate prod tess-deskew` (đảo mốc) cho kết quả không đạt ở cả bảy nhóm, nên chốt chặn có phân biệt được.
+
+Trong bảng số liệu của BERT (Table 1), cả hai bên đều đọc sai nhiều số trong ô (ảnh 150 dpi, chữ nhỏ); lõi không tệ hơn mốc ở nhóm bảng (98,0% so với 92,5% chữ vào bản dịch).
+
+### Dịch thử bằng LLM thật
+
+Dịch 6 trang (4 trang scan thật của Attention, trang 2 và trang 4 của BERT giả scan hai cột nghiêng 0,8° và 0°) bằng `openrouter/deepseek/deepseek-chat`, bỏ lượt soát (`--no-review`), mỗi biến thể một lần. Chi phí 0,0318 USD (lõi) và 0,0289 USD (mốc), tổng 0,061 USD, dưới mức đã duyệt 0,20 USD. Cả hai đều xong với `status: ok`.
+
+- Số đoạn: 129 (lõi), 121 (mốc). Chênh do khối tác giả và nhãn hình như trên.
+- Hai trang BERT hai cột: số đoạn dài 12 và 12 (lõi) so với 11 và 12 (mốc). Các đoạn không kết thúc bằng dấu câu đều là chỗ cuối cột hoặc cuối trang, đoạn văn đi tiếp sang cột sau, và là cùng chỗ ở cả hai bên. Không thấy đoạn bị cắt ngang câu thêm ở lõi.
+- Trang 1 Attention: lõi có 9 đoạn dài còn nguyên tiếng Anh, mốc có 4. Đó là các dòng tác giả và địa chỉ thư (tên riêng, email) mà lõi đọc ra còn mốc bỏ sót, nên không dịch là đúng.
+- Thời gian OCR của 6 trang: 18,1 giây (lõi), 8,8 giây (mốc).
+
+### Còn hở
+
+- Lỗi ô số trong bảng ảnh 150 dpi chưa được thử với scan thật có bảng; bộ thử chỉ có bảng giả scan.
+- Chưa thử trang ba cột thật; ba cột ở đây do `pymupdf.Story` dựng.
+- Lần dịch scan đầu tiên cần mạng để tải model (khoảng 31 MB) vào `~/.cache/pdf-translate/rapidocr`.

@@ -6,7 +6,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 O=spike/out/ocr-scan
 mkdir -p "$O"
-R="uv run --with rapidocr==3.10.0 --with onnxruntime==1.32.0 --with regex nice python spike/ocr-scan/scan-ab.py"
+R="uv run nice python spike/ocr-scan/scan-ab.py"
 $R corpus "$O"
 for v in tess plugin pymupdf; do
   hide=""

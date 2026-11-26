@@ -91,6 +91,12 @@ def cmd_translate(args):
         sweep_onnx_temp()
 
 
+def _ocr_lang(value: str) -> str:
+    if value != "eng":
+        raise argparse.ArgumentTypeError("OCR chỉ hỗ trợ tiếng Anh (nguồn của app)")
+    return value
+
+
 def _cmd_translate(args):
     from .pipeline import TranslateOptions, translate
 
@@ -211,8 +217,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--core", type=Path, help="CSV bảng ngành làm tham chiếu cho lượt 0 (mặc định bảng AI/NLP đi kèm)")
     t.add_argument("--no-review", action="store_true", help="tắt lượt soát (nhanh hơn, rẻ hơn)")
     t.add_argument("--ocr", choices=["auto", "force", "skip"], default="auto", help="OCR cho PDF scan (mặc định tự phát hiện)")
-    t.add_argument("--ocr-lang", default="eng", help="ngôn ngữ Tesseract (mặc định eng)")
-    t.add_argument("--image-mode", choices=["auto", "overlay", "babeldoc"], default="auto", help="trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan): auto = Apple Vision đọc chữ rồi vẽ lại chữ dịch với màu, font, cỡ lấy từ ảnh (macOS), nơi khác dùng BabelDOC; overlay = luôn vẽ lại (lỗi nếu không có Vision); babeldoc = luôn OCR Tesseract rồi BabelDOC (ô trắng chữ đen)")
+    t.add_argument("--ocr-lang", default="eng", type=_ocr_lang, help="ngôn ngữ của chữ trên bản scan (chỉ eng)")
+    t.add_argument("--image-mode", choices=["auto", "overlay", "babeldoc"], default="auto", help="trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan): auto = Apple Vision đọc chữ rồi vẽ lại chữ dịch với màu, font, cỡ lấy từ ảnh (macOS), nơi khác dùng BabelDOC; overlay = luôn vẽ lại (lỗi nếu không có Vision); babeldoc = luôn OCR RapidOCR rồi BabelDOC (ô trắng chữ đen)")
     t.add_argument("--pages", help="trang cần dịch, cú pháp pdf2zh_next: 1,2,5-8")
     t.add_argument("--no-dual", action="store_true", help="không xuất PDF song ngữ")
     t.add_argument("--no-mono", action="store_true", help="không xuất PDF chỉ tiếng Việt")

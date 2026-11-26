@@ -710,8 +710,8 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
     if not image_pages and (opts.ocr == "force" or force_ocr or (opts.ocr == "auto" and is_scanned(pdf))):
         source = out_dir / f"{name}.ocr.pdf"
         ocr_start = time.monotonic()
-        progress.stage("ocr", f"OCR PDF scan ({opts.ocr_lang})")
-        log(f"== PDF scan: OCR ({opts.ocr_lang}) -> {source}")
+        progress.stage("ocr", "OCR PDF scan (RapidOCR)")
+        log(f"== PDF scan: OCR RapidOCR ({opts.ocr_lang}) -> {source}")
         moved = ocr_pdf(pdf, source, lang=opts.ocr_lang)
         log(f"   lớp chữ đã đưa lên trên ảnh ở {moved} trang")
         pdf2zh_flags += ["--auto-enable-ocr-workaround", "--enhance-compatibility"]

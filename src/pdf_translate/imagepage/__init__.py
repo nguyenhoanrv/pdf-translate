@@ -5,7 +5,7 @@
   translate.py  dịch khối qua lớp tiếng Việt hiện có (bảng thuật ngữ, nháp, soát, chốt chặn), có bộ nhớ đệm
   render.py     xóa chữ gốc, vẽ chữ dịch, kiểm sau khi vẽ, xuất PDF mono và song ngữ
 
-Ngoài macOS, hoặc khi người dùng chọn `--image-mode babeldoc`, pipeline dùng đường cũ (Tesseract + BabelDOC).
+Ngoài macOS, hoặc khi người dùng chọn `--image-mode babeldoc`, pipeline dùng đường cũ (OCRmyPDF với RapidOCR + BabelDOC).
 Hàm ở đây là phần điều phối mà `pipeline.py` gọi; mỗi bước tự dùng được riêng (xem tests/imagepage-*-check.py).
 """
 import time

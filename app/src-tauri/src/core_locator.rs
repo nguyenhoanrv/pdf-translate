@@ -1,7 +1,7 @@
 //! Tìm lõi dịch `pdf-translate` để spawn.
 //!
 //! App mở từ Finder không có PATH của shell nên không thấy `~/.local/bin` hay `/opt/homebrew/bin`; module này tự ghép
-//! PATH mở rộng và truyền cho tiến trình con để `uv`, `tesseract`, `ocrmypdf` cũng được tìm thấy. (Crate `fix-path-env`
+//! PATH mở rộng và truyền cho tiến trình con để `uv` và `ocrmypdf` cũng được tìm thấy. (Crate `fix-path-env`
 //! chỉ có trên GitHub, không có trên crates.io, nên không kéo dependency git cho việc này.)
 //!
 //! Thứ tự tìm: đường dẫn người dùng đặt; rồi `uv run pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng
