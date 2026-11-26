@@ -89,7 +89,10 @@ def full_run(pdf: Path, out: Path, scan: bool) -> None:
     kinds = [e["type"] for e in events]
     check(kinds[-1] == "done" and kinds.count("done") == 1, "kết thúc bằng đúng một sự kiện done")
     stages = [e["stage"] for e in events if e["type"] == "stage"]
-    check(stages == (["ocr"] if scan else []) + ["glossary", "translate"], f"thứ tự giai đoạn {stages}")
+    # scan trên macOS: Vision đọc trước để nhận ra trang tài liệu dày chữ, rồi OCRmyPDF; mỗi bước một sự kiện `ocr`
+    # (app về 0% và đổi câu mô tả, giữ giờ bắt đầu của bước). Gộp các sự kiện liền nhau cùng giai đoạn trước khi so.
+    order = [s for i, s in enumerate(stages) if i == 0 or s != stages[i - 1]]
+    check(order == (["ocr"] if scan else []) + ["glossary", "translate"], f"thứ tự giai đoạn {stages}")
     translate = [e["percent"] for e in events if e["type"] == "progress" and e["stage"] == "translate"]
     check(len(translate) >= 2 and translate == sorted(translate) and translate[-1] == 100.0, f"percent của translate không giảm ({len(translate)} mẫu, cuối {translate[-1]})")
     result = events[-1]["result"]
