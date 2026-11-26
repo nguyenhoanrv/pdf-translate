@@ -8,7 +8,8 @@ license = "AGPL-3.0-or-later"
 dependencies = [
     # pipeline.py dựng settings qua ConfigManager và gọi do_translate_async_stream: API này chưa ổn định giữa các bản, nâng cấp phải chạy lại tests/progress-json-smoke.py
     "pdf2zh-next>=2.10.2,<2.11",
-    "litellm>=1.70",
+    # litellm-core: cùng SDK và namespace `litellm`, bỏ giao diện quản trị và các phụ thuộc bắt buộc boto3, tokenizers, huggingface-hub; không cài chung với `litellm`
+    "litellm-core>=1.110,<1.111",
     "pypdfium2>=4.30",
     "pikepdf>=9",
     # ocr_rapid.py thay check_options của plugin Tesseract trong OCRmyPDF 17 (chi tiết bên trong, không phải API công khai): nâng lên 18 phải chạy lại tests/ocr-rapid-check.py
