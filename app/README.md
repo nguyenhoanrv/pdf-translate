@@ -97,7 +97,8 @@ npm run tauri dev      # chạy thử
 npm test               # kiểm thử logic giao diện
 (cd .. && uv run python app/scripts/gen-override-guard-cases.py)   # sinh lại bộ ca đối chiếu chốt chặn bản sửa với lõi
 npm run tauri build    # tạo .app không ký để thử, không phân phối
-scripts/build-core.sh                # chỉ dựng lõi tự chứa (khoảng 1,4 GB, cần mạng lúc dựng; in kích thước từng phần)
+scripts/build-core.sh                # chỉ dựng lõi tự chứa (khoảng 670 MB, nén khoảng 290 MB; cần mạng lúc dựng; in kích thước từng phần)
+zsh ../tests/bundled-core-check.sh   # chạy mọi lệnh của lõi đóng gói trong môi trường sạch, chặn mạng; TRACE=1 liệt kê gói không đường nào nạp
 scripts/install-local.sh            # dựng lõi, build rồi cài vào /Applications; sau khi cài, bản `.app` trong thư mục build bị xóa để Launchpad không hiện nhiều biểu tượng
 cd src-tauri && cargo test          # test Rust
 cargo test translate_integration -- --ignored --nocapture --test-threads=1   # tích hợp với lõi thật và stub LLM (dịch, dựng lại, hàng đợi, hủy, xuất ghi chú), cổng 9931-9934, 9941-9943
