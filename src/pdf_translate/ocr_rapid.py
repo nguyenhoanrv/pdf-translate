@@ -8,107 +8,34 @@ Vì cùng một bộ dựng lớp chữ, `pdf_translate.ocr.text_on_top` dùng �
 Cấu hình theo plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md và eval-261125-2133-duong-scan-rapidocr.md:
 tắt bộ phân loại góc, bỏ dòng chữ CJK, giữ `Det.unclip_ratio` mặc định vì trang scan là trang tài liệu dày chữ (1,8 làm
 dòng kề lấn nhau), sắp thứ tự đọc bằng XY-cut vì BabelDOC dựng đoạn theo thứ tự chữ trong PDF.
+`Rec.rec_batch_num` = 1: mặc định là 6 dòng mỗi lần, mà các dòng cùng lượt bị đệm tới dòng rộng nhất; đo trên 3 trang
+(257 dòng, cùng model, cùng chữ) thì đọc đủ giảm từ 22 xuống 8,5 giây CPU.
 
-Model (khoảng 31 MB) tự tải ở lần dùng đầu tiên vào ~/.cache/pdf-translate/rapidocr.
+Engine, model và cách đọc dòng chữ dùng chung nằm ở `rapid_engine.py`.
 """
 from __future__ import annotations
 
-import contextlib
-import fcntl
-import sys
-import threading
+import json
+import os
+import re
 from pathlib import Path
 
 from ocrmypdf import hookimpl
 from ocrmypdf.hocrtransform import BoundingBox, OcrClass, OcrElement
 from ocrmypdf.pluginspec import OcrEngine, OrientationConfidence
 
-MODEL_DIR = Path("~/.cache/pdf-translate/rapidocr").expanduser()
+from . import rapid_engine
 
-_LOCAL = threading.local()
-_BUILD_LOCK = threading.Lock()
+DESKEW_LOG_ENV = "PDF_TRANSLATE_DESKEW_LOG"
+_PAGE_PREFIX = re.compile(r"^(\d+)_")
 
-
-@contextlib.contextmanager
-def _download_lock():
-    """Khoá giữa các luồng và các tiến trình làm việc của OCRmyPDF: hai bên cùng tải model lần đầu sẽ ghi đè lên nhau và
-    để lại file onnx hỏng."""
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    with _BUILD_LOCK, open(MODEL_DIR / ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
-
-
-def _engine(det_only: bool = False):
-    """Engine theo từng luồng làm việc của OCRmyPDF, riêng cho đọc chữ và cho chỉ dò khung (get_deskew).
-
-    RapidOCR nhớ cờ use_det/use_rec của lời gọi trước, nên không dùng chung một engine giữa các luồng hay giữa hai việc.
-    Mỗi engine chạy ONNX một luồng: OCRmyPDF đã chạy song song theo trang, và tài liệu plugin yêu cầu engine không tự
-    thêm song song.
-    """
-    key = "det" if det_only else "full"
-    if getattr(_LOCAL, key, None) is None:
-        from rapidocr import RapidOCR
-
-        with _download_lock():
-            if not any(MODEL_DIR.glob("*.onnx")):
-                print(f"Lần đầu OCR scan: đang tải model RapidOCR (khoảng 31 MB) vào {MODEL_DIR}", file=sys.stderr, flush=True)
-            try:
-                engine = RapidOCR(params={"Global.log_level": "error", "Global.use_cls": False, "Global.use_rec": not det_only,
-                                          "Global.model_root_dir": str(MODEL_DIR),
-                                          "EngineConfig.onnxruntime.intra_op_num_threads": 1})
-            except Exception as exc:
-                if any(MODEL_DIR.glob("*.onnx")):
-                    raise
-                raise RuntimeError(f"không tải được model OCR RapidOCR vào {MODEL_DIR} (lần OCR scan đầu tiên cần mạng): {exc}") from exc
-            if not det_only:
-                _warm_up(engine)
-        setattr(_LOCAL, key, engine)
-    return getattr(_LOCAL, key)
-
-
-def _warm_up(engine) -> None:
-    """RapidOCR chỉ tải và nạp model nhận dạng ở lần đọc đầu tiên có chữ; chạy lần đó ngay trong khoá tải để các luồng khác
-    không thấy file model còn dở."""
-    import cv2
-    import numpy as np
-
-    image = np.full((64, 256, 3), 255, dtype=np.uint8)
-    cv2.putText(image, "OCR 2024", (8, 44), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 0), 2)
-    engine(image)
+_engine = rapid_engine.get_engine
 
 
 def read_lines(image) -> list[tuple[str, float, tuple[float, float, float, float], list[tuple[str, tuple[float, float, float, float]]]]]:
     """(chữ, độ tin, khung dòng, [(từ, khung từ)]) theo pixel của ảnh BGR, đã bỏ dòng CJK và sắp theo thứ tự đọc."""
-    import numpy as np
-    import regex
-
-    cjk = regex.compile(r"[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]")
-    r = _engine()(image, return_word_box=True)
-    if r.boxes is None:
-        return []
-
-    def box(poly):
-        p = np.asarray(poly, dtype=float).reshape(-1, 2)
-        return float(p[:, 0].min()), float(p[:, 1].min()), float(p[:, 0].max()), float(p[:, 1].max())
-
-    out = []
-    for i, (poly, text, score) in enumerate(zip(r.boxes, r.txts, r.scores)):
-        if not text.strip() or cjk.search(text):
-            continue
-        words = []
-        if r.word_results and i < len(r.word_results) and r.word_results[i]:
-            words = [(t, box(b)) for t, _, b in r.word_results[i] if t.strip()]
-        if not words:  # không có khung từ: chia khung dòng theo số ký tự
-            x0, y0, x1, y1 = box(poly)
-            span = (x1 - x0) / max(1, len(text))
-            pos = 0
-            for w in text.split():
-                start = text.index(w, pos)
-                words.append((w, (x0 + start * span, y0, x0 + (start + len(w)) * span, y1)))
-                pos = start + len(w)
-        out.append((text, float(score), box(poly), words))
-    return [out[i] for i in reading_order([line[2] for line in out])]
+    lines = [line[:4] for line in rapid_engine.raw_lines(image, _engine())]
+    return [lines[i] for i in reading_order([line[2] for line in lines])]
 
 
 def reading_order(boxes: list[tuple[float, float, float, float]]) -> list[int]:
@@ -143,6 +70,38 @@ def reading_order(boxes: list[tuple[float, float, float, float]]) -> list[int]:
     return split(list(range(len(boxes))))
 
 
+def _page_angle(input_file: Path) -> float:
+    import math
+
+    import cv2
+    import numpy as np
+
+    r = _engine(det_only=True)(cv2.imread(str(input_file), cv2.IMREAD_COLOR), use_det=True, use_cls=False, use_rec=False)
+    if r.boxes is None:
+        return 0.0
+    angles = []
+    for poly in r.boxes:
+        p = np.asarray(poly, dtype=float).reshape(-1, 2)
+        dx, dy = p[1] - p[0]
+        if dx > 3 * max(1.0, np.linalg.norm(p[3] - p[0])):  # chỉ dòng dài, khung từ ngắn cho góc nhiễu
+            angles.append(math.degrees(math.atan2(dy, dx)))
+    return float(np.median(angles)) if len(angles) >= 3 else 0.0
+
+
+def _record_deskew(input_file: Path, angle: float) -> None:
+    """Ghi góc đã dùng để xoay thẳng một trang vào file do `ocr.ocr_pdf` đặt tên (biến DESKEW_LOG_ENV), mỗi trang một dòng JSON.
+
+    OCRmyPDF xoay ảnh trang quanh tâm bằng đúng góc này, nên khung của lớp chữ khác khung của PDF gốc; bản đồ đoạn cần góc để
+    đưa ô đoạn về khung PDF gốc mà app hiển thị. Số trang (từ 1) lấy từ tên file ảnh `000003_rasterize.png` của OCRmyPDF 17: bài kiểm
+    tests/deskew-box-check.py báo ngay khi tên đổi. Không có biến môi trường hay tên không khớp thì không ghi gì."""
+    path = os.environ.get(DESKEW_LOG_ENV)
+    match = _PAGE_PREFIX.match(Path(input_file).name)
+    if not path or not match:
+        return
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"page": int(match.group(1)), "angle": angle}) + "\n")
+
+
 class RapidOcrEngine(OcrEngine):
     @staticmethod
     def version() -> str:
@@ -172,21 +131,9 @@ class RapidOcrEngine(OcrEngine):
         Ảnh có trục y hướng xuống, nên dòng dốc xuống bên phải cho góc dương; OCRmyPDF xoay ảnh bằng Pillow
         `rotate(góc)` (ngược chiều kim đồng hồ), đúng chiều để dựng thẳng lại.
         """
-        import math
-
-        import cv2
-        import numpy as np
-
-        r = _engine(det_only=True)(cv2.imread(str(input_file), cv2.IMREAD_COLOR), use_det=True, use_cls=False, use_rec=False)
-        if r.boxes is None:
-            return 0.0
-        angles = []
-        for poly in r.boxes:
-            p = np.asarray(poly, dtype=float).reshape(-1, 2)
-            dx, dy = p[1] - p[0]
-            if dx > 3 * max(1.0, np.linalg.norm(p[3] - p[0])):  # chỉ dòng dài, khung từ ngắn cho góc nhiễu
-                angles.append(math.degrees(math.atan2(dy, dx)))
-        return float(np.median(angles)) if len(angles) >= 3 else 0.0
+        angle = _page_angle(input_file)
+        _record_deskew(input_file, angle)
+        return angle
 
     @staticmethod
     def supports_generate_ocr() -> bool:

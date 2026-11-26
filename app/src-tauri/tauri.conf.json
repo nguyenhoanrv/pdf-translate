@@ -35,6 +35,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "resources/core/": "core/"
+    },
     "category": "Productivity",
     "shortDescription": "Đọc song song PDF gốc và bản dịch tiếng Việt"
   }

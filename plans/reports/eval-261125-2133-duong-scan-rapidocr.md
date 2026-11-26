@@ -107,3 +107,33 @@ Dịch 6 trang (4 trang scan thật của Attention, trang 2 và trang 4 của B
 - Lỗi ô số trong bảng ảnh 150 dpi chưa được thử với scan thật có bảng; bộ thử chỉ có bảng giả scan.
 - Chưa thử trang ba cột thật; ba cột ở đây do `pymupdf.Story` dựng.
 - Lần dịch scan đầu tiên cần mạng để tải model (khoảng 31 MB) vào `~/.cache/pdf-translate/rapidocr`.
+
+## Tăng tốc OCR (261126)
+
+Đổi một tham số: `Rec.rec_batch_num` từ 6 (mặc định) xuống 1 trong `src/pdf_translate/ocr_rapid.py`. Cùng model, cùng chữ; chỉ bỏ phần đệm các dòng cùng lượt tới dòng rộng nhất.
+
+Số đo (`spike/ocr-scan/bench-engine.py`, 3 trang 1240×1754, 257 dòng, thời gian CPU một luồng):
+
+| Cấu hình | Dò | Đọc đủ | Ký tự |
+|---|---|---|---|
+| nền (batch 6) | 1,6–2,3 s | 18–23 s | 11553 |
+| rec_batch_num = 1 | 1,9 s | 8,5 s | 11556 |
+| rec_batch_num = 2 | 1,9 s | 22 s | 11556 |
+| `arena`, `det_max1280` | — | 17,7–17,8 s | — |
+| `det_max1024` | 0,6 s | 15,3 s, mất 6 dòng | 11550 |
+| rec model `tiny` + batch 1 | 1,8 s | 3,4 s | 11554 (3 dòng ít hơn) |
+
+Việc đọc chữ chiếm khoảng 90% thời gian engine; bước dò chỉ khoảng 8%, nên không đáng giảm cỡ ảnh dò (mất dòng).
+
+Trên 12 trang giả scan, chạy cả OCRmyPDF, xen kẽ hai cấu hình trong cùng một lúc (máy đang bận nên giây tuyệt đối cao hơn lần đo trước, chỉ so tỷ lệ):
+
+| Số luồng | batch 6 | batch 1 | Giảm |
+|---|---|---|---|
+| `--jobs 2` | 73,6 và 82,8 s | 44,8 và 44,2 s | 40% |
+| `--jobs 6` | 45,4 và 49,9 s | 32,9 và 31,5 s | 33% |
+
+Đạt mục tiêu giảm từ 25% trở lên. Chốt chặn `scan-ab.py gate tess-deskew prod` chạy lại trên mã mới: đạt cả 7 nhóm (phủ chữ 93,9–99,0%, hơn mốc 1,1–5,6 điểm; đoạn dài chênh −2% đến +18% theo tổng, trung vị trang tối đa +6%). Các bài kiểm `ocr-rapid-check`, `toc-page-check`, `progress-json-smoke --scan` đạt.
+
+Không làm: model rec `tiny` (nhanh thêm khoảng 2,5 lần nhưng đổi model nên cần chạy lại chốt chặn và đánh giá chữ; để dành nếu cần nhanh hơn nữa), `--optimize 0` (chỉ khoảng 5%, nằm trong nhiễu), `--no-use-threads` (không nhanh hơn: 33,6 s so với 34,4 s ở 4 luồng).
+
+Giây tuyệt đối không so được với con số 29,8 s ở đầu kế hoạch: máy đo lần này bận hơn (OrbStack dùng nhiều CPU), cùng cấu hình cũ chạy 74–83 s thay vì 30 s. Con số đáng tin là tỷ lệ xen kẽ ở trên.

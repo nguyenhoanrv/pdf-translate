@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Build bản release của trình đọc rồi cài vào /Applications/PDF Translate.app trên máy này.
-# Không ký, không .dmg: chỉ để dùng trên chính máy build. App gọi lõi `uv run pdf-translate` trong repo này
-# (đường dẫn biên dịch sẵn), nên đừng dời hay xóa repo sau khi cài.
+# Không ký, không .dmg, chỉ Apple Silicon. Gói app mang theo lõi Python tự chứa (Python di động, thư viện, model OCR, font BabelDOC) do
+# `build-core.sh` dựng, nên app chạy được khi không có uv, không có repo và không có mạng (trừ lời gọi LLM); repo có thể dời hay xóa sau khi cài.
+# Muốn app chạy mã repo thay cho lõi trong gói, đặt đường dẫn lõi trong Cài đặt.
 #
-# Dùng: app/scripts/install-local.sh            (build rồi cài)
+# Dùng: app/scripts/install-local.sh            (dựng lõi, build rồi cài)
 #       app/scripts/install-local.sh --no-build (chỉ chép bundle đã build)
 # Sau khi cài, bundle trong thư mục build bị xóa: Spotlight và Launchpad coi mỗi bản `.app` là một app riêng, nên để lại thì Launchpad hiện
 # nhiều biểu tượng "PDF Translate". Muốn cài lại thì build lại (không dùng --no-build).
@@ -35,8 +36,10 @@ esac
 if [[ $build -eq 1 ]]; then
   command -v npm >/dev/null || die "không thấy npm. Cài Node 22.13 trở lên."
   command -v cargo >/dev/null || die "không thấy cargo. Cài Rust qua rustup."
+  command -v uv >/dev/null || die "không thấy uv (cần ở lúc dựng lõi, không cần ở máy chạy app). Cài từ https://docs.astral.sh/uv/."
   cd "$APP_DIR"
   [[ -d "$APP_DIR/node_modules" ]] || npm install
+  "$APP_DIR/scripts/build-core.sh"
   echo "Đang build bản release (vài phút)..."
   npm run tauri build -- --bundles app
 fi

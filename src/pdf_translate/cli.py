@@ -218,7 +218,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--no-review", action="store_true", help="tắt lượt soát (nhanh hơn, rẻ hơn)")
     t.add_argument("--ocr", choices=["auto", "force", "skip"], default="auto", help="OCR cho PDF scan (mặc định tự phát hiện)")
     t.add_argument("--ocr-lang", default="eng", type=_ocr_lang, help="ngôn ngữ của chữ trên bản scan (chỉ eng)")
-    t.add_argument("--image-mode", choices=["auto", "overlay", "babeldoc"], default="auto", help="trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan): auto = Apple Vision đọc chữ rồi vẽ lại chữ dịch với màu, font, cỡ lấy từ ảnh (macOS), nơi khác dùng BabelDOC; overlay = luôn vẽ lại (lỗi nếu không có Vision); babeldoc = luôn OCR RapidOCR rồi BabelDOC (ô trắng chữ đen)")
+    t.add_argument("--image-mode", choices=["auto", "overlay", "babeldoc"], default="auto", help="trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan): auto = Apple Vision (macOS) hoặc RapidOCR (nơi khác, hay ép bằng PDF_TRANSLATE_IMAGE_OCR=rapid) đọc chữ rồi vẽ lại chữ dịch với màu, font, cỡ lấy từ ảnh; overlay = luôn vẽ lại (lỗi nếu không có engine nào); babeldoc = luôn OCR RapidOCR rồi BabelDOC (ô trắng chữ đen)")
     t.add_argument("--pages", help="trang cần dịch, cú pháp pdf2zh_next: 1,2,5-8")
     t.add_argument("--no-dual", action="store_true", help="không xuất PDF song ngữ")
     t.add_argument("--no-mono", action="store_true", help="không xuất PDF chỉ tiếng Việt")

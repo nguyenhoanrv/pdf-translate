@@ -4,15 +4,18 @@
 //! PATH mở rộng và truyền cho tiến trình con để `uv` và `ocrmypdf` cũng được tìm thấy. (Crate `fix-path-env`
 //! chỉ có trên GitHub, không có trên crates.io, nên không kéo dependency git cho việc này.)
 //!
-//! Thứ tự tìm: đường dẫn người dùng đặt; rồi `uv run pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng
+//! Thứ tự tìm: đường dẫn người dùng đặt; rồi lõi đóng gói trong app (`Resources/core/bin/pdf-translate`, tự chứa Python,
+//! thư viện và model, không cần uv hay mạng; do `app/scripts/build-core.sh` dựng); rồi `uv run pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng
 //! `pyproject.toml` có `name = "pdf-translate"` ở thư mục cha của `app/`, đường dẫn biên dịch sẵn nên vẫn đúng khi app
 //! chạy từ /Applications, miễn repo còn ở chỗ cũ); cuối cùng bản cài trên `~/.local/bin`, `/opt/homebrew/bin`,
-//! `/usr/local/bin`, PATH. Repo đứng trước bản cài vì bản cài thường cũ hơn mã nguồn. Mỗi ứng viên phải qua kiểm tra
+//! `/usr/local/bin`, PATH. Lõi đóng gói đứng trước repo vì nó là thứ app này được phát hành cùng; người phát triển muốn chạy mã repo
+//! đặt đường dẫn lõi trong Cài đặt. Repo đứng trước bản cài vì bản cài thường cũ hơn mã nguồn. Mỗi ứng viên phải qua kiểm tra
 //! `translate --help` có `--progress-json`, `assist --help` và `annotate --help` thoát 0, nên một bản lõi thiếu lệnh không
 //! được chọn.
 
 use serde::Serialize;
 use std::ffi::OsString;
+use std::sync::OnceLock;
 use std::path::{Path, PathBuf};
 use std::io::Read;
 use std::process::{Command, Stdio};
@@ -24,6 +27,8 @@ use std::time::{Duration, Instant};
 pub enum CoreSource {
     /// Đường dẫn người dùng đặt trong Cài đặt.
     Custom,
+    /// Lõi tự chứa nằm trong gói app (`Resources/core`).
+    Bundled,
     /// `uv run pdf-translate` trong repo mã nguồn.
     Repo,
     /// Bản cài trên PATH (ví dụ `uv tool install`).
@@ -48,6 +53,27 @@ pub struct CoreInfo {
     pub version: String,
     /// Các ứng viên đứng trước lõi đã chọn nhưng bị loại, kèm lý do.
     pub skipped: Vec<String>,
+}
+
+static RESOURCE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Thư mục Resources của app, đặt một lần lúc khởi động để `locate` tìm lõi đóng gói. Chạy từ mã nguồn (dev) thì thư mục này không có `core`
+/// và lõi đóng gói bị bỏ qua.
+pub fn set_resource_dir(dir: PathBuf) {
+    let _ = RESOURCE_DIR.set(dir);
+}
+
+pub fn resource_dir() -> Option<PathBuf> {
+    RESOURCE_DIR.get().cloned()
+}
+
+fn bundled_core(resource_dir: Option<&Path>) -> Option<PathBuf> {
+    resource_dir.map(|d| d.join("core/bin/pdf-translate")).filter(|p| p.is_file())
+}
+
+/// File mẫu cấu hình đi kèm lõi đóng gói, khi máy không có repo.
+pub fn bundled_template(resource_dir: Option<&Path>) -> Option<PathBuf> {
+    resource_dir.map(|d| d.join("core/.env.example")).filter(|p| p.is_file())
 }
 
 fn home() -> Option<PathBuf> {
@@ -165,16 +191,20 @@ fn version_of(c: &CoreCommand) -> String {
 fn direct(source: CoreSource, program: PathBuf) -> CoreCommand {
     let label = match source {
         CoreSource::Custom => "đường dẫn đã đặt",
+        CoreSource::Bundled => "lõi đóng gói trong app",
         _ => "bản cài",
     };
     CoreCommand { display: format!("{} ({label})", program.display()), source, program, prefix: vec![], cwd: None }
 }
 
-/// Danh sách ứng viên theo thứ tự ưu tiên: đường dẫn người dùng đặt, lõi `uv run` của repo, bản cài trên PATH.
-fn candidates_from(custom: Option<&Path>, dirs: &[PathBuf], repo: Option<PathBuf>) -> Vec<CoreCommand> {
+/// Danh sách ứng viên theo thứ tự ưu tiên: đường dẫn người dùng đặt, lõi đóng gói trong app, lõi `uv run` của repo, bản cài trên PATH.
+fn candidates_from(custom: Option<&Path>, dirs: &[PathBuf], repo: Option<PathBuf>, resource_dir: Option<&Path>) -> Vec<CoreCommand> {
     let mut list = Vec::new();
     if let Some(p) = custom.filter(|p| p.is_file()) {
         list.push(direct(CoreSource::Custom, p.to_path_buf()));
+    }
+    if let Some(p) = bundled_core(resource_dir) {
+        list.push(direct(CoreSource::Bundled, p));
     }
     if let (Some(root), Some(uv)) = (repo, find_in_dirs("uv", dirs)) {
         list.push(CoreCommand {
@@ -191,7 +221,7 @@ fn candidates_from(custom: Option<&Path>, dirs: &[PathBuf], repo: Option<PathBuf
     list
 }
 
-pub const INSTALL_HINT: &str = "Không tìm thấy lõi dịch pdf-translate. Cài bằng lệnh: uv tool install --from /đường/dẫn/pdf-translate pdf-translate (cần cài uv trước: brew install uv), hoặc mở ứng dụng này từ chính thư mục mã nguồn pdf-translate để dùng `uv run`.";
+pub const INSTALL_HINT: &str = "Không tìm thấy lõi dịch pdf-translate (bản app có sẵn lõi trong gói; bản chạy từ mã nguồn thì cài bằng lệnh: uv tool install --from /đường/dẫn/pdf-translate pdf-translate (cần cài uv trước: brew install uv), hoặc mở ứng dụng này từ chính thư mục mã nguồn pdf-translate để dùng `uv run`).";
 
 /// Chọn ứng viên dùng được đầu tiên. Lỗi nêu từng ứng viên đã thử và lý do loại.
 fn pick(list: Vec<CoreCommand>) -> Result<CoreInfo, String> {
@@ -214,7 +244,7 @@ fn pick(list: Vec<CoreCommand>) -> Result<CoreInfo, String> {
 
 /// Tìm lõi theo thứ tự ưu tiên của `candidates_from`.
 pub fn locate(custom: Option<&Path>) -> Result<CoreInfo, String> {
-    pick(candidates_from(custom, &path_dirs(), repo_root()))
+    pick(candidates_from(custom, &path_dirs(), repo_root(), resource_dir().as_deref()))
 }
 
 #[cfg(test)]
@@ -297,15 +327,83 @@ mod tests {
         fake_core(&bin, "uv", true);
         let custom = fake_core(&dir, "custom", true);
         let repo = dir.join("repo");
-        let list = candidates_from(Some(&custom), std::slice::from_ref(&bin), Some(repo.clone()));
+        let list = candidates_from(Some(&custom), std::slice::from_ref(&bin), Some(repo.clone()), None);
         let sources: Vec<CoreSource> = list.iter().map(|c| c.source).collect();
         assert_eq!(sources, [CoreSource::Custom, CoreSource::Repo, CoreSource::Installed]);
         assert_eq!(list[1].cwd.as_deref(), Some(repo.as_path()));
         assert_eq!(list[2].program, installed);
         // Không có repo (repo đã bị dời đi): chỉ còn bản cài.
-        let list = candidates_from(None, &[bin], None);
+        let list = candidates_from(None, &[bin], None, None);
         assert_eq!(list.iter().map(|c| c.source).collect::<Vec<_>>(), [CoreSource::Installed]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bundled_core_comes_after_custom_and_before_repo_and_installed() {
+        let dir = scratch("bundled-order");
+        let bin = dir.join("bin");
+        fake_core(&bin, "pdf-translate", true);
+        fake_core(&bin, "uv", true);
+        let custom = fake_core(&dir, "custom", true);
+        let resources = dir.join("Resources");
+        let bundled = fake_core(&resources.join("core/bin"), "pdf-translate", true);
+        let repo = dir.join("repo");
+        let list = candidates_from(Some(&custom), std::slice::from_ref(&bin), Some(repo), Some(&resources));
+        assert_eq!(list.iter().map(|c| c.source).collect::<Vec<_>>(), [CoreSource::Custom, CoreSource::Bundled, CoreSource::Repo, CoreSource::Installed]);
+        assert_eq!(list[1].program, bundled);
+        // Không có đường dẫn người dùng đặt: lõi đóng gói đứng đầu.
+        let list = candidates_from(None, std::slice::from_ref(&bin), None, Some(&resources));
+        assert_eq!(list.iter().map(|c| c.source).collect::<Vec<_>>(), [CoreSource::Bundled, CoreSource::Installed]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_bundled_core_is_not_a_candidate() {
+        let dir = scratch("bundled-missing");
+        let resources = dir.join("Resources");
+        std::fs::create_dir_all(&resources).unwrap();
+        assert!(candidates_from(None, &[], None, Some(&resources)).is_empty(), "thư mục Resources không có core thì không có ứng viên");
+        assert!(candidates_from(None, &[], None, None).is_empty());
+        assert!(bundled_template(Some(&resources)).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn broken_bundled_core_falls_through_to_next_candidate() {
+        let dir = scratch("bundled-broken");
+        let resources = dir.join("Resources");
+        // Lõi đóng gói hỏng: thoát mã 1 cho mọi lệnh, nên `check_core` loại và lõi kế tiếp được chọn.
+        let broken = resources.join("core/bin");
+        std::fs::create_dir_all(&broken).unwrap();
+        let path = broken.join("pdf-translate");
+        std::fs::write(&path, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let installed = fake_core(&dir.join("bin"), "pdf-translate", true);
+        let list = candidates_from(None, &[dir.join("bin")], None, Some(&resources));
+        let info = pick(list).expect("lõi kế tiếp phải được chọn");
+        assert_eq!(info.command.source, CoreSource::Installed);
+        assert_eq!(info.command.program, installed);
+        assert_eq!(info.skipped.len(), 1);
+        assert!(info.skipped[0].contains("lõi đóng gói trong app"), "{:?}", info.skipped);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lõi thật do `app/scripts/build-core.sh` dựng (bỏ qua khi chưa dựng): được chọn là `Bundled`, qua `check_core`, và chạy với
+    /// PATH gần như rỗng như trên máy không có uv.
+    #[test]
+    fn built_bundled_core_is_chosen_and_passes_the_core_check() {
+        let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources");
+        if !resources.join("core/bin/pdf-translate").is_file() {
+            eprintln!("bỏ qua: chưa dựng lõi (app/scripts/build-core.sh)");
+            return;
+        }
+        let list = candidates_from(None, &[], None, Some(&resources));
+        let info = pick(list).expect("lõi đóng gói phải qua check_core");
+        assert_eq!(info.command.source, CoreSource::Bundled);
+        assert!(info.version.contains("pdf-translate"), "{}", info.version);
+        assert!(bundled_template(Some(&resources)).is_some(), "lõi đóng gói mang theo file mẫu cấu hình");
+        let out = Command::new(&info.command.program).env_clear().env("PATH", "/usr/bin:/bin").args(["translate", "--help"]).output().unwrap();
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("--progress-json"));
     }
 
     #[test]

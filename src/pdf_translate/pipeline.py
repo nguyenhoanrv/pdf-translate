@@ -1,4 +1,4 @@
-"""Nối các bước thành một lần dịch: đọc chữ trang ảnh (Vision, hoặc OCR nếu là scan) → lượt 0 (glossary) → dịch bằng proxy soát (pdf2zh_next cho trang có chữ, vẽ lại cho trang ảnh) → PDF mono và song ngữ."""
+"""Nối các bước thành một lần dịch: đọc chữ trang ảnh (Apple Vision hoặc RapidOCR, hoặc OCR RapidOCR nếu là scan) → lượt 0 (glossary) → dịch bằng proxy soát (pdf2zh_next cho trang có chữ, vẽ lại cho trang ảnh) → PDF mono và song ngữ."""
 import asyncio
 import dataclasses
 import json
@@ -35,7 +35,7 @@ class TranslateOptions:
     core: Path | None = None  # bảng ngành; mặc định data/ai-vi.csv
     review: bool = True
     ocr: str = "auto"  # auto | force | skip
-    image_mode: str = "auto"  # auto | overlay | babeldoc: trang chỉ có ảnh vẽ lại bằng Apple Vision (overlay) hay đi đường BabelDOC cũ
+    image_mode: str = "auto"  # auto | overlay | babeldoc: trang chỉ có ảnh vẽ lại bằng Apple Vision hay RapidOCR (overlay) hay đi đường BabelDOC cũ
     ocr_lang: str = "eng"
     pages: str | None = None
     dual: bool = True
@@ -209,6 +209,9 @@ def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: P
 
 def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress) -> dict:
     """Một lần chạy đầy đủ vào `opts.out_dir`; không phát sự kiện `done` (người gọi phát)."""
+    from .bundled_assets import link_babeldoc_assets
+
+    link_babeldoc_assets()  # lõi đóng gói trong app: font và model BabelDOC có sẵn, không tải
     log = progress.log
     start = time.monotonic()
     pdf = pdf.resolve()
@@ -578,7 +581,7 @@ def _overlay_step(pdf: Path, name: str, out_dir: Path, settings: Settings, opts:
 
 
 def _paragraph_map_step(pdf: Path, name: str, out_dir: Path, settings: Settings, opts: TranslateOptions, glossary: Path, state: ProxyState, source: Path, flags: list[str], image_pages: list[int],
-                        text_pages: list[int] | None, started_at: float, progress: Progress, result: dict, timing: dict, map_rows: dict) -> list[dict]:
+                        text_pages: list[int] | None, started_at: float, progress: Progress, result: dict, timing: dict, map_rows: dict, deskew: dict[int, float]) -> list[dict]:
     """Ghi `paragraphs.json` và trả về các đoạn của nó. Lỗi ở bước này chỉ là cảnh báo (trả về danh sách rỗng): bản dịch đã xong không được hỏng vì bản đồ."""
     log = progress.log
     map_start = time.monotonic()
@@ -596,6 +599,7 @@ def _paragraph_map_step(pdf: Path, name: str, out_dir: Path, settings: Settings,
         toc = parmap.records_from_rows("toc", parmap.fix_rotation(map_rows.get("toc", []), "toc", pdf))
         records = parmap.merge_records(records, toc, {r["page"] for r in toc})  # trang mục lục đã được vẽ lại: hàng thay cho đoạn của BabelDOC
         records += parmap.records_from_rows("image", parmap.fix_rotation(map_rows.get("image", []), "image", pdf))
+        records = parmap.unrotate_src_boxes(records, deskew, source)  # trang scan được xoay thẳng: ô bên trái phải nằm trên PDF gốc nghiêng mà app hiển thị
         for row in [*map_rows.get("toc", []), *map_rows.get("image", [])]:  # bản dịch lấy từ cache của trang ảnh chưa qua proxy: bổ sung cho bộ nhớ đầy đủ
             if state.memory.get(source_key(row["src_raw"])) is None and row["source_key"] == source_key(row["src_raw"]):
                 state.remember(row["src_raw"], row["dst_raw"])
@@ -662,6 +666,7 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
     timing: dict[str, float] = {}
     result["timing"] = timing
     map_rows: dict[str, list[dict]] = {}  # hàng của trang mục lục và trang ảnh cho bản đồ đoạn
+    deskew: dict[int, float] = {}  # góc xoay thẳng từng trang scan (số trang từ 1) do OCR ghi, cho bản đồ đoạn
 
     # trang chỉ có ảnh đi đường vẽ lại; chỉ tài liệu có trang ít chữ mới phải xét (tài liệu toàn trang có chữ đi thẳng đường cũ)
     image_pages: list[int] = []
@@ -687,14 +692,14 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
     text_pages: list[int] = []
     force_ocr = False
     if image_pages:
-        from .imagepage import read_lines, vision_available  # noqa: F401
+        from .imagepage import backend_name, read_lines
         from .imagepage.vision import write_text_layer_pdf
 
         text_pages = [p for p in (range(total_pages) if selected is None else selected) if p not in set(image_pages)]
         result["image_pages"] = [p + 1 for p in image_pages]
         vision_start = time.monotonic()
-        progress.stage("ocr", "Đọc chữ trong ảnh bằng Apple Vision")
-        log(f"== {len(image_pages)} trang chỉ có ảnh: đọc chữ bằng Apple Vision")
+        progress.stage("ocr", f"Đọc chữ trong ảnh bằng {backend_name()}")
+        log(f"== {len(image_pages)} trang chỉ có ảnh: đọc chữ bằng {backend_name()}")
         lines, dense = read_lines(pdf, image_pages, progress.callback("ocr"))
         timing["vision_s"] = round(time.monotonic() - vision_start, 1)
         if opts.image_mode == "auto" and len(dense) * 2 >= len(image_pages):
@@ -703,7 +708,7 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
             image_pages, lines = [], {}
             force_ocr = True  # trang ảnh không có lớp chữ: BabelDOC cần OCR dù tài liệu chưa đủ 80% trang ảnh để được coi là scan
             result.pop("image_pages", None)
-        if image_pages and opts.glossary is None:  # lượt 0 đọc chữ từ PDF: dựng bản có lớp chữ ẩn của Vision trên các trang ảnh
+        if image_pages and opts.glossary is None:  # lượt 0 đọc chữ từ PDF: dựng bản có lớp chữ ẩn của engine đọc ảnh trên các trang ảnh
             source = out_dir / f"{name}.vision.pdf"
             write_text_layer_pdf(pdf, lines, source)
             result["vision_layer"] = str(source)
@@ -712,7 +717,7 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         ocr_start = time.monotonic()
         progress.stage("ocr", "OCR PDF scan (RapidOCR)")
         log(f"== PDF scan: OCR RapidOCR ({opts.ocr_lang}) -> {source}")
-        moved = ocr_pdf(pdf, source, lang=opts.ocr_lang)
+        moved = ocr_pdf(pdf, source, lang=opts.ocr_lang, deskew=deskew)
         log(f"   lớp chữ đã đưa lên trên ảnh ở {moved} trang")
         pdf2zh_flags += ["--auto-enable-ocr-workaround", "--enhance-compatibility"]
         result["ocr"] = str(source)
@@ -781,7 +786,7 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         detail = f" ({state.stats['errors']} request tới nhà cung cấp bị lỗi)" if state.stats["errors"] else ""
         raise RuntimeError(f"{'không' if image_pages else 'pdf2zh_next không'} tạo được PDF{detail}; xem {run_log}")
     result["proxy_stats"] = dict(state.stats)
-    records = _paragraph_map_step(pdf, name, out_dir, settings, opts, glossary, state, source, pdf2zh_flags, image_pages, text_pages if image_pages else None, run_started, progress, result, timing, map_rows)
+    records = _paragraph_map_step(pdf, name, out_dir, settings, opts, glossary, state, source, pdf2zh_flags, image_pages, text_pages if image_pages else None, run_started, progress, result, timing, map_rows, deskew)
     result.update(document_title(pdf, records))
     # Sau bản đồ đoạn (lượt đó có thể gọi LLM cho đoạn thiếu): tiền của mọi lời gọi của lần chạy. Lượt bị bỏ qua không có lời gọi nên không tính.
     result["usage"], result["cost_usd"] = usage_of(run.llms)

@@ -177,6 +177,42 @@ def fix_rotation(rows: list[dict], kind: str, pdf: Path) -> list[dict]:
     return fixed
 
 
+def unrotate_box(box: list[float], degrees: float, width: float, height: float) -> list[float]:
+    """Ô chuẩn hoá (0..1, gốc trên trái) trong ảnh trang đã xoay thẳng bằng Pillow `rotate(degrees)` → hộp bao của nó trong ảnh trước khi xoay.
+
+    Pillow xoay ngược chiều kim đồng hồ quanh tâm ảnh, giữ nguyên kích thước; trục y hướng xuống nên điểm (x, y) tính từ tâm đi tới
+    (x cos + y sin, -x sin + y cos), và phép ngược là (x' cos - y' sin, x' sin + y' cos). `width`, `height`: cỡ trang theo điểm."""
+    import math
+
+    cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    xs, ys = [], []
+    for nx, ny in ((box[0], box[1]), (box[2], box[1]), (box[0], box[3]), (box[2], box[3])):
+        x, y = nx * width - width / 2, ny * height - height / 2
+        xs.append((x * cos - y * sin + width / 2) / width)
+        ys.append((x * sin + y * cos + height / 2) / height)
+    clamp = lambda v: round(min(max(v, 0.0), 1.0), 5)  # noqa: E731
+    return [clamp(min(xs)), clamp(min(ys)), clamp(max(xs)), clamp(max(ys))]
+
+
+def unrotate_src_boxes(records: list[dict], angles: dict[int, float], pdf: Path) -> list[dict]:
+    """Đưa `src_box` của các trang scan được OCRmyPDF xoay thẳng về khung ảnh gốc, nơi app hiển thị PDF của người dùng.
+
+    `angles`: {số trang từ 1: góc xoay thẳng (độ)} do `ocr_pdf` ghi. `pdf` là PDF đã OCR, để lấy cỡ trang. `dst_boxes` giữ nguyên:
+    bản dịch được dựng trên ảnh đã thẳng nên khung đó mới đúng. Trang không có góc, góc 0 hay trang đặt /Rotate (ảnh render đã xoay,
+    không còn cùng khung với ô chuẩn hoá theo CropBox chưa xoay) không đổi."""
+    import pymupdf
+
+    todo = {page for page, angle in angles.items() if abs(angle) > 1e-6}
+    if not todo or not any(r["page"] in todo for r in records):
+        return records
+    sizes: dict[int, tuple[float, float]] = {}
+    with pymupdf.open(str(pdf)) as doc:
+        for page in todo:
+            if 1 <= page <= len(doc) and not doc[page - 1].rotation:
+                sizes[page] = (doc[page - 1].rect.width, doc[page - 1].rect.height)
+    return [{**r, "src_box": unrotate_box(r["src_box"], angles[r["page"]], *sizes[r["page"]])} if r["page"] in sizes else r for r in records]
+
+
 def records_from_rows(kind: str, rows: list[dict]) -> list[dict]:
     """Đoạn `toc` hoặc `image` từ các hàng do `tocpage` và `imagepage` cung cấp.
 

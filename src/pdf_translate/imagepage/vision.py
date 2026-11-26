@@ -1,9 +1,10 @@
-"""Đọc chữ của trang chỉ có ảnh bằng Apple Vision (chỉ macOS, qua pyobjc).
+"""Đọc chữ của trang chỉ có ảnh: Apple Vision (macOS, qua pyobjc) hoặc RapidOCR (`rapid.py`, mọi nền tảng).
 
 Một trang "chỉ có ảnh" là trang gần như không có lớp chữ mà ảnh phủ gần hết diện tích (slide xuất thành ảnh, ảnh chụp,
 trang scan). Mỗi trang cho ra `PageScan`: ảnh trang (BGR), phép đổi pixel → điểm PDF và các dòng chữ Vision đọc được.
 Toạ độ luôn có gốc ở góc trên trái, trục y hướng xuống (như PyMuPDF), để khớp với ảnh.
 """
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -52,15 +53,17 @@ class PageScan:
         return (ox + box[0] * sx, oy + box[1] * sy, ox + box[2] * sx, oy + box[3] * sy)
 
 
-DENSE_LINE_HEIGHT = 0.02  # chiều cao dòng trung vị / chiều cao trang dưới mức này (cùng với từ 20 dòng) là trang tài liệu dày chữ nhỏ
-DENSE_MIN_LINES = 20
+DENSE_LINE_HEIGHT = 0.02  # chiều cao dòng trung vị / chiều cao trang dưới mức này (cùng với đủ số dòng) là trang tài liệu dày chữ nhỏ
+DENSE_MIN_LINES = {"vision": 20, "rapid": 40}  # RapidOCR thu khung dòng nhỏ hơn và tách dòng dày hơn Vision, nên slide nhiều chữ có tới 34 dòng
 
 
 def is_document_page(scan: "PageScan") -> bool:
     """Trang scan của sách hoặc bài báo (nhiều dòng chữ nhỏ), khác slide hay ảnh chụp (ít dòng, chữ lớn).
 
-    Đo trên 13 trang mẫu: trang scan có dòng trung vị 1,2 đến 1,5% chiều cao trang và 46 đến 53 dòng; slide 2,7 đến 5%."""
-    if len(scan.lines) < DENSE_MIN_LINES:
+    Đo trên 13 trang mẫu và cả bộ 200 ảnh (`spike/ocr-scan/measure-dense.py`): với Vision, trang scan có dòng trung vị 1,2 đến 1,5% chiều
+    cao trang và 46 đến 53 dòng, slide 2,7 đến 5%. Với RapidOCR trang scan có 50 đến 150 dòng (dòng trung vị tới 1,94%) còn slide tối đa 34
+    dòng (có slide dòng trung vị 1,64%), nên ngưỡng 20 dòng của Vision làm slide bị nhận nhầm; 40 dòng tách được cả hai nhóm."""
+    if len(scan.lines) < DENSE_MIN_LINES.get(image_backend() or "vision", DENSE_MIN_LINES["vision"]):
         return False
     height = scan.image.shape[0]
     return float(np.median([(l.bbox_px[3] - l.bbox_px[1]) / height for l in scan.lines])) < DENSE_LINE_HEIGHT
@@ -75,6 +78,39 @@ def vision_available() -> bool:
     except ImportError:
         return False
     return hasattr(Vision, "VNRecognizeTextRequest")
+
+
+def rapid_available() -> bool:
+    """True khi có thư viện RapidOCR (model tự tải ở lần đọc đầu tiên)."""
+    try:
+        import onnxruntime  # noqa: F401
+        import rapidocr  # noqa: F401
+        import regex  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+IMAGE_OCR_ENV = "PDF_TRANSLATE_IMAGE_OCR"
+BACKEND_NAMES = {"vision": "Apple Vision", "rapid": "RapidOCR"}
+
+
+def image_backend() -> str | None:
+    """Engine đọc chữ trang ảnh: "vision" hoặc "rapid", None nếu không có cái nào chạy được.
+
+    Mặc định Apple Vision khi có (macOS), nơi khác RapidOCR. `PDF_TRANSLATE_IMAGE_OCR=vision|rapid` ép một trong hai (để thử RapidOCR
+    ngay trên Mac); engine bị ép mà không chạy được thì trả None chứ không lặng lẽ đổi sang engine kia. Giá trị khác là lỗi."""
+    forced = os.environ.get(IMAGE_OCR_ENV, "").strip().lower()
+    if forced and forced not in BACKEND_NAMES:
+        raise ValueError(f"{IMAGE_OCR_ENV}={forced!r}: chỉ nhận vision hoặc rapid")
+    available = {"vision": vision_available, "rapid": rapid_available}
+    if forced:
+        return forced if available[forced]() else None
+    return next((name for name, ok in available.items() if ok()), None)
+
+
+def ocr_available() -> bool:
+    return image_backend() is not None
 
 
 def _coverage(page) -> float:
@@ -172,7 +208,18 @@ def _rect_px(obs, width: int, height: int) -> tuple[float, float, float, float]:
 
 
 def recognize(image: np.ndarray, languages: tuple[str, ...] = ("en-US",)) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
-    """Chạy Vision trên một ảnh BGR. Trả về (chữ, độ tin, khung px, các từ) theo thứ tự Vision trả."""
+    """Đọc chữ một ảnh BGR bằng engine của `image_backend()`. Trả về (chữ, độ tin, khung px, các từ) theo thứ tự engine trả."""
+    backend = image_backend()
+    if backend is None:
+        raise RuntimeError("không có engine đọc chữ trang ảnh (cần Apple Vision trên macOS hoặc RapidOCR)")
+    if backend == "rapid":
+        from .rapid import recognize as recognize_rapid
+
+        return recognize_rapid(image, languages)
+    return _recognize_vision(image, languages)
+
+
+def _recognize_vision(image: np.ndarray, languages: tuple[str, ...]) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
     import cv2
     import Foundation
     import objc

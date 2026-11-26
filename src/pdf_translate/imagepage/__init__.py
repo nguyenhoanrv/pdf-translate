@@ -1,6 +1,6 @@
-"""Đường dịch riêng cho trang chỉ có ảnh: Apple Vision đọc chữ, dịch từng khối, rồi vẽ lại chữ dịch lên ảnh đã xóa chữ.
+"""Đường dịch riêng cho trang chỉ có ảnh: Apple Vision (hoặc RapidOCR) đọc chữ, dịch từng khối, rồi vẽ lại chữ dịch lên ảnh đã xóa chữ.
 
-  vision.py     đọc chữ bằng Apple Vision (chỉ macOS) và dựng PDF có lớp chữ ẩn cho lượt 0
+  vision.py     chọn engine đọc chữ (Apple Vision chỉ macOS, hoặc rapid.py) và dựng PDF có lớp chữ ẩn cho lượt 0
   layout.py     gộp dòng thành khối, nhận dạng vật chứa và kiểu chữ (font, độ đậm, màu, cỡ, căn lề)
   translate.py  dịch khối qua lớp tiếng Việt hiện có (bảng thuật ngữ, nháp, soát, chốt chặn), có bộ nhớ đệm
   render.py     xóa chữ gốc, vẽ chữ dịch, kiểm sau khi vẽ, xuất PDF mono và song ngữ
@@ -18,23 +18,28 @@ from ..memory import source_key
 from .layout import analyze, debug_dir_for
 from .render import OverlayWriter
 from .translate import PageTranslator
-from .vision import Line, image_only_pages, is_document_page, page_image, read_page, vision_available
+from .vision import BACKEND_NAMES, Line, image_backend, image_only_pages, is_document_page, ocr_available, page_image, read_page
 
 IMAGE_MODES = ("auto", "overlay", "babeldoc")
 
-__all__ = ["IMAGE_MODES", "detect_pages", "pages_spec", "read_lines", "translate_and_render", "vision_available"]
+__all__ = ["IMAGE_MODES", "detect_pages", "pages_spec", "read_lines", "translate_and_render", "ocr_available", "backend_name"]
 
 
 def detect_pages(pdf: Path, selected: list[int], counts: list[int], mode: str) -> list[int]:
-    """Các trang được chọn sẽ đi đường vẽ lại (rỗng khi chọn `babeldoc` hoặc máy không có Vision ở chế độ `auto`)."""
+    """Các trang được chọn sẽ đi đường vẽ lại (rỗng khi chọn `babeldoc` hoặc máy không có engine đọc chữ nào ở chế độ `auto`)."""
     if mode == "babeldoc":
         return []
-    if not vision_available():
+    if not ocr_available():
         if mode == "overlay":
-            raise RuntimeError("--image-mode overlay cần macOS có pyobjc-framework-Vision; dùng --image-mode babeldoc trên máy này")
+            raise RuntimeError("--image-mode overlay cần Apple Vision (macOS, pyobjc-framework-Vision) hoặc RapidOCR; dùng --image-mode babeldoc trên máy này")
         return []
     chosen = set(selected)
     return [p for p in image_only_pages(pdf, counts) if p in chosen]
+
+
+def backend_name() -> str:
+    """Tên engine đọc chữ trang ảnh đang dùng, cho thông báo và nhật ký."""
+    return BACKEND_NAMES.get(image_backend() or "", "không có engine")
 
 
 def pages_spec(pages: list[int]) -> str:
@@ -50,7 +55,7 @@ def pages_spec(pages: list[int]) -> str:
 
 
 def read_lines(pdf: Path, pages: list[int], progress: Callable[[int, int], None] | None = None) -> tuple[dict[int, list[Line]], list[int]]:
-    """Dòng chữ Apple Vision đọc được ở từng trang, và các trang là trang tài liệu dày chữ nhỏ (scan sách, bài báo).
+    """Dòng chữ đọc được ở từng trang, và các trang là trang tài liệu dày chữ nhỏ (scan sách, bài báo).
 
     Chỉ giữ chữ và khung, không giữ ảnh, để bộ nhớ không phình theo số trang."""
     out: dict[int, list[Line]] = {}

@@ -76,6 +76,9 @@ pub fn run() {
         .manage(export_notes::ExportedFiles::default())
         .manage(ExitGate::default())
         .setup(|app| {
+            if let Ok(dir) = app.path().resource_dir() {
+                core_locator::set_resource_dir(dir);
+            }
             app.manage(assist::host_for(app.handle()));
             Ok(())
         })

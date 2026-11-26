@@ -23,10 +23,13 @@ const MAX_TEMPLATE_BYTES: u64 = 256 * 1024;
 /// Lõi gửi một request rẻ nhất không thử lại; `uv run` lần đầu có thể phải đồng bộ môi trường.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// `.env.example` ở gốc repo (app chạy từ mã nguồn của repo này).
+/// File mẫu ở gốc repo (app chạy từ mã nguồn của repo này), không có repo thì bản đi kèm lõi đóng gói trong app.
 pub fn template_path() -> Result<PathBuf, String> {
-    let root = core_locator::repo_root().ok_or("Không tìm thấy mã nguồn pdf-translate để lấy file mẫu .env.example.")?;
-    Ok(root.join(TEMPLATE_FILE))
+    if let Some(root) = core_locator::repo_root() {
+        return Ok(root.join(TEMPLATE_FILE));
+    }
+    core_locator::bundled_template(core_locator::resource_dir().as_deref())
+        .ok_or_else(|| "Không tìm thấy file mẫu cấu hình (không có mã nguồn pdf-translate và không có trong gói app).".to_string())
 }
 
 /// Gốc của repo git chứa `path` (thư mục cha gần nhất có `.git`), nếu có.
