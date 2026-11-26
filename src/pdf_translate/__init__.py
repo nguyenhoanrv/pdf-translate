@@ -7,7 +7,11 @@ pipeline.py nối các phần lại; cli.py là lệnh `pdf-translate`.
 from importlib import resources
 from pathlib import Path
 
+from . import babeldoc_fonts
+
 __version__ = "0.1.0"
+
+babeldoc_fonts.install()  # ở cấp gói để cả tiến trình con BabelDOC (spawn, import lại pdf_translate) cũng có bảng font đã cắt
 
 
 def resource_path(*parts: str) -> Path:
