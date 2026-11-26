@@ -190,4 +190,9 @@
   #root {
     @apply h-full overflow-hidden;
     }
+  /* WebKit vẽ thanh cuộn kiểu overlay của khung PDF đè lên hộp thoại (một thanh lạ nằm giữa hộp thoại, bất kể z-index).
+     Khi có hộp thoại mở, khung phía sau bị chắn bởi lớp phủ nên không ai cuộn được: ẩn thanh đó đi. */
+  body:has([data-slot="dialog-content"]) [data-pane-scroll] {
+    scrollbar-width: none;
+    }
 }
