@@ -247,6 +247,9 @@ def build_pages(src: pymupdf.Document, tocs: list[TocPage], raster: bool = False
     for toc in tocs:
         work.insert_pdf(src, from_page=toc.index, to_page=toc.index)
     for j, toc in enumerate(tocs):
+        if raster:  # `src` là PDF đã OCR: bỏ lớp chữ OCR ẩn (tiếng Anh), giữ ảnh và hình
+            work[j].add_redact_annot(work[j].rect, fill=False)
+            work[j].apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
         toc.links = [{k: v for k, v in link.items() if k not in ("xref", "id")} for link in src[toc.index].get_links()]
         for key in redraw(work[j], toc, raster):
             log.warning("trang %d: mục %s không vẽ lại được (không vừa chỗ hoặc có ký tự font Noto không có), giữ bản BabelDOC", toc.index + 1, key)

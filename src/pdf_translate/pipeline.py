@@ -771,7 +771,8 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         timing["translate_s"] = round(time.monotonic() - translate_start, 1)
         state.close()
     if opts.toc and not image_pages:
-        _toc_step(pdf, sorted(out_dir.glob(f"{source.stem}.vi.*.pdf")), selected, state, glossary, progress, timing, result, map_rows, ocr=source if source != pdf else None, workers=settings.workers)  # trước khi bỏ đuôi .ocr khỏi tên kết quả
+        # scan: dựng trang từ PDF đã OCR, nơi có ảnh đã xoay thẳng (--deskew) khớp với lớp chữ và với bản dịch của BabelDOC
+        _toc_step(source, sorted(out_dir.glob(f"{source.stem}.vi.*.pdf")), selected, state, glossary, progress, timing, result, map_rows, ocr=source if source != pdf else None, workers=settings.workers)  # trước khi bỏ đuôi .ocr khỏi tên kết quả
     if source != pdf and result.get("ocr"):  # pdf2zh_next đặt tên theo file đã OCR: bỏ đuôi .ocr khỏi tên kết quả
         for p in out_dir.glob(f"{source.stem}.vi.*.pdf"):
             p.replace(out_dir / p.name.replace(f"{source.stem}.", f"{name}.", 1))

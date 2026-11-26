@@ -464,16 +464,23 @@ def check_scan_measure_and_tilt() -> None:
         except Exception as e:  # noqa: BLE001
             print(f"  (bỏ qua phần scan nghiêng: OCR không chạy được: {e})")
             return
+        ocr_dirs = [math.atan2(l["dir"][1], l["dir"][0]) for b in pymupdf.open(str(ocr_path))[0].get_text("dict")["blocks"] if b["type"] == 0 for l in b["lines"]]
+        # --deskew của OCRmyPDF: ước lượng của Tesseract trên trang thưa chữ còn lệch vài phần mười độ; không có nó lớp chữ nghiêng đủ 1 độ
+        residual = math.radians(0.35)
+        check(len(ocr_dirs) >= 8 and all(abs(a) < residual for a in ocr_dirs), "OCR xoay thẳng scan nghiêng 1 độ: lớp chữ gần ngang (chữ nghiêng bị BabelDOC bỏ qua, cả trang không được dịch)")
         found = find_toc_pages(ocr_path, deskew=True)
-        check(len(found) == 1 and len(found[0].entries) >= 8 and abs(found[0].frame.angle + math.radians(1.0)) < 0.006, "scan nghiêng 1 độ vẫn nhận ra trang mục lục và đo đúng góc nghiêng")
+        check(len(found) == 1 and len(found[0].entries) >= 8 and abs(found[0].frame.angle) < residual, "scan nghiêng 1 độ vẫn nhận ra trang mục lục, góc còn lại nhỏ sau khi xoay thẳng")
         mono = Path(tmp, "tilt.ocr.vi.mono.pdf")
         m = pymupdf.open(); m.new_page(width=576, height=648); m.save(str(mono))
         names = {e.title: "Ngắn" for e in found[0].entries}
-        report = retouch_contents(scan_path, [mono], None, vi_state(names | {"Contents": "Mục lục", "contents": "nội dung"}), None, "S", lambda *_: None, ocr=ocr_path)
+        # như pipeline: trang dựng từ PDF đã OCR (ảnh đã xoay thẳng), không từ bản scan gốc
+        report = retouch_contents(ocr_path, [mono], None, vi_state(names | {"Contents": "Mục lục", "contents": "nội dung"}), None, "S", lambda *_: None, ocr=ocr_path)
         check(report["pages"] == [1], "dựng lại được trang scan nghiêng")
         out = pymupdf.open(str(mono))[0]
         dirs = [l["dir"] for b in out.get_text("dict")["blocks"] if b["type"] == 0 for l in b["lines"] if "Ngắn" in "".join(sp["text"] for sp in l["spans"])]
-        check(bool(dirs) and all(abs(math.atan2(d[1], d[0]) - found[0].frame.angle) < 0.004 for d in dirs), "chữ Việt vẽ lại nghiêng đúng như dòng chữ của trang")
+        check(bool(dirs) and all(abs(math.atan2(d[1], d[0]) - found[0].frame.angle) < 0.004 for d in dirs), "chữ Việt vẽ lại thẳng hàng với dòng chữ của trang đã xoay thẳng")
+        left = out.get_text()
+        check(bool(out.get_images(full=True)) and not any(e.title in left for e in found[0].entries if len(e.title) > 3), "trang vẽ lại giữ ảnh scan và không còn lớp chữ OCR tiếng Anh ẩn")
 
 
 def check_parallel_pages() -> None:

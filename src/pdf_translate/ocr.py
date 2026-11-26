@@ -3,6 +3,10 @@
 OCRmyPDF vẽ lớp chữ ẩn TRƯỚC ảnh trong content stream, nên khi BabelDOC thay lớp chữ đó bằng chữ dịch nhìn thấy
 được (chế độ OCR workaround: ô trắng + chữ đen), chữ dịch nằm dưới ảnh và không hiện ra. text_on_top() đảo thứ tự
 vẽ để lớp chữ nằm trên ảnh.
+
+`--deskew` xoay thẳng ảnh trang trước khi đọc. Không có nó, trang scan nghiêng dù chỉ 0,3-1 độ có lớp chữ nghiêng theo,
+và BabelDOC bỏ qua chữ nghiêng nên cả trang không được dịch (plans/reports/eval-261125-2133-duong-scan-rapidocr.md).
+Ảnh đã xoay thẳng nằm trong PDF đã OCR, nên các bước sau dựng trang từ PDF đó chứ không từ bản scan gốc.
 """
 import shutil
 import subprocess
@@ -39,7 +43,7 @@ def ocr_pdf(src: Path, dst: Path, lang: str = "eng") -> int:
     """OCR src thành dst (lớp chữ nằm trên ảnh). Trả về số trang được đảo lớp chữ."""
     with tempfile.TemporaryDirectory(prefix="pdf-translate-ocr-") as tmp:
         raw = Path(tmp) / "ocr.pdf"
-        subprocess.run([ocrmypdf_executable(), "-l", lang, "--skip-text", str(src), str(raw)], check=True, stdout=sys.stderr)  # stdout để dành cho JSONL của --progress-json
+        subprocess.run([ocrmypdf_executable(), "-l", lang, "--skip-text", "--deskew", str(src), str(raw)], check=True, stdout=sys.stderr)  # stdout để dành cho JSONL của --progress-json
         return text_on_top(raw, dst)
 
 
