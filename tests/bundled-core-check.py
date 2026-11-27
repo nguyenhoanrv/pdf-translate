@@ -97,12 +97,14 @@ def main() -> None:
     stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(args.port)], cwd=ROOT,
                             stdout=stub_log, stderr=subprocess.STDOUT)
     try:
-        for _ in range(50):
+        for _ in range(450):  # máy mới (CI) nạp thư viện lần đầu chậm, có khi quá chục giây
             if port_open(args.port) or stub.poll() is not None:
                 break
             time.sleep(0.2)
         if not port_open(args.port):
-            sys.exit(f"Lỗi: LLM giả không lên ở cổng {args.port} (xem {work / 'stub-llm.log'}).")
+            stub_log.flush()
+            tail = (work / "stub-llm.log").read_text(encoding="utf-8", errors="replace")[-3000:]
+            sys.exit(f"Lỗi: LLM giả không lên ở cổng {args.port} (mã thoát {stub.poll()}). Cuối log:\n{tail}")
         cmd = [str(python), "-I", "-B", str(ROOT / "tests" / "bundled-core-paths.py"), str(core), str(work),
                f"http://127.0.0.1:{args.port}/v1", "--samples", str(samples)]
         mods = work / "mods"

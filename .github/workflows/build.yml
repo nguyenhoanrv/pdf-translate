@@ -11,6 +11,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONUTF8: "1"  # Python trên Windows mặc định in ra console bằng cp1252, không in được tiếng Việt
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
