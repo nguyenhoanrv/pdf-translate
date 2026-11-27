@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0  # dự án này không có tag gộp theo bản chính
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
