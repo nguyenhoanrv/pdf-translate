@@ -171,10 +171,12 @@ class PageTranslator:
             except (OSError, ValueError):
                 self._cache = {}
 
-    def _key(self, blocks: list[Block]) -> str:
+    def _key(self, blocks: list[Block], hint: str | None = None) -> str:
         payload = [PROMPT_VERSION, self.state.llm.model, self.state.review_llm.model if self.state.review else None, self.glossary_key, [(b.id, b.label, b.marked) for b in blocks]]
         if self.source_lang != "en":
             payload.append(self.source_lang)  # khóa tiếng Anh không đổi: cache cũ vẫn trúng
+        if hint:
+            payload.append(hint)  # nhãn trong hình: đổi câu ngữ cảnh thì dịch lại; trang ảnh (không hint) giữ khóa cũ
         return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
 
     def _save(self) -> None:
@@ -193,21 +195,23 @@ class PageTranslator:
         items = parse_json_array(payload["choices"][0]["message"]["content"]) or []
         return {int(it["id"]): str(it.get("output", "")).strip() for it in items if isinstance(it, dict) and "id" in it and str(it["id"]).lstrip("-").isdigit()}
 
-    def translate_page(self, index: int, total: int, blocks: list[Block]) -> PageResult:
-        """Dịch mọi khối `translate` của một trang. Lỗi nhà cung cấp ném RuntimeError nêu số trang (không để trang trắng)."""
+    def translate_page(self, index: int, total: int, blocks: list[Block], hint: str | None = None) -> PageResult:
+        """Dịch mọi khối `translate` của một trang. Lỗi nhà cung cấp ném RuntimeError nêu số trang (không để trang trắng).
+
+        `hint` thay câu mô tả ngữ cảnh mặc định (trang ảnh hay slide), ví dụ cho nhãn trong hình của trang có lớp chữ."""
         if cancel_requested.is_set():
             raise KeyboardInterrupt
         todo = [b for b in blocks if b.translate]
         if not todo:
             return PageResult({})
-        key = self._key(todo)
+        key = self._key(todo, hint)
         with self._lock:
             hit = self._cache.get(key)
         if hit is not None:
             outputs = {int(k): v for k, v in hit["outputs"].items()}
             return self._finish(todo, outputs, cached=True)
         title = next((b.text for b in todo if b.label == "title"), None)
-        hints = [f"This is page {index + 1} of {total} of a document made of images (a slide or a scanned page); each item is one text block of that page, in reading order."]
+        hints = [hint or f"This is page {index + 1} of {total} of a document made of images (a slide or a scanned page); each item is one text block of that page, in reading order."]
         if title:
             hints.append(f"Title of this page: {title}")
         outputs: dict[int, str] = {}

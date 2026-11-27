@@ -41,6 +41,7 @@ class TranslateOptions:
     dual: bool = True
     mono: bool = True
     toc: bool = True  # dựng lại trang mục lục theo cột của trang gốc (chỉ PDF có lớp chữ)
+    figure_labels: bool = True  # OCR chữ trong hình dạng ảnh của trang có chữ rồi vẽ lại nhãn dịch lên hình (cần engine OCR)
     ignore_cache: bool = False
     rebuild: bool = False  # dựng lại từ bộ nhớ dịch (translations.json) và chỗ người dùng sửa; chỉ các đoạn thiếu mới gọi LLM
     replay_memory: bool = False  # nội bộ của `rebuild`: proxy trả bản dịch từ bộ nhớ đã nạp
@@ -542,6 +543,40 @@ def _toc_step(pdf: Path, outputs: list[Path], page_indexes: list[int] | None, st
     timing["toc_s"] = round(time.monotonic() - toc_start, 1)
 
 
+def _figure_step(pdf: Path, outputs: list[Path], page_indexes: list[int] | None, state: ProxyState, glossary: Path, settings: Settings, opts: TranslateOptions,
+                 progress: Progress, timing: dict, result: dict, map_rows: dict, total_pages: int, out_dir: Path) -> None:
+    """Dịch chữ trong hình dạng ảnh của trang có chữ rồi vẽ lại lên `outputs` (PDF mono hoặc song ngữ); lỗi không làm mất bản dịch đã có."""
+    log = progress.log
+    start = time.monotonic()
+    try:  # không phát sự kiện stage riêng: hợp đồng giai đoạn của app là ocr, glossary, translate
+        from .imagepage import ocr_available
+        from .imagepage.figures import find_figures, translate_figures
+        from .imagepage.translate import PageTranslator
+
+        if not outputs or not ocr_available():
+            return
+        figures = find_figures(pdf, page_indexes)
+        if not figures:
+            result["figures"] = {"found": 0, "drawn": []}
+            return
+        log(f"== Chữ trong hình: {len(figures)} hình dạng ảnh, đọc bằng OCR rồi dịch")
+        for llm in (state.llm, state.review_llm):  # gọi LLM trực tiếp, không qua pdf2zh_next vốn tự giới hạn --qps
+            llm.min_interval = 1.0 / settings.qps if settings.qps > 0 else 0.0
+        translator = PageTranslator(state, glossary, cache_path=out_dir / "imagepage-cache.json", ignore_cache=opts.ignore_cache or opts.bypass_cache, log=log, source_lang=state.source_lang)
+        report = translate_figures(pdf, outputs, figures, translator, total_pages, _lang.vision_languages(state.source_lang), log)
+        map_rows["figure"] = report.pop("blocks", []) if len(report["skipped_outputs"]) < len(outputs) else []
+        result["figures"] = report
+        if report["drawn"]:
+            log(f"   đã vẽ lại nhãn dịch trong {len(report['drawn'])} hình (trang {', '.join(sorted({str(d['page']) for d in report['drawn']}, key=int))})")
+    except KeyboardInterrupt:
+        raise
+    except Exception as e:  # noqa: BLE001 - lỗi ở bước này không được làm mất bản dịch BabelDOC đã có
+        result["figures"] = {"error": str(e)}
+        log(f"   bỏ qua bước chữ trong hình: {e}")
+    finally:
+        timing["figures_s"] = round(time.monotonic() - start, 1)
+
+
 def _overlay_step(pdf: Path, name: str, out_dir: Path, settings: Settings, opts: TranslateOptions, progress: Progress, result: dict, timing: dict, glossary: Path, state: ProxyState,
                   image_pages: list[int], lines: dict, text_pages: list[int], total_pages: int, map_rows: dict) -> None:
     """Dịch và vẽ lại các trang ảnh; trang có chữ (nếu có) đi BabelDOC trước rồi các trang ảnh được vẽ lên kết quả đó."""
@@ -559,8 +594,14 @@ def _overlay_step(pdf: Path, name: str, out_dir: Path, settings: Settings, opts:
         _babeldoc_run(pdf, out_dir, settings, opts, glossary, state, progress, [], pages_spec(text_pages), dual=False, mono=True, base=0.0, span=100.0 * share)
         base_pdf = out_dir / f"{name}.babeldoc-base.pdf"
         shutil.move(str(mono_path), str(base_pdf))
-        if opts.toc:
-            _toc_step(pdf, [base_pdf], text_pages, state, glossary, progress, timing, result, map_rows, workers=settings.workers)
+        try:
+            if opts.toc:
+                _toc_step(pdf, [base_pdf], text_pages, state, glossary, progress, timing, result, map_rows, workers=settings.workers)
+            if opts.figure_labels:
+                _figure_step(pdf, [base_pdf], text_pages, state, glossary, settings, opts, progress, timing, result, map_rows, total_pages, out_dir)
+        except BaseException:  # hủy giữa chừng: giữ kết quả BabelDOC đã tốn tiền, đặt về tên mono
+            base_pdf.replace(mono_path)
+            raise
     if not text_pages:  # có trang chữ thì giai đoạn translate đã được báo ở bước BabelDOC
         progress.stage("translate", "Dịch và vẽ lại trang ảnh")
     log(f"== Dịch {len(image_pages)} trang ảnh rồi vẽ lại (soát: {'bật' if opts.review else 'tắt'}, model: {settings.model})")
@@ -614,8 +655,9 @@ def _paragraph_map_step(pdf: Path, name: str, out_dir: Path, settings: Settings,
         toc = parmap.records_from_rows("toc", parmap.fix_rotation(map_rows.get("toc", []), "toc", pdf))
         records = parmap.merge_records(records, toc, {r["page"] for r in toc})  # trang mục lục đã được vẽ lại: hàng thay cho đoạn của BabelDOC
         records += parmap.records_from_rows("image", parmap.fix_rotation(map_rows.get("image", []), "image", pdf))
+        records += parmap.records_from_rows("image", map_rows.get("figure", []), after=records)  # nhãn trong hình của trang có chữ: trang không xoay (find_figures bỏ trang xoay)
         records = parmap.unrotate_src_boxes(records, deskew, source)  # trang scan được xoay thẳng: ô bên trái phải nằm trên PDF gốc nghiêng mà app hiển thị
-        for row in [*map_rows.get("toc", []), *map_rows.get("image", [])]:  # bản dịch lấy từ cache của trang ảnh chưa qua proxy: bổ sung cho bộ nhớ đầy đủ
+        for row in [*map_rows.get("toc", []), *map_rows.get("image", []), *map_rows.get("figure", [])]:  # bản dịch lấy từ cache của trang ảnh chưa qua proxy: bổ sung cho bộ nhớ đầy đủ
             if state.memory.get(source_key(row["src_raw"])) is None and row["source_key"] == source_key(row["src_raw"]):
                 state.remember(row["src_raw"], row["dst_raw"])
         state.memory.save()
@@ -798,6 +840,8 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
     if opts.toc and not image_pages:
         # scan: dựng trang từ PDF đã OCR, nơi có ảnh đã xoay thẳng (--deskew) khớp với lớp chữ và với bản dịch của BabelDOC
         _toc_step(source, sorted(out_dir.glob(f"{source.stem}.vi.*.pdf")), selected, state, glossary, progress, timing, result, map_rows, ocr=source if source != pdf else None, workers=settings.workers)  # trước khi bỏ đuôi .ocr khỏi tên kết quả
+    if opts.figure_labels and not image_pages and source == pdf:  # PDF scan: trang là ảnh có lớp chữ OCR, không có hình riêng để đọc
+        _figure_step(pdf, sorted(out_dir.glob(f"{name}.vi.*.pdf")), selected, state, glossary, settings, opts, progress, timing, result, map_rows, total_pages, out_dir)
     if source != pdf and result.get("ocr"):  # pdf2zh_next đặt tên theo file đã OCR: bỏ đuôi .ocr khỏi tên kết quả
         for p in out_dir.glob(f"{source.stem}.vi.*.pdf"):
             p.replace(out_dir / p.name.replace(f"{source.stem}.", f"{name}.", 1))

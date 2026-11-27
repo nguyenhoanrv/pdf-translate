@@ -214,14 +214,17 @@ def unrotate_src_boxes(records: list[dict], angles: dict[int, float], pdf: Path)
     return [{**r, "src_box": unrotate_box(r["src_box"], angles[r["page"]], *sizes[r["page"]])} if r["page"] in sizes else r for r in records]
 
 
-def records_from_rows(kind: str, rows: list[dict]) -> list[dict]:
+def records_from_rows(kind: str, rows: list[dict], after: list[dict] | None = None) -> list[dict]:
     """Đoạn `toc` hoặc `image` từ các hàng do `tocpage` và `imagepage` cung cấp.
 
     Mỗi hàng: {"page": chỉ số từ 0, "box": [x0, y0, x1, y1] theo điểm PDF gốc trên trái, "page_w", "page_h", "src", "dst", "source_key", "src_raw", "dst_raw"}
     (`src_raw`, `dst_raw`: chữ proxy nhận và bản dịch thô của nó; thiếu thì lấy `src`, `dst`).
-    Hai bên dùng cùng một khung, vì chữ dịch được vẽ lại đúng chỗ chữ gốc."""
+    Hai bên dùng cùng một khung, vì chữ dịch được vẽ lại đúng chỗ chữ gốc.
+    `after`: các đoạn đã có (ví dụ đoạn BabelDOC của cùng trang); thứ tự trong trang đánh tiếp sau chúng để mã đoạn không trùng."""
     records: list[dict] = []
     counters: collections.Counter = collections.Counter()
+    for r in after or []:
+        counters[r["page"] - 1] = max(counters[r["page"] - 1], int(str(r["id"]).split("-")[1]))
     for row in sorted(rows, key=lambda r: (r["page"], r["box"][1], r["box"][0])):
         w, h = row["page_w"], row["page_h"]
         if w <= 0 or h <= 0:
