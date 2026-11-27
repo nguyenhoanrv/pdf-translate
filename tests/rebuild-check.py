@@ -362,7 +362,12 @@ def run_image(tmp: Path, log: Path) -> None:
     check(not leftovers(mout) and not leftovers(out), "không còn thư mục tạm")
 
 
-BOOK_PORT = 9918
+def free_port() -> int:
+    """Cổng trống do hệ điều hành cấp. Cổng cố định có thể đang bị một stub mồ côi của lần chạy trước (bị giết giữa chừng) chiếm: stub mới
+    không bind được mà test vẫn thấy cổng mở, nên mọi bản dịch đến từ stub cũ với mã cũ và các ca theo mã chạy lại hỏng theo."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def run_pending_cases(tmp: Path) -> None:
@@ -398,15 +403,19 @@ def run_book(tmp: Path) -> None:
     tagfile, log = tmp / "book-tag.txt", tmp / "book-stub.log"
     tag = lambda t: tagfile.write_text(t, encoding="utf-8")  # noqa: E731
     tag("ZALPHA")
-    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(BOOK_PORT), "--log", str(log), "--tag-file", str(tagfile), "--terms", "wordpiece,masked"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    port = free_port()
+    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(port), "--log", str(log), "--tag-file", str(tagfile), "--terms", "wordpiece,masked"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(50):
-            if port_open(BOOK_PORT):
+            if port_open(port):
                 break
             time.sleep(0.2)
+        if stub.poll() is not None:
+            check(False, f"stub LLM của cuốn sách không chạy được trên cổng {port}")
+            return
         pdf = ROOT / "samples" / "bert" / "bert.pdf"
         out = tmp / "book-vi"
-        run = lambda *extra: cli(pdf, out, *extra, port=BOOK_PORT)  # noqa: E731
+        run = lambda *extra: cli(pdf, out, *extra, port=port)  # noqa: E731
         check(run("--pages", "1-2", "--no-toc").returncode == 0, "dịch trang 1–2")
         tag("ZBETA")
         check(run("--append", "--pages", "3-4", "--no-toc").returncode == 0, "dịch thêm trang 3–4")
