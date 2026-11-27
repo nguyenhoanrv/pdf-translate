@@ -26,7 +26,9 @@
   "bundle": {
     "active": true,
     "targets": [
-      "app"
+      "app",
+      "dmg",
+      "nsis"
     ],
     "icon": [
       "icons/32x32.png",
@@ -39,6 +41,9 @@
       "resources/core/": "core/"
     },
     "category": "Productivity",
+    "macOS": {
+      "minimumSystemVersion": "15.0"
+    },
     "shortDescription": "Đọc song song PDF gốc và bản dịch tiếng Việt"
   }
 }

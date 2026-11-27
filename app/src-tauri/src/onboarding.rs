@@ -11,6 +11,7 @@ use crate::core_locator::{self, CoreInfo};
 use crate::translate::{normalize_model, prepare_core_child, validate_env_file, NO_ENV_FILE};
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
@@ -39,7 +40,7 @@ fn git_root(path: &Path) -> Option<PathBuf> {
 
 /// `git check-ignore`: true khi `path` bị ignore trong repo `root`. Không chạy được git thì báo lỗi (không đoán).
 fn git_ignores(root: &Path, path: &Path) -> Result<bool, String> {
-    let status = std::process::Command::new("git")
+    let status = crate::proc_tree::no_window(&mut std::process::Command::new("git"))
         .arg("-C")
         .arg(root)
         .args(["check-ignore", "-q", "--"])
@@ -79,17 +80,23 @@ pub fn check_dest(dest: &str) -> Result<PathBuf, String> {
     Ok(path.to_path_buf())
 }
 
-/// Chép file mẫu `template` sang `dest` (đã qua `check_dest`) với quyền `0600`; thư mục cha thiếu thì tạo với quyền `0700`.
+/// Chép file mẫu `template` sang `dest` (đã qua `check_dest`) với quyền `0600`; thư mục cha thiếu thì tạo với quyền `0700` (Unix;
+/// trên Windows file trong hồ sơ người dùng vốn chỉ người đó đọc được, theo quyền thừa hưởng của thư mục).
 /// `create_new`: một file xuất hiện ở `dest` sau lúc kiểm cũng không bị ghi đè.
 pub fn copy_template(template: &Path, dest: &Path) -> Result<(), String> {
     let bytes = crate::sidecar_files::read_limited(template, MAX_TEMPLATE_BYTES)?.ok_or_else(|| format!("Không thấy file mẫu {}.", template.display()))?;
     if let Some(parent) = dest.parent() {
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(|e| format!("Không tạo được thư mục {}: {e}", parent.display()))?;
+        let mut dirs = fs::DirBuilder::new();
+        dirs.recursive(true);
+        #[cfg(unix)]
+        dirs.mode(0o700);
+        dirs.create(parent).map_err(|e| format!("Không tạo được thư mục {}: {e}", parent.display()))?;
     }
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options
         .open(dest)
         .map_err(|e| format!("Không tạo được {}: {e}", dest.display()))?;
     let written = file.write_all(&bytes).and_then(|_| file.sync_all());
@@ -107,7 +114,13 @@ pub async fn copy_env_template(dest: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let dest = check_dest(&dest)?;
         copy_template(&template_path()?, &dest)?;
-        std::process::Command::new("/usr/bin/open").arg("-t").arg(&dest).spawn().map_err(|e| format!("Đã tạo {} nhưng không mở được: {e}", dest.display()))?;
+        // macOS: trình soạn thảo chữ mặc định (`open -t`); nơi khác: Notepad (file `.env` không gắn với app nào trên Windows).
+        let opened = if cfg!(target_os = "macos") {
+            std::process::Command::new("/usr/bin/open").arg("-t").arg(&dest).spawn().map(drop).map_err(|e| e.to_string())
+        } else {
+            tauri_plugin_opener::open_path(&dest, Some("notepad.exe")).map_err(|e| e.to_string())
+        };
+        opened.map_err(|e| format!("Đã tạo {} nhưng không mở được: {e}", dest.display()))?;
         Ok(dest.to_string_lossy().into_owned())
     })
     .await
@@ -171,15 +184,17 @@ pub async fn check_connection(env_file: Option<String>, model: Option<String>, c
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("pdf-translate-onboarding-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::canonicalize(dir).unwrap()
+        dunce::canonicalize(dir).unwrap()
     }
 
+    #[cfg(unix)]
     fn template(dir: &Path) -> PathBuf {
         let t = dir.join("mau.env");
         fs::write(&t, "OPENROUTER_API_KEY=\nPDF_TRANSLATE_MODEL=openrouter/deepseek/deepseek-chat\n").unwrap();
@@ -191,6 +206,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn template_is_copied_with_owner_only_permissions_into_a_new_folder() {
         let dir = scratch("copy");
         let dest = dir.join("config/pdf-translate/.env");
@@ -202,6 +218,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn refuses_to_overwrite_or_to_write_the_template_itself() {
         let dir = scratch("refuse");
         let existing = dir.join(".env");
@@ -242,6 +259,7 @@ mod tests {
     }
 
     /// Lõi giả: in `stdout` rồi thoát mã `code`.
+    #[cfg(unix)]
     fn script(dir: &Path, stdout: &str, code: i32) -> CoreInfo {
         let path = dir.join(format!("check-{code}.sh"));
         fs::write(&path, format!("#!/bin/sh\necho 'log của lõi' >&2\nprintf '%s\\n' '{stdout}'\nexit {code}\n")).unwrap();
@@ -250,6 +268,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn run_check_returns_the_core_json_even_when_it_exits_1() {
         let dir = scratch("run");
         let failed = run_check(&script(&dir, r#"{"ok": false, "model": "m", "latency_s": null, "price_known": false, "error": "thiếu key"}"#, 1), None, None).await.unwrap();

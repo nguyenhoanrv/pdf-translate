@@ -14,6 +14,7 @@
 //! làm việc hay cạnh PDF, hoặc một biến key/base URL trong môi trường của app, không đổi được nơi gửi key hay model.
 
 use crate::core_locator::{self, CoreInfo};
+use crate::proc_tree;
 use crate::sidecar_files::{self, KnownDirs};
 use serde::Deserialize;
 use serde_json::json;
@@ -24,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
-use tokio::process::Command;
+use tokio::process::{ChildStdin, Command};
 
 const GRACE_BEFORE_KILL: Duration = Duration::from_secs(5);
 
@@ -40,6 +41,8 @@ struct Job {
     job_id: String,
     /// `None` khi đang tìm lõi, chưa có tiến trình.
     pid: Option<i32>,
+    /// Windows: stdin của lõi (chạy với `--cancel-on-stdin-eof`); đóng nó là xin lõi dừng êm. Unix: None (xin dừng bằng SIGTERM).
+    cancel_pipe: Option<ChildStdin>,
     cancelled: bool,
 }
 
@@ -50,7 +53,7 @@ impl JobState {
         if guard.is_some() {
             return Err("Đang có một lần dịch chạy. Hãy chờ hoặc dừng lần đó trước.".into());
         }
-        *guard = Some(Job { job_id: job_id.to_string(), pid: None, cancelled: false });
+        *guard = Some(Job { job_id: job_id.to_string(), pid: None, cancel_pipe: None, cancelled: false });
         Ok(())
     }
 
@@ -71,11 +74,15 @@ impl JobState {
         self.0.lock().unwrap().as_ref().is_some_and(|j| j.job_id == job_id && j.cancelled)
     }
 
-    /// Ghi pid của job vừa spawn; trả về job đã bị yêu cầu dừng trong lúc chưa có pid không.
-    fn set_pid(&self, job_id: &str, pid: Option<i32>) -> bool {
+    /// Ghi pid (và ống xin dừng) của job vừa spawn; trả về job đã bị yêu cầu dừng trong lúc chưa có pid không. Khi đó ống bị đóng
+    /// ngay (không giữ lại).
+    fn set_pid(&self, job_id: &str, pid: Option<i32>, cancel_pipe: Option<ChildStdin>) -> bool {
         match self.0.lock().unwrap().as_mut() {
             Some(job) if job.job_id == job_id => {
                 job.pid = pid;
+                if !job.cancelled {
+                    job.cancel_pipe = cancel_pipe;
+                }
                 job.cancelled
             }
             _ => false,
@@ -90,6 +97,7 @@ impl JobState {
                 return false;
             };
             job.cancelled = true;
+            job.cancel_pipe = None; // đóng stdin: Windows xin lõi dừng êm
             job.pid
         };
         if let Some(pid) = pid {
@@ -152,32 +160,11 @@ pub struct TranslateOptions {
     #[serde(default)]
     pub append: bool,
 }
-pub(crate) fn signal_group(pid: i32, signal: i32) -> bool {
-    // SAFETY: killpg chỉ gửi tín hiệu tới process group do chính ta tạo (pgid == pid của con).
-    unsafe { libc::killpg(pid, signal) == 0 }
-}
-
-pub(crate) fn group_alive(pid: i32) -> bool {
-    signal_group(pid, 0)
-}
-
-/// Dọn mọi tiến trình còn sót trong group sau khi lãnh đạo đã thoát: TERM, chờ chút, rồi KILL.
-pub(crate) async fn sweep_group(pid: i32) {
-    if !group_alive(pid) {
-        return;
-    }
-    signal_group(pid, libc::SIGTERM);
-    for _ in 0..20 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        if !group_alive(pid) {
-            return;
-        }
-    }
-    signal_group(pid, libc::SIGKILL);
-}
-
 /// File env truyền cho lõi khi người dùng chưa chọn: rỗng, nên lõi không nạp `.env` nào ở thư mục làm việc.
+#[cfg(unix)]
 pub const NO_ENV_FILE: &str = "/dev/null";
+#[cfg(windows)]
+pub const NO_ENV_FILE: &str = "NUL";
 
 /// Biến môi trường không được đi từ app sang lõi: key, base URL của nhà cung cấp, cấu hình riêng của pdf-translate
 /// và LiteLLM. `*_BASE_URL` (OpenAI, Anthropic SDK) và `UV_ENV_FILE` (làm `uv run` nạp một file env khác) cũng đổi được
@@ -273,7 +260,7 @@ pub fn validate_pages(pages: &str) -> Result<(), String> {
 }
 
 /// Phần chung của mọi lần spawn lõi (dịch, trợ lý): môi trường đã dọn, PATH mở rộng, Python không đệm và UTF-8,
-/// stdout/stderr qua pipe, process group riêng, bị giết khi handle bị drop. stdin do người gọi đặt.
+/// stdout/stderr qua pipe, cây tiến trình riêng (`proc_tree`), bị giết khi handle bị drop. stdin do người gọi đặt.
 pub fn prepare_core_child(cmd: &mut Command) {
     scrub_core_env(cmd);
     cmd.env("PATH", core_locator::extended_path())
@@ -281,8 +268,8 @@ pub fn prepare_core_child(cmd: &mut Command) {
         .env("PYTHONIOENCODING", "utf-8")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .process_group(0);
+        .kill_on_drop(true);
+    proc_tree::configure(cmd);
 }
 
 /// Thư mục kết quả của một lần dịch, giống lõi: `--out` nếu có, không thì `<tên>-vi/` cạnh file gốc.
@@ -333,7 +320,12 @@ pub fn build_command(core: &CoreInfo, input: &str, options: &TranslateOptions) -
         },
     };
     prepare_core_child(&mut cmd);
-    cmd.stdin(Stdio::null());
+    if cfg!(windows) {
+        // Không có SIGTERM: app xin dừng bằng cách đóng stdin (`JobState::cancel`).
+        cmd.arg("--cancel-on-stdin-eof").stdin(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::null());
+    }
     cmd
 }
 
@@ -425,9 +417,9 @@ pub async fn run_job<S: EventSink>(
             return Err(format!("Không chạy được lõi dịch ({}): {e}", core.command.display));
         }
     };
-    let pid = child.id().map(|p| p as i32);
+    let pid = proc_tree::adopt(&mut child);
     // Lệnh dừng đến sau lần kiểm tra trước nhưng trước khi có pid: gửi tín hiệu ngay bây giờ, nếu không nó bị mất.
-    if let (true, Some(pid)) = (jobs.set_pid(&job_id, pid), pid) {
+    if let (true, Some(pid)) = (jobs.set_pid(&job_id, pid, child.stdin.take()), pid) {
         schedule_stop(pid);
     }
     let stdout = child.stdout.take();
@@ -437,7 +429,7 @@ pub async fn run_job<S: EventSink>(
         let err_task = stderr.map(|s| tokio::spawn(forward_lines(sink.clone(), job_id.clone(), s, false)));
         let code = child.wait().await.ok().and_then(|s| s.code());
         if let Some(pid) = pid {
-            sweep_group(pid).await;
+            proc_tree::sweep(pid).await;
         }
         for task in [out_task, err_task].into_iter().flatten() {
             let _ = task.await;
@@ -508,29 +500,26 @@ pub fn cancel_translate(state: State<'_, JobState>, job_id: String) -> Result<()
     Ok(())
 }
 
-/// SIGTERM cho cả group; nếu lõi không thoát trong 5 giây thì buộc dừng.
+/// Xin lõi dừng êm (Unix SIGTERM cho cả group; Windows ống stdin đã được đóng trước đó); không thoát trong 5 giây thì buộc dừng.
 fn schedule_stop(pid: i32) {
-    signal_group(pid, libc::SIGTERM);
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(GRACE_BEFORE_KILL).await;
-        if group_alive(pid) {
-            signal_group(pid, libc::SIGKILL);
-        }
-    });
+    proc_tree::request_stop(pid, GRACE_BEFORE_KILL);
 }
 
 /// Gọi khi app thoát: không để lại tiến trình dịch mồ côi (hàng đợi không được giữ lại sau khi tắt app).
 pub fn shutdown(jobs: &JobState) {
     if let Some(pid) = jobs.pid() {
-        signal_group(pid, libc::SIGKILL);
+        proc_tree::kill(pid);
     }
 }
 
 /// Bộ thu sự kiện cho test (đơn vị và tích hợp): giữ mọi sự kiện theo thứ tự, chờ được sự kiện `exit` của một job.
 #[cfg(test)]
 pub(crate) mod test_sink {
-    use super::{EventSink, EXIT_CHANNEL};
+    use super::EventSink;
+    #[cfg(unix)]
+    use super::EXIT_CHANNEL;
     use std::sync::{Arc, Mutex};
+    #[cfg(unix)]
     use std::time::Duration;
 
     pub(crate) type Sent = (&'static str, serde_json::Value);
@@ -550,6 +539,7 @@ pub(crate) mod test_sink {
         }
 
         /// Chờ tối đa 10 phút tới khi có sự kiện thỏa `pred`; trả về sự kiện đó.
+        #[cfg(unix)]
         pub(crate) async fn wait_for(&self, pred: impl Fn(&Sent) -> bool) -> serde_json::Value {
             for _ in 0..6000 {
                 if let Some((_, p)) = self.all().iter().find(|e| pred(e)) {
@@ -560,6 +550,7 @@ pub(crate) mod test_sink {
             panic!("hết giờ chờ sự kiện");
         }
 
+        #[cfg(unix)]
         pub(crate) async fn wait_exit(&self, job_id: &str) -> serde_json::Value {
             self.wait_for(|(c, p)| *c == EXIT_CHANNEL && p["job_id"] == job_id).await
         }
@@ -789,6 +780,7 @@ mod tests {
     }
 
     /// Lõi giả bằng shell: in sự kiện JSONL, một dòng log, một dòng lạ ở stdout, rồi ngủ `$SLEEP` giây (để thử hủy).
+    #[cfg(unix)]
     fn script_core(dir: &Path, sleep_s: u32) -> CoreInfo {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
@@ -806,6 +798,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn every_event_carries_the_job_id_and_one_job_runs_at_a_time() {
         let dir = std::env::temp_dir().join(format!("pdf-translate-jobid-{}", std::process::id()));
         let jobs = JobState::default();
@@ -843,6 +836,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
     async fn cancel_stops_only_its_job_and_the_next_job_can_start() {
         let dir = std::env::temp_dir().join(format!("pdf-translate-jobcancel-{}", std::process::id()));
         let jobs = JobState::default();

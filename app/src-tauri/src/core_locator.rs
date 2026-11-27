@@ -4,8 +4,8 @@
 //! PATH mở rộng và truyền cho tiến trình con để `uv` và `ocrmypdf` cũng được tìm thấy. (Crate `fix-path-env`
 //! chỉ có trên GitHub, không có trên crates.io, nên không kéo dependency git cho việc này.)
 //!
-//! Thứ tự tìm: đường dẫn người dùng đặt; rồi lõi đóng gói trong app (`Resources/core/bin/pdf-translate`, tự chứa Python,
-//! thư viện và model, không cần uv hay mạng; do `app/scripts/build-core.sh` dựng); rồi `uv run pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng
+//! Thứ tự tìm: đường dẫn người dùng đặt; rồi lõi đóng gói trong app (`Resources/core`, tự chứa Python, thư viện và model, không
+//! cần uv hay mạng; do `app/scripts/build-core.py` dựng; chạy bằng `<python của lõi> -B -s core/launch.py`); rồi `uv run pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng
 //! `pyproject.toml` có `name = "pdf-translate"` ở thư mục cha của `app/`, đường dẫn biên dịch sẵn nên vẫn đúng khi app
 //! chạy từ /Applications, miễn repo còn ở chỗ cũ); cuối cùng bản cài trên `~/.local/bin`, `/opt/homebrew/bin`,
 //! `/usr/local/bin`, PATH. Lõi đóng gói đứng trước repo vì nó là thứ app này được phát hành cùng; người phát triển muốn chạy mã repo
@@ -67,8 +67,20 @@ pub fn resource_dir() -> Option<PathBuf> {
     RESOURCE_DIR.get().cloned()
 }
 
-fn bundled_core(resource_dir: Option<&Path>) -> Option<PathBuf> {
-    resource_dir.map(|d| d.join("core/bin/pdf-translate")).filter(|p| p.is_file())
+/// Python di động trong lõi đóng gói (bố cục python-build-standalone: `bin/python3` trên macOS, `python.exe` ở gốc trên Windows).
+const BUNDLED_PYTHON: &str = if cfg!(windows) { "python/python.exe" } else { "python/bin/python3" };
+
+/// Lõi đóng gói: `<core>/python… -B -s <core>/launch.py`. `-B`: bước khởi chạy không ghi bytecode vào gói app (launch.py giải thích).
+fn bundled_core(resource_dir: Option<&Path>) -> Option<CoreCommand> {
+    let core = resource_dir?.join("core");
+    let (python, launch) = (core.join(BUNDLED_PYTHON), core.join("launch.py"));
+    (python.is_file() && launch.is_file()).then(|| CoreCommand {
+        display: format!("{} (lõi đóng gói trong app)", core.display()),
+        source: CoreSource::Bundled,
+        program: python,
+        prefix: vec!["-B".into(), "-s".into(), launch.to_string_lossy().into_owned()],
+        cwd: None,
+    })
 }
 
 /// File mẫu cấu hình đi kèm lõi đóng gói, khi máy không có repo.
@@ -76,19 +88,18 @@ pub fn bundled_template(resource_dir: Option<&Path>) -> Option<PathBuf> {
     resource_dir.map(|d| d.join("core/.env.example")).filter(|p| p.is_file())
 }
 
-fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
-}
-
-/// Các thư mục thường chứa công cụ dòng lệnh mà app GUI không thừa hưởng từ shell.
+/// Các thư mục thường chứa công cụ dòng lệnh mà app GUI không thừa hưởng từ shell: `~/.local/bin` (uv và `uv tool install`, cả
+/// trên Windows), `~/.cargo/bin`, và trên macOS Homebrew.
 pub fn extra_path_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(h) = home() {
-        dirs.push(h.join(".local/bin"));
-        dirs.push(h.join(".cargo/bin"));
+    if let Some(h) = std::env::home_dir() {
+        dirs.push(h.join(".local").join("bin"));
+        dirs.push(h.join(".cargo").join("bin"));
     }
-    dirs.push(PathBuf::from("/opt/homebrew/bin"));
-    dirs.push(PathBuf::from("/usr/local/bin"));
+    if cfg!(unix) {
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+    }
     dirs
 }
 
@@ -104,8 +115,10 @@ pub fn extended_path() -> OsString {
     std::env::join_paths(seen).unwrap_or(existing)
 }
 
+/// Chương trình `name` (Windows thêm `.exe`) trong thư mục đầu tiên có nó.
 fn find_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    dirs.iter().map(|d| d.join(name)).find(|p| p.is_file())
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    dirs.iter().map(|d| d.join(&file)).find(|p| p.is_file())
 }
 
 fn path_dirs() -> Vec<PathBuf> {
@@ -125,6 +138,7 @@ pub fn repo_root() -> Option<PathBuf> {
 fn command_of(c: &CoreCommand) -> Command {
     let mut cmd = Command::new(&c.program);
     cmd.args(&c.prefix).env("PATH", extended_path());
+    crate::proc_tree::no_window(&mut cmd); // lần thử lõi không bật cửa sổ console trên Windows
     if let Some(cwd) = &c.cwd {
         cmd.current_dir(cwd);
     }
@@ -189,11 +203,7 @@ fn version_of(c: &CoreCommand) -> String {
 }
 
 fn direct(source: CoreSource, program: PathBuf) -> CoreCommand {
-    let label = match source {
-        CoreSource::Custom => "đường dẫn đã đặt",
-        CoreSource::Bundled => "lõi đóng gói trong app",
-        _ => "bản cài",
-    };
+    let label = if source == CoreSource::Custom { "đường dẫn đã đặt" } else { "bản cài" };
     CoreCommand { display: format!("{} ({label})", program.display()), source, program, prefix: vec![], cwd: None }
 }
 
@@ -203,9 +213,7 @@ fn candidates_from(custom: Option<&Path>, dirs: &[PathBuf], repo: Option<PathBuf
     if let Some(p) = custom.filter(|p| p.is_file()) {
         list.push(direct(CoreSource::Custom, p.to_path_buf()));
     }
-    if let Some(p) = bundled_core(resource_dir) {
-        list.push(direct(CoreSource::Bundled, p));
-    }
+    list.extend(bundled_core(resource_dir));
     if let (Some(root), Some(uv)) = (repo, find_in_dirs("uv", dirs)) {
         list.push(CoreCommand {
             source: CoreSource::Repo,
@@ -250,21 +258,39 @@ pub fn locate(custom: Option<&Path>) -> Result<CoreInfo, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
+    #[cfg(unix)]
     /// Lõi giả: một script trả lời `translate --help`, `--version` và (nếu `with_assist`) `assist --help`.
     fn fake_core(dir: &Path, name: &str, with_assist: bool) -> PathBuf {
         fake_core_with(dir, name, with_assist, true)
     }
 
+    #[cfg(unix)]
     /// Như `fake_core`, chọn thêm có lệnh `annotate` không.
     fn fake_core_with(dir: &Path, name: &str, with_assist: bool, with_annotate: bool) -> PathBuf {
+        fake_script(dir, name, with_assist, with_annotate, "")
+    }
+
+    #[cfg(unix)]
+    /// Lõi đóng gói giả trong `resources/core`: `python/bin/python3` là script bỏ qua ba tham số đầu (`-B -s launch.py`) rồi trả lời
+    /// như `fake_core`; `launch.py` chỉ cần có mặt.
+    fn fake_bundled(resources: &Path) -> PathBuf {
+        let core = resources.join("core");
+        std::fs::create_dir_all(&core).unwrap();
+        std::fs::write(core.join("launch.py"), "").unwrap();
+        fake_script(&core.join("python/bin"), "python3", true, true, "shift 3\n")
+    }
+
+    #[cfg(unix)]
+    fn fake_script(dir: &Path, name: &str, with_assist: bool, with_annotate: bool, prelude: &str) -> PathBuf {
         std::fs::create_dir_all(dir).unwrap();
         let path = dir.join(name);
         let assist_exit = if with_assist { 0 } else { 2 };
         let annotate_exit = if with_annotate { 0 } else { 2 };
         let script = format!(
-            "#!/bin/sh\ncase \"$1 $2\" in\n  \"translate --help\") echo 'usage: --progress-json'; exit 0;;\n  \"assist --help\") echo 'usage: --stdio'; exit {assist_exit};;\n  \"annotate --help\") echo 'usage: --notes'; exit {annotate_exit};;\n  \"--version \") echo 'pdf-translate 0.0-{name}'; exit 0;;\nesac\nexit 2\n"
+            "#!/bin/sh\n{prelude}case \"$1 $2\" in\n  \"translate --help\") echo 'usage: --progress-json'; exit 0;;\n  \"assist --help\") echo 'usage: --stdio'; exit {assist_exit};;\n  \"annotate --help\") echo 'usage: --notes'; exit {annotate_exit};;\n  \"--version \") echo 'pdf-translate 0.0-{name}'; exit 0;;\nesac\nexit 2\n"
         );
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -277,6 +303,7 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)] // lõi giả là shell script
     #[test]
     fn core_without_assist_is_skipped_with_reason() {
         let dir = scratch("assist");
@@ -290,6 +317,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)] // lõi giả là shell script
     #[test]
     fn core_without_annotate_is_skipped_with_reason() {
         let dir = scratch("annotate");
@@ -302,6 +330,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)] // lõi giả là shell script
     #[test]
     fn only_core_without_assist_is_rejected() {
         let dir = scratch("only-old");
@@ -319,6 +348,7 @@ mod tests {
         assert_eq!(pick(vec![]).unwrap_err(), INSTALL_HINT);
     }
 
+    #[cfg(unix)] // lõi giả là shell script
     #[test]
     fn repo_core_comes_before_installed_core() {
         let dir = scratch("order");
@@ -338,6 +368,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)] // lõi giả là shell script
     #[test]
     fn bundled_core_comes_after_custom_and_before_repo_and_installed() {
         let dir = scratch("bundled-order");
@@ -346,7 +377,7 @@ mod tests {
         fake_core(&bin, "uv", true);
         let custom = fake_core(&dir, "custom", true);
         let resources = dir.join("Resources");
-        let bundled = fake_core(&resources.join("core/bin"), "pdf-translate", true);
+        let bundled = fake_bundled(&resources);
         let repo = dir.join("repo");
         let list = candidates_from(Some(&custom), std::slice::from_ref(&bin), Some(repo), Some(&resources));
         assert_eq!(list.iter().map(|c| c.source).collect::<Vec<_>>(), [CoreSource::Custom, CoreSource::Bundled, CoreSource::Repo, CoreSource::Installed]);
@@ -368,14 +399,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)] // lõi giả là shell script
     #[test]
     fn broken_bundled_core_falls_through_to_next_candidate() {
         let dir = scratch("bundled-broken");
         let resources = dir.join("Resources");
         // Lõi đóng gói hỏng: thoát mã 1 cho mọi lệnh, nên `check_core` loại và lõi kế tiếp được chọn.
-        let broken = resources.join("core/bin");
-        std::fs::create_dir_all(&broken).unwrap();
-        let path = broken.join("pdf-translate");
+        let path = fake_bundled(&resources);
         std::fs::write(&path, "#!/bin/sh\nexit 1\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         let installed = fake_core(&dir.join("bin"), "pdf-translate", true);
@@ -388,13 +418,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Lõi thật do `app/scripts/build-core.sh` dựng (bỏ qua khi chưa dựng): được chọn là `Bundled`, qua `check_core`, và chạy với
-    /// PATH gần như rỗng như trên máy không có uv.
+    /// Lõi thật do `app/scripts/build-core.py` dựng (bỏ qua khi chưa dựng): được chọn là `Bundled`, qua `check_core`, và chạy với
+    /// môi trường gần như rỗng như trên máy không có uv.
     #[test]
     fn built_bundled_core_is_chosen_and_passes_the_core_check() {
         let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources");
-        if !resources.join("core/bin/pdf-translate").is_file() {
-            eprintln!("bỏ qua: chưa dựng lõi (app/scripts/build-core.sh)");
+        if bundled_core(Some(&resources)).is_none() {
+            eprintln!("bỏ qua: chưa dựng lõi (app/scripts/build-core.py)");
             return;
         }
         let list = candidates_from(None, &[], None, Some(&resources));
@@ -402,7 +432,13 @@ mod tests {
         assert_eq!(info.command.source, CoreSource::Bundled);
         assert!(info.version.contains("pdf-translate"), "{}", info.version);
         assert!(bundled_template(Some(&resources)).is_some(), "lõi đóng gói mang theo file mẫu cấu hình");
-        let out = Command::new(&info.command.program).env_clear().env("PATH", "/usr/bin:/bin").args(["translate", "--help"]).output().unwrap();
+        let mut cmd = Command::new(&info.command.program);
+        cmd.args(&info.command.prefix).args(["translate", "--help"]).env_clear();
+        match std::env::var_os("SystemRoot") {
+            Some(root) => cmd.env("SystemRoot", root), // Windows: Python không khởi động được khi thiếu biến này
+            None => cmd.env("PATH", "/usr/bin:/bin"),
+        };
+        let out = cmd.output().unwrap();
         assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("--progress-json"));
     }
 
@@ -410,7 +446,7 @@ mod tests {
     fn extended_path_has_homebrew_and_no_duplicates() {
         let path = extended_path();
         let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
-        assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")));
+        assert_eq!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")), cfg!(unix), "Homebrew chỉ có nghĩa trên macOS");
         let mut unique = dirs.clone();
         unique.sort();
         unique.dedup();

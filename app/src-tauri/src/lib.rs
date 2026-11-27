@@ -1,14 +1,15 @@
 mod assist;
-#[cfg(test)]
+#[cfg(all(test, unix))] // lõi giả là shell script, dừng tiến trình bằng tín hiệu Unix
 mod assist_integration_tests;
 mod core_locator;
 mod env_check;
 mod export_notes;
 mod onboarding;
+mod proc_tree;
 mod recents;
 mod sidecar_files;
 mod translate;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod translate_integration_tests;
 
 use std::sync::atomic::{AtomicBool, Ordering};

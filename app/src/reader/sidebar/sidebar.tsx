@@ -17,6 +17,7 @@ import { OutlineTab } from "./outline-tab";
 import { PagesTab, type PageMarks } from "./pages-tab";
 import { checkItems, ReportTab, useReview } from "./report-tab";
 import { SearchTab } from "./search-tab";
+import { keyHint } from "@/lib/platform";
 
 interface TabDef {
   id: SidebarTab;
@@ -28,7 +29,7 @@ interface TabDef {
 /** Nhóm Đọc và nhóm Làm việc, cách nhau một vạch. */
 const READ_TABS: TabDef[] = [
   { id: "outline", label: "Mục lục", hint: "Mục lục", icon: List },
-  { id: "search", label: "Tìm trong tài liệu", hint: "Tìm (⌘F)", icon: SearchIcon },
+  { id: "search", label: "Tìm trong tài liệu", hint: `Tìm (${keyHint(["⌘", "F"])})`, icon: SearchIcon },
   { id: "pages", label: "Ảnh các trang", hint: "Ảnh các trang", icon: LayoutGrid },
 ];
 const WORK_TABS: TabDef[] = [

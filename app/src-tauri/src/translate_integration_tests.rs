@@ -2,7 +2,8 @@
 //! Chạy: `cargo test translate_integration -- --ignored --nocapture --test-threads=1` (cần `uv`, vài phút).
 //! `--test-threads=1` là bắt buộc: một test đặt biến môi trường của chính tiến trình test.
 use crate::core_locator::{self, locate};
-use crate::translate::{build_command, group_alive, signal_group, sweep_group, TranslateOptions};
+use crate::proc_tree;
+use crate::translate::{build_command, TranslateOptions};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -28,7 +29,7 @@ pub(crate) struct Stub(std::process::Child);
 impl Drop for Stub {
     fn drop(&mut self) {
         // `uv run` sinh tiến trình Python con: dừng cả group, không chỉ uv.
-        signal_group(self.0.id() as i32, libc::SIGKILL);
+        proc_tree::kill(self.0.id() as i32);
         let _ = self.0.wait();
     }
 }
@@ -175,11 +176,11 @@ async fn cancel_stops_whole_process_group() {
         }
     }
     let started = std::time::Instant::now();
-    signal_group(pid, libc::SIGTERM);
+    proc_tree::signal(pid, libc::SIGTERM);
     let status = timeout(Duration::from_secs(10), child.wait()).await.expect("không thoát trong 10 giây").unwrap();
-    sweep_group(pid).await;
+    proc_tree::sweep(pid).await;
     assert_eq!(status.code(), Some(130), "lõi phải thoát mã 130 khi bị SIGTERM");
-    assert!(!group_alive(pid), "còn tiến trình mồ côi trong group");
+    assert!(!proc_tree::alive(pid), "còn tiến trình mồ côi trong group");
     assert!(started.elapsed() < Duration::from_secs(10));
     let result = read_json(&out.join("result.json"));
     assert_eq!(result["status"], "cancelled");
@@ -428,7 +429,7 @@ async fn two_jobs_in_a_row_tag_every_event_with_their_job_id() {
         assert_eq!(mine.iter().filter(|(c, _)| *c == EXIT_CHANNEL).count(), 1);
         assert_eq!(mine.last().unwrap().0, EXIT_CHANNEL, "{id}: exit là sự kiện cuối");
         let result = done_result(&sink, id);
-        assert_eq!(std::fs::canonicalize(result["input"].as_str().unwrap()).unwrap(), std::fs::canonicalize(pdf).unwrap());
+        assert_eq!(dunce::canonicalize(result["input"].as_str().unwrap()).unwrap(), dunce::canonicalize(pdf).unwrap());
         assert!(result["out_dir"].as_str().unwrap().ends_with(&format!("{}-vi", pdf.file_stem().unwrap().to_string_lossy())));
     }
     let last_a = all.iter().rposition(|(_, p)| p["job_id"] == "job-a").unwrap();
@@ -498,7 +499,7 @@ async fn export_notes_writes_annotations_and_refuses_strange_paths() {
         assert_eq!(report.skipped.len(), 1);
         assert_eq!(report.skipped[0].id, "h3");
         assert!(report.skipped[0].reason.contains("ngoài tài liệu"), "{:?}", report.skipped);
-        assert_eq!(PathBuf::from(&report.out_path), std::fs::canonicalize(&target).unwrap());
+        assert_eq!(PathBuf::from(&report.out_path), dunce::canonicalize(&target).unwrap());
         // Đếm annotation trong file ra bằng PyMuPDF.
         let script = "import sys, pymupdf\nd = pymupdf.open(sys.argv[1])\nn, h, c = 0, 0, []\nfor p in d:\n    for x in p.annots():\n        n += 1\n        h += x.type[1] == 'Highlight'\n        c.append(x.info.get('content', ''))\nprint(n, h, '|'.join(c))";
         let o = std::process::Command::new("uv").args(["run", "python", "-c", script]).arg(&target).current_dir(repo()).env("PATH", core_locator::extended_path()).output().unwrap();

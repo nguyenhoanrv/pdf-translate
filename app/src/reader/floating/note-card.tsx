@@ -14,6 +14,7 @@ import type { AnchorRect } from "./anchor";
 import { FloatingCard } from "./floating";
 import { HIGHLIGHT_META, meaningOf } from "./highlight-colors";
 import type { Gate } from "./selection-bar";
+import { keyHint } from "@/lib/platform";
 
 /** Thao tác với một highlight đã có (thẻ mở khi bấm vào highlight trên trang). */
 export interface HighlightTools {
@@ -169,7 +170,7 @@ export function NoteCard({ anchor, quote, color: initialColor, initial = "", too
               Bỏ highlight
             </Button>
           ) : (
-            <span className="text-xs text-muted-foreground">⌘Enter để lưu</span>
+            <span className="text-xs text-muted-foreground">{keyHint(["⌘", "Enter"])} để lưu</span>
           )}
           <span className="flex-1" />
           <Button type="button" variant="outline" size="sm" onClick={onClose}>

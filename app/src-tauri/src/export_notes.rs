@@ -10,7 +10,7 @@
 //!     file đích đã có thì so `(dev, ino)` với bản gốc và mọi bản mono/dual (bắt được cả tên khác dạng Unicode, hard link).
 //!
 //! Lõi in một dòng JSON `{annotations, skipped: [{id, reason}]}` ra stdout; lỗi thì thoát khác 0 với `lỗi: …` ở stderr.
-//! File đã xuất trong phiên được nhớ (`ExportedFiles`); `open_exported` chỉ mở bằng Preview đúng những file đó, nên
+//! File đã xuất trong phiên được nhớ (`ExportedFiles`); `open_exported` chỉ mở (macOS: bằng Preview) đúng những file đó, nên
 //! webview không cần quyền mở đường dẫn tùy ý.
 
 use crate::core_locator::{self, CoreInfo};
@@ -18,7 +18,6 @@ use crate::sidecar_files::{self, KnownDirs, NotesFile, Side};
 use crate::translate::prepare_core_child;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Mutex;
@@ -38,7 +37,7 @@ pub struct Skipped {
 pub struct ExportReport {
     pub annotations: u64,
     pub skipped: Vec<Skipped>,
-    /// File đã ghi (đường dẫn đã chuẩn hóa), để giao diện mở bằng Preview.
+    /// File đã ghi (đường dẫn đã chuẩn hóa), để giao diện mở được.
     #[serde(default)]
     pub out_path: String,
 }
@@ -64,7 +63,7 @@ fn side_arg(side: Side) -> &'static str {
 fn original_of(dir: &Path) -> Option<PathBuf> {
     let bytes = sidecar_files::read_limited(&dir.join(sidecar_files::RESULT_FILE), sidecar_files::MAX_RESULT_BYTES).ok()??;
     let value: serde_json::Value = serde_json::from_slice(sidecar_files::strip_bom(&bytes)).ok()?;
-    fs::canonicalize(value.get("input")?.as_str()?).ok()
+    dunce::canonicalize(value.get("input")?.as_str()?).ok()
 }
 
 /// Tên bản dịch mono/dual, không phân biệt hoa thường.
@@ -73,12 +72,13 @@ fn is_output_name(name: &str) -> bool {
     name.ends_with(".vi.mono.pdf") || name.ends_with(".vi.dual.pdf")
 }
 
-fn file_id(path: &Path) -> Option<(u64, u64)> {
-    fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+/// Định danh file trên đĩa (macOS `(dev, ino)`, Windows số volume và chỉ mục file): hai đường dẫn cùng định danh là cùng một file.
+fn file_id(path: &Path) -> Option<same_file::Handle> {
+    same_file::Handle::from_path(path).ok()
 }
 
 /// `out` (thư mục cha đã canonicalize, tên chưa) có phải bản gốc, file đang xuất hay một bản dịch của `dir` dưới tên
-/// khác không: cùng thư mục và cùng tên khi bỏ hoa thường, hoặc (file đích đã có) cùng `(dev, ino)`.
+/// khác không: cùng thư mục và cùng tên khi bỏ hoa thường, hoặc (file đích đã có) cùng định danh file (`file_id`).
 fn clobbers_protected(out: &Path, dir: &Path, pdf_real: &Path, original: Option<&Path>) -> bool {
     let (Some(parent), Some(name)) = (out.parent(), out.file_name().and_then(|n| n.to_str())) else {
         return true;
@@ -96,7 +96,7 @@ fn clobbers_protected(out: &Path, dir: &Path, pdf_real: &Path, original: Option<
         return true;
     }
     match file_id(out) {
-        Some(id) => protected.iter().any(|p| file_id(p) == Some(id)),
+        Some(id) => protected.iter().any(|p| file_id(p).as_ref() == Some(&id)),
         None => false,
     }
 }
@@ -112,7 +112,7 @@ pub fn check_export(dir: &Path, pdf: &str, side: Side, out_path: &str) -> Result
     if pdf.is_empty() || !Path::new(pdf).is_absolute() {
         return Err(format!("Đường dẫn PDF \"{pdf}\" không hợp lệ."));
     }
-    let pdf_real = fs::canonicalize(pdf).map_err(|_| format!("Không tìm thấy {pdf}."))?;
+    let pdf_real = dunce::canonicalize(pdf).map_err(|_| format!("Không tìm thấy {pdf}."))?;
     if !pdf_real.is_file() {
         return Err(format!("{pdf} không phải file."));
     }
@@ -138,7 +138,7 @@ pub fn check_export(dir: &Path, pdf: &str, side: Side, out_path: &str) -> Result
     if out_path.is_empty() || !out.is_absolute() || !is_pdf || name.starts_with('.') {
         return Err(format!("Nơi lưu \"{out_path}\" không hợp lệ: cần một file .pdf."));
     }
-    let parent = out.parent().and_then(|p| fs::canonicalize(p).ok()).filter(|p| p.is_dir()).ok_or_else(|| format!("Thư mục để lưu {out_path} không tồn tại."))?;
+    let parent = out.parent().and_then(|p| dunce::canonicalize(p).ok()).filter(|p| p.is_dir()).ok_or_else(|| format!("Thư mục để lưu {out_path} không tồn tại."))?;
     let out_real = parent.join(name);
     if let Ok(meta) = fs::symlink_metadata(&out_real)
         && !meta.file_type().is_file() {
@@ -215,8 +215,8 @@ impl ExportedFiles {
 
     /// Đường dẫn đã chuẩn hóa nếu là file app đã xuất và còn trên đĩa.
     pub fn check(&self, raw: &str) -> Result<PathBuf, String> {
-        let real = fs::canonicalize(raw).map_err(|_| format!("Không tìm thấy {raw}."))?;
-        let known = self.0.lock().unwrap().iter().any(|p| fs::canonicalize(p).is_ok_and(|k| k == real));
+        let real = dunce::canonicalize(raw).map_err(|_| format!("Không tìm thấy {raw}."))?;
+        let known = self.0.lock().unwrap().iter().any(|p| dunce::canonicalize(p).is_ok_and(|k| k == real));
         if !known || !real.is_file() {
             return Err(format!("{raw} không phải file vừa xuất trong app."));
         }
@@ -224,11 +224,12 @@ impl ExportedFiles {
     }
 }
 
-/// Mở file vừa xuất bằng Preview.
+/// Mở file vừa xuất: macOS bằng Preview, Windows bằng trình xem PDF mặc định.
 #[tauri::command]
 pub fn open_exported(exported: State<'_, ExportedFiles>, path: String) -> Result<(), String> {
     let real = exported.check(&path)?;
-    std::process::Command::new("/usr/bin/open").arg("-a").arg("Preview").arg(&real).spawn().map_err(|e| format!("Không mở được Preview: {e}"))?;
+    let viewer = cfg!(target_os = "macos").then_some("Preview");
+    tauri_plugin_opener::open_path(&real, viewer).map_err(|e| format!("Không mở được file PDF đã xuất: {e}"))?;
     Ok(())
 }
 
@@ -258,7 +259,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pdf-translate-export-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::canonicalize(dir).unwrap()
+        dunce::canonicalize(dir).unwrap()
     }
 
     /// Bản gốc `bài báo.pdf`, thư mục `bài báo-vi/` có result.json, bản mono, bản dual và notes.json một highlight.
@@ -296,6 +297,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn rejects_paths_that_do_not_belong_to_the_translation() {
         let root = scratch("strange");
         let (pdf, dir) = translation(&root);
@@ -320,6 +322,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn rejects_bad_output_paths() {
         let root = scratch("outpath");
         let (pdf, dir) = translation(&root);
@@ -410,6 +413,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn only_files_exported_in_this_session_can_be_opened() {
         let root = scratch("opened");
         let out = root.join("ra.pdf");

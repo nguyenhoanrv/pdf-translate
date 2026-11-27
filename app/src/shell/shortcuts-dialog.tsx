@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { platformKeys } from "@/lib/platform";
 
 type Combo = readonly string[];
 type Row = readonly [label: string, ...combos: Combo[]];
@@ -47,7 +48,7 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose(): v
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Phím tắt</DialogTitle>
-          <DialogDescription>Phím không có ⌘ không chạy khi đang gõ trong ô nhập.</DialogDescription>
+          <DialogDescription>Phím không có {platformKeys(["⌘"])[0]} không chạy khi đang gõ trong ô nhập.</DialogDescription>
         </DialogHeader>
         <div className="flex max-h-[60dvh] flex-col gap-5 overflow-y-auto">
           {GROUPS.map(([title, rows]) => (
@@ -62,7 +63,7 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose(): v
                         <Fragment key={combo.join("+")}>
                           {i > 0 && <span className="text-xs text-muted-foreground">hoặc</span>}
                           <KbdGroup>
-                            {combo.map((k) => (
+                            {platformKeys(combo).map((k) => (
                               <Kbd key={k}>{k}</Kbd>
                             ))}
                           </KbdGroup>

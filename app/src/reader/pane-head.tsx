@@ -5,6 +5,7 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { NarrowPane } from "../shell/title-bar";
+import { platformKeys } from "@/lib/platform";
 
 interface Props {
   side: NarrowPane;
@@ -57,9 +58,9 @@ function SoloButton({ side, active, disabled = null, onToggle }: { side: NarrowP
         {label}
         {!disabled && (
           <KbdGroup>
-            <Kbd>⇧</Kbd>
-            <Kbd>⌘</Kbd>
-            <Kbd>{active ? "0" : SOLO[side].key}</Kbd>
+            {platformKeys(["⇧", "⌘", active ? "0" : SOLO[side].key]).map((k) => (
+              <Kbd key={k}>{k}</Kbd>
+            ))}
           </KbdGroup>
         )}
       </TooltipContent>

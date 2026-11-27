@@ -9,6 +9,7 @@ import type { SearchPane, SearchResult } from "../../pdf/search";
 import { useAppState } from "../../state/store";
 import { useSearchSnapshot } from "../use-reader";
 import { PanelBody, PanelHead, PanelNote } from "./panel";
+import { keyHint } from "@/lib/platform";
 
 /** Số kết quả tối đa vẽ trong danh sách (từ quá phổ biến có thể khớp hàng nghìn chỗ); trước/sau vẫn đi qua mọi chỗ. */
 export const MAX_LISTED = 500;
@@ -116,10 +117,10 @@ export function SearchTab({ reader }: { reader: Reader | null }) {
             {searched && snap.results.length > 0 && `${snap.results.length} kết quả${snap.active >= 0 ? ` · đang xem ${snap.active + 1}` : ""}`}
             {searched && snap.status === "empty" && `Không thấy “${snap.query}” trong ${paneName(pane)}.`}
           </p>
-          <Button variant="ghost" size="icon-sm" onClick={() => submit(true)} disabled={!searched || snap.total === 0} aria-label="Kết quả trước" title="Kết quả trước (⇧⌘G)">
+          <Button variant="ghost" size="icon-sm" onClick={() => submit(true)} disabled={!searched || snap.total === 0} aria-label="Kết quả trước" title={`Kết quả trước (${keyHint(["⇧", "⌘", "G"])})`}>
             <ChevronUp />
           </Button>
-          <Button variant="ghost" size="icon-sm" onClick={() => submit(false)} disabled={!query.trim()} aria-label="Kết quả sau" title="Kết quả sau (⌘G)">
+          <Button variant="ghost" size="icon-sm" onClick={() => submit(false)} disabled={!query.trim()} aria-label="Kết quả sau" title={`Kết quả sau (${keyHint(["⌘", "G"])})`}>
             <ChevronDown />
           </Button>
         </div>
@@ -159,7 +160,7 @@ export function SearchTab({ reader }: { reader: Reader | null }) {
             ))}
           </ul>
         )}
-        {searched && snap.results.length > MAX_LISTED && <PanelNote>Hiện {MAX_LISTED} kết quả đầu; dùng ⌘G để đi tiếp.</PanelNote>}
+        {searched && snap.results.length > MAX_LISTED && <PanelNote>Hiện {MAX_LISTED} kết quả đầu; dùng {keyHint(["⌘", "G"])} để đi tiếp.</PanelNote>}
       </PanelBody>
     </>
   );

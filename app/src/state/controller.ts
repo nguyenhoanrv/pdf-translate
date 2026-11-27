@@ -12,6 +12,7 @@ import {
   dirName,
   exitAfterFlush,
   exportNotes as exportNotesCmd,
+  joinPath,
   listRecents,
   onExitRequested,
   onTranslate,
@@ -768,7 +769,7 @@ export function useController(): Controller {
       const pdf = side === "src" ? doc.path : translation.mono;
       if (!pdf) throw new Error("Bản dịch này không có PDF chỉ tiếng Việt (mono) để xuất.");
       const suggested = `${stem(doc.path)}-ghi-chu-${side === "src" ? "ban-goc" : "ban-dich"}.pdf`;
-      const outPath = await save({ title: "Lưu PDF có ghi chú", defaultPath: `${dirName(doc.path)}/${suggested}`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
+      const outPath = await save({ title: "Lưu PDF có ghi chú", defaultPath: joinPath(dirName(doc.path), suggested), filters: [{ name: "PDF", extensions: ["pdf"] }] });
       if (!outPath) return null;
       await notesStore.flush(); // notes.json trên đĩa phải là bản mới nhất trước khi lõi đọc
       return exportNotesCmd({ pdf, outDir: translation.result.out_dir, side, outPath, corePath: settings.corePath });

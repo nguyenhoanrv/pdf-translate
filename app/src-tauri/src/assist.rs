@@ -19,7 +19,8 @@
 
 use crate::core_locator::{self, CoreInfo};
 use crate::sidecar_files::{self, KnownDirs, Role, Side};
-use crate::translate::{self, group_alive, normalize_model, signal_group, sweep_group, NO_ENV_FILE};
+use crate::proc_tree;
+use crate::translate::{self, normalize_model, NO_ENV_FILE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashSet, VecDeque};
@@ -320,13 +321,7 @@ fn retire(proc: Proc) {
     proc.retired.store(true, Ordering::SeqCst);
     let pid = proc.pid;
     drop(proc);
-    signal_group(pid, libc::SIGTERM);
-    tokio::spawn(async move {
-        tokio::time::sleep(STOP_GRACE).await;
-        if group_alive(pid) {
-            signal_group(pid, libc::SIGKILL);
-        }
-    });
+    proc_tree::request_stop(pid, STOP_GRACE);
 }
 
 /// Chờ một lần khởi động xong (không giữ khóa chung).
@@ -600,10 +595,10 @@ impl AssistHost {
         let mut child = build_assist_command(&core, config.env_file.as_deref())
             .spawn()
             .map_err(|e| format!("Không chạy được trợ lý ({}): {e}", core.command.display))?;
-        let pid = child.id().map(|p| p as i32).ok_or("Trợ lý thoát ngay khi vừa chạy.")?;
+        let pid = proc_tree::adopt(&mut child).ok_or("Trợ lý thoát ngay khi vừa chạy.")?;
         self.0.pids.lock().unwrap().insert(pid);
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
-            signal_group(pid, libc::SIGKILL);
+            proc_tree::kill(pid);
             return Err("Không mở được pipe tới trợ lý.".into());
         };
         let retired = Arc::new(AtomicBool::new(false));
@@ -618,7 +613,7 @@ impl AssistHost {
         tokio::spawn(async move {
             let code = child.wait().await.ok().and_then(|s| s.code());
             exited_flag.store(true, Ordering::SeqCst);
-            sweep_group(pid).await;
+            proc_tree::sweep(pid).await;
             let _ = out_task.await;
             let _ = err_task.await;
             host.0.pids.lock().unwrap().remove(&pid);
@@ -632,12 +627,12 @@ impl AssistHost {
             Some(Ok(Ok(()))) => Ok((Proc { generation, pid, stdin: Arc::new(Mutex::new(stdin)), retired, exited }, (core_path, core))),
             None => {
                 retired.store(true, Ordering::SeqCst);
-                signal_group(pid, libc::SIGKILL);
+                proc_tree::kill(pid);
                 Err(CONFIG_CHANGED.into())
             }
             Some(outcome) => {
                 retired.store(true, Ordering::SeqCst);
-                signal_group(pid, libc::SIGKILL);
+                proc_tree::kill(pid);
                 // Cho luồng đọc stderr kịp lấy những dòng cuối.
                 tokio::time::sleep(Duration::from_millis(200)).await;
                 let why = if outcome.is_err() { format!("không sẵn sàng sau {} giây", READY_TIMEOUT.as_secs()) } else { "thoát trước khi sẵn sàng".into() };
@@ -746,16 +741,16 @@ impl AssistHost {
     pub fn shutdown(&self) {
         self.0.shut_down.store(true, Ordering::SeqCst);
         for pid in self.0.pids.lock().unwrap().iter() {
-            signal_group(*pid, libc::SIGKILL);
+            proc_tree::kill(*pid);
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn pids(&self) -> Vec<i32> {
         self.0.pids.lock().unwrap().iter().copied().collect()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) async fn current_pid(&self) -> Option<i32> {
         self.0.inner.lock().await.proc.as_ref().map(|p| p.pid)
     }
@@ -1008,6 +1003,7 @@ mod tests {
     }
 
     /// Lõi giả khởi động chậm: ngủ `delay` giây rồi mới báo `ready`, sau đó đọc stdin tới khi đóng.
+    #[cfg(unix)]
     fn slow_core(name: &str, delay: &str) -> CoreInfo {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("pdf-translate-assist-slow-{name}-{}", std::process::id()));
@@ -1022,6 +1018,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     async fn host_with_core(core: CoreInfo) -> (AssistHost, Arc<Recorder>) {
         let rec = Arc::new(Recorder::default());
         let host = AssistHost::new(rec.clone());
@@ -1032,6 +1029,7 @@ mod tests {
     /// Trong lúc lõi chưa `ready`, khóa chung không bị giữ: dừng và cấu hình trả lời ngay, câu hỏi thứ hai cùng chờ
     /// một lần khởi động (không spawn tiến trình thứ hai).
     #[tokio::test(flavor = "multi_thread")]
+    #[cfg(unix)]
     async fn slow_start_does_not_block_cancel_or_a_second_question() {
         let (host, rec) = host_with_core(slow_core("cancel", "1.5")).await;
         let a = tokio::spawn({
@@ -1069,17 +1067,18 @@ mod tests {
         let pid = host.current_pid().await.unwrap();
         host.shutdown();
         for _ in 0..50 {
-            if !group_alive(pid) {
+            if !proc_tree::alive(pid) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        assert!(!group_alive(pid));
+        assert!(!proc_tree::alive(pid));
     }
 
     /// Đổi cấu hình giữa lúc lõi đang khởi động: trả lời ngay, tiến trình đang chờ bị giết, câu hỏi đang chờ nhận lỗi
     /// ngay (không chờ hết thời gian khởi động).
     #[tokio::test(flavor = "multi_thread")]
+    #[cfg(unix)]
     async fn configure_during_a_slow_start_aborts_it_at_once() {
         let (host, rec) = host_with_core(slow_core("configure", "30")).await;
         let a = tokio::spawn({
@@ -1095,12 +1094,12 @@ mod tests {
         let err = tokio::time::timeout(Duration::from_secs(5), a).await.expect("câu hỏi phải được trả lời ngay").unwrap().unwrap_err();
         assert!(err.contains("Cấu hình"), "{err}");
         for _ in 0..50 {
-            if !group_alive(pids[0]) {
+            if !proc_tree::alive(pids[0]) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        assert!(!group_alive(pids[0]), "tiến trình đang khởi động phải bị giết");
+        assert!(!proc_tree::alive(pids[0]), "tiến trình đang khởi động phải bị giết");
         let inner = host.0.inner.lock().await;
         assert!(inner.proc.is_none() && inner.starting.is_none() && inner.waiting.is_empty());
         assert!(inner.core.is_none(), "lõi của cấu hình trước không được ghi lại cho cấu hình mới");

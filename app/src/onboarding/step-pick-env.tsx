@@ -2,7 +2,7 @@ import { FileText, FolderOpen } from "lucide-react";
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { baseName, type EnvCheck } from "../translate/client";
+import { baseName, joinPath, type EnvCheck } from "../translate/client";
 import { errorText, type OnboardingServices } from "./onboarding-services";
 
 /** Tên file mẫu của repo (nằm trong git): không bao giờ chọn làm file cấu hình. */
@@ -49,8 +49,7 @@ export function StepPickEnv({ envFile, envCheck, services, onChoose }: Props) {
   const fromTemplate = async () => {
     setBusy(true);
     try {
-      const home = (await services.homeDir()).replace(/\/+$/, "");
-      const dest = await services.saveFile("Lưu file cấu hình mới", `${home}/${DEFAULT_ENV_PATH}`);
+      const dest = await services.saveFile("Lưu file cấu hình mới", joinPath(await services.homeDir(), ...DEFAULT_ENV_PATH.split("/")));
       if (!dest) return;
       const written = await services.copyEnvTemplate(dest);
       setNotice({ kind: "info", text: `Đã tạo ${written} và mở nó trong trình soạn thảo chữ. Điền key của nhà cung cấp, lưu file, rồi bấm Chọn file .env… để chọn nó.` });

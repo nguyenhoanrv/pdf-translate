@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { docJob, useAppState } from "../state/store";
 import { baseName } from "../translate/client";
+import { keyHint } from "@/lib/platform";
 
 /** Khung đang xem khi cửa sổ chỉ đủ một khung. */
 export type NarrowPane = "src" | "dst";
@@ -38,7 +39,7 @@ const BAR = "pt-ui flex h-16 shrink-0 items-center gap-2 bg-background px-3 shad
 
 function SettingsButton({ onSettings }: { onSettings(): void }) {
   return (
-    <Button variant="ghost" size="icon" onClick={onSettings} aria-label="Cài đặt" title="Cài đặt (⌘,)">
+    <Button variant="ghost" size="icon" onClick={onSettings} aria-label="Cài đặt" title={`Cài đặt (${keyHint(["⌘", ","])})`}>
       <SlidersHorizontal />
     </Button>
   );
@@ -55,7 +56,7 @@ export function LibraryTitleBar({ onOpen, onStats, onSettings }: { onOpen?(): vo
         PDF Translate
       </div>
       {onOpen && (
-        <Button onClick={onOpen} title="Mở PDF (⌘O)" aria-label="Mở PDF">
+        <Button onClick={onOpen} title={`Mở PDF (${keyHint(["⌘", "O"])})`} aria-label="Mở PDF">
           <Plus />
           <span className="max-[560px]:hidden">Mở PDF</span>
         </Button>
@@ -92,7 +93,7 @@ export function ReaderTitleBar(props: ReaderProps) {
         <Button variant="ghost" size="icon" onClick={props.onLibrary} aria-label="Về Thư viện" title="Về Thư viện">
           <ArrowLeft />
         </Button>
-        <Button variant="ghost" size="icon" onClick={props.onToggleSidebar} aria-pressed={sidebar.open} aria-label="Thanh bên" title="Thanh bên (⌘\\)">
+        <Button variant="ghost" size="icon" onClick={props.onToggleSidebar} aria-pressed={sidebar.open} aria-label="Thanh bên" title={`Thanh bên (${keyHint(["⌘", "\\"])})`}>
           <PanelLeft />
         </Button>
         <div className="ml-1 flex min-w-0 flex-col leading-tight max-[900px]:hidden" title={doc.path}>

@@ -5,7 +5,7 @@
 use crate::assist::{prepare_ask, AskRequest, AssistConfig, AssistHost, AssistMode, ChatMessage, Sink, StateMsg, Status};
 use crate::core_locator::locate;
 use crate::sidecar_files::{check_out_dir, Role, Side};
-use crate::translate::group_alive;
+use crate::proc_tree;
 use crate::translate_integration_tests::{fresh_dir, repo, start_stub, write_settings, ParentEnv, CHOSEN_KEY};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -110,7 +110,7 @@ fn make_doc(root: &Path) -> PathBuf {
     std::fs::write(out.join("paragraphs.json"), map.to_string()).unwrap();
     std::fs::write(out.join("sach-mau.glossary.csv"), "source,target,tgt_lng\nself-attention,tự chú ý,vi\n").unwrap();
     std::fs::write(out.join("result.json"), serde_json::json!({"status": "ok", "glossary": out.join("sach-mau.glossary.csv")}).to_string()).unwrap();
-    std::fs::canonicalize(out).unwrap()
+    dunce::canonicalize(out).unwrap()
 }
 
 fn explain(out: &Path, model: &str, selection: &str) -> AskRequest {
@@ -142,7 +142,7 @@ fn kill9(pid: i32) {
 
 async fn wait_group_gone(pid: i32) {
     for _ in 0..100 {
-        if !group_alive(pid) {
+        if !proc_tree::alive(pid) {
             return;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;

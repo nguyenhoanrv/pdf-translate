@@ -287,7 +287,7 @@ pub fn check_recent_entry(entry: &RecentEntry, known: impl IntoIterator<Item = P
 /// Cùng một thư mục: so đường dẫn đã canonicalize nếu cả hai còn trên đĩa (`/tmp` và `/private/tmp`, dấu `/` cuối),
 /// không thì so nguyên văn.
 fn same_dir(a: &Path, b: &Path) -> bool {
-    match (fs::canonicalize(a), fs::canonicalize(b)) {
+    match (dunce::canonicalize(a), dunce::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
     }

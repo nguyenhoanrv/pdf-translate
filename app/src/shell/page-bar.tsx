@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { Toggle } from "@/components/ui/toggle";
 import type { Reader } from "../pdf/reader";
 import { useReaderSnapshot } from "../reader/use-reader";
+import { keyHint } from "@/lib/platform";
 
 /** Ngừng cuộn bao lâu thì thanh trang hiện lại. */
 export const PAGE_BAR_IDLE_MS = 1000;
@@ -141,13 +142,13 @@ export function PageBar({ reader, area, canSync }: Props) {
       </Button>
       <div className="flex items-center gap-1 max-[1024px]:hidden">
         <Separator orientation="vertical" className="mx-0.5 h-5" />
-        <Button variant="ghost" size="icon-sm" onClick={() => reader?.zoomBy(-1)} aria-label="Thu nhỏ" title="Thu nhỏ (⌘−)">
+        <Button variant="ghost" size="icon-sm" onClick={() => reader?.zoomBy(-1)} aria-label="Thu nhỏ" title={`Thu nhỏ (${keyHint(["⌘", "−"])})`}>
           <Minus />
         </Button>
-        <Button variant="ghost" size="sm" className="min-w-14 font-mono tabular-nums" onClick={() => reader?.setZoom("page-width")} title="Vừa khung (⌘0)" aria-label={`Thu phóng ${Math.round(snap.scale * 100)}%. Bấm để vừa khung`}>
+        <Button variant="ghost" size="sm" className="min-w-14 font-mono tabular-nums" onClick={() => reader?.setZoom("page-width")} title={`Vừa khung (${keyHint(["⌘", "0"])})`} aria-label={`Thu phóng ${Math.round(snap.scale * 100)}%. Bấm để vừa khung`}>
           {Math.round(snap.scale * 100)}%
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={() => reader?.zoomBy(1)} aria-label="Phóng to" title="Phóng to (⌘+)">
+        <Button variant="ghost" size="icon-sm" onClick={() => reader?.zoomBy(1)} aria-label="Phóng to" title={`Phóng to (${keyHint(["⌘", "+"])})`}>
           <Plus />
         </Button>
       </div>

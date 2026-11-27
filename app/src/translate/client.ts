@@ -267,13 +267,31 @@ export const STAGE_LABELS: Record<Stage, string> = {
   translate: "Dịch và dựng lại PDF",
 };
 
-export function baseName(path: string): string {
-  return path.split("/").pop() ?? path;
+/**
+ * Đường dẫn đến từ hệ điều hành: macOS `/Users/a/b.pdf`, Windows `C:\Users\a\b.pdf` (hộp chọn file trả về dấu `\`). Các hàm dưới
+ * tách theo cả hai dấu và ghép bằng đúng dấu của đường dẫn gốc, để chuỗi khớp với đường dẫn phía Rust tạo ra (`Path::join`).
+ */
+const SEPARATORS = /[\\/]/;
+
+function separatorOf(path: string): string {
+  return /^[A-Za-z]:\\|^\\\\/.test(path) || (path.includes("\\") && !path.includes("/")) ? "\\" : "/";
 }
 
+export function baseName(path: string): string {
+  return path.split(SEPARATORS).pop() ?? path;
+}
+
+/** Thư mục cha; cha của tên ở gốc ổ đĩa là `C:\`, ở gốc hay không có thư mục là `/` như trước. */
 export function dirName(path: string): string {
-  const i = path.lastIndexOf("/");
-  return i <= 0 ? "/" : path.slice(0, i);
+  const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const parent = i <= 0 ? "/" : path.slice(0, i);
+  return /^[A-Za-z]:$/.test(parent) ? parent + "\\" : parent;
+}
+
+/** Ghép thư mục với các phần tên (`joinPath(dir, "a", "b.txt")`) bằng dấu phân cách của `dir`. */
+export function joinPath(dir: string, ...parts: string[]): string {
+  const sep = separatorOf(dir);
+  return [dir.replace(/[\\/]+$/, ""), ...parts].join(sep);
 }
 
 export function stem(path: string): string {
@@ -282,7 +300,7 @@ export function stem(path: string): string {
 
 /** Thư mục kết quả mặc định của lõi: `<tên>-vi/` cạnh file gốc. */
 export function defaultOutDir(pdfPath: string): string {
-  return `${dirName(pdfPath)}/${stem(pdfPath)}-vi`;
+  return joinPath(dirName(pdfPath), `${stem(pdfPath)}-vi`);
 }
 
 export function pickOutputs(outputs: string[]): { mono: string | null; dual: string | null } {

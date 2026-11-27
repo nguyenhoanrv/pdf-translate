@@ -17,6 +17,7 @@ import { centerAnchor, highlightRect, pointAnchor, type AnchorRect } from "./flo
 import type { ExplainTarget } from "./floating/explain-card";
 import { meaningOf } from "./floating/highlight-colors";
 import { useReaderSnapshot } from "./use-reader";
+import { keyHint } from "@/lib/platform";
 
 export { ESC_OWNERS };
 
@@ -306,7 +307,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     copy: () =>
       void navigator.clipboard.writeText(h.text).then(
         () => toasts.show("Đã sao chép đoạn highlight"),
-        () => toasts.error("Không sao chép được. Hãy bôi chọn rồi bấm ⌘C."),
+        () => toasts.error(`Không sao chép được. Hãy bôi chọn rồi bấm ${keyHint(["⌘", "C"])}.`),
       ),
     explain: () => {
       const anchor = highlightRect(h.id) ?? composing?.anchor ?? centerAnchor();

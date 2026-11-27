@@ -81,11 +81,11 @@ pub fn check_out_dir(raw: &str, known: impl IntoIterator<Item = PathBuf>) -> Res
     if raw.is_empty() || !Path::new(raw).is_absolute() {
         return Err(format!("Đường dẫn thư mục bản dịch \"{raw}\" không hợp lệ."));
     }
-    let dir = fs::canonicalize(raw).map_err(|_| format!("Thư mục bản dịch {raw} không còn tồn tại."))?;
+    let dir = dunce::canonicalize(raw).map_err(|_| format!("Thư mục bản dịch {raw} không còn tồn tại."))?;
     if !dir.is_dir() {
         return Err(format!("{raw} không phải thư mục."));
     }
-    let is_known = known.into_iter().filter_map(|k| fs::canonicalize(k).ok()).any(|k| k == dir);
+    let is_known = known.into_iter().filter_map(|k| dunce::canonicalize(k).ok()).any(|k| k == dir);
     if !is_known {
         return Err(format!("{raw} không phải thư mục bản dịch đã mở trong app."));
     }
@@ -129,7 +129,7 @@ pub(crate) fn recent_dirs(app: &AppHandle) -> Vec<PathBuf> {
 fn recent_dirs_for(app: &AppHandle, raw: &str) -> Vec<PathBuf> {
     let known = app.state::<KnownDirs>().snapshot();
     let list = recents::recents_path(app).map(|p| recents::read_recents(&p)).unwrap_or_default();
-    let canonical = fs::canonicalize(raw).ok();
+    let canonical = dunce::canonicalize(raw).ok();
     let candidates = recent_entries_for(list, Path::new(raw), canonical.as_deref());
     recents::trusted(candidates, &known).into_iter().map(|e| PathBuf::from(e.out_dir)).collect()
 }
@@ -152,15 +152,28 @@ pub(crate) fn strip_bom(bytes: &[u8]) -> &[u8] {
 /// Đọc file thường không quá `limit` byte. `None` nếu file không có. Symlink bị từ chối: file cạnh bản dịch luôn do
 /// lõi hoặc app ghi trực tiếp, một symlink ở đây là thứ lạ.
 ///
-/// Mở bằng `O_NOFOLLOW` rồi kiểm loại và cỡ bằng `fstat` trên chính file đã mở: file không thể bị thay bằng symlink
-/// giữa lúc kiểm và lúc đọc. `O_NONBLOCK` để một FIFO đặt ở đây không làm treo lúc mở (nó bị từ chối ngay sau đó);
-/// với file thường cờ này không có tác dụng.
+/// Mở không theo liên kết rồi kiểm loại và cỡ trên chính file đã mở: file không thể bị thay bằng symlink giữa lúc kiểm và
+/// lúc đọc. Unix: `O_NOFOLLOW` (mở symlink báo ELOOP); `O_NONBLOCK` để một FIFO đặt ở đây không làm treo lúc mở (nó bị từ chối
+/// ngay sau đó), với file thường cờ này không có tác dụng. Windows: `FILE_FLAG_OPEN_REPARSE_POINT` mở chính symlink hay junction
+/// thay vì đích của nó, và nó không phải file thường nên bị từ chối ở bước kiểm loại.
 pub(crate) fn read_limited(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
     use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = match fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = match options.open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        #[cfg(unix)]
         Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return Err(format!("{} không phải file thường.", path.display())),
         Err(e) => return Err(format!("Không đọc được {}: {e}", path.display())),
     };
@@ -879,13 +892,14 @@ pub async fn list_run_stats(app: AppHandle) -> Result<RunStats, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("pdf-translate-sidecar-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::canonicalize(dir).unwrap()
+        dunce::canonicalize(dir).unwrap()
     }
 
     /// Thư mục bản dịch hợp lệ: có result.json với `status`.
@@ -938,6 +952,7 @@ mod tests {
         assert!(check_out_dir(&s(&missing), [missing.clone()]).unwrap_err().contains("thiếu status"));
     }
 
+    #[cfg(unix)]
     fn recent(pdf: &Path, out_dir: &str) -> recents::RecentEntry {
         recents::RecentEntry {
             pdf: s(pdf),
@@ -956,6 +971,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn only_library_entries_for_the_requested_dir_are_checked() {
         let root = scratch("recentfor");
         let out = translation(&root.join("bài báo-vi"), Some("ok"));
@@ -964,17 +980,17 @@ mod tests {
         // Mục của các bài khác, có mục trên ổ không còn gắn: không được đụng tới khi kiểm thư mục của bài này.
         let others = [recent(Path::new("/Volumes/o-ngu/sach.pdf"), "/Volumes/o-ngu/sach-vi"), recent(&root.join("khác.pdf"), &s(&root.join("khác-vi")))];
         let list = || others.iter().cloned().chain([mine.clone()]).collect::<Vec<_>>();
-        let canonical = fs::canonicalize(&raw).ok();
+        let canonical = dunce::canonicalize(&raw).ok();
         assert_eq!(recent_entries_for(list(), Path::new(&raw), canonical.as_deref()), vec![mine.clone()]);
         // Dấu `/` cuối vẫn là cùng thư mục.
         assert_eq!(recent_entries_for(list(), Path::new(&format!("{raw}/")), canonical.as_deref()), vec![mine.clone()]);
         // Mục lưu dạng canonicalize, giao diện gửi đường dẫn khác dạng trỏ cùng chỗ.
         let alias = root.join("lối tắt-vi");
         symlink(&out, &alias).unwrap();
-        assert_eq!(recent_entries_for(list(), &alias, fs::canonicalize(&alias).ok().as_deref()), vec![mine.clone()]);
+        assert_eq!(recent_entries_for(list(), &alias, dunce::canonicalize(&alias).ok().as_deref()), vec![mine.clone()]);
         // Thư mục không có mục nào: không còn ứng viên, phép kiểm từ chối như trước.
         let stray = translation(&root.join("lạ-vi"), Some("ok"));
-        let none = recent_entries_for(list(), &stray, fs::canonicalize(&stray).ok().as_deref());
+        let none = recent_entries_for(list(), &stray, dunce::canonicalize(&stray).ok().as_deref());
         assert!(none.is_empty());
         assert!(check_out_dir(&s(&stray), recents::trusted(none, &[]).into_iter().map(|e| PathBuf::from(e.out_dir))).is_err());
         // Ứng viên vẫn qua đúng phép kiểm của thư viện: mục trỏ tới thư mục không suy ra từ PDF thì bị bỏ.
@@ -985,6 +1001,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn strange_dirs_are_rejected() {
         let root = scratch("strange");
         let out = translation(&root.join("doc-vi"), Some("ok"));
@@ -1023,6 +1040,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn symlinked_known_dir_matches_after_canonicalize() {
         let root = scratch("symknown");
         let out = translation(&root.join("doc-vi"), Some("ok"));
@@ -1036,12 +1054,13 @@ mod tests {
     #[test]
     fn known_dirs_ignore_relative_paths_and_dedupe() {
         let k = KnownDirs::default();
+        let root = Path::new(if cfg!(windows) { "C:\\" } else { "/" });
         k.remember(Path::new("tuong-doi-vi"));
-        k.remember(Path::new("/a-vi"));
-        k.remember(Path::new("/a-vi"));
-        assert_eq!(k.snapshot(), vec![PathBuf::from("/a-vi")]);
+        k.remember(&root.join("a-vi"));
+        k.remember(&root.join("a-vi"));
+        assert_eq!(k.snapshot(), vec![root.join("a-vi")]);
         for i in 0..MAX_KNOWN_DIRS + 5 {
-            k.remember(Path::new(&format!("/d{i}")));
+            k.remember(&root.join(format!("d{i}")));
         }
         assert_eq!(k.snapshot().len(), MAX_KNOWN_DIRS);
     }
@@ -1202,6 +1221,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn symlinked_sidecar_file_is_not_followed() {
         let dir = scratch("symfile");
         let secret = dir.join("bi-mat.txt");
@@ -1215,6 +1235,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn read_limited_refuses_symlinks_fifos_and_oversized_files_without_hanging() {
         let dir = scratch("readlimited");
         assert_eq!(read_limited(&dir.join("khong-co.json"), 10).unwrap(), None);
@@ -1333,6 +1354,7 @@ mod tests {
     // ----- mốc dựng lại -----
 
     #[test]
+    #[cfg(unix)]
     fn rebuild_baseline_reads_core_files_leniently() {
         let dir = scratch("baseline");
         assert_eq!(load_baseline(&dir).unwrap(), RebuildBaseline { applied: None, memory: None });
@@ -1421,6 +1443,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn review_refuses_oversized_symlinked_and_fifo_logs() {
         let dir = copy_fixture("review/bai-bao-vi", "review-big");
         let f = fs::OpenOptions::new().write(true).open(dir.join(REVIEW_FILE)).unwrap();
@@ -1486,6 +1509,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn run_stats_skip_unreadable_ledgers_and_follow_appends() {
         let cache = RunStatsCache::default();
         let live = copy_fixture("run-stats/bai-bao-vi", "runs-live");

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { docJob, useAppState } from "../state/store";
-import { defaultOutDir } from "../translate/client";
+import { defaultOutDir, joinPath } from "../translate/client";
 
 /** Đuôi nhật ký chụp lúc lỗi (`AppError`), để xem lại sau khi job đã kết thúc. */
 export interface LogSnapshot {
@@ -14,7 +14,7 @@ export interface LogSnapshot {
 
 /** Mở thư mục chứa nhật ký trong Finder (chọn sẵn file run.log nếu có). */
 export async function revealLog(logPath: string | null, pdfPath: string | null): Promise<void> {
-  const target = logPath ?? (pdfPath ? `${defaultOutDir(pdfPath)}/run.log` : null);
+  const target = logPath ?? (pdfPath ? joinPath(defaultOutDir(pdfPath), "run.log") : null);
   if (target) await revealItemInDir(target);
 }
 
