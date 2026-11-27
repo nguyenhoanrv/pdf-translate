@@ -98,7 +98,7 @@ Dịch thật jxiv-1746 trang 13-14: mọi câu có 可能性 hay 示唆 giữ "
 - `tests/figure-labels-check.py` (mới, 18 ca, stub LLM).
 - `tests/japanese-text-check.py`, `tests/source-lang-check.py`: qua. Hash prompt tiếng Anh đổi có chủ ý.
 - `tests/toc-page-check.py`, `tests/imagepage-render-check.py`, `tests/imagepage-translate-check.py`, `tests/append-check.py`, `tests/progress-json-smoke.py`: qua.
-- `tests/rebuild-check.py`: 127 ca đạt, 7 ca trượt, đều ở phần "dựng lại theo trang trên cuốn sách hai phần" (dựng lại chạy trang 1-3 thay vì chỉ trang 1). Chạy riêng phần đó trên mã HEAD (đã tạm cất thay đổi trong `src/`) cũng trượt đúng 7 ca đó, nên đây là lỗi có từ trước, không do thay đổi này.
+- `tests/rebuild-check.py`: 127 ca đạt, 7 ca trượt ở phần "dựng lại theo trang trên cuốn sách hai phần"; chạy trên mã HEAD cũng trượt y hệt. Nguyên nhân (commit 18ea28d) không nằm ở mã dịch: stub LLM của phần này dùng cổng cố định 9918, và một stub mồ côi còn giữ cổng đó, nhiều khả năng do phiên này dừng lần chạy `rebuild-check` đầu bằng `pkill`. Test mới nhận bản dịch từ stub cũ. Test giờ xin một cổng trống.
 - Bản chạy thật Attention: PDF song ngữ có nhãn dịch ở nửa phải trang 3, nửa trái giữ bản gốc; `paragraphs.json` có 19 nhãn của Hình 1 với `kind` là `image`, không trùng mã đoạn.
 - Chưa mở bản dịch trong app để xem hình và thử tô sáng chéo một nhãn.
 
@@ -106,5 +106,5 @@ Dịch thật jxiv-1746 trang 13-14: mọi câu có 可能性 hay 示唆 giữ "
 
 - Prompt tiếng Nhật mới có tốt hơn thật không: 8 đoạn quá ít để phân biệt với nhiễu. Có giữ lại không, hay cần thêm đoạn mẫu tiếng Nhật trước?
 - Bảng chụp thành ảnh (PLOS trang 7) vẽ lại còn lệch hàng ở danh sách dọc. Giữ bật sẵn hay chỉ bật cho sơ đồ và đồ thị?
-- 7 ca trượt có sẵn của `tests/rebuild-check.py` (dựng lại theo trang trên sách hai phần) cần sửa riêng.
+- 7 ca trượt của `tests/rebuild-check.py` đã được giải thích và sửa ở test (18ea28d), không phải lỗi của lõi.
 - Chưa commit: thay đổi trong `plans/261127-0641-dich-nhat-sang-viet/` không thuộc phiên này và không nên gộp vào commit này.
