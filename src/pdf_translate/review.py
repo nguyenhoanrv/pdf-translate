@@ -7,6 +7,7 @@ NGUỒN (placeholder, số, tỷ lệ độ dài); hỏng thì trả lại nháp
 """
 import json
 import re
+from collections import Counter
 import threading
 import time
 import unicodedata
@@ -17,6 +18,7 @@ import regex
 from .cjk import strip_cjk_spaces
 from .llm import LLM, LLMError
 from .memory import TranslationMemory, source_key
+from .polish import repair_ja_output
 
 REVIEW_PROMPT = """Bạn là biên tập viên bản dịch kỹ thuật Anh→Việt. Dưới đây là yêu cầu dịch gốc (gồm luật, glossary và đoạn nguồn) và bản dịch nháp.
 
@@ -109,6 +111,7 @@ SINGLE_MARKER = "Now translate the following text:"
 
 STRICT_RE = re.compile(r"\{v?\d+\}|\[\[.*?\]\]|%%.*?%%|<[^>]+>")
 NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
+PLACEHOLDER_RE = re.compile(r"\{v\d+\}")
 SEPARATOR_RE = re.compile(r"(?<=\d)[.,](?=\d)")
 
 # Mục tham khảo. BabelDOC gửi số thứ tự "[1]" thành placeholder {v1}, gộp nhiều mục vào một đoạn, chèn thẻ <style>,
@@ -412,7 +415,7 @@ của `review.jsonl`."""
 
     def bump(self, key: str, n: int = 1):
         with self.lock:
-            self.stats[key] += n
+            self.stats[key] = self.stats.get(key, 0) + n  # khóa mới (placeholder_retries) chỉ xuất hiện khi dùng, nên số liệu của nguồn en không đổi
 
     def review_batch(self, request_text: str, draft: str, llm_request: str | None = None) -> tuple[str, str]:
         """Soát mảng JSON nhiều đoạn. Trả về (JSON cuối, trạng thái): kept | changed:N | rejected.
@@ -486,6 +489,8 @@ của `review.jsonl`."""
             llm_messages = [{**m, "content": cjk_message(str(m.get("content", "")), self.glossary_terms)} for m in messages]
             llm_request = "\n\n".join(str(m.get("content", "")) for m in llm_messages)
         draft, usage = self.llm.complete(llm_messages, temperature=req.get("temperature") or 0.0, max_tokens=req.get("max_tokens"), top_p=req.get("top_p"))
+        if self.source_lang == "ja" and kind and draft.strip():
+            draft, usage = self._restore_placeholders(llm_messages, req, kind, llm_request or request_text, draft, usage)
         final, status = draft, "passthrough"
         if self.review and draft.strip() and kind:
             try:
@@ -499,12 +504,73 @@ của `review.jsonl`."""
                 self.bump("rejected")
         else:
             self.bump("passthrough")
+        if self.source_lang == "ja" and kind and final.strip():
+            final = self._polish(request_text, final, kind)
         if self.dump is not None:
             sources = sources_of_batch(request_text) if kind == "batch" else source_of_single(request_text)
             with self.lock:
                 self.dump.write(json.dumps({"ts": time.time(), "kind": kind, "status": status, "sources": sources, "draft": draft, "final": final}, ensure_ascii=False) + "\n")
                 self.dump.flush()
         return final, status, usage
+
+    def _restore_placeholders(self, messages: list[dict], req: dict, kind: str, llm_text: str, draft: str, usage: dict) -> tuple[str, dict]:
+        """Model đôi khi bỏ mất placeholder {vN} (số mũ, công thức, dấu chú thích, cả chữ số của "2.1"), và chữ sau đó mất hẳn khỏi bản dịch.
+        Gặp vậy thì dịch lại riêng các đoạn đó một lần, nhắc giữ placeholder; chỉ nhận bản mới khi nó đủ placeholder."""
+        def lost_of(src: str, out: str) -> list[str]:
+            return sorted((Counter(PLACEHOLDER_RE.findall(src)) - Counter(PLACEHOLDER_RE.findall(out))).elements())
+
+        def ask(msgs: list[dict], lost: list[str]) -> tuple[str, dict]:
+            note = "\n\nLƯU Ý: lần dịch trước làm mất placeholder " + ", ".join(sorted(set(lost))) + ". Giữ nguyên MỌI placeholder dạng {vN} và thẻ <style> của nguồn, đúng chỗ tương ứng trong câu dịch."
+            msgs = [*msgs[:-1], {**msgs[-1], "content": str(msgs[-1].get("content", "")) + note}]
+            return self.llm.complete(msgs, temperature=req.get("temperature") or 0.0, max_tokens=req.get("max_tokens"), top_p=req.get("top_p"))
+
+        def total(a: dict, b: dict) -> dict:
+            return {**a, "prompt_tokens": a["prompt_tokens"] + b["prompt_tokens"], "completion_tokens": a["completion_tokens"] + b["completion_tokens"]}
+
+        try:
+            if kind == "single":
+                src = source_of_single(llm_text)
+                lost = lost_of(src, draft)
+                if not lost:
+                    return draft, usage
+                self.bump("placeholder_retries")
+                retry, u2 = ask(messages, lost)
+                return (retry if not lost_of(src, retry) else draft), total(usage, u2)
+            items, parts = parse_json_array(draft), split_batch(llm_text)
+            if not parts or not items or not all(isinstance(it, dict) and "id" in it and "output" in it for it in items):
+                return draft, usage
+            sources = sources_of_batch(llm_text)
+            lost_by_id = {str(it["id"]): lost_of(sources.get(str(it["id"]), ""), str(it["output"])) for it in items}
+            lost_by_id = {k: v for k, v in lost_by_id.items() if v}
+            if not lost_by_id:
+                return draft, usage
+            self.bump("placeholder_retries", len(lost_by_id))
+            retry_items = [it for it in parts[1] if str(it["id"]) in lost_by_id]
+            retry, u2 = ask(_with_batch_items(messages, retry_items), [p for v in lost_by_id.values() for p in v])
+            fixed = {str(it["id"]): str(it["output"]) for it in (parse_json_array(retry) or []) if isinstance(it, dict) and "id" in it and "output" in it}
+            merged = [{**it, "output": fixed[str(it["id"])]} if str(it["id"]) in fixed and not lost_of(sources.get(str(it["id"]), ""), fixed[str(it["id"])]) else it for it in items]
+            return json.dumps(merged, ensure_ascii=False), total(usage, u2)
+        except LLMError:
+            return draft, usage  # lượt nhắc lỗi thì giữ bản nháp đầu
+
+    def _polish(self, request_text: str, final: str, kind: str) -> str:
+        """Sửa lỗi lặp lại của bản dịch từ nguồn Nhật (số thập phân bị đổi, thiếu dấu cách quanh số), ghi mỗi chỗ sửa vào sổ soát."""
+        def fix(src: str, out: str) -> str:
+            if not src or out.strip() == src.strip():  # mục tham khảo giữ nguyên văn
+                return out
+            fixed, reasons = repair_ja_output(src, out)
+            if reasons:
+                self.log({"ts": time.time(), "status": "changed", "reason": "; ".join(reasons), "source_key": source_key(src), "draft": out, "final": fixed, "src_chars": len(src)})
+            return fixed
+
+        if kind != "batch":
+            return fix(source_of_single(request_text), final)
+        items = parse_json_array(final)
+        if not items or not all(isinstance(it, dict) and "id" in it and "output" in it for it in items):
+            return final
+        sources = sources_of_batch(request_text)
+        fixed_items = [{**it, "output": fix(sources.get(str(it["id"]), ""), str(it["output"]))} for it in items]
+        return json.dumps(fixed_items, ensure_ascii=False) if fixed_items != items else final
 
     def _answer(self, final: str, status: str, usage: dict) -> tuple[int, dict]:
         return 200, {

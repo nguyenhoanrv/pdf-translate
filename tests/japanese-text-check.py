@@ -254,6 +254,61 @@ def check_proxy() -> None:
     st.close()
 
 
+def check_polish() -> None:
+    print("sửa lỗi lặp lại của bản dịch")
+    from pdf_translate.polish import repair_ja_output
+
+    out, why = repair_ja_output("StableDiffusion 2.1 [19] と同等", "tương đương StableDiffusion 2.0 với")
+    check(out == "tương đương StableDiffusion 2.1 với" and len(why) == 1, "số thập phân bị đổi (2.1 thành 2.0) được sửa theo nguồn")
+    check(repair_ja_output("版 2.1 と 3.5", "phiên bản 2,1 và 3.5")[1] == [], "viết 2,1 thay 2.1 không bị coi là lỗi")
+    check(repair_ja_output("Apache-2.0 で公開", "Apache-2.0 công bố")[1] == [], "số đúng thì không đổi")
+    check(repair_ja_output("1.5 と 2.5", "1.6 và 2.6")[1] == [], "hai số cùng sai: không đoán, để nguyên")
+    check(repair_ja_output("バージョン 2.1", "phiên bản 3.1")[1] == [], "khác phần nguyên: không đoán")
+    out, _ = repair_ja_output("<style id='10'>出現した </style>2022<style id='12'>年末〜", "cuối năm</style>2022<style id='12'> đến")
+    check(out == "cuối năm </style>2022<style id='12'> đến", "chữ và số bị tách style thì thêm dấu cách (năm 2022)")
+    out, _ = repair_ja_output("<style id='1'>(注</style>1<style id='3'>):本稿", "<style id='1'>(Chú thích</style>1<style id='3'>): Mặc")
+    check(out.startswith("<style id='1'>(Chú thích </style>1"), "Chú thích 1 có dấu cách")
+    check(repair_ja_output("GPT-3.5 の P100", "GPT-3.5 với P100")[1] == [], "mã như P100, GPT-3 không bị chèn dấu cách")
+    src = "<style id='1'>(1) </style>文脈の翻訳<style id='3'>(2) </style>適切な"
+    out, _ = repair_ja_output(src, "<style id='1'>(1) </style>Dịch văn bản<style id='3'>(2) </style>Sử dụng")
+    check(out == "<style id='1'>(1) </style>Dịch văn bản <style id='3'>(2) </style>Sử dụng", "mục liệt kê dính chữ trước thì tách ra")
+    check(repair_ja_output("Item (1) text (2) more", "Mục (1) văn bản(2) Thêm")[1] == [], "nguồn không có chữ Nhật trước mục: không động")
+    llm = FakeLLM(lambda m: json.dumps([{"id": 0, "output": "Tương đương StableDiffusion 2.0."}], ensure_ascii=False))
+    st = R.ProxyState(llm, review=False, source_lang="ja")
+    code, payload = st.handle(batch_request([{"id": 0, "input": "StableDiffusion 2.1 と同等.", "layout_label": "text"}]))
+    check(json.loads(payload["choices"][0]["message"]["content"])[0]["output"] == "Tương đương StableDiffusion 2.1.", "proxy ja: bản dịch trả về đã sửa số")
+    st_en = R.ProxyState(FakeLLM(lambda m: json.dumps([{"id": 0, "output": "Equal to StableDiffusion 2.0."}])), review=False, source_lang="en")
+    code, payload = st_en.handle(batch_request([{"id": 0, "input": "Same as StableDiffusion 2.1.", "layout_label": "text"}]))
+    check(json.loads(payload["choices"][0]["message"]["content"])[0]["output"] == "Equal to StableDiffusion 2.0.", "proxy en: không sửa gì (đường tiếng Anh giữ nguyên)")
+
+    print("dịch lại khi model bỏ placeholder")
+    src_item = {"id": 0, "input": "<style id='3'>StableDiffusion 2.</style>{v5}と同等.{v8}", "layout_label": "text"}
+    asks: list[str] = []
+
+    def lossy(messages):
+        content = messages[-1]["content"]
+        asks.append(content)
+        if "LƯU Ý: lần dịch trước làm mất placeholder" in content:
+            return json.dumps([{"id": 0, "output": "<style id='3'>StableDiffusion 2.</style>{v5} tương đương.{v8}"}], ensure_ascii=False)
+        return json.dumps([{"id": 0, "output": "<style id='3'>StableDiffusion 2.0</style> tương đương."}], ensure_ascii=False)
+
+    st_ph = R.ProxyState(FakeLLM(lossy), review=False, source_lang="ja")
+    code, payload = st_ph.handle(batch_request([src_item]))
+    final_text = json.loads(payload["choices"][0]["message"]["content"])[0]["output"]
+    check(len(asks) == 2 and "{v5}, {v8}" in asks[1] and final_text.count("{v5}") == 1 and final_text.count("{v8}") == 1, "bản nháp mất {v5}, {v8}: dịch lại một lần có nhắc, nhận bản đủ placeholder")
+    check("StableDiffusion 2.0" not in final_text, "bản mới thay hẳn bản nháp mất placeholder")
+    stubborn = FakeLLM(lambda m: json.dumps([{"id": 0, "output": "Vẫn mất placeholder."}], ensure_ascii=False))
+    st_stub = R.ProxyState(stubborn, review=False, source_lang="ja")
+    code, payload = st_stub.handle(batch_request([src_item]))
+    check(len(stubborn.seen) == 2 and json.loads(payload["choices"][0]["message"]["content"])[0]["output"] == "Vẫn mất placeholder.", "dịch lại vẫn mất placeholder: giữ bản nháp đầu, chỉ thử một lần")
+    keep = FakeLLM(lambda m: json.dumps([{"id": 0, "output": "{v5} đủ."}], ensure_ascii=False))
+    R.ProxyState(keep, review=False, source_lang="ja").handle(batch_request([{"id": 0, "input": "{v5}十分.", "layout_label": "text"}]))
+    check(len(keep.seen) == 1, "đủ placeholder: không dịch lại")
+    en_llm = FakeLLM(lambda m: json.dumps([{"id": 0, "output": "Lost."}]))
+    R.ProxyState(en_llm, review=False, source_lang="en").handle(batch_request([{"id": 0, "input": "A {v5} b.", "layout_label": "text"}]))
+    check(len(en_llm.seen) == 1, "nguồn en: không dịch lại (đường tiếng Anh giữ nguyên)")
+
+
 def check_lookups(tmp: Path) -> None:
     print("khớp thuật ngữ vắt dòng")
     memory = TranslationMemory()
@@ -300,6 +355,7 @@ def main() -> None:
         check_references()
         check_acceptable()
         check_proxy()
+        check_polish()
         check_lookups(tmp)
         check_assist(tmp)
     print()
