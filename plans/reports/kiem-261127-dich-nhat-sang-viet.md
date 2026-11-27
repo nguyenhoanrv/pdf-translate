@@ -104,13 +104,21 @@ Người dùng nhờ phiên làm việc đọc thay. Đọc cặp nguồn và b�
 
 Chưa chạy bản build Tauri; chưa kiểm chat, sửa một đoạn rồi Dựng lại và sửa 「４章」 trên mục lục trong app; chưa mở file cài trên máy Windows thật; mục lục scan cần ảnh 300 dpi; cỡ chữ giữa các khối ở đường trang ảnh chưa đều.
 
+### Sửa sau khi đọc bản dịch (2026-11-27, tối)
+
+- **Nguyên nhân lỗi "2.1 thành 2.0" và dấu (注1) rơi mất**: model bỏ placeholder `{v5}` và `{v8}` (chữ số của "2.1" nằm trong placeholder). Trên 259 đoạn của 936, sách và 932, có 4 đoạn mất placeholder. Sửa: khi bản nháp của nguồn Nhật mất placeholder, dịch lại riêng đoạn đó một lần có nhắc giữ placeholder, chỉ nhận bản mới nếu đủ (`review.py`, `_restore_placeholders`; thêm khoảng 1,5% lượt gọi). Chạy thật trang 1 của 936: câu đóng góp (1) ra "StableDiffusion 2.1" đúng và giữ (注1).
+- **Thiếu dấu cách** ("năm2022", "Chú thích1", "ngữ cảnh(2)"): do model chép lại đúng đoạn style BabelDOC đã tách. Sửa bằng luật hậu xử lý có chứng cứ trong nguồn (`polish.py`), chỉ cho nguồn Nhật. Chạy lại trên bản dịch đã có: chỉ chạm 9 đoạn của hai bài, đều đúng chỗ; sách và scan không đổi.
+- **Prompt Nhật**: thêm luật giữ đúng thứ tự ký tự tên mô hình ("CommonArt β" hết bị đảo thành "β CommonArt") và luật đổi 万, 億 (một lần chạy thử cho "7000 triệu" thay vì 70 triệu; sau khi thêm luật ra đúng 70, 25, 50 triệu).
+- **Chưa sửa được**: đảo quan hệ tác giả ở "Thomee らの YFCC100M をベースとした Gokaslan らの CommonCatalog" (DeepSeek vẫn gán sai, thử một luật riêng không có tác dụng nên đã bỏ); dấu chú thích trong thân bài vẫn là "(注N)" vì BabelDOC coi nó là công thức và đặt lại nguyên văn, proxy không chạm tới được. Cả hai ghi nhận là giới hạn.
+- Chi phí các lần chạy thử trong đợt này khoảng 0,13 USD (trang 1 của 936 một lần và trang 1–2 ba lần).
+
 ## Việc còn lại và chưa kiểm
 
 - **GUI còn lại**: chưa chạy bản build Tauri (macOS) và bản Windows; chưa kiểm chat, sửa một đoạn rồi Dựng lại, và sửa 「４章」 trên trang mục lục (cần lõi thật; phần NFKC của luật bảo vệ chỗ sửa có test vitest và `tests/japanese-text-check.py`). Cũng chưa có ảnh chụp màn hình lưu vào plans/. Phần đã kiểm ở mục 6b.
 - **CI** (2026-11-27, run 46011154487, commit `d3d967f`): workflow `build` chạy tay trên `main`, macOS và Windows x64 đều thành công (dựng lõi tự chứa có font Nhật, kiểm lõi trong môi trường sạch, test giao diện và Rust, đóng file cài). Chưa cài và mở file cài trên máy Windows thật.
 - **Bảng ngành** `ai-vi.ja.csv` (62 dòng): người dùng duyệt ngày 2026-11-27 (commit `a0547a3` ghi "chưa duyệt" vì viết trước khi duyệt).
 - **Đường scan**: hai lỗi dựng lại đã sửa (mục 3b); còn cỡ chữ chưa đều giữa các khối và mục lục scan nên đọc ở 300 dpi.
-- **Việc nên làm sau** (từ mục Đọc bản dịch): thống nhất dấu chú thích (注N) thành một dạng; chèn dấu cách trước mục liệt kê (N) khi BabelDOC làm mất; thêm kiểm số vào lượt soát để bắt lỗi kiểu 2.1 thành 2.0.
+- **Còn lại từ mục Đọc bản dịch**: dấu (注N) trong thân bài giữ tiếng Nhật; đảo quan hệ tác giả ở một câu của 936 (xem mục Sửa sau khi đọc bản dịch).
 
 ### 6b. Kiểm giao diện trong trình duyệt (2026-11-27)
 
