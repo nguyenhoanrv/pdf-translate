@@ -1,7 +1,7 @@
 ---
 title: "Luật dịch văn khoa học và chữ trong hình"
 description: "Thêm vào prompt Anh và Nhật các luật giữ mức độ khẳng định, dịch đúng \"we\" và đổi Hình/Bảng/Phương trình nhất quán, rồi dịch và vẽ lại chữ trong hình bitmap, mỗi phần chỉ chốt khi qua cổng đo."
-status: pending
+status: completed
 priority: P2
 effort: 5d
 branch: main
