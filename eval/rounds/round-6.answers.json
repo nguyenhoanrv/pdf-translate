@@ -1,0 +1,10 @@
+{
+  "ja-936-labor": {"vote": "tie", "note": "Hai bản đều giữ sắc thái khả năng của 可能性がある, khác biệt chỉ là chọn từ."},
+  "ja-936-quality": {"vote": "B", "note": "A thêm \"khẳng định\" và bỏ rào đón của と考えられる ở câu cuối, B giữ \"có thể hữu ích\" và dịch sát 日本人らしきもの hơn."},
+  "ja-936-fig": {"vote": "B", "note": "Cả hai bỏ と考えられる, nhưng B mạch lạc hơn và không lặp \"không tự nhiên\" như A."},
+  "ja-936-mia": {"vote": "B", "note": "A hiểu sai thành \"không vi phạm bản quyền người dùng\", B đúng nghĩa không khiến người dùng vi phạm bản quyền."},
+  "ja-1746-pattern": {"vote": "A", "note": "Cả hai giữ rào đón, A diễn đạt gọn và tự nhiên hơn."},
+  "ja-1746-table": {"vote": "tie", "note": "Chỉ khác chú thích \"(role)\", nội dung như nhau."},
+  "ja-1746-role": {"vote": "B", "note": "A biến \"chỉ định vai trò\" thành ý phụ \"đặc biệt là\", làm lệch nghĩa; B giữ đúng quan hệ dù bỏ 更に."},
+  "ja-1746-halluc": {"vote": "tie", "note": "Cả hai đúng nghĩa và giữ \"có thể\"; B tự nhiên hơn nhưng thêm diễn giải tên LLM."}
+}

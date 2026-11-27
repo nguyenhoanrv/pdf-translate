@@ -1,0 +1,19 @@
+{
+  "system": "ja-current",
+  "model": "openrouter/deepseek/deepseek-chat",
+  "usage": {
+    "prompt_tokens": 12709,
+    "completion_tokens": 751,
+    "cost_usd": 0.004043
+  },
+  "translations": {
+    "ja-936-labor": "AI sinh có tiềm năng bổ trợ lực lượng lao động của nước ta, tương tự như động cơ đốt trong trong thời kỳ cách mạng công nghiệp.",
+    "ja-936-quality": "Từ đây có thể thấy chất lượng hình ảnh và khả năng tuân theo chỉ dẫn bằng tiếng Anh là tương đương. Ngược lại, với Stable Diffusion 2.1, bản tiếng Nhật hoàn toàn không thể sử dụng được nếu không thông qua bước dịch, điều này rõ ràng khi xem Bảng 2 và Hình 1. Xu hướng chung cho thấy xuất hiện nhiều yếu tố mang đặc trưng Nhật Bản. Các nghiên cứu hiện có (chú thích 7) đã chỉ ra rằng việc dịch thuật làm thay đổi sắc thái ngôn ngữ, đồng thời khẳng định cần có mô hình ngôn ngữ bản địa xử lý prompt. Việc tạo ảnh bằng tiếng Nhật bản địa cũng cần thiết để bảo tồn văn hóa. Có thể nói Japanese Stable Diffusion còn tồn tại vấn đề về tính minh bạch. Do đó, với hiệu năng tương đương, phương pháp đề xuất có giá trị thiết thực từ góc độ quản trị AI.",
+    "ja-936-fig": "Tuy nhiên, mặc dù phương pháp đề xuất có khả năng cạnh tranh với các mô hình khác về mặt định lượng, nhưng khi xét ở khía cạnh định tính vẫn còn những điểm gượng gạo. Ví dụ, trong Hình 1, khuôn mặt ngựa vằn trông không tự nhiên.",
+    "ja-936-mia": "Hình 2 cho thấy không có sự tương đồng về mặt pháp lý giữa các hình ảnh, do đó ngay cả với các phương pháp khai thác cực đoan như tấn công suy luận thành viên (membership inference attack), phương pháp đề xuất dường như không khiến người dùng vi phạm bản quyền.",
+    "ja-1746-pattern": "Những kết quả này cho thấy LLM có thể không có đủ khả năng nhận biết thông tin mà chỉ dựa vào so khớp mẫu xác suất đơn thuần.",
+    "ja-1746-table": "Kết quả trong Bảng 1 cho thấy việc chỉ định vai trò (role) thực sự làm thay đổi độ chính xác trên nhiều mô hình.",
+    "ja-1746-role": "Như vậy, kết quả cho thấy việc chỉ định vai trò (role) trong Instruction bằng cách diễn đạt mạnh mẽ hơn có thể giúp cải thiện độ chính xác.",
+    "ja-1746-halluc": "Đây là những vấn đề cấu trúc trực tiếp dẫn đến hiện tượng hallucination, hay nói cách khác, hallucination có thể xảy ra một cách không thể tránh khỏi trong các mô hình ngôn ngữ lớn (LLM)."
+  }
+}

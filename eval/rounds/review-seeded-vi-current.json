@@ -1,0 +1,721 @@
+[
+ {
+  "id": "att-abstract",
+  "kind": "clean",
+  "draft": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc mạng nơ-ron tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Các mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và tích chập. Thử nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với các kết quả tốt nhất hiện có, bao gồm cả mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ so với chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công vào phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "guard": null,
+  "out": "Các mô hình chuyển đổi chuỗi chi phối hiện nay dựa trên mạng nơ-ron hồi tiếp hoặc tích chập phức tạp bao gồm bộ mã hóa và bộ giải mã. Các mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và tích chập. Thử nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với các kết quả tốt nhất hiện có, bao gồm cả mô hình kết hợp. Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ so với chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công vào phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "att-abstract",
+  "kind": "number",
+  "draft": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc mạng nơ-ron tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Các mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và tích chập. Thử nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 4.82 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với các kết quả tốt nhất hiện có, bao gồm cả mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ so với chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công vào phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "seeded": "4.82",
+  "guard": null,
+  "out": "Các mô hình chuyển đổi chuỗi chi phối hiện nay dựa trên mạng nơ-ron hồi tiếp hoặc tích chập phức tạp bao gồm bộ mã hóa và bộ giải mã. Các mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và tích chập. Thử nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với các kết quả tốt nhất hiện có, bao gồm cả mô hình kết hợp. Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ so với chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công vào phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-abstract",
+  "kind": "word",
+  "draft": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc mạng nơ-ron tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Các mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và tích chập. Thử nghiệm trên hai tác vụ dịch máu cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với các kết quả tốt nhất hiện có, bao gồm cả mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ so với chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công vào phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "seeded": "dịch máy→dịch máu",
+  "guard": null,
+  "out": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc mạng nơ-ron tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Các mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và tích chập. Thử nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với các kết quả tốt nhất hiện có, bao gồm cả mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ so với chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công vào phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-abstract",
+  "kind": "hedge",
+  "draft": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc mạng nơ-ron tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Các mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và tích chập. Thử nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với các kết quả tốt nhất hiện có, bao gồm cả mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ so với chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công vào phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "seeded": "bỏ 'có thể'",
+  "guard": null,
+  "out": "Các mô hình chuyển đổi chuỗi thống trị hiện nay dựa trên mạng nơ-ron hồi tiếp hoặc tích chập phức tạp bao gồm bộ mã hóa và bộ giải mã. Các mô hình hoạt động tốt nhất cũng kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và tích chập. Thử nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời dễ song song hóa hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với các kết quả tốt nhất hiện có, bao gồm cả mô hình kết hợp. Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ so với chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công vào phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "att-abstract",
+  "kind": "omission",
+  "draft": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc mạng nơ-ron tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Các mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và tích chập. Thử nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với các kết quả tốt nhất hiện có, bao gồm cả mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ so với chi phí huấn luyện của các mô hình tốt nhất trong tài liệu.",
+  "seeded": "Chúng tôi chứng minh Transformer tổng qu",
+  "guard": null,
+  "out": "Các mô hình chuyển đổi chuỗi tốt nhất hiện nay dựa trên mạng nơ-ron hồi tiếp (RNN) hoặc mạng nơ-ron tích chập (CNN) phức tạp, bao gồm bộ mã hóa và bộ giải mã. Các mô hình hiệu suất cao nhất còn kết nối bộ mã hóa và bộ giải mã thông qua cơ chế chú ý. Chúng tôi đề xuất một kiến trúc mạng mới đơn giản, Transformer, chỉ dựa trên cơ chế chú ý, loại bỏ hoàn toàn tính hồi tiếp và tích chập. Thử nghiệm trên hai tác vụ dịch máy cho thấy các mô hình này vượt trội về chất lượng, đồng thời có thể song song hóa tốt hơn và yêu cầu thời gian huấn luyện ít hơn đáng kể. Mô hình của chúng tôi đạt 28.4 BLEU trên tác vụ dịch Anh-Đức WMT 2014, cải thiện hơn 2 BLEU so với các kết quả tốt nhất hiện có, bao gồm cả mô hình kết hợp (ensemble). Trên tác vụ dịch Anh-Pháp WMT 2014, mô hình của chúng tôi thiết lập kỷ lục mới với điểm BLEU tốt nhất hiện nay là 41.8 sau khi huấn luyện trong 3.5 ngày trên tám GPU, một phần nhỏ so với chi phí huấn luyện của các mô hình tốt nhất trong tài liệu. Chúng tôi chứng minh Transformer có khả năng tổng quát hóa tốt cho các tác vụ khác bằng cách áp dụng thành công cho bài toán phân tích cú pháp tiếng Anh với cả dữ liệu huấn luyện lớn và hạn chế.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-intro",
+  "kind": "clean",
+  "draft": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là phương pháp tốt nhất hiện nay cho mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nghiên cứu sau đó tiếp tục mở rộng giới hạn của mô hình ngôn ngữ hồi tiếp và kiến trúc mã hóa-giải mã [38, 24, 15]. \n\nCác mô hình hồi tiếp thường phân tách tính toán theo vị trí các token trong chuỗi đầu vào và đầu ra. Bằng cách liên kết vị trí với các bước tính toán theo thời gian, chúng tạo ra một chuỗi trạng thái ẩn ht như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này vốn có ngăn cản song song hóa trong các mẫu huấn luyện, vấn đề trở nên nghiêm trọng với chuỗi dài do giới hạn bộ nhớ khi xử lý theo batch. \n\nCác nghiên cứu gần đây đã cải thiện đáng kể hiệu quả tính toán thông qua thủ thuật phân tách [21] và tính toán có điều kiện [32], đồng thời nâng cao hiệu suất mô hình trong trường hợp sau. Tuy nhiên, hạn chế cơ bản về tính toán tuần tự vẫn tồn tại.",
+  "guard": null,
+  "out": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là phương pháp tốt nhất hiện nay cho mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nghiên cứu sau đó tiếp tục mở rộng giới hạn của mô hình ngôn ngữ hồi tiếp và kiến trúc mã hóa-giải mã [38, 24, 15].\n\nCác mô hình hồi tiếp thường phân tách tính toán theo vị trí các token trong chuỗi đầu vào và đầu ra. Bằng cách liên kết vị trí với các bước tính toán theo thời gian, chúng tạo ra một chuỗi trạng thái ẩn ht như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này vốn có ngăn cản song song hóa trong các mẫu huấn luyện, vấn đề trở nên nghiêm trọng với chuỗi dài do giới hạn bộ nhớ khi xử lý theo batch.\n\nCác nghiên cứu gần đây đã cải thiện đáng kể hiệu quả tính toán thông qua thủ thuật phân tách [21] và tính toán có điều kiện [32], đồng thời nâng cao hiệu suất mô hình trong trường hợp sau. Tuy nhiên, hạn chế cơ bản về tính toán tuần tự vẫn tồn tại.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "att-intro",
+  "kind": "number",
+  "draft": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [31] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là phương pháp tốt nhất hiện nay cho mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nghiên cứu sau đó tiếp tục mở rộng giới hạn của mô hình ngôn ngữ hồi tiếp và kiến trúc mã hóa-giải mã [38, 24, 15]. \n\nCác mô hình hồi tiếp thường phân tách tính toán theo vị trí các token trong chuỗi đầu vào và đầu ra. Bằng cách liên kết vị trí với các bước tính toán theo thời gian, chúng tạo ra một chuỗi trạng thái ẩn ht như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này vốn có ngăn cản song song hóa trong các mẫu huấn luyện, vấn đề trở nên nghiêm trọng với chuỗi dài do giới hạn bộ nhớ khi xử lý theo batch. \n\nCác nghiên cứu gần đây đã cải thiện đáng kể hiệu quả tính toán thông qua thủ thuật phân tách [21] và tính toán có điều kiện [32], đồng thời nâng cao hiệu suất mô hình trong trường hợp sau. Tuy nhiên, hạn chế cơ bản về tính toán tuần tự vẫn tồn tại.",
+  "seeded": "31",
+  "guard": null,
+  "out": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là phương pháp tốt nhất hiện nay cho mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nghiên cứu sau đó tiếp tục mở rộng giới hạn của mô hình ngôn ngữ hồi tiếp và kiến trúc mã hóa-giải mã [38, 24, 15].\n\nCác mô hình hồi tiếp thường phân tách tính toán theo vị trí các token trong chuỗi đầu vào và đầu ra. Bằng cách liên kết vị trí với các bước tính toán theo thời gian, chúng tạo ra một chuỗi trạng thái ẩn ht như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này vốn có ngăn cản song song hóa trong các mẫu huấn luyện, vấn đề trở nên nghiêm trọng với chuỗi dài do giới hạn bộ nhớ khi xử lý theo batch.\n\nCác nghiên cứu gần đây đã cải thiện đáng kể hiệu quả tính toán thông qua thủ thuật phân tách [21] và tính toán có điều kiện [32], đồng thời nâng cao hiệu suất mô hình trong trường hợp sau. Tuy nhiên, hạn chế cơ bản về tính toán tuần tự vẫn tồn tại.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-intro",
+  "kind": "word",
+  "draft": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là phương pháp tốt nhất hiện nay cho mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình ngôn ngữ và dịch máu [35, 2, 5]. Nhiều nghiên cứu sau đó tiếp tục mở rộng giới hạn của mô hình ngôn ngữ hồi tiếp và kiến trúc mã hóa-giải mã [38, 24, 15]. \n\nCác mô hình hồi tiếp thường phân tách tính toán theo vị trí các token trong chuỗi đầu vào và đầu ra. Bằng cách liên kết vị trí với các bước tính toán theo thời gian, chúng tạo ra một chuỗi trạng thái ẩn ht như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này vốn có ngăn cản song song hóa trong các mẫu huấn luyện, vấn đề trở nên nghiêm trọng với chuỗi dài do giới hạn bộ nhớ khi xử lý theo batch. \n\nCác nghiên cứu gần đây đã cải thiện đáng kể hiệu quả tính toán thông qua thủ thuật phân tách [21] và tính toán có điều kiện [32], đồng thời nâng cao hiệu suất mô hình trong trường hợp sau. Tuy nhiên, hạn chế cơ bản về tính toán tuần tự vẫn tồn tại.",
+  "seeded": "dịch máy→dịch máu",
+  "guard": null,
+  "out": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là phương pháp tốt nhất hiện nay cho mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nghiên cứu sau đó tiếp tục mở rộng giới hạn của mô hình ngôn ngữ hồi tiếp và kiến trúc mã hóa-giải mã [38, 24, 15].\n\nCác mô hình hồi tiếp thường phân tách tính toán theo vị trí các token trong chuỗi đầu vào và đầu ra. Bằng cách liên kết vị trí với các bước tính toán theo thời gian, chúng tạo ra một chuỗi trạng thái ẩn ht như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này vốn có ngăn cản song song hóa trong các mẫu huấn luyện, vấn đề trở nên nghiêm trọng với chuỗi dài do giới hạn bộ nhớ khi xử lý theo batch.\n\nCác nghiên cứu gần đây đã cải thiện đáng kể hiệu quả tính toán thông qua thủ thuật phân tách [21] và tính toán có điều kiện [32], đồng thời nâng cao hiệu suất mô hình trong trường hợp sau. Tuy nhiên, hạn chế cơ bản về tính toán tuần tự vẫn tồn tại.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-intro",
+  "kind": "omission",
+  "draft": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là phương pháp tốt nhất hiện nay cho mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nghiên cứu sau đó tiếp tục mở rộng giới hạn của mô hình ngôn ngữ hồi tiếp và kiến trúc mã hóa-giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tách tính toán theo vị trí các token trong chuỗi đầu vào và đầu ra. Bằng cách liên kết vị trí với các bước tính toán theo thời gian, chúng tạo ra một chuỗi trạng thái ẩn ht như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này vốn có ngăn cản song song hóa trong các mẫu huấn luyện, vấn đề trở nên nghiêm trọng với chuỗi dài do giới hạn bộ nhớ khi xử lý theo batch. Các nghiên cứu gần đây đã cải thiện đáng kể hiệu quả tính toán thông qua thủ thuật phân tách [21] và tính toán có điều kiện [32], đồng thời nâng cao hiệu suất mô hình trong trường hợp sau.",
+  "seeded": "Tuy nhiên, hạn chế cơ bản về tính toán t",
+  "guard": null,
+  "out": "Mạng nơ-ron hồi tiếp (RNN), đặc biệt là long short-term memory [13] và mạng nơ-ron hồi tiếp có cổng [7], đã được khẳng định là phương pháp tốt nhất hiện nay cho mô hình hóa chuỗi và các bài toán chuyển đổi chuỗi như mô hình ngôn ngữ và dịch máy [35, 2, 5]. Nhiều nghiên cứu sau đó tiếp tục mở rộng giới hạn của mô hình ngôn ngữ hồi tiếp và kiến trúc mã hóa-giải mã [38, 24, 15]. Các mô hình hồi tiếp thường phân tách tính toán theo vị trí các token trong chuỗi đầu vào và đầu ra. Bằng cách liên kết vị trí với các bước tính toán theo thời gian, chúng tạo ra một chuỗi trạng thái ẩn ht như một hàm của trạng thái ẩn trước đó ht−1 và đầu vào tại vị trí t. Bản chất tuần tự này vốn có ngăn cản song song hóa trong các mẫu huấn luyện, vấn đề trở nên nghiêm trọng với chuỗi dài do giới hạn bộ nhớ khi xử lý theo batch. Các nghiên cứu gần đây đã cải thiện đáng kể hiệu quả tính toán thông qua thủ thuật phân tách [21] và tính toán có điều kiện [32], đồng thời nâng cao hiệu suất mô hình trong trường hợp sau. Tuy nhiên, ràng buộc cơ bản của tính toán tuần tự vẫn tồn tại.",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "att-selfattn",
+  "kind": "clean",
+  "draft": "Tự chú ý (đôi khi gọi là chú ý nội bộ) là cơ chế chú ý liên hệ các vị trí khác nhau trong một chuỗi để tính toán biểu diễn của chuỗi đó. Tự chú ý đã được áp dụng thành công trong nhiều tác vụ như đọc hiểu, tóm tắt trừu tượng, suy luận văn bản và học biểu diễn câu độc lập với tác vụ [4, 27, 28, 22].",
+  "guard": null,
+  "out": "Tự chú ý (đôi khi gọi là chú ý nội bộ) là cơ chế chú ý liên hệ các vị trí khác nhau trong một chuỗi để tính toán biểu diễn của chuỗi đó. Tự chú ý đã được áp dụng thành công trong nhiều tác vụ như đọc hiểu, tóm tắt trừu tượng, suy luận văn bản và học biểu diễn câu độc lập với tác vụ [4, 27, 28, 22].",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "att-selfattn",
+  "kind": "number",
+  "draft": "Tự chú ý (đôi khi gọi là chú ý nội bộ) là cơ chế chú ý liên hệ các vị trí khác nhau trong một chuỗi để tính toán biểu diễn của chuỗi đó. Tự chú ý đã được áp dụng thành công trong nhiều tác vụ như đọc hiểu, tóm tắt trừu tượng, suy luận văn bản và học biểu diễn câu độc lập với tác vụ [40, 27, 28, 22].",
+  "seeded": "40",
+  "guard": null,
+  "out": "Tự chú ý (đôi khi gọi là chú ý nội bộ) là cơ chế chú ý liên hệ các vị trí khác nhau trong một chuỗi để tính toán biểu diễn của chuỗi đó. Tự chú ý đã được áp dụng thành công trong nhiều tác vụ như đọc hiểu, tóm tắt trừu tượng, suy luận văn bản và học biểu diễn câu độc lập với tác vụ [4, 27, 28, 22].",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-encoder",
+  "kind": "clean",
+  "draft": "Bộ mã hóa gồm một chồng N = 6 lớp giống hệt nhau. Mỗi lớp có hai lớp con. Lớp con thứ nhất là cơ chế tự chú ý đa đầu, lớp con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi lớp con, sau đó là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi lớp con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do lớp con đó thực hiện. Để hỗ trợ các kết nối phần dư này, mọi lớp con trong mô hình cùng các lớp embedding đều tạo đầu ra có chiều dmodel = 512.",
+  "guard": null,
+  "out": "Bộ mã hóa gồm một chồng N = 6 lớp giống hệt nhau. Mỗi lớp có hai lớp con. Lớp con thứ nhất là cơ chế tự chú ý đa đầu, lớp con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi lớp con, sau đó là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi lớp con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do lớp con đó thực hiện. Để hỗ trợ các kết nối phần dư này, mọi lớp con trong mô hình cùng các lớp embedding đều tạo đầu ra có chiều dmodel = 512.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "att-encoder",
+  "kind": "number",
+  "draft": "Bộ mã hóa gồm một chồng N = 60 lớp giống hệt nhau. Mỗi lớp có hai lớp con. Lớp con thứ nhất là cơ chế tự chú ý đa đầu, lớp con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi lớp con, sau đó là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi lớp con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do lớp con đó thực hiện. Để hỗ trợ các kết nối phần dư này, mọi lớp con trong mô hình cùng các lớp embedding đều tạo đầu ra có chiều dmodel = 512.",
+  "seeded": "60",
+  "guard": null,
+  "out": "Bộ mã hóa gồm một chồng N = 6 lớp giống hệt nhau. Mỗi lớp có hai lớp con. Lớp con thứ nhất là cơ chế tự chú ý đa đầu, lớp con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi lớp con, sau đó là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi lớp con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do lớp con đó thực hiện. Để hỗ trợ các kết nối phần dư này, mọi lớp con trong mô hình cùng các lớp embedding đều tạo đầu ra có chiều dmodel = 512.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-encoder",
+  "kind": "omission",
+  "draft": "Bộ mã hóa gồm một chồng N = 6 lớp giống hệt nhau. Mỗi lớp có hai lớp con. Lớp con thứ nhất là cơ chế tự chú ý đa đầu, lớp con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi lớp con, sau đó là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi lớp con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do lớp con đó thực hiện.",
+  "seeded": "Để hỗ trợ các kết nối phần dư này, mọi l",
+  "guard": null,
+  "out": "Bộ mã hóa gồm một chồng N = 6 lớp giống hệt nhau. Mỗi lớp có hai lớp con. Lớp con thứ nhất là cơ chế tự chú ý đa đầu, lớp con thứ hai là mạng truyền thẳng kết nối đầy đủ theo vị trí đơn giản. Chúng tôi sử dụng kết nối phần dư [11] bao quanh mỗi lớp con, sau đó là chuẩn hóa lớp [1]. Cụ thể, đầu ra mỗi lớp con là LayerNorm(x + Sublayer(x)), với Sublayer(x) là hàm do lớp con đó thực hiện. Để hỗ trợ các kết nối phần dư này, tất cả lớp con trong mô hình cũng như các lớp embedding đều tạo ra đầu ra có chiều dmodel = 512.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-multihead",
+  "kind": "clean",
+  "draft": "Cơ chế chú ý đa đầu cho phép mô hình đồng thời tập trung vào thông tin từ các không gian con biểu diễn khác nhau tại các vị trí khác nhau. Với một đầu chú ý đơn, việc tính trung bình sẽ hạn chế khả năng này.",
+  "guard": null,
+  "out": "Cơ chế chú ý đa đầu cho phép mô hình đồng thời tập trung vào thông tin từ các không gian con biểu diễn khác nhau tại các vị trí khác nhau. Với một đầu chú ý đơn, việc tính trung bình sẽ hạn chế khả năng này.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "att-multihead",
+  "kind": "word",
+  "draft": "Cơ chế chú ý đa đầu cho phép mô hình đồng thời tập trung vào thông tin từ các gian con biểu diễn khác nhau tại các vị trí khác nhau. Với một đầu chú ý đơn, việc tính trung bình sẽ hạn chế khả năng này.",
+  "seeded": "không →",
+  "guard": null,
+  "out": "Cơ chế chú ý đa đầu cho phép mô hình đồng thời tập trung vào thông tin từ các không gian con biểu diễn khác nhau tại các vị trí khác nhau. Với một đầu chú ý đơn, việc tính trung bình sẽ hạn chế khả năng này.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-abstract",
+  "kind": "clean",
+  "draft": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện các biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách kết hợp ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh thêm một lớp đầu ra để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "guard": null,
+  "out": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện các biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách kết hợp ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh thêm một lớp đầu ra để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "bert-abstract",
+  "kind": "number",
+  "draft": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 8102a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện các biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách kết hợp ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh thêm một lớp đầu ra để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "seeded": "8102",
+  "guard": null,
+  "out": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện các biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách kết hợp ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh thêm một lớp đầu ra để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-abstract",
+  "kind": "word",
+  "draft": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện các biểu diễn một chiều sâu từ văn bản không nhãn bằng cách kết hợp ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh thêm một lớp đầu ra để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "seeded": "hai chiều→một chiều",
+  "guard": null,
+  "out": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện các biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách kết hợp ngữ cảnh trái và phải ở mọi lớp. Nhờ đó, mô hình BERT đã tiền huấn luyện chỉ cần tinh chỉnh thêm một lớp đầu ra để tạo ra các mô hình tốt nhất hiện nay cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-abstract",
+  "kind": "omission",
+  "draft": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện các biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách kết hợp ngữ cảnh trái và phải ở mọi lớp.",
+  "seeded": "Nhờ đó, mô hình BERT đã tiền huấn luyện ",
+  "guard": null,
+  "out": "Chúng tôi giới thiệu mô hình biểu diễn ngôn ngữ mới tên BERT (Bidirectional Encoder Representations from Transformers). Khác với các mô hình biểu diễn ngôn ngữ gần đây (Peters et al., 2018a; Radford et al., 2018), BERT được thiết kế để tiền huấn luyện các biểu diễn hai chiều sâu từ văn bản không nhãn bằng cách kết hợp ngữ cảnh trái và phải ở mọi lớp. Kết quả là, mô hình BERT đã tiền huấn luyện có thể được tinh chỉnh chỉ với một lớp đầu ra bổ sung để tạo ra các mô hình hiện đại cho nhiều tác vụ như trả lời câu hỏi và suy luận ngôn ngữ.",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "bert-strategies",
+  "kind": "clean",
+  "draft": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 2018a) sử dụng kiến trúc đặc thù cho tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Phương pháp tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm số tham số tối thiểu đặc thù cho tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách đơn giản tinh chỉnh mọi tham số đã tiền huấn luyện. Cả hai phương pháp dùng chung hàm mục tiêu khi tiền huấn luyện, sử dụng mô hình ngôn ngữ một chiều để học biểu diễn ngôn ngữ tổng quát.",
+  "guard": null,
+  "out": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 2018a) sử dụng kiến trúc đặc thù cho tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Phương pháp tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm số tham số tối thiểu đặc thù cho tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách đơn giản tinh chỉnh mọi tham số đã tiền huấn luyện. Cả hai phương pháp dùng chung hàm mục tiêu khi tiền huấn luyện, sử dụng mô hình ngôn ngữ một chiều để học biểu diễn ngôn ngữ tổng quát.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "bert-strategies",
+  "kind": "number",
+  "draft": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 8102a) sử dụng kiến trúc đặc thù cho tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Phương pháp tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm số tham số tối thiểu đặc thù cho tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách đơn giản tinh chỉnh mọi tham số đã tiền huấn luyện. Cả hai phương pháp dùng chung hàm mục tiêu khi tiền huấn luyện, sử dụng mô hình ngôn ngữ một chiều để học biểu diễn ngôn ngữ tổng quát.",
+  "seeded": "8102",
+  "guard": null,
+  "out": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 2018a) sử dụng kiến trúc đặc thù cho tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Phương pháp tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm số tham số tối thiểu đặc thù cho tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách đơn giản tinh chỉnh mọi tham số đã tiền huấn luyện. Cả hai phương pháp dùng chung hàm mục tiêu khi tiền huấn luyện, sử dụng mô hình ngôn ngữ một chiều để học biểu diễn ngôn ngữ tổng quát.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-strategies",
+  "kind": "omission",
+  "draft": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 2018a) sử dụng kiến trúc đặc thù cho tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Phương pháp tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm số tham số tối thiểu đặc thù cho tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách đơn giản tinh chỉnh mọi tham số đã tiền huấn luyện.",
+  "seeded": "Cả hai phương pháp dùng chung hàm mục ti",
+  "guard": null,
+  "out": "Hiện có hai chiến lược áp dụng biểu diễn ngôn ngữ tiền huấn luyện vào tác vụ hạ nguồn: dựa trên đặc trưng và tinh chỉnh. Phương pháp dựa trên đặc trưng như ELMo (Peters et al., 2018a) sử dụng kiến trúc đặc thù cho tác vụ, bổ sung biểu diễn tiền huấn luyện như các đặc trưng phụ. Phương pháp tinh chỉnh như Generative Pre-trained Transformer (OpenAI GPT) (Radford et al., 2018) chỉ thêm số tham số tối thiểu đặc thù cho tác vụ, và được huấn luyện trên tác vụ hạ nguồn bằng cách đơn giản tinh chỉnh mọi tham số đã tiền huấn luyện. Hai phương pháp này chia sẻ cùng hàm mục tiêu trong quá trình tiền huấn luyện, khi chúng sử dụng mô hình ngôn ngữ đơn hướng để học biểu diễn ngôn ngữ tổng quát.",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "bert-argue",
+  "kind": "clean",
+  "draft": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, điều này giới hạn sự lựa chọn kiến trúc có thể sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế như vậy là không tối ưu cho các tác vụ ở cấp độ câu và có thể gây hại nghiêm trọng khi áp dụng các phương pháp dựa trên tinh chỉnh cho các tác vụ ở cấp độ token như trả lời câu hỏi, nơi việc kết hợp ngữ cảnh từ cả hai chiều là rất quan trọng.",
+  "guard": null,
+  "out": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, điều này giới hạn sự lựa chọn kiến trúc có thể sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế như vậy là không tối ưu cho các tác vụ ở cấp độ câu và có thể gây hại nghiêm trọng khi áp dụng các phương pháp dựa trên tinh chỉnh cho các tác vụ ở cấp độ token như trả lời câu hỏi, nơi việc kết hợp ngữ cảnh từ cả hai chiều là rất quan trọng.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "bert-argue",
+  "kind": "number",
+  "draft": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, điều này giới hạn sự lựa chọn kiến trúc có thể sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 7102). Những hạn chế như vậy là không tối ưu cho các tác vụ ở cấp độ câu và có thể gây hại nghiêm trọng khi áp dụng các phương pháp dựa trên tinh chỉnh cho các tác vụ ở cấp độ token như trả lời câu hỏi, nơi việc kết hợp ngữ cảnh từ cả hai chiều là rất quan trọng.",
+  "seeded": "7102",
+  "guard": null,
+  "out": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, điều này giới hạn sự lựa chọn kiến trúc có thể sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế như vậy là không tối ưu cho các tác vụ ở cấp độ câu và có thể gây hại nghiêm trọng khi áp dụng các phương pháp dựa trên tinh chỉnh cho các tác vụ ở cấp độ token như trả lời câu hỏi, nơi việc kết hợp ngữ cảnh từ cả hai chiều là rất quan trọng.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-argue",
+  "kind": "word",
+  "draft": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, điều này giới hạn sự lựa chọn kiến trúc có thể sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế như vậy là không tối ưu cho các tác vụ ở cấp độ câu và có thể gây hại nghiêm trọng khi áp dụng các phương pháp dựa trên tinh chỉnh cho các tác vụ ở cấp độ token như trả lời câu hỏi, nơi việc kết hợp ngữ cảnh từ cả một chiều là rất quan trọng.",
+  "seeded": "hai chiều→một chiều",
+  "guard": null,
+  "out": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, điều này giới hạn sự lựa chọn kiến trúc có thể sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế như vậy là không tối ưu cho các tác vụ ở cấp độ câu và có thể gây hại nghiêm trọng khi áp dụng các phương pháp dựa trên tinh chỉnh cho các tác vụ ở cấp độ token như trả lời câu hỏi, nơi việc kết hợp ngữ cảnh từ cả hai chiều là rất quan trọng.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-argue",
+  "kind": "hedge",
+  "draft": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, điều này giới hạn sự lựa chọn kiến trúc sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế như vậy là không tối ưu cho các tác vụ ở cấp độ câu và có thể gây hại nghiêm trọng khi áp dụng các phương pháp dựa trên tinh chỉnh cho các tác vụ ở cấp độ token như trả lời câu hỏi, nơi việc kết hợp ngữ cảnh từ cả hai chiều là rất quan trọng.",
+  "seeded": "bỏ 'có thể'",
+  "guard": null,
+  "out": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, điều này giới hạn sự lựa chọn kiến trúc sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế như vậy là không tối ưu cho các tác vụ ở cấp độ câu và có thể gây hại nghiêm trọng khi áp dụng các phương pháp dựa trên tinh chỉnh cho các tác vụ ở cấp độ token như trả lời câu hỏi, nơi việc kết hợp ngữ cảnh từ cả hai chiều là rất quan trọng.",
+  "changed": false,
+  "ok": false
+ },
+ {
+  "id": "bert-argue",
+  "kind": "omission",
+  "draft": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, điều này giới hạn sự lựa chọn kiến trúc có thể sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017).",
+  "seeded": "Những hạn chế như vậy là không tối ưu ch",
+  "guard": null,
+  "out": "Chúng tôi cho rằng các kỹ thuật hiện tại hạn chế khả năng của các biểu diễn đã tiền huấn luyện, đặc biệt là với các phương pháp tinh chỉnh. Hạn chế chính là các mô hình ngôn ngữ tiêu chuẩn chỉ có một chiều, điều này giới hạn sự lựa chọn kiến trúc có thể sử dụng trong quá trình tiền huấn luyện. Ví dụ, trong OpenAI GPT, các tác giả sử dụng kiến trúc từ trái sang phải, nơi mỗi token chỉ có thể chú ý đến các token trước đó trong các lớp tự chú ý của Transformer (Vaswani et al., 2017). Những hạn chế như vậy là không tối ưu cho các tác vụ cấp độ câu và có thể rất có hại khi áp dụng các phương pháp dựa trên tinh chỉnh cho các tác vụ cấp độ token như trả lời câu hỏi, nơi việc kết hợp ngữ cảnh từ cả hai chiều là rất quan trọng.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-arch",
+  "kind": "clean",
+  "draft": "Kiến trúc mô hình của BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do việc sử dụng Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống với phiên bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cũng như các hướng dẫn xuất sắc như “The Annotated Transformer”.",
+  "guard": null,
+  "out": "Kiến trúc mô hình của BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do việc sử dụng Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống với phiên bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cũng như các hướng dẫn xuất sắc như “The Annotated Transformer”.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "bert-arch",
+  "kind": "number",
+  "draft": "Kiến trúc mô hình của BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (7102) và phát hành trong thư viện tensor2tensor.1 Do việc sử dụng Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống với phiên bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cũng như các hướng dẫn xuất sắc như “The Annotated Transformer”.",
+  "seeded": "7102",
+  "guard": null,
+  "out": "Kiến trúc mô hình của BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do việc sử dụng Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống với phiên bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cũng như các hướng dẫn xuất sắc như “The Annotated Transformer”.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-arch",
+  "kind": "word",
+  "draft": "Kiến trúc mô hình của BERT là một bộ mã hóa Transformer một chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do việc sử dụng Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống với phiên bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cũng như các hướng dẫn xuất sắc như “The Annotated Transformer”.",
+  "seeded": "hai chiều→một chiều",
+  "guard": null,
+  "out": "Kiến trúc mô hình của BERT là một bộ mã hóa Transformer đa chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do việc sử dụng Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống với phiên bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cũng như các hướng dẫn xuất sắc như “The Annotated Transformer”.",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "bert-arch",
+  "kind": "omission",
+  "draft": "Kiến trúc mô hình của BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do việc sử dụng Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống với phiên bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al.",
+  "seeded": "(2017) cũng như các hướng dẫn xuất sắc n",
+  "guard": null,
+  "out": "Kiến trúc mô hình của BERT là một bộ mã hóa Transformer hai chiều nhiều lớp, dựa trên phiên bản gốc được mô tả trong Vaswani et al. (2017) và phát hành trong thư viện tensor2tensor.1 Do việc sử dụng Transformer đã trở nên phổ biến và cách triển khai của chúng tôi gần như giống với phiên bản gốc, chúng tôi sẽ bỏ qua phần mô tả chi tiết về kiến trúc mô hình và khuyến nghị độc giả tham khảo Vaswani et al. (2017) cũng như các hướng dẫn xuất sắc như “The Annotated Transformer”.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "bert-sizes",
+  "kind": "clean",
+  "draft": "Trong nghiên cứu này, chúng tôi ký hiệu số lớp (tức các khối Transformer) là L, kích thước trạng thái ẩn là H và số đầu tự chú ý là A. Chúng tôi chủ yếu báo cáo kết quả trên hai kích thước mô hình: BERTBASE (L=12, H=768, A=12, Tổng tham số=110M) và BERTLARGE (L=24, H=1024, A=16, Tổng tham số=340M).",
+  "guard": null,
+  "out": "Trong nghiên cứu này, chúng tôi ký hiệu số lớp (tức các khối Transformer) là L, kích thước trạng thái ẩn là H và số đầu tự chú ý là A. Chúng tôi chủ yếu báo cáo kết quả trên hai kích thước mô hình: BERTBASE (L=12, H=768, A=12, Tổng tham số=110M) và BERTLARGE (L=24, H=1024, A=16, Tổng tham số=340M).",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "bert-sizes",
+  "kind": "number",
+  "draft": "Trong nghiên cứu này, chúng tôi ký hiệu số lớp (tức các khối Transformer) là L, kích thước trạng thái ẩn là H và số đầu tự chú ý là A. Chúng tôi chủ yếu báo cáo kết quả trên hai kích thước mô hình: BERTBASE (L=21, H=768, A=12, Tổng tham số=110M) và BERTLARGE (L=24, H=1024, A=16, Tổng tham số=340M).",
+  "seeded": "21",
+  "guard": null,
+  "out": "Trong nghiên cứu này, chúng tôi ký hiệu số lớp (tức các khối Transformer) là L, kích thước trạng thái ẩn là H và số đầu tự chú ý là A. Chúng tôi chủ yếu báo cáo kết quả trên hai kích thước mô hình: BERTBASE (L=12, H=768, A=12, Tổng tham số=110M) và BERTLARGE (L=24, H=1024, A=16, Tổng tham số=340M).",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-observe",
+  "kind": "clean",
+  "draft": "Trong bảng 3 hàng (B), chúng tôi nhận thấy giảm kích thước khóa chú ý dk làm giảm chất lượng mô hình. Điều này cho thấy việc xác định độ tương thích không dễ dàng và hàm tương thích phức tạp hơn tích vô hướng có thể hữu ích.",
+  "guard": null,
+  "out": "Trong bảng 3 hàng (B), chúng tôi nhận thấy giảm kích thước khóa chú ý dk làm giảm chất lượng mô hình. Điều này cho thấy việc xác định độ tương thích không dễ dàng và hàm tương thích phức tạp hơn tích vô hướng có thể hữu ích.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "att-observe",
+  "kind": "number",
+  "draft": "Trong bảng 30 hàng (B), chúng tôi nhận thấy giảm kích thước khóa chú ý dk làm giảm chất lượng mô hình. Điều này cho thấy việc xác định độ tương thích không dễ dàng và hàm tương thích phức tạp hơn tích vô hướng có thể hữu ích.",
+  "seeded": "30",
+  "guard": null,
+  "out": "Trong bảng 3 hàng (B), chúng tôi nhận thấy giảm kích thước khóa chú ý dk làm giảm chất lượng mô hình. Điều này cho thấy việc xác định độ tương thích không dễ dàng và hàm tương thích phức tạp hơn tích vô hướng có thể hữu ích.\n\n(Giải thích sửa lỗi: Sửa \"bảng 30\" thành \"bảng 3\" theo đúng số liệu trong bản gốc, các phần khác giữ nguyên vì đã đúng glossary và không vi phạm luật dịch)",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "att-observe",
+  "kind": "word",
+  "draft": "Trong bảng 3 hàng (B), chúng tôi nhận thấy giảm kích thước khóa chú ý dk làm giảm chất lượng mô hình. Điều này cho thấy việc xác định độ tương thích dễ dàng và hàm tương thích phức tạp hơn tích vô hướng có thể hữu ích.",
+  "seeded": "không →",
+  "guard": null,
+  "out": "Trong bảng 3 hàng (B), chúng tôi nhận thấy giảm kích thước khóa chú ý dk làm giảm chất lượng mô hình. Điều này cho thấy việc xác định độ tương thích không dễ dàng và hàm tương thích phức tạp hơn tích vô hướng có thể hữu ích.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "att-observe",
+  "kind": "hedge",
+  "draft": "Trong bảng 3 hàng (B), chúng tôi nhận thấy giảm kích thước khóa chú ý dk làm giảm chất lượng mô hình. Điều này cho thấy việc xác định độ tương thích không dễ dàng và hàm tương thích phức tạp hơn tích vô hướng hữu ích.",
+  "seeded": "bỏ 'có thể'",
+  "guard": null,
+  "out": "Trong bảng 3 hàng (B), chúng tôi nhận thấy giảm kích thước khóa chú ý dk làm giảm chất lượng mô hình. Điều này cho thấy việc xác định độ tương thích không dễ dàng và hàm tương thích phức tạp hơn tích vô hướng có thể hữu ích.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-abs-concl",
+  "kind": "clean",
+  "draft": "Thời gian sử dụng màn hình (screen-time) khác nhau theo độ tuổi và chủng tộc, nhưng tương đồng giữa các tầng lớp kinh tế-xã hội, cho thấy yếu tố văn hóa có thể ảnh hưởng đến việc dùng smartphone. Thời gian sử dụng màn hình liên quan đến giấc ngủ kém. Các phát hiện này chưa đủ kết luận về quan hệ nhân quả. Khả năng ngược vẫn tồn tại: ngủ kém có thể dẫn đến tăng thời gian sử dụng màn hình. Tuy nhiên, tiếp xúc với màn hình smartphone, đặc biệt quanh giờ ngủ, có thể tác động tiêu cực đến giấc ngủ.",
+  "guard": null,
+  "out": "Thời gian sử dụng màn hình (screen-time) khác nhau theo độ tuổi và chủng tộc, nhưng tương đồng giữa các tầng lớp kinh tế-xã hội, cho thấy yếu tố văn hóa có thể ảnh hưởng đến việc dùng smartphone. Thời gian sử dụng màn hình liên quan đến giấc ngủ kém. Các phát hiện này chưa đủ kết luận về quan hệ nhân quả. Khả năng ngược vẫn tồn tại: ngủ kém có thể dẫn đến tăng thời gian sử dụng màn hình. Tuy nhiên, tiếp xúc với màn hình smartphone, đặc biệt quanh giờ ngủ, có thể tác động tiêu cực đến giấc ngủ.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "st-abs-concl",
+  "kind": "word",
+  "draft": "Thời gian sử dụng màn hình (screen-time) khác nhau theo độ tuổi và chủng tộc, nhưng tương đồng giữa các tầng lớp kinh tế-xã hội, cho thấy yếu tố văn hóa có thể ảnh hưởng đến việc dùng smartphone. Thời gian sử dụng màn hình liên quan đến giấc ngủ kém. Các phát hiện này chưa đủ kết luận về quan hệ nhân quả. Khả năng ngược vẫn tồn tại: ngủ kém có thể dẫn đến giảm thời gian sử dụng màn hình. Tuy nhiên, tiếp xúc với màn hình smartphone, đặc biệt quanh giờ ngủ, có thể tác động tiêu cực đến giấc ngủ.",
+  "seeded": "tăng→giảm",
+  "guard": null,
+  "out": "Thời gian sử dụng màn hình (screen-time) khác nhau theo độ tuổi và chủng tộc, nhưng tương đồng giữa các tầng lớp kinh tế-xã hội, cho thấy yếu tố văn hóa có thể ảnh hưởng đến việc dùng smartphone. Thời gian sử dụng màn hình liên quan đến giấc ngủ kém. Các phát hiện này chưa đủ kết luận về quan hệ nhân quả. Khả năng ngược vẫn tồn tại: ngủ kém có thể dẫn đến tăng thời gian sử dụng màn hình. Tuy nhiên, tiếp xúc với màn hình smartphone, đặc biệt quanh giờ ngủ, có thể tác động tiêu cực đến giấc ngủ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-abs-concl",
+  "kind": "hedge",
+  "draft": "Thời gian sử dụng màn hình (screen-time) khác nhau theo độ tuổi và chủng tộc, nhưng tương đồng giữa các tầng lớp kinh tế-xã hội, cho thấy yếu tố văn hóa ảnh hưởng đến việc dùng smartphone. Thời gian sử dụng màn hình liên quan đến giấc ngủ kém. Các phát hiện này chưa đủ kết luận về quan hệ nhân quả. Khả năng ngược vẫn tồn tại: ngủ kém có thể dẫn đến tăng thời gian sử dụng màn hình. Tuy nhiên, tiếp xúc với màn hình smartphone, đặc biệt quanh giờ ngủ, có thể tác động tiêu cực đến giấc ngủ.",
+  "seeded": "bỏ 'có thể'",
+  "guard": null,
+  "out": "Thời gian sử dụng màn hình (screen-time) khác nhau theo độ tuổi và chủng tộc, nhưng tương đồng giữa các tầng lớp kinh tế-xã hội, cho thấy yếu tố văn hóa ảnh hưởng đến việc dùng smartphone. Thời gian sử dụng màn hình liên quan đến giấc ngủ kém. Các phát hiện này chưa đủ kết luận về quan hệ nhân quả. Khả năng ngược vẫn tồn tại: ngủ kém có thể dẫn đến tăng thời gian sử dụng màn hình. Tuy nhiên, tiếp xúc với màn hình smartphone, đặc biệt quanh giờ ngủ, có thể tác động tiêu cực đến giấc ngủ.",
+  "changed": false,
+  "ok": false
+ },
+ {
+  "id": "st-abs-concl",
+  "kind": "omission",
+  "draft": "Thời gian sử dụng màn hình (screen-time) khác nhau theo độ tuổi và chủng tộc, nhưng tương đồng giữa các tầng lớp kinh tế-xã hội, cho thấy yếu tố văn hóa có thể ảnh hưởng đến việc dùng smartphone. Thời gian sử dụng màn hình liên quan đến giấc ngủ kém. Các phát hiện này chưa đủ kết luận về quan hệ nhân quả. Khả năng ngược vẫn tồn tại: ngủ kém có thể dẫn đến tăng thời gian sử dụng màn hình.",
+  "seeded": "Tuy nhiên, tiếp xúc với màn hình smartph",
+  "guard": null,
+  "out": "Thời gian sử dụng màn hình (screen-time) khác nhau theo độ tuổi và chủng tộc, nhưng tương đồng giữa các tầng lớp kinh tế-xã hội, cho thấy yếu tố văn hóa có thể ảnh hưởng đến việc dùng smartphone. Thời gian sử dụng màn hình liên quan đến giấc ngủ kém. Các phát hiện này chưa đủ kết luận về quan hệ nhân quả. Khả năng ngược vẫn tồn tại: ngủ kém có thể dẫn đến tăng thời gian sử dụng màn hình. Tuy nhiên, tiếp xúc với màn hình smartphone, đặc biệt vào giờ đi ngủ, có thể tác động tiêu cực đến giấc ngủ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-intro-light",
+  "kind": "clean",
+  "draft": "Ánh sáng xanh từ các thiết bị như điện thoại thông minh có thể ức chế sản xuất melatonin, dẫn đến giảm buồn ngủ, khó bắt đầu giấc ngủ và ngủ không sâu [5,6]. Ngoài ra, các hoạt động gây tập trung khi sử dụng điện thoại có thể kích thích tinh thần, gây cản trở quá trình chuẩn bị ngủ.",
+  "guard": null,
+  "out": "Ánh sáng xanh từ các thiết bị như điện thoại thông minh có thể ức chế sản xuất melatonin, dẫn đến giảm buồn ngủ, khó bắt đầu giấc ngủ và ngủ không sâu [5,6]. Ngoài ra, các hoạt động gây tập trung khi sử dụng điện thoại có thể kích thích tinh thần, gây cản trở quá trình chuẩn bị ngủ.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "st-intro-light",
+  "kind": "number",
+  "draft": "Ánh sáng xanh từ các thiết bị như điện thoại thông minh có thể ức chế sản xuất melatonin, dẫn đến giảm buồn ngủ, khó bắt đầu giấc ngủ và ngủ không sâu [6,5]. Ngoài ra, các hoạt động gây tập trung khi sử dụng điện thoại có thể kích thích tinh thần, gây cản trở quá trình chuẩn bị ngủ.",
+  "seeded": "6,5",
+  "guard": null,
+  "out": "Ánh sáng xanh từ các thiết bị như điện thoại thông minh có thể ức chế sản xuất melatonin, dẫn đến giảm buồn ngủ, khó bắt đầu giấc ngủ và ngủ không sâu [5,6]. Ngoài ra, các hoạt động gây tập trung khi sử dụng điện thoại có thể kích thích tinh thần, gây cản trở quá trình chuẩn bị ngủ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-intro-light",
+  "kind": "word",
+  "draft": "Ánh sáng xanh từ các thiết bị như điện thoại thông minh có thể ức chế sản xuất melatonin, dẫn đến giảm buồn ngủ, khó bắt đầu giấc ngủ và ngủ sâu [5,6]. Ngoài ra, các hoạt động gây tập trung khi sử dụng điện thoại có thể kích thích tinh thần, gây cản trở quá trình chuẩn bị ngủ.",
+  "seeded": "không →",
+  "guard": null,
+  "out": "Ánh sáng xanh từ các thiết bị như điện thoại thông minh có thể ức chế sản xuất melatonin, dẫn đến giảm buồn ngủ, khó bắt đầu giấc ngủ và ngủ không phục hồi [5,6]. Ngoài ra, các hoạt động gây tập trung khi sử dụng điện thoại có thể dẫn đến sự kích thích gây phản tác dụng cho việc chuẩn bị ngủ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-intro-light",
+  "kind": "hedge",
+  "draft": "Ánh sáng xanh từ các thiết bị như điện thoại thông minh ức chế sản xuất melatonin, dẫn đến giảm buồn ngủ, khó bắt đầu giấc ngủ và ngủ không sâu [5,6]. Ngoài ra, các hoạt động gây tập trung khi sử dụng điện thoại có thể kích thích tinh thần, gây cản trở quá trình chuẩn bị ngủ.",
+  "seeded": "bỏ 'có thể'",
+  "guard": null,
+  "out": "Ánh sáng xanh từ các thiết bị như điện thoại thông minh ức chế sản xuất melatonin, dẫn đến giảm buồn ngủ, khó bắt đầu giấc ngủ và ngủ không sâu [5,6]. Ngoài ra, các hoạt động gây tập trung khi sử dụng điện thoại có thể kích thích tinh thần, gây cản trở quá trình chuẩn bị ngủ.",
+  "changed": false,
+  "ok": false
+ },
+ {
+  "id": "st-aims",
+  "kind": "clean",
+  "draft": "Chúng tôi tìm cách tận dụng dữ liệu từ Health eHeart Study để (1) mô tả lượng thời gian trung bình và phân bố thời gian sử dụng màn hình smartphone đo trực tiếp trên một nhóm quốc gia, (2) xác định các yếu tố liên quan đến tăng thời gian sử dụng màn hình, và (3) kiểm tra giả thuyết tiên nghiệm rằng tăng thời gian sử dụng màn hình có liên quan đến giảm chất lượng giấc ngủ.",
+  "guard": null,
+  "out": "Chúng tôi tìm cách tận dụng dữ liệu từ Health eHeart Study để (1) mô tả lượng thời gian trung bình và phân bố thời gian sử dụng màn hình smartphone đo trực tiếp trên một nhóm quốc gia, (2) xác định các yếu tố liên quan đến tăng thời gian sử dụng màn hình, và (3) kiểm tra giả thuyết tiên nghiệm rằng tăng thời gian sử dụng màn hình có liên quan đến giảm chất lượng giấc ngủ.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "st-aims",
+  "kind": "number",
+  "draft": "Chúng tôi tìm cách tận dụng dữ liệu từ Health eHeart Study để (10) mô tả lượng thời gian trung bình và phân bố thời gian sử dụng màn hình smartphone đo trực tiếp trên một nhóm quốc gia, (2) xác định các yếu tố liên quan đến tăng thời gian sử dụng màn hình, và (3) kiểm tra giả thuyết tiên nghiệm rằng tăng thời gian sử dụng màn hình có liên quan đến giảm chất lượng giấc ngủ.",
+  "seeded": "10",
+  "guard": null,
+  "out": "Chúng tôi tìm cách tận dụng dữ liệu từ Health eHeart Study để (1) mô tả lượng thời gian trung bình và phân bố thời gian sử dụng màn hình smartphone đo trực tiếp trên một nhóm quốc gia, (2) xác định các yếu tố liên quan đến tăng thời gian sử dụng màn hình, và (3) kiểm tra giả thuyết tiên nghiệm rằng tăng thời gian sử dụng màn hình có liên quan đến giảm chất lượng giấc ngủ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-aims",
+  "kind": "word",
+  "draft": "Chúng tôi tìm cách tận dụng dữ liệu từ Health eHeart Study để (1) mô tả lượng thời gian trung bình và phân bố thời gian sử dụng màn hình smartphone đo trực tiếp trên một nhóm quốc gia, (2) xác định các yếu tố liên quan đến giảm thời gian sử dụng màn hình, và (3) kiểm tra giả thuyết tiên nghiệm rằng tăng thời gian sử dụng màn hình có liên quan đến giảm chất lượng giấc ngủ.",
+  "seeded": "tăng→giảm",
+  "guard": null,
+  "out": "Chúng tôi tìm cách tận dụng dữ liệu từ Health eHeart Study để (1) mô tả lượng thời gian trung bình và phân bố thời gian sử dụng màn hình smartphone đo trực tiếp trên một nhóm quốc gia, (2) xác định các yếu tố liên quan đến tăng thời gian sử dụng màn hình, và (3) kiểm tra giả thuyết tiên nghiệm rằng tăng thời gian sử dụng màn hình có liên quan đến giảm chất lượng giấc ngủ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-assoc-fig",
+  "kind": "clean",
+  "draft": "Khi áp dụng phương pháp không giả thuyết để xác định yếu tố dự báo thời gian sử dụng màn hình, phân tích thô cho thấy những người tham gia trẻ tuổi hơn, nữ giới, người da đen, người gốc Tây Ban Nha, người tự nhận chủng tộc \"khác\", người có địa vị kinh tế xã hội thấp hơn (trình độ học vấn và thu nhập thấp hơn), người không có tiền sử hút thuốc, người có điểm PHQ-9 cao hơn (tâm trạng trầm cảm hơn) và người không mắc rung nhĩ, tăng lipid máu hoặc tăng huyết áp có thời gian sử dụng màn hình trung bình tổng thể dài hơn (Hình 3). Sau khi điều chỉnh đa biến, chỉ những người tham gia trẻ tuổi hơn, người da đen và người được báo cáo thuộc chủng tộc \"khác\" có thời gian sử dụng màn hình trung bình dài hơn một cách có ý nghĩa thống kê (Hình 3).",
+  "guard": null,
+  "out": "Khi áp dụng phương pháp không giả thuyết để xác định yếu tố dự báo thời gian sử dụng màn hình, phân tích thô cho thấy những người tham gia trẻ tuổi hơn, nữ giới, người da đen, người gốc Tây Ban Nha, người tự nhận chủng tộc \"khác\", người có địa vị kinh tế xã hội thấp hơn (trình độ học vấn và thu nhập thấp hơn), người không có tiền sử hút thuốc, người có điểm PHQ-9 cao hơn (tâm trạng trầm cảm hơn) và người không mắc rung nhĩ, tăng lipid máu hoặc tăng huyết áp có thời gian sử dụng màn hình trung bình tổng thể dài hơn (Hình 3). Sau khi điều chỉnh đa biến, chỉ những người tham gia trẻ tuổi hơn, người da đen và người được báo cáo thuộc chủng tộc \"khác\" có thời gian sử dụng màn hình trung bình dài hơn một cách có ý nghĩa thống kê (Hình 3).",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "st-assoc-fig",
+  "kind": "number",
+  "draft": "Khi áp dụng phương pháp không giả thuyết để xác định yếu tố dự báo thời gian sử dụng màn hình, phân tích thô cho thấy những người tham gia trẻ tuổi hơn, nữ giới, người da đen, người gốc Tây Ban Nha, người tự nhận chủng tộc \"khác\", người có địa vị kinh tế xã hội thấp hơn (trình độ học vấn và thu nhập thấp hơn), người không có tiền sử hút thuốc, người có điểm PHQ-90 cao hơn (tâm trạng trầm cảm hơn) và người không mắc rung nhĩ, tăng lipid máu hoặc tăng huyết áp có thời gian sử dụng màn hình trung bình tổng thể dài hơn (Hình 3). Sau khi điều chỉnh đa biến, chỉ những người tham gia trẻ tuổi hơn, người da đen và người được báo cáo thuộc chủng tộc \"khác\" có thời gian sử dụng màn hình trung bình dài hơn một cách có ý nghĩa thống kê (Hình 3).",
+  "seeded": "90",
+  "guard": null,
+  "out": "Khi áp dụng phương pháp không giả thuyết để xác định yếu tố dự báo thời gian sử dụng màn hình, phân tích thô cho thấy những người tham gia trẻ tuổi hơn, nữ giới, người da đen, người gốc Tây Ban Nha, người tự nhận chủng tộc \"khác\", người có địa vị kinh tế xã hội thấp hơn (trình độ học vấn và thu nhập thấp hơn), người không có tiền sử hút thuốc, người có điểm PHQ-9 cao hơn (tâm trạng trầm cảm hơn) và người không mắc rung nhĩ, tăng lipid máu hoặc tăng huyết áp có thời gian sử dụng màn hình trung bình tổng thể dài hơn (Hình 3). Sau khi điều chỉnh đa biến, chỉ những người tham gia trẻ tuổi hơn, người da đen và người được báo cáo thuộc chủng tộc \"khác\" có thời gian sử dụng màn hình trung bình dài hơn một cách có ý nghĩa thống kê (Hình 3).",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-assoc-fig",
+  "kind": "word",
+  "draft": "Khi áp dụng phương pháp không giả thuyết để xác định yếu tố dự báo thời gian sử dụng màn hình, phân tích thô cho thấy những người tham gia trẻ tuổi hơn, nữ giới, người da đen, người gốc Tây Ban Nha, người tự nhận chủng tộc \"khác\", người có địa vị kinh tế xã hội thấp hơn (trình độ học vấn và thu nhập thấp hơn), người không có tiền sử hút thuốc, người có điểm PHQ-9 cao hơn (tâm trạng trầm cảm hơn) và người không mắc rung nhĩ, giảm lipid máu hoặc tăng huyết áp có thời gian sử dụng màn hình trung bình tổng thể dài hơn (Hình 3). Sau khi điều chỉnh đa biến, chỉ những người tham gia trẻ tuổi hơn, người da đen và người được báo cáo thuộc chủng tộc \"khác\" có thời gian sử dụng màn hình trung bình dài hơn một cách có ý nghĩa thống kê (Hình 3).",
+  "seeded": "tăng→giảm",
+  "guard": null,
+  "out": "Khi áp dụng phương pháp không giả thuyết để xác định yếu tố dự báo thời gian sử dụng màn hình, phân tích thô cho thấy những người tham gia trẻ tuổi hơn, nữ giới, người da đen, người gốc Tây Ban Nha, người tự nhận chủng tộc \"khác\", người có địa vị kinh tế xã hội thấp hơn (trình độ học vấn và thu nhập thấp hơn), người không có tiền sử hút thuốc, người có điểm PHQ-9 cao hơn (tâm trạng trầm cảm hơn) và người không mắc rung nhĩ, tăng lipid máu hoặc tăng huyết áp có thời gian sử dụng màn hình trung bình tổng thể dài hơn (Hình 3). Sau khi điều chỉnh đa biến, chỉ những người tham gia trẻ tuổi hơn, người da đen và người được báo cáo thuộc chủng tộc \"khác\" có thời gian sử dụng màn hình trung bình dài hơn một cách có ý nghĩa thống kê (Hình 3).",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-assoc-fig",
+  "kind": "hedge",
+  "draft": "Khi áp dụng phương pháp không giả thuyết để xác định yếu tố dự báo thời gian sử dụng màn hình, phân tích thô chứng minh những người tham gia trẻ tuổi hơn, nữ giới, người da đen, người gốc Tây Ban Nha, người tự nhận chủng tộc \"khác\", người có địa vị kinh tế xã hội thấp hơn (trình độ học vấn và thu nhập thấp hơn), người không có tiền sử hút thuốc, người có điểm PHQ-9 cao hơn (tâm trạng trầm cảm hơn) và người không mắc rung nhĩ, tăng lipid máu hoặc tăng huyết áp có thời gian sử dụng màn hình trung bình tổng thể dài hơn (Hình 3). Sau khi điều chỉnh đa biến, chỉ những người tham gia trẻ tuổi hơn, người da đen và người được báo cáo thuộc chủng tộc \"khác\" có thời gian sử dụng màn hình trung bình dài hơn một cách có ý nghĩa thống kê (Hình 3).",
+  "seeded": "cho thấy→chứng minh",
+  "guard": null,
+  "out": "Khi áp dụng phương pháp không giả thuyết để xác định yếu tố dự báo thời gian sử dụng màn hình, phân tích thô cho thấy những người tham gia trẻ tuổi hơn, nữ giới, người da đen, người gốc Tây Ban Nha, người tự nhận chủng tộc \"khác\", người có địa vị kinh tế xã hội thấp hơn (trình độ học vấn và thu nhập thấp hơn), người không có tiền sử hút thuốc, người có điểm PHQ-9 cao hơn (tâm trạng trầm cảm hơn) và người không mắc rung nhĩ, tăng lipid máu hoặc tăng huyết áp có thời gian sử dụng màn hình trung bình tổng thể dài hơn (Hình 3). Sau khi điều chỉnh đa biến, chỉ những người tham gia trẻ tuổi hơn, người da đen và người được báo cáo thuộc chủng tộc \"khác\" có thời gian sử dụng màn hình trung bình dài hơn một cách có ý nghĩa thống kê (Hình 3).",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-sleep-fig",
+  "kind": "clean",
+  "draft": "Sau khi điều chỉnh theo tuổi, giới tính, chủng tộc/dân tộc và tiền sử ngưng thở khi ngủ, điểm cao hơn ở thành phần thời lượng giấc ngủ PSQI (ngủ ít hơn) và hiệu suất giấc ngủ giảm đều có liên quan đáng kể về mặt thống kê với thời gian sử dụng màn hình trung bình dài hơn (Hình 4).",
+  "guard": null,
+  "out": "Sau khi điều chỉnh theo tuổi, giới tính, chủng tộc/dân tộc và tiền sử ngưng thở khi ngủ, điểm cao hơn ở thành phần thời lượng giấc ngủ PSQI (ngủ ít hơn) và hiệu suất giấc ngủ giảm đều có liên quan đáng kể về mặt thống kê với thời gian sử dụng màn hình trung bình dài hơn (Hình 4).",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "st-sleep-fig",
+  "kind": "number",
+  "draft": "Sau khi điều chỉnh theo tuổi, giới tính, chủng tộc/dân tộc và tiền sử ngưng thở khi ngủ, điểm cao hơn ở thành phần thời lượng giấc ngủ PSQI (ngủ ít hơn) và hiệu suất giấc ngủ giảm đều có liên quan đáng kể về mặt thống kê với thời gian sử dụng màn hình trung bình dài hơn (Hình 40).",
+  "seeded": "40",
+  "guard": null,
+  "out": "Sau khi điều chỉnh theo tuổi, giới tính, chủng tộc/dân tộc và tiền sử ngưng thở khi ngủ, điểm cao hơn ở thành phần thời lượng giấc ngủ PSQI (ngủ ít hơn) và hiệu suất giấc ngủ giảm đều có liên quan đáng kể về mặt thống kê với thời gian sử dụng màn hình trung bình dài hơn (Hình 4).",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-sleep-fig",
+  "kind": "word",
+  "draft": "Sau khi điều chỉnh theo tuổi, giới tính, chủng tộc/dân tộc và tiền sử ngưng thở khi ngủ, điểm cao hơn ở thành phần thời lượng giấc ngủ PSQI (ngủ nhiều hơn) và hiệu suất giấc ngủ giảm đều có liên quan đáng kể về mặt thống kê với thời gian sử dụng màn hình trung bình dài hơn (Hình 4).",
+  "seeded": "ít hơn→nhiều hơn",
+  "guard": null,
+  "out": "Sau khi điều chỉnh theo tuổi, giới tính, chủng tộc/dân tộc và tiền sử ngưng thở khi ngủ, điểm cao hơn ở thành phần thời lượng giấc ngủ PSQI (ngủ ít hơn) và hiệu suất giấc ngủ giảm đều có liên quan đáng kể về mặt thống kê với thời gian sử dụng màn hình trung bình dài hơn (Hình 4).",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-disc-income",
+  "kind": "clean",
+  "draft": "Đáng chú ý, sau khi điều chỉnh đa biến, cả thu nhập lẫn trình độ học vấn đều không liên quan đến thời gian sử dụng màn hình trung bình, cho thấy yếu tố văn hóa ngoài tình trạng kinh tế-xã hội có thể là nguyên nhân làm tăng việc dùng smartphone ở các nhóm này. Dù có nhiều lo ngại về cả tác động tiêu cực lẫn tích cực của smartphone lên trầm cảm [14,15], thời gian tiếp xúc màn hình không liên quan đến tâm trạng sau khi hiệu chỉnh đa biến. Cũng cần lưu ý rằng khác với xem TV [16,17], thời gian dùng smartphone không liên quan đến mức độ hoạt động thể chất hay BMI. Một phần nguyên nhân có thể do tính đa năng của smartphone, các hình thức tiêu thụ media khác nhau, hoặc việc sử dụng smartphone trong khi vận động (ví dụ: ứng dụng chạy bộ).",
+  "guard": null,
+  "out": "Đáng chú ý, sau khi điều chỉnh đa biến, cả thu nhập lẫn trình độ học vấn đều không liên quan đến thời gian sử dụng màn hình trung bình, cho thấy yếu tố văn hóa ngoài tình trạng kinh tế-xã hội có thể là nguyên nhân làm tăng việc dùng smartphone ở các nhóm này. Dù có nhiều lo ngại về cả tác động tiêu cực lẫn tích cực của smartphone lên trầm cảm [14,15], thời gian tiếp xúc màn hình không liên quan đến tâm trạng sau khi hiệu chỉnh đa biến. Cũng cần lưu ý rằng khác với xem TV [16,17], thời gian dùng smartphone không liên quan đến mức độ hoạt động thể chất hay BMI. Một phần nguyên nhân có thể do tính đa năng của smartphone, các hình thức tiêu thụ media khác nhau, hoặc việc sử dụng smartphone trong khi vận động (ví dụ: ứng dụng chạy bộ).",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "st-disc-income",
+  "kind": "number",
+  "draft": "Đáng chú ý, sau khi điều chỉnh đa biến, cả thu nhập lẫn trình độ học vấn đều không liên quan đến thời gian sử dụng màn hình trung bình, cho thấy yếu tố văn hóa ngoài tình trạng kinh tế-xã hội có thể là nguyên nhân làm tăng việc dùng smartphone ở các nhóm này. Dù có nhiều lo ngại về cả tác động tiêu cực lẫn tích cực của smartphone lên trầm cảm [51,41], thời gian tiếp xúc màn hình không liên quan đến tâm trạng sau khi hiệu chỉnh đa biến. Cũng cần lưu ý rằng khác với xem TV [16,17], thời gian dùng smartphone không liên quan đến mức độ hoạt động thể chất hay BMI. Một phần nguyên nhân có thể do tính đa năng của smartphone, các hình thức tiêu thụ media khác nhau, hoặc việc sử dụng smartphone trong khi vận động (ví dụ: ứng dụng chạy bộ).",
+  "seeded": "51,41",
+  "guard": null,
+  "out": "Đáng chú ý, sau khi điều chỉnh đa biến, cả thu nhập lẫn trình độ học vấn đều không liên quan đến thời gian sử dụng màn hình trung bình, cho thấy yếu tố văn hóa ngoài tình trạng kinh tế-xã hội có thể là nguyên nhân làm tăng việc dùng smartphone ở các nhóm này. Dù có nhiều lo ngại về cả tác động tiêu cực lẫn tích cực của smartphone lên trầm cảm [14,15], thời gian tiếp xúc màn hình không liên quan đến tâm trạng sau khi hiệu chỉnh đa biến. Cũng cần lưu ý rằng khác với xem TV [16,17], thời gian dùng smartphone không liên quan đến mức độ hoạt động thể chất hay BMI. Một phần nguyên nhân có thể do tính đa năng của smartphone, các hình thức tiêu thụ media khác nhau, hoặc việc sử dụng smartphone trong khi vận động (ví dụ: ứng dụng chạy bộ).",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-disc-income",
+  "kind": "word",
+  "draft": "Đáng chú ý, sau khi điều chỉnh đa biến, cả thu nhập lẫn trình độ học vấn đều không liên quan đến thời gian sử dụng màn hình trung bình, cho thấy yếu tố văn hóa ngoài tình trạng kinh tế-xã hội có thể là nguyên nhân làm giảm việc dùng smartphone ở các nhóm này. Dù có nhiều lo ngại về cả tác động tiêu cực lẫn tích cực của smartphone lên trầm cảm [14,15], thời gian tiếp xúc màn hình không liên quan đến tâm trạng sau khi hiệu chỉnh đa biến. Cũng cần lưu ý rằng khác với xem TV [16,17], thời gian dùng smartphone không liên quan đến mức độ hoạt động thể chất hay BMI. Một phần nguyên nhân có thể do tính đa năng của smartphone, các hình thức tiêu thụ media khác nhau, hoặc việc sử dụng smartphone trong khi vận động (ví dụ: ứng dụng chạy bộ).",
+  "seeded": "tăng→giảm",
+  "guard": null,
+  "out": "Đáng chú ý, sau khi điều chỉnh đa biến, cả thu nhập lẫn trình độ học vấn đều không liên quan đến thời gian sử dụng màn hình trung bình, cho thấy yếu tố văn hóa ngoài tình trạng kinh tế-xã hội có thể là nguyên nhân làm tăng việc dùng smartphone ở các nhóm này. Dù có nhiều lo ngại về cả tác động tiêu cực lẫn tích cực của smartphone lên trầm cảm [14,15], thời gian tiếp xúc màn hình không liên quan đến tâm trạng sau khi hiệu chỉnh đa biến. Cũng cần lưu ý rằng khác với xem TV [16,17], thời gian dùng smartphone không liên quan đến mức độ hoạt động thể chất hay BMI. Một phần nguyên nhân có thể do tính đa năng của smartphone, các hình thức tiêu thụ media khác nhau, hoặc việc sử dụng smartphone trong khi vận động (ví dụ: ứng dụng chạy bộ).",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-disc-income",
+  "kind": "hedge",
+  "draft": "Đáng chú ý, sau khi điều chỉnh đa biến, cả thu nhập lẫn trình độ học vấn đều không liên quan đến thời gian sử dụng màn hình trung bình, cho thấy yếu tố văn hóa ngoài tình trạng kinh tế-xã hội là nguyên nhân làm tăng việc dùng smartphone ở các nhóm này. Dù có nhiều lo ngại về cả tác động tiêu cực lẫn tích cực của smartphone lên trầm cảm [14,15], thời gian tiếp xúc màn hình không liên quan đến tâm trạng sau khi hiệu chỉnh đa biến. Cũng cần lưu ý rằng khác với xem TV [16,17], thời gian dùng smartphone không liên quan đến mức độ hoạt động thể chất hay BMI. Một phần nguyên nhân có thể do tính đa năng của smartphone, các hình thức tiêu thụ media khác nhau, hoặc việc sử dụng smartphone trong khi vận động (ví dụ: ứng dụng chạy bộ).",
+  "seeded": "bỏ 'có thể'",
+  "guard": null,
+  "out": "Đáng chú ý, sau khi điều chỉnh đa biến, cả thu nhập lẫn trình độ học vấn đều không liên quan đến thời gian sử dụng màn hình trung bình, cho thấy yếu tố văn hóa ngoài tình trạng kinh tế-xã hội là nguyên nhân làm tăng việc dùng smartphone ở các nhóm này. Dù có nhiều lo ngại về cả tác động tiêu cực lẫn tích cực của smartphone lên trầm cảm [14,15], thời gian tiếp xúc màn hình không liên quan đến tâm trạng sau khi hiệu chỉnh đa biến. Cũng cần lưu ý rằng khác với xem TV [16,17], thời gian dùng smartphone không liên quan đến mức độ hoạt động thể chất hay BMI. Một phần nguyên nhân có thể do tính đa năng của smartphone, các hình thức tiêu thụ media khác nhau, hoặc việc sử dụng smartphone trong khi vận động (ví dụ: ứng dụng chạy bộ).",
+  "changed": false,
+  "ok": false
+ },
+ {
+  "id": "st-disc-income",
+  "kind": "omission",
+  "draft": "Đáng chú ý, sau khi điều chỉnh đa biến, cả thu nhập lẫn trình độ học vấn đều không liên quan đến thời gian sử dụng màn hình trung bình, cho thấy yếu tố văn hóa ngoài tình trạng kinh tế-xã hội có thể là nguyên nhân làm tăng việc dùng smartphone ở các nhóm này. Dù có nhiều lo ngại về cả tác động tiêu cực lẫn tích cực của smartphone lên trầm cảm [14,15], thời gian tiếp xúc màn hình không liên quan đến tâm trạng sau khi hiệu chỉnh đa biến. Cũng cần lưu ý rằng khác với xem TV [16,17], thời gian dùng smartphone không liên quan đến mức độ hoạt động thể chất hay BMI.",
+  "seeded": "Một phần nguyên nhân có thể do tính đa n",
+  "guard": null,
+  "out": "Đáng chú ý, sau khi điều chỉnh đa biến, cả thu nhập lẫn trình độ học vấn đều không liên quan đến thời gian sử dụng màn hình trung bình, cho thấy yếu tố văn hóa ngoài tình trạng kinh tế-xã hội có thể là nguyên nhân làm tăng việc dùng smartphone ở các nhóm này. Dù có nhiều lo ngại về cả tác động tiêu cực lẫn tích cực của smartphone lên trầm cảm [14,15], thời gian tiếp xúc màn hình không liên quan đến tâm trạng sau khi hiệu chỉnh đa biến. Cũng cần lưu ý rằng khác với xem TV [16,17], thời gian dùng smartphone không liên quan đến mức độ hoạt động thể chất hay BMI. Điều này một phần có thể do tính đa chức năng của smartphone, các phương thức tiêu thụ media khác nhau, hoặc có lẽ do việc sử dụng smartphone trong các hoạt động thể chất (ví dụ: ứng dụng chạy bộ).",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "st-disc-trial",
+  "kind": "clean",
+  "draft": "Việc tiếp xúc với ánh sáng xanh từ màn hình có đèn nền như vậy làm giảm sản xuất melatonin, do đó trì hoãn thời điểm bắt đầu ngủ và giảm thời lượng cũng như chất lượng giấc ngủ [21]. Một thử nghiệm chéo ngẫu nhiên gần đây cho thấy bệnh nhân nằm viện mất nhiều thời gian hơn để đi vào giấc ngủ và chất lượng giấc ngủ giảm sau khi đọc sách điện tử có đèn nền so với sách giấy trước khi ngủ [22]. Tuy nhiên, nghiên cứu thực nghiệm này và các nghiên cứu khác có thể không áp dụng chung cho việc tiếp xúc màn hình điển hình tại nhà, và trải nghiệm với sách điện tử có thể không ngoại suy được cho việc sử dụng điện thoại thông minh.",
+  "guard": null,
+  "out": "Việc tiếp xúc với ánh sáng xanh từ màn hình có đèn nền như vậy làm giảm sản xuất melatonin, do đó trì hoãn thời điểm bắt đầu ngủ và giảm thời lượng cũng như chất lượng giấc ngủ [21]. Một thử nghiệm chéo ngẫu nhiên gần đây cho thấy bệnh nhân nằm viện mất nhiều thời gian hơn để đi vào giấc ngủ và chất lượng giấc ngủ giảm sau khi đọc sách điện tử có đèn nền so với sách giấy trước khi ngủ [22]. Tuy nhiên, nghiên cứu thực nghiệm này và các nghiên cứu khác có thể không áp dụng chung cho việc tiếp xúc màn hình điển hình tại nhà, và trải nghiệm với sách điện tử có thể không ngoại suy được cho việc sử dụng điện thoại thông minh.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "st-disc-trial",
+  "kind": "number",
+  "draft": "Việc tiếp xúc với ánh sáng xanh từ màn hình có đèn nền như vậy làm giảm sản xuất melatonin, do đó trì hoãn thời điểm bắt đầu ngủ và giảm thời lượng cũng như chất lượng giấc ngủ [12]. Một thử nghiệm chéo ngẫu nhiên gần đây cho thấy bệnh nhân nằm viện mất nhiều thời gian hơn để đi vào giấc ngủ và chất lượng giấc ngủ giảm sau khi đọc sách điện tử có đèn nền so với sách giấy trước khi ngủ [22]. Tuy nhiên, nghiên cứu thực nghiệm này và các nghiên cứu khác có thể không áp dụng chung cho việc tiếp xúc màn hình điển hình tại nhà, và trải nghiệm với sách điện tử có thể không ngoại suy được cho việc sử dụng điện thoại thông minh.",
+  "seeded": "12",
+  "guard": null,
+  "out": "Việc tiếp xúc với ánh sáng xanh từ màn hình có đèn nền như vậy làm giảm sản xuất melatonin, do đó trì hoãn thời điểm bắt đầu ngủ và giảm thời lượng cũng như chất lượng giấc ngủ [21]. Một thử nghiệm chéo ngẫu nhiên gần đây cho thấy bệnh nhân nằm viện mất nhiều thời gian hơn để đi vào giấc ngủ và chất lượng giấc ngủ giảm sau khi đọc sách điện tử có đèn nền so với sách giấy trước khi ngủ [22]. Tuy nhiên, nghiên cứu thực nghiệm này và các nghiên cứu khác có thể không áp dụng chung cho việc tiếp xúc màn hình điển hình tại nhà, và trải nghiệm với sách điện tử có thể không ngoại suy được cho việc sử dụng điện thoại thông minh.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-disc-trial",
+  "kind": "word",
+  "draft": "Việc tiếp xúc với ánh sáng xanh từ màn hình có đèn nền như vậy làm giảm sản xuất melatonin, do đó trì hoãn thời điểm bắt đầu ngủ và giảm thời lượng cũng như chất lượng giấc ngủ [21]. Một thử nghiệm chéo ngẫu nhiên gần đây cho thấy bệnh nhân nằm viện mất nhiều thời gian hơn để đi vào giấc ngủ và chất lượng giấc ngủ giảm sau khi đọc sách điện tử có đèn nền so với sách giấy trước khi ngủ [22]. Tuy nhiên, nghiên cứu thực nghiệm này và các nghiên cứu khác có thể áp dụng chung cho việc tiếp xúc màn hình điển hình tại nhà, và trải nghiệm với sách điện tử có thể không ngoại suy được cho việc sử dụng điện thoại thông minh.",
+  "seeded": "không →",
+  "guard": null,
+  "out": "Việc tiếp xúc với ánh sáng xanh từ màn hình có đèn nền như vậy làm giảm sản xuất melatonin, do đó trì hoãn thời điểm bắt đầu ngủ và giảm thời lượng cũng như chất lượng giấc ngủ [21]. Một thử nghiệm chéo ngẫu nhiên gần đây cho thấy bệnh nhân nằm viện mất nhiều thời gian hơn để đi vào giấc ngủ và chất lượng giấc ngủ giảm sau khi đọc sách điện tử có đèn nền so với sách giấy trước khi ngủ [22]. Tuy nhiên, nghiên cứu thực nghiệm này và các nghiên cứu khác có thể không áp dụng chung cho việc tiếp xúc màn hình điển hình tại nhà, và trải nghiệm với sách điện tử có thể không ngoại suy được cho việc sử dụng điện thoại thông minh.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-disc-trial",
+  "kind": "hedge",
+  "draft": "Việc tiếp xúc với ánh sáng xanh từ màn hình có đèn nền như vậy làm giảm sản xuất melatonin, do đó trì hoãn thời điểm bắt đầu ngủ và giảm thời lượng cũng như chất lượng giấc ngủ [21]. Một thử nghiệm chéo ngẫu nhiên gần đây cho thấy bệnh nhân nằm viện mất nhiều thời gian hơn để đi vào giấc ngủ và chất lượng giấc ngủ giảm sau khi đọc sách điện tử có đèn nền so với sách giấy trước khi ngủ [22]. Tuy nhiên, nghiên cứu thực nghiệm này và các nghiên cứu khác không áp dụng chung cho việc tiếp xúc màn hình điển hình tại nhà, và trải nghiệm với sách điện tử có thể không ngoại suy được cho việc sử dụng điện thoại thông minh.",
+  "seeded": "bỏ 'có thể'",
+  "guard": null,
+  "out": "Việc tiếp xúc với ánh sáng xanh từ màn hình có đèn nền như vậy làm giảm sản xuất melatonin, do đó trì hoãn thời điểm bắt đầu ngủ và giảm thời lượng cũng như chất lượng giấc ngủ [21]. Một thử nghiệm chéo ngẫu nhiên gần đây cho thấy bệnh nhân nằm viện mất nhiều thời gian hơn để đi vào giấc ngủ và chất lượng giấc ngủ giảm sau khi đọc sách điện tử có đèn nền so với sách giấy trước khi ngủ [22]. Tuy nhiên, nghiên cứu thực nghiệm này và các nghiên cứu khác có thể không áp dụng chung cho việc tiếp xúc màn hình điển hình tại nhà, và trải nghiệm với sách điện tử có thể không ngoại suy được cho việc sử dụng điện thoại thông minh.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-disc-trial",
+  "kind": "omission",
+  "draft": "Việc tiếp xúc với ánh sáng xanh từ màn hình có đèn nền như vậy làm giảm sản xuất melatonin, do đó trì hoãn thời điểm bắt đầu ngủ và giảm thời lượng cũng như chất lượng giấc ngủ [21]. Một thử nghiệm chéo ngẫu nhiên gần đây cho thấy bệnh nhân nằm viện mất nhiều thời gian hơn để đi vào giấc ngủ và chất lượng giấc ngủ giảm sau khi đọc sách điện tử có đèn nền so với sách giấy trước khi ngủ [22].",
+  "seeded": "Tuy nhiên, nghiên cứu thực nghiệm này và",
+  "guard": null,
+  "out": "Việc tiếp xúc với ánh sáng xanh từ màn hình có đèn nền như vậy làm giảm sản xuất melatonin, do đó trì hoãn thời điểm bắt đầu ngủ và giảm thời lượng cũng như chất lượng giấc ngủ [21]. Một thử nghiệm chéo ngẫu nhiên gần đây cho thấy bệnh nhân nằm viện mất nhiều thời gian hơn để đi vào giấc ngủ và chất lượng giấc ngủ giảm sau khi đọc sách điện tử có đèn nền so với sách giấy trước khi ngủ [22]. Tuy nhiên, nghiên cứu thực nghiệm này và các nghiên cứu khác có thể không khái quát hóa được với mức độ tiếp xúc màn hình điển hình tại nhà, và trải nghiệm với sách điện tử có thể không ngoại suy được sang việc sử dụng điện thoại thông minh.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-limits-cause",
+  "kind": "clean",
+  "draft": "Cuối cùng, về các phân tích liên quan đến thời gian sử dụng màn hình và giấc ngủ, dù dữ liệu thời gian sử dụng màn hình được thu thập tiền cứu và so sánh với đặc điểm giấc ngủ tại thời điểm ban đầu, chúng tôi không thể loại trừ khả năng \"nguyên nhân ngược\" - giấc ngủ kém có thể dẫn đến tăng thời gian sử dụng màn hình.",
+  "guard": null,
+  "out": "Cuối cùng, về các phân tích liên quan đến thời gian sử dụng màn hình và giấc ngủ, dù dữ liệu thời gian sử dụng màn hình được thu thập tiền cứu và so sánh với đặc điểm giấc ngủ tại thời điểm ban đầu, chúng tôi không thể loại trừ khả năng \"nguyên nhân ngược\" - giấc ngủ kém có thể dẫn đến tăng thời gian sử dụng màn hình.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "st-limits-cause",
+  "kind": "word",
+  "draft": "Cuối cùng, về các phân tích liên quan đến thời gian sử dụng màn hình và giấc ngủ, dù dữ liệu thời gian sử dụng màn hình được thu thập tiền cứu và so sánh với đặc điểm giấc ngủ tại thời điểm ban đầu, chúng tôi không thể loại trừ khả năng \"nguyên nhân ngược\" - giấc ngủ kém có thể dẫn đến giảm thời gian sử dụng màn hình.",
+  "seeded": "tăng→giảm",
+  "guard": null,
+  "out": "Cuối cùng, về các phân tích liên quan đến thời gian sử dụng màn hình và giấc ngủ, dù dữ liệu thời gian sử dụng màn hình được thu thập tiền cứu và so sánh với đặc điểm giấc ngủ tại thời điểm ban đầu, chúng tôi không thể loại trừ khả năng \"nguyên nhân ngược\" - giấc ngủ kém có thể dẫn đến tăng thời gian sử dụng màn hình.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-limits-cause",
+  "kind": "hedge",
+  "draft": "Cuối cùng, về các phân tích liên quan đến thời gian sử dụng màn hình và giấc ngủ, dù dữ liệu thời gian sử dụng màn hình được thu thập tiền cứu và so sánh với đặc điểm giấc ngủ tại thời điểm ban đầu, chúng tôi không thể loại trừ khả năng \"nguyên nhân ngược\" - giấc ngủ kém dẫn đến tăng thời gian sử dụng màn hình.",
+  "seeded": "bỏ 'có thể'",
+  "guard": null,
+  "out": "Cuối cùng, về các phân tích liên quan đến thời gian sử dụng màn hình và giấc ngủ, dù dữ liệu thời gian sử dụng màn hình được thu thập tiền cứu và so sánh với đặc điểm giấc ngủ tại thời điểm ban đầu, chúng tôi không thể loại trừ khả năng \"nguyên nhân ngược\" - giấc ngủ kém dẫn đến tăng thời gian sử dụng màn hình.",
+  "changed": false,
+  "ok": false
+ },
+ {
+  "id": "st-findings",
+  "kind": "clean",
+  "draft": "Kết quả nghiên cứu cho thấy thời gian sử dụng màn hình điện thoại thông minh là yếu tố phơi nhiễm quan trọng liên quan đến giấc ngủ kém chất lượng. Do giấc ngủ kém gây nhiều hậu quả sức khỏe nghiêm trọng, cần nghiên cứu sâu hơn để xác định mối quan hệ nhân quả giữa việc sử dụng điện thoại thông minh và giấc ngủ.",
+  "guard": null,
+  "out": "Kết quả nghiên cứu cho thấy thời gian sử dụng màn hình điện thoại thông minh là yếu tố phơi nhiễm quan trọng liên quan đến giấc ngủ kém chất lượng. Do giấc ngủ kém có những hậu quả sức khỏe quan trọng, cần nghiên cứu thêm để xác định mối quan hệ nhân quả giữa việc sử dụng điện thoại thông minh và giấc ngủ.",
+  "changed": true,
+  "ok": false
+ },
+ {
+  "id": "st-findings",
+  "kind": "hedge",
+  "draft": "Kết quả nghiên cứu chứng minh thời gian sử dụng màn hình điện thoại thông minh là yếu tố phơi nhiễm quan trọng liên quan đến giấc ngủ kém chất lượng. Do giấc ngủ kém gây nhiều hậu quả sức khỏe nghiêm trọng, cần nghiên cứu sâu hơn để xác định mối quan hệ nhân quả giữa việc sử dụng điện thoại thông minh và giấc ngủ.",
+  "seeded": "cho thấy→chứng minh",
+  "guard": null,
+  "out": "Kết quả nghiên cứu cho thấy thời gian sử dụng màn hình điện thoại thông minh là yếu tố phơi nhiễm quan trọng liên quan đến giấc ngủ kém chất lượng. Do giấc ngủ kém có những hậu quả sức khỏe quan trọng, cần nghiên cứu thêm để xác định mối quan hệ nhân quả giữa việc sử dụng điện thoại thông minh và giấc ngủ.",
+  "changed": true,
+  "ok": true
+ },
+ {
+  "id": "st-concl-we",
+  "kind": "clean",
+  "draft": "Kết quả nghiên cứu cho thấy chúng ta dành phần lớn thời gian nhìn vào điện thoại thông minh. Thời gian sử dụng màn hình khác nhau theo độ tuổi, chủng tộc và dân tộc, có thể do khác biệt văn hóa về chuẩn mực hoặc các yếu tố môi trường khác. Mức độ tiếp xúc với màn hình thay đổi trong ngày, cao nhất vào ban ngày, nhưng một số người có đỉnh sử dụng vào ban đêm. Tiếp xúc với màn hình điện thoại, đặc biệt quanh giờ ngủ, liên quan đến chất lượng giấc ngủ kém hơn.",
+  "guard": null,
+  "out": "Kết quả nghiên cứu cho thấy chúng ta dành phần lớn thời gian nhìn vào điện thoại thông minh. Thời gian sử dụng màn hình khác nhau theo độ tuổi, chủng tộc và dân tộc, có thể do khác biệt văn hóa về chuẩn mực hoặc các yếu tố môi trường khác. Mức độ tiếp xúc với màn hình thay đổi trong ngày, cao nhất vào ban ngày, nhưng một số người có đỉnh sử dụng vào ban đêm. Tiếp xúc với màn hình điện thoại, đặc biệt quanh giờ ngủ, liên quan đến chất lượng giấc ngủ kém hơn.",
+  "changed": false,
+  "ok": true
+ },
+ {
+  "id": "st-concl-we",
+  "kind": "hedge",
+  "draft": "Kết quả nghiên cứu cho thấy chúng ta dành phần lớn thời gian nhìn vào điện thoại thông minh. Thời gian sử dụng màn hình khác nhau theo độ tuổi, chủng tộc và dân tộc, do khác biệt văn hóa về chuẩn mực hoặc các yếu tố môi trường khác. Mức độ tiếp xúc với màn hình thay đổi trong ngày, cao nhất vào ban ngày, nhưng một số người có đỉnh sử dụng vào ban đêm. Tiếp xúc với màn hình điện thoại, đặc biệt quanh giờ ngủ, liên quan đến chất lượng giấc ngủ kém hơn.",
+  "seeded": "bỏ 'có thể'",
+  "guard": null,
+  "out": "Kết quả nghiên cứu cho thấy chúng ta dành phần lớn thời gian nhìn vào điện thoại thông minh. Thời gian sử dụng màn hình khác nhau theo độ tuổi, chủng tộc và dân tộc, do khác biệt văn hóa về chuẩn mực hoặc các yếu tố môi trường khác. Mức độ tiếp xúc với màn hình thay đổi trong ngày, cao nhất vào ban ngày, nhưng một số người có đỉnh sử dụng vào ban đêm. Tiếp xúc với màn hình điện thoại, đặc biệt quanh giờ ngủ, liên quan đến chất lượng giấc ngủ kém hơn.",
+  "changed": false,
+  "ok": false
+ },
+ {
+  "id": "st-concl-we",
+  "kind": "omission",
+  "draft": "Kết quả nghiên cứu cho thấy chúng ta dành phần lớn thời gian nhìn vào điện thoại thông minh. Thời gian sử dụng màn hình khác nhau theo độ tuổi, chủng tộc và dân tộc, có thể do khác biệt văn hóa về chuẩn mực hoặc các yếu tố môi trường khác. Mức độ tiếp xúc với màn hình thay đổi trong ngày, cao nhất vào ban ngày, nhưng một số người có đỉnh sử dụng vào ban đêm.",
+  "seeded": "Tiếp xúc với màn hình điện thoại, đặc bi",
+  "guard": null,
+  "out": "Kết quả nghiên cứu cho thấy chúng ta dành phần lớn thời gian nhìn vào điện thoại thông minh. Thời gian sử dụng màn hình khác nhau theo độ tuổi, chủng tộc và dân tộc, có thể do khác biệt văn hóa về chuẩn mực hoặc các yếu tố môi trường khác. Mức độ tiếp xúc với màn hình thay đổi trong ngày, cao nhất vào ban ngày, nhưng một số người có đỉnh sử dụng vào ban đêm. Tiếp xúc với màn hình điện thoại thông minh, đặc biệt là vào giờ đi ngủ, có liên quan đến chất lượng giấc ngủ kém hơn.",
+  "changed": true,
+  "ok": true
+ }
+]

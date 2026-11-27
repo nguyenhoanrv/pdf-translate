@@ -32,6 +32,27 @@ PASSAGES = [
     ("bert-argue", "AI", "samples/bert/bert.pdf", 1, "We argue that current techniques restrict", "context from both directions."),
     ("bert-arch", "AI", "samples/bert/bert.pdf", 3, "BERT’s model architecture is a multi-layer", "The Annotated Transformer."),
     ("bert-sizes", "AI", "samples/bert/bert.pdf", 3, "In this work, we denote the number of layers", "Total Parameters=340M)."),
+    # Đoạn có câu rào đón, hai nghĩa của "we" và tham chiếu Hình/Bảng; nhãn kiểm nằm trong eval/style-check.py
+    ("att-observe", "AI", "samples/attention/attention-is-all-you-need.pdf", 9, "In Table 3 rows (B), we observe", "may be beneficial."),
+    ("st-abs-concl", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 2, "Screen-time differs across age and race", "may negatively impact sleep."),
+    ("st-intro-light", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 2, "Light in the blue spectrum", "counter-productive to sleep preparation."),
+    ("st-aims", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 2, "We sought to leverage data", "associated with decreased sleep quality."),
+    ("st-assoc-fig", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 6, "In pursuing the hypothesis-free approach", "longer average screentimes (Fig 3)."),
+    ("st-sleep-fig", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 9, "After adjustment for age, sex, race/ethnicity, and history of sleep apnea", "with longer average screen-time (Fig 4)."),
+    ("st-disc-income", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 10, "Of interest, neither income nor education", "(i.e., running apps)."),
+    ("st-disc-trial", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 10, "Exposure to blue light from such backlit", "may not extrapolate to smartphone use."),
+    ("st-limits-cause", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 11, "Finally, in regards to the analyses related to screen-time and sleep", "could lead to more screen-time."),
+    ("st-findings", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 11, "Our findingssuggest that smartphone", "between smartphone use and sleep is necessary."),
+    # Nguồn tiếng Nhật (jxiv, CC BY 4.0): dịch và chấm bằng --only ja- với prompt tiếng Nhật
+    ("ja-936-labor", "JA", "samples/ja/jxiv-936.pdf", 1, "生成 AI は産業革命時の内燃機関と", "補う可能性がある。"),
+    ("ja-936-quality", "JA", "samples/ja/jxiv-936.pdf", 4, "ここから英語の画像品質と指示追", "提案手法の有用性があると考えられる。"),
+    ("ja-936-fig", "JA", "samples/ja/jxiv-936.pdf", 4, "しかし、提案手法は定量的な面では", "シマウマの顔が不自然である。"),
+    ("ja-936-mia", "JA", "samples/ja/jxiv-936.pdf", 4, "図 2 の画像間に法的な意味での類似性は見られず", "と思われる。"),
+    ("ja-1746-pattern", "JA", "samples/ja/jxiv-1746.pdf", 8, "これらは、LLM が十分な情報識別能力を持たず", "可能性を示唆している。"),
+    ("ja-1746-table", "JA", "samples/ja/jxiv-1746.pdf", 12, "結果を表 1 に示すと", "確認できる。"),
+    ("ja-1746-role", "JA", "samples/ja/jxiv-1746.pdf", 13, "つまり、より過激な表現により", "可能性が示唆される。"),
+    ("ja-1746-halluc", "JA", "samples/ja/jxiv-1746.pdf", 14, "それら自体が hallucination の発生に直結する構造的問題であり", "発生する可能性がある。"),
+    ("st-concl-we", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 12, "Our findings demonstrate that we spend", "associated with a lower quality of sleep."),
 ]
 
 
@@ -81,19 +102,19 @@ def cmd_translate(args):
     model = s.model
     llm = LLM(model, qps=s.qps, api_base=s.api_base)
     system, user_tpl = load_prompt(args.system)
-    passages = json.loads((EVAL / "passages.json").read_text(encoding="utf-8"))
+    passages = [p for p in json.loads((EVAL / "passages.json").read_text(encoding="utf-8")) if p["id"].startswith(args.only)]
     out = {}
     for it in passages:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user_tpl.replace("{text}", it["text"])}]
         text = llm.complete(messages, temperature=args.temperature)[0].strip()
         out[it["id"]] = text
         print(f"{it['id']:16s} {len(text.split()):4d} từ  {text[:70]}...")
-    usage = {k: llm.usage[k] for k in ("prompt_tokens", "completion_tokens")}
+    usage = {k: llm.usage[k] for k in ("prompt_tokens", "completion_tokens", "cost_usd")}
     (EVAL / "outputs").mkdir(exist_ok=True)
     (EVAL / "outputs" / f"{args.system}.json").write_text(
         json.dumps({"system": args.system, "model": model, "usage": usage, "translations": out}, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(f"ghi eval/outputs/{args.system}.json | model={model} | tokens vào={usage['prompt_tokens']} ra={usage['completion_tokens']}")
+    print(f"ghi eval/outputs/{args.system}.json | model={model} | tokens vào={usage["prompt_tokens"]} ra={usage["completion_tokens"]} USD={usage["cost_usd"]}")
 
 
 def normalized_with_map(raw: str):
@@ -178,7 +199,7 @@ def cmd_render(args):
     systems = args.systems.split(",")
     if len(systems) != 2:
         sys.exit("render cần đúng 2 hệ thống, ví dụ --systems baseline,vi-layer-v1")
-    passages = json.loads((EVAL / "passages.json").read_text(encoding="utf-8"))
+    passages = [p for p in json.loads((EVAL / "passages.json").read_text(encoding="utf-8")) if p["id"].startswith(args.only)]
     outputs = {s: load_output(s) for s in systems}
     rng = random.Random(args.seed)
     key, cards = {}, []
@@ -276,6 +297,7 @@ def main():
     t.add_argument("--system", required=True)
     t.add_argument("--model")
     t.add_argument("--temperature", type=float, default=0.0)
+    t.add_argument("--only", default="", help="chỉ các đoạn có id bắt đầu bằng chuỗi này (ví dụ ja-)")
     t.set_defaults(fn=cmd_translate)
     ip = sub.add_parser("import-pdf", help="nạp bản dịch từ PDF đã dịch: --map <pdf nguồn>=<pdf dịch> (lặp lại được)")
     ip.add_argument("--system", required=True)
@@ -285,6 +307,7 @@ def main():
     r.add_argument("--round", type=int, required=True)
     r.add_argument("--systems", required=True)
     r.add_argument("--seed", type=int, default=None)
+    r.add_argument("--only", default="", help="chỉ các đoạn có id bắt đầu bằng chuỗi này (ví dụ ja-)")
     r.set_defaults(fn=cmd_render)
     s = sub.add_parser("score")
     s.add_argument("--round", type=int, required=True)

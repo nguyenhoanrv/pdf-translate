@@ -1,0 +1,23 @@
+{
+  "att-abstract": {"vote": "A", "note": "A gọn và tự nhiên hơn; B lặp ý 'kỷ lục mới với điểm BLEU tốt nhất hiện nay' và câu 'một phần nhỏ so với chi phí' vụng."},
+  "att-intro": {"vote": "B", "note": "B dịch đúng 'language modeling' là 'mô hình hóa ngôn ngữ', dùng 'căn chỉnh', 'ràng buộc' chuẩn hơn và tránh cụm 'vốn có' thừa của A."},
+  "att-selfattn": {"vote": "tie", "note": "Hai bản đều đúng nghĩa, khác biệt chỉ ở cách ghi 'intra-attention'."},
+  "att-encoder": {"vote": "tie", "note": "Hai bản gần như giống hệt nhau."},
+  "att-multihead": {"vote": "tie", "note": "Khác biệt từ ngữ không đáng kể."},
+  "bert-abstract": {"vote": "A", "note": "A giữ đúng ý 'jointly conditioning' và 'fine-tuned with one additional output layer'; B 'chỉ cần tinh chỉnh thêm một lớp' làm lệch nghĩa."},
+  "bert-strategies": {"vote": "B", "note": "B dịch sát 'minimal task-specific parameters' và bỏ được cụm 'nơi chúng sử dụng' sao phỏng của A."},
+  "bert-argue": {"vote": "B", "note": "B gọn hơn, cùng độ chính xác, giữ đúng mức 'could'."},
+  "bert-arch": {"vote": "A", "note": "A bỏ được số chú thích '1' dính vào chữ và diễn đạt gọn hơn."},
+  "bert-sizes": {"vote": "tie", "note": "Chỉ khác 'kích thước ẩn' và 'kích thước trạng thái ẩn', đều chấp nhận được."},
+  "att-observe": {"vote": "B", "note": "B ghi đúng 'Bảng 3' viết hoa và câu 'các hàng (B) của Bảng 3' rõ hơn A."},
+  "st-abs-concl": {"vote": "A", "note": "A giữ mức 'gợi ý' cho 'suggesting' và 'thúc đẩy' cho 'drive'; B dùng 'cho thấy', 'chưa đủ' làm lệch mức chắc chắn và chèn '(screen-time)' thừa."},
+  "st-intro-light": {"vote": "A", "note": "A dịch sát 'non-restorative' và 'engrossing'; B 'ngủ không sâu', 'gây tập trung' lệch nghĩa và thêm 'tinh thần'."},
+  "st-aims": {"vote": "B", "note": "B dùng 'mô tả' tự nhiên hơn 'đặc trưng hóa' của A cho 'characterize'."},
+  "st-assoc-fig": {"vote": "tie", "note": "Hai bản gần như giống nhau, khác biệt nhỏ không đáng kể."},
+  "st-sleep-fig": {"vote": "tie", "note": "Chỉ khác 'giấc ngủ' và 'ngủ', không ảnh hưởng nghĩa."},
+  "st-disc-income": {"vote": "A", "note": "A giữ 'gợi ý' và 'có lẽ'; B biến 'driving' thành 'nguyên nhân' và bỏ 'perhaps', nghiêng về nhân quả."},
+  "st-disc-trial": {"vote": "tie", "note": "Hai bản đều đúng; A Việt hóa thuật ngữ tốt hơn, B dịch 'generalize' sát hơn, bù trừ nhau."},
+  "st-limits-cause": {"vote": "A", "note": "A dùng đúng thuật ngữ 'tiến cứu' và 'ngược nhân quả' quen thuộc hơn trong y sinh."},
+  "st-findings": {"vote": "A", "note": "B thêm 'có thể' không có trong nguồn ('has important health consequences'), A sát nghĩa hơn."},
+  "st-concl-we": {"vote": "A", "note": "A giữ đúng 'demonstrate' và phân biệt 'chúng tôi' (tác giả) với 'chúng ta' (mọi người); B bỏ chủ thể tác giả."}
+}

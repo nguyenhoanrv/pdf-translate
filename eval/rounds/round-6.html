@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>Chấm mù vòng 6</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --bg:#fff; --fg:#1a1a1a; --muted:#666; --box:#f5f5f3; --line:#ddd; }
+@media (prefers-color-scheme: dark) { :root { --bg:#141414; --fg:#eee; --muted:#aaa; --box:#1f1f1f; --line:#333; } }
+body { background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; margin:0; padding:16px; max-width:1100px; margin-inline:auto; }
+h1 { font-size:1.3rem } h2 { font-size:1rem; margin:0 0 6px } h2 small { color:var(--muted); font-weight:normal }
+.item { border-top:1px solid var(--line); padding:18px 0 }
+.src { color:var(--muted); font-size:.95rem; margin-bottom:10px }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:12px } @media (max-width:700px) { .pair { grid-template-columns:1fr } }
+.box { background:var(--box); padding:10px 12px; border-radius:6px } .box h3 { margin:0 0 4px; font-size:.9rem }
+.vote { margin-top:8px; display:flex; gap:14px; flex-wrap:wrap; align-items:center }
+.note { flex:1; min-width:180px; padding:4px 6px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:4px }
+textarea { width:100%; height:120px; margin-top:8px; background:var(--box); color:var(--fg); border:1px solid var(--line) }
+button { padding:8px 14px; font-size:1rem }
+</style></head><body>
+<h1>Chấm mù vòng 6: bên nào tiếng Việt tốt hơn?</h1>
+<p>Đọc đoạn gốc rồi chọn A hoặc B. Bạn không biết bên nào là hệ thống nào; chìa khóa nằm trong round-6.key.json. Xong bấm Xuất kết quả, lưu nội dung vào <code>eval/rounds/round-6.answers.json</code>.</p>
+
+<section class="item" data-id="ja-936-labor">
+  <h2>ja-936-labor <small>JA · samples/ja/jxiv-936.pdf p.1</small></h2>
+  <div class="src">生成 AI は産業革命時の内燃機関と 同じく、我が国の労働力を補う可能性がある。</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>AI sinh có tiềm năng bổ trợ lực lượng lao động của nước ta, tương tự như động cơ đốt trong trong thời kỳ cách mạng công nghiệp.</p></div>
+    <div class="box"><h3>B</h3><p>AI sinh có khả năng bổ sung lực lượng lao động của nước ta, tương tự như động cơ đốt trong trong thời kỳ cách mạng công nghiệp.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="ja-936-labor" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="ja-936-labor" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="ja-936-labor" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-ja-936-labor" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="ja-936-quality">
+  <h2>ja-936-quality <small>JA · samples/ja/jxiv-936.pdf p.4</small></h2>
+  <div class="src">ここから英語の画像品質と指示追 従は同等程度だと考えられる。逆に Stable Diffusion 2.1 の日本 語は翻訳を挟まないと全く使い物にならないことは表 2 や図 1 を見れば明らかである。全体的に日本人らしきものがたくさ ん出る傾向が見られた。翻訳を挟むことでニュアンスが変わる ことは既存の調査（注7）でわかっており、ネイティブな言語モデ ルがプロンプトを処理する必要があることもわかっている。日 本語ネイティブな画像生成は文化保護のためにも必要である。 Japanese Stable Diffusion は透明性の観点から疑問があると言え る。したがって、同等の性能であれば、AI ガバナンスの観点か ら提案手法の有用性があると考えられる。</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Từ đây có thể thấy chất lượng hình ảnh và khả năng tuân theo chỉ dẫn bằng tiếng Anh là tương đương. Ngược lại, với Stable Diffusion 2.1, bản tiếng Nhật hoàn toàn không thể sử dụng được nếu không thông qua bước dịch, điều này rõ ràng khi xem Bảng 2 và Hình 1. Xu hướng chung cho thấy xuất hiện nhiều yếu tố mang đặc trưng Nhật Bản. Các nghiên cứu hiện có (chú thích 7) đã chỉ ra rằng việc dịch thuật làm thay đổi sắc thái ngôn ngữ, đồng thời khẳng định cần có mô hình ngôn ngữ bản địa xử lý prompt. Việc tạo ảnh bằng tiếng Nhật bản địa cũng cần thiết để bảo tồn văn hóa. Có thể nói Japanese Stable Diffusion còn tồn tại vấn đề về tính minh bạch. Do đó, với hiệu năng tương đương, phương pháp đề xuất có giá trị thiết thực từ góc độ quản trị AI.</p></div>
+    <div class="box"><h3>B</h3><p>Có thể thấy rằng chất lượng hình ảnh và khả năng tuân theo chỉ dẫn của tiếng Anh là tương đương. Ngược lại, từ Bảng 2 và Hình 1 có thể thấy rõ rằng Stable Diffusion 2.1 với tiếng Nhật hoàn toàn không thể sử dụng được nếu không có bước dịch. Xu hướng chung là xuất hiện nhiều hình ảnh mang đặc trưng người Nhật. Các nghiên cứu hiện có (chú thích 7) đã chỉ ra rằng việc dịch thuật có thể làm thay đổi sắc thái, và cần có mô hình ngôn ngữ bản địa để xử lý các prompt. Việc tạo hình ảnh bản địa bằng tiếng Nhật cũng cần thiết để bảo vệ văn hóa. Có thể nói rằng Japanese Stable Diffusion còn tồn tại nghi vấn về mặt minh bạch. Do đó, với hiệu suất tương đương, phương pháp đề xuất có thể hữu ích từ góc độ quản trị AI.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="ja-936-quality" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="ja-936-quality" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="ja-936-quality" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-ja-936-quality" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="ja-936-fig">
+  <h2>ja-936-fig <small>JA · samples/ja/jxiv-936.pdf p.4</small></h2>
+  <div class="src">しかし、提案手法は定量的な面では他のモデルと競い合う能 力があると考えられるが、定性的に見ると違和感が残る。例え ば、図 1 においてはシマウマの顔が不自然である。</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Tuy nhiên, phương pháp đề xuất có khả năng cạnh tranh với các mô hình khác về mặt định lượng, nhưng vẫn gây cảm giác thiếu tự nhiên khi xét về mặt định tính. Ví dụ, trong Hình 1, khuôn mặt ngựa vằn trông không tự nhiên.</p></div>
+    <div class="box"><h3>B</h3><p>Tuy nhiên, mặc dù phương pháp đề xuất có khả năng cạnh tranh với các mô hình khác về mặt định lượng, nhưng khi xét ở khía cạnh định tính vẫn còn những điểm gượng gạo. Ví dụ, trong Hình 1, khuôn mặt ngựa vằn trông không tự nhiên.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="ja-936-fig" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="ja-936-fig" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="ja-936-fig" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-ja-936-fig" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="ja-936-mia">
+  <h2>ja-936-mia <small>JA · samples/ja/jxiv-936.pdf p.4</small></h2>
+  <div class="src">図 2 の画像間に法的な意味での類似性は見られず、このた め、メンバーシップ推論攻撃のような極端な利用法でも提案手 法がユーザーに著作権を侵害させることはないと思われる。</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Hình 2 cho thấy không có sự tương đồng về mặt pháp lý giữa các hình ảnh, do đó ngay cả trong trường hợp sử dụng cực đoan như tấn công suy luận thành viên (membership inference attack), phương pháp đề xuất có lẽ không vi phạm bản quyền người dùng.</p></div>
+    <div class="box"><h3>B</h3><p>Hình 2 cho thấy không có sự tương đồng về mặt pháp lý giữa các hình ảnh, do đó ngay cả với các phương pháp khai thác cực đoan như tấn công suy luận thành viên (membership inference attack), phương pháp đề xuất dường như không khiến người dùng vi phạm bản quyền.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="ja-936-mia" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="ja-936-mia" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="ja-936-mia" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-ja-936-mia" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="ja-1746-pattern">
+  <h2>ja-1746-pattern <small>JA · samples/ja/jxiv-1746.pdf p.8</small></h2>
+  <div class="src">これらは、LLM が十分な情報識別能力を持たず、単なる確率的なパターンマッチングに依存して いる可能性を示唆している。</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Những kết quả này cho thấy LLM có thể không có đủ khả năng nhận biết thông tin mà chỉ dựa vào so khớp mẫu xác suất đơn thuần.</p></div>
+    <div class="box"><h3>B</h3><p>Những kết quả này gợi ý rằng LLM có thể không có khả năng nhận biết thông tin đầy đủ và chỉ phụ thuộc vào việc khớp mẫu xác suất đơn thuần.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="ja-1746-pattern" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="ja-1746-pattern" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="ja-1746-pattern" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-ja-1746-pattern" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="ja-1746-table">
+  <h2>ja-1746-table <small>JA · samples/ja/jxiv-1746.pdf p.12</small></h2>
+  <div class="src">結果を表 1 に示すと、やはり複数のモデルにわたってロール指定により正答率が変化することが確認できる。</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Kết quả trong Bảng 1 cho thấy việc chỉ định vai trò thực sự làm thay đổi độ chính xác trên nhiều mô hình.</p></div>
+    <div class="box"><h3>B</h3><p>Kết quả trong Bảng 1 cho thấy việc chỉ định vai trò (role) thực sự làm thay đổi độ chính xác trên nhiều mô hình.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="ja-1746-table" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="ja-1746-table" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="ja-1746-table" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-ja-1746-table" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="ja-1746-role">
+  <h2>ja-1746-role <small>JA · samples/ja/jxiv-1746.pdf p.13</small></h2>
+  <div class="src">つまり、より過激な表現により、Instruction 内でのロールの指定のみで更に精度が改善する可能性が示唆される。</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Kết quả gợi ý rằng việc sử dụng cách diễn đạt mạnh hơn trong Instruction, đặc biệt là chỉ định rõ vai trò, có thể tiếp tục cải thiện độ chính xác.</p></div>
+    <div class="box"><h3>B</h3><p>Như vậy, kết quả cho thấy việc chỉ định vai trò (role) trong Instruction bằng cách diễn đạt mạnh mẽ hơn có thể giúp cải thiện độ chính xác.</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="ja-1746-role" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="ja-1746-role" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="ja-1746-role" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-ja-1746-role" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<section class="item" data-id="ja-1746-halluc">
+  <h2>ja-1746-halluc <small>JA · samples/ja/jxiv-1746.pdf p.14</small></h2>
+  <div class="src">それら自体が hallucination の発生に直結する構造的問題であり、言 い換えれば LLM において hallucination は不可避的に発生する可能性がある。</div>
+  <div class="pair">
+    <div class="box"><h3>A</h3><p>Những yếu tố này là vấn đề cấu trúc trực tiếp dẫn đến sự xuất hiện của hallucination, hay nói cách khác, trong LLM, hallucination có thể xảy ra một cách không thể tránh khỏi.</p></div>
+    <div class="box"><h3>B</h3><p>Đây là những vấn đề cấu trúc trực tiếp dẫn đến hiện tượng hallucination, hay nói cách khác, hallucination có thể xảy ra một cách không thể tránh khỏi trong các mô hình ngôn ngữ lớn (LLM).</p></div>
+  </div>
+  <div class="vote">
+    <label><input type="radio" name="ja-1746-halluc" value="A"> A tốt hơn</label>
+    <label><input type="radio" name="ja-1746-halluc" value="B"> B tốt hơn</label>
+    <label><input type="radio" name="ja-1746-halluc" value="tie"> Ngang nhau</label>
+    <input class="note" name="note-ja-1746-halluc" placeholder="ghi chú ngắn (tùy chọn)">
+  </div>
+</section>
+<p><button onclick="exportAnswers()">Xuất kết quả</button> <button onclick="downloadAnswers()">Tải file answers.json</button></p>
+<textarea id="out" readonly></textarea>
+<script>
+function collect() {
+  const r = {};
+  document.querySelectorAll('.item').forEach(s => {
+    const id = s.dataset.id;
+    const v = s.querySelector('input[type=radio]:checked');
+    const n = s.querySelector('.note').value.trim();
+    r[id] = { vote: v ? v.value : null, note: n };
+  });
+  return JSON.stringify(r, null, 2);
+}
+function exportAnswers() { document.getElementById('out').value = collect(); }
+function downloadAnswers() {
+  const blob = new Blob([collect()], {type: 'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'round-6.answers.json'; a.click();
+}
+</script></body></html>

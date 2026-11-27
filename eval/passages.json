@@ -68,5 +68,138 @@
     "source": "samples/bert/bert.pdf p.3",
     "text": "In this work, we denote the number of layers (i.e., Transformer blocks) as L, the hidden size as H, and the number of self-attention heads as A. 3 We primarily report results on two model sizes: BERTBASE (L=12, H=768, A=12, Total Parameters=110M) and BERTLARGE (L=24, H=1024, A=16, Total Parameters=340M).",
     "words": 49
+  },
+  {
+    "id": "att-observe",
+    "domain": "AI",
+    "source": "samples/attention/attention-is-all-you-need.pdf p.9",
+    "text": "In Table 3 rows (B), we observe that reducing the attention key size dk hurts model quality. This suggests that determining compatibility is not easy and that a more sophisticated compatibility function than dot product may be beneficial.",
+    "words": 38
+  },
+  {
+    "id": "st-abs-concl",
+    "domain": "Y sinh",
+    "source": "samples/screen-time/screen-time-sleep.pdf p.2",
+    "text": "Screen-time differs across age and race, but is similar across socio-economic strata suggesting that cultural factors may drive smartphone use. Screen-time is associated with poor sleep. These findings cannot support conclusions on causation. Effect-cause remains a possibility: poor sleep may lead to increased screen-time. However, exposure to smartphone screens, particularly around bedtime, may negatively impact sleep.",
+    "words": 56
+  },
+  {
+    "id": "st-intro-light",
+    "domain": "Y sinh",
+    "source": "samples/screen-time/screen-time-sleep.pdf p.2",
+    "text": "Light in the blue spectrum,such as light produced from a smartphone, can suppress production of melatonin, leading to decreased drowsiness, difficulty initiating sleep, and non-restorative sleep [5,6]. In addition, engrossing activities during smartphone use may result in stimulation that is counter-productive to sleep preparation.",
+    "words": 44
+  },
+  {
+    "id": "st-aims",
+    "domain": "Y sinh",
+    "source": "samples/screen-time/screen-time-sleep.pdf p.2",
+    "text": "We sought to leverage data from the Health eHeart Study to (1) characterize the average amount and distribution of smartphone screen-time measured directly in a national cohort, (2) identify factors associated with increased screen-time, and (3) test the a priori hypothesis that increased screen-time is associated with decreased sleep quality.",
+    "words": 50
+  },
+  {
+    "id": "st-assoc-fig",
+    "domain": "Y sinh",
+    "source": "samples/screen-time/screen-time-sleep.pdf p.6",
+    "text": "In pursuing the hypothesis-free approach to identify predictors of screen-time, crude analyses revealed that younger participants, females, blacks, Hispanics, those self-reporting as “other” race, those of lower socioeconomic status (less education and lower income), those without a past history of smoking, those with a higher PHQ-9 score (more depressed mood), and those without atrial fibrillation, hyperlipidemia, or hypertension exhibited a longer overall average screen-time (Fig 3). After multivariate adjustment, only younger participants, blacks, and those reported to be of an “other” race demonstrated statistically significantly longer average screentimes (Fig 3).",
+    "words": 90
+  },
+  {
+    "id": "st-sleep-fig",
+    "domain": "Y sinh",
+    "source": "samples/screen-time/screen-time-sleep.pdf p.9",
+    "text": "After adjustment for age, sex, race/ethnicity, and history of sleep apnea, a greater score on the PSQI sleep duration component (less sleep) and reduced sleep efficiencywere each statistically significantly associated with longer average screen-time (Fig 4).",
+    "words": 36
+  },
+  {
+    "id": "st-disc-income",
+    "domain": "Y sinh",
+    "source": "samples/screen-time/screen-time-sleep.pdf p.10",
+    "text": "Of interest, neither income nor education was associated with average screen-time after multivariable adjustment, suggesting that something cultural aside from socio-economic status may be driving increased smartphone use in these populations. While there has been concern for both the negative and positive impact of smartphones on depression [14,15], screen-time exposure was not associated with mood after multivariable adjustment. It is also noteworthy that unlike TV watching [16,17], smartphone screen-time was not associated with physical activity level or BMI. This may in part be due to the multifunctionality of smartphones, different modes of media consumption, or perhaps the use of smartphones during physical activities(i.e., running apps).",
+    "words": 105
+  },
+  {
+    "id": "st-disc-trial",
+    "domain": "Y sinh",
+    "source": "samples/screen-time/screen-time-sleep.pdf p.10",
+    "text": "Exposure to blue light from such backlit screens suppresses production of melatonin, thereby delaying sleep onset and reducing sleep duration and quality [21]. A recent randomized crossover trail found hospitalized patients took longer to fall asleep and had reduced quality of sleep after reading a backlit eReader compared to a paper book before bedtime [22]. However, this and other experimentalstudies may not generalize to typical at-home screen exposure and experienceswith eReaders may not extrapolate to smartphone use.",
+    "words": 77
+  },
+  {
+    "id": "st-limits-cause",
+    "domain": "Y sinh",
+    "source": "samples/screen-time/screen-time-sleep.pdf p.11",
+    "text": "Finally, in regards to the analyses related to screen-time and sleep; although screen-timewas collected prospectively and compared to sleep characteristics at baseline, we cannot exclude “effectcause”—poor sleep could lead to more screen-time.",
+    "words": 32
+  },
+  {
+    "id": "st-findings",
+    "domain": "Y sinh",
+    "source": "samples/screen-time/screen-time-sleep.pdf p.11",
+    "text": "Our findingssuggest that smartphone screen-time is an important exposure associated with worse sleep. Since poorsleep has important health consequences, furtherinvestigation to determine the causal relationship between smartphone use and sleep is necessary.",
+    "words": 32
+  },
+  {
+    "id": "ja-936-labor",
+    "domain": "JA",
+    "source": "samples/ja/jxiv-936.pdf p.1",
+    "text": "生成 AI は産業革命時の内燃機関と 同じく、我が国の労働力を補う可能性がある。",
+    "words": 4
+  },
+  {
+    "id": "ja-936-quality",
+    "domain": "JA",
+    "source": "samples/ja/jxiv-936.pdf p.4",
+    "text": "ここから英語の画像品質と指示追 従は同等程度だと考えられる。逆に Stable Diffusion 2.1 の日本 語は翻訳を挟まないと全く使い物にならないことは表 2 や図 1 を見れば明らかである。全体的に日本人らしきものがたくさ ん出る傾向が見られた。翻訳を挟むことでニュアンスが変わる ことは既存の調査（注7）でわかっており、ネイティブな言語モデ ルがプロンプトを処理する必要があることもわかっている。日 本語ネイティブな画像生成は文化保護のためにも必要である。 Japanese Stable Diffusion は透明性の観点から疑問があると言え る。したがって、同等の性能であれば、AI ガバナンスの観点か ら提案手法の有用性があると考えられる。",
+    "words": 22
+  },
+  {
+    "id": "ja-936-fig",
+    "domain": "JA",
+    "source": "samples/ja/jxiv-936.pdf p.4",
+    "text": "しかし、提案手法は定量的な面では他のモデルと競い合う能 力があると考えられるが、定性的に見ると違和感が残る。例え ば、図 1 においてはシマウマの顔が不自然である。",
+    "words": 5
+  },
+  {
+    "id": "ja-936-mia",
+    "domain": "JA",
+    "source": "samples/ja/jxiv-936.pdf p.4",
+    "text": "図 2 の画像間に法的な意味での類似性は見られず、このた め、メンバーシップ推論攻撃のような極端な利用法でも提案手 法がユーザーに著作権を侵害させることはないと思われる。",
+    "words": 5
+  },
+  {
+    "id": "ja-1746-pattern",
+    "domain": "JA",
+    "source": "samples/ja/jxiv-1746.pdf p.8",
+    "text": "これらは、LLM が十分な情報識別能力を持たず、単なる確率的なパターンマッチングに依存して いる可能性を示唆している。",
+    "words": 3
+  },
+  {
+    "id": "ja-1746-table",
+    "domain": "JA",
+    "source": "samples/ja/jxiv-1746.pdf p.12",
+    "text": "結果を表 1 に示すと、やはり複数のモデルにわたってロール指定により正答率が変化することが確認できる。",
+    "words": 3
+  },
+  {
+    "id": "ja-1746-role",
+    "domain": "JA",
+    "source": "samples/ja/jxiv-1746.pdf p.13",
+    "text": "つまり、より過激な表現により、Instruction 内でのロールの指定のみで更に精度が改善する可能性が示唆される。",
+    "words": 2
+  },
+  {
+    "id": "ja-1746-halluc",
+    "domain": "JA",
+    "source": "samples/ja/jxiv-1746.pdf p.14",
+    "text": "それら自体が hallucination の発生に直結する構造的問題であり、言 い換えれば LLM において hallucination は不可避的に発生する可能性がある。",
+    "words": 8
+  },
+  {
+    "id": "st-concl-we",
+    "domain": "Y sinh",
+    "source": "samples/screen-time/screen-time-sleep.pdf p.12",
+    "text": "Our findings demonstrate that we spend a substantial portion of our time looking at our smartphones. Screen-time differs across age, race, and ethnicity and may be culturally driven by different norms or other environmental determinants. Screen-time exposure varies throughout the day, with most exposure occurring during the day, but some individuals have peaks of use during the night. Exposure to a smartphone screen, particularly around bedtime, is associated with a lower quality of sleep.",
+    "words": 74
   }
 ]

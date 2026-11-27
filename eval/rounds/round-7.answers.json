@@ -1,0 +1,10 @@
+{
+  "ja-936-labor": {"vote": "tie", "note": "Cả hai đều giữ đúng mức rào 可能性がある, khác biệt chỉ ở chữ bổ trợ/bổ sung."},
+  "ja-936-quality": {"vote": "A", "note": "A giữ rào cho と考えられる và 言える (có thể thấy, có thể nói), B nói chắc hơn và bỏ 言える."},
+  "ja-936-fig": {"vote": "tie", "note": "Hai bản gần như giống hệt, đều bỏ rào と考えられる."},
+  "ja-936-mia": {"vote": "A", "note": "B dịch sai thành vi phạm bản quyền của người dùng, A đúng nghĩa khiến người dùng vi phạm và giữ rào dường như."},
+  "ja-1746-pattern": {"vote": "A", "note": "A dịch 示唆 là gợi ý, giữ mức rào tốt hơn B (cho thấy)."},
+  "ja-1746-table": {"vote": "tie", "note": "Chỉ khác chú thích (role) trong A, nghĩa như nhau."},
+  "ja-1746-role": {"vote": "B", "note": "B giữ 示唆 (gợi ý) và 更に (thêm nữa), A bỏ mất 更に và nói chắc hơn."},
+  "ja-1746-halluc": {"vote": "A", "note": "Nghĩa như nhau, A gọn hơn vì không tự triển khai LLM thành cụm dài."}
+}
