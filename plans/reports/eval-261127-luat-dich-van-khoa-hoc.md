@@ -100,7 +100,7 @@ Dịch thật jxiv-1746 trang 13-14: mọi câu có 可能性 hay 示唆 giữ "
 - `tests/toc-page-check.py`, `tests/imagepage-render-check.py`, `tests/imagepage-translate-check.py`, `tests/append-check.py`, `tests/progress-json-smoke.py`: qua.
 - `tests/rebuild-check.py`: 127 ca đạt, 7 ca trượt ở phần "dựng lại theo trang trên cuốn sách hai phần"; chạy trên mã HEAD cũng trượt y hệt. Nguyên nhân (commit 18ea28d) không nằm ở mã dịch: stub LLM của phần này dùng cổng cố định 9918, và một stub mồ côi còn giữ cổng đó, nhiều khả năng do phiên này dừng lần chạy `rebuild-check` đầu bằng `pkill`. Test mới nhận bản dịch từ stub cũ. Test giờ xin một cổng trống.
 - Bản chạy thật Attention: PDF song ngữ có nhãn dịch ở nửa phải trang 3, nửa trái giữ bản gốc; `paragraphs.json` có 19 nhãn của Hình 1 với `kind` là `image`, không trùng mã đoạn.
-- Chưa mở bản dịch trong app để xem hình và thử tô sáng chéo một nhãn.
+- App (chạy trong trình duyệt qua `app/harness-fig.html`, IPC giả lập, không commit): trang 3 hiện Hình 1 đã vẽ lại. Bấm nhãn "Xác suất đầu ra" mở thẻ "Sửa bản dịch" của đúng nhãn đó, tức app nhận nhãn trong hình là một đoạn của bản đồ đoạn. Chưa thấy tận mắt tô sáng cả hai bên ở chế độ song song.
 
 ## Câu hỏi còn mở
 

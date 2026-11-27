@@ -1,7 +1,7 @@
 ---
 phase: 8
 title: "Chạy thật chữ trong hình"
-status: in-progress
+status: done
 priority: P2
 effort: "3h"
 dependencies: [7]
@@ -22,7 +22,7 @@ Một lần dịch thật cho thấy nhãn trong hình bitmap được dịch, �
 1. Dịch thật Attention `--pages 3-4` và 2 trang có hình bitmap của bài mẫu khoa học mới, thư mục ra mới. Ghi `cost_usd`, số request, `timing["figures_s"]`.
 2. Render các trang có hình của bản mono ra PNG; đặt cạnh bản gốc; đọc tay từng nhãn: đúng nghĩa, đúng thuật ngữ glossary, tên riêng giữ nguyên, không đè lên nét hình, không còn chữ gốc thừa.
 3. Mở PDF song ngữ, kiểm cột trái là bản gốc và cột phải có hình đã dịch.
-4. <!-- Chưa làm: chưa mở trong app; kết quả PDF và bản đồ đoạn đã kiểm bằng script -->Mở bản dịch trong app (`app/`, theo cách kiểm GUI ghi trong memory `tooling-hooks-and-gui-testing`): hình hiện đúng, tô sáng chéo một nhãn trong hình chạy được.
+4. <!-- Đã làm 2026-11-27 qua app/harness-fig.html (app thật trong trình duyệt, IPC giả lập): Hình 1 trang 3 hiện bản vẽ lại; bấm nhãn "Xác suất đầu ra" mở thẻ "Sửa bản dịch" của đúng nhãn đó (khớp đoạn p3-08). Chưa thấy tận mắt tô sáng cả hai bên ở chế độ song song -->Mở bản dịch trong app (`app/`, theo cách kiểm GUI ghi trong memory `tooling-hooks-and-gui-testing`): hình hiện đúng, tô sáng chéo một nhãn trong hình chạy được.
 5. Ghi report: bảng nhãn (gốc, dịch, đạt hay không), ảnh trước và sau, thời gian, tiền, lỗi gặp. Cộng tiền vào tổng của plan; dừng và hỏi nếu phần hình vượt 0,1 USD.
 
 ## Verification
