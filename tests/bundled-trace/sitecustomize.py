@@ -1,6 +1,6 @@
 """Ghi tên mọi module tiến trình này nạp, để biết gói nào của lõi đóng gói không đường nào dùng.
 
-Chỉ dùng trong tests/bundled-core-check.sh (chế độ TRACE=1): thư mục này đứng trước site-packages của lõi trên PYTHONPATH, nên
+Chỉ dùng trong tests/bundled-core-check.py (chế độ --trace): thư mục này đứng trước site-packages của lõi trên PYTHONPATH, nên
 mọi tiến trình Python của lõi (kể cả tiến trình con multiprocessing và `python -m ocrmypdf`) đều nạp file này. Mỗi tiến trình ghi
 `mods-<pid>.txt` trong thư mục IMPORT_TRACE_OUT, mỗi dòng một tên module.
 
