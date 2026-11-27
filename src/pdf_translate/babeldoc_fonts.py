@@ -14,7 +14,7 @@ bất kể kiểu. Ký hiệu có sẵn trong font của PDF gốc thì vẫn v�
 
 Đánh đổi còn lại: ký hiệu và chữ Hán trong đoạn dựng lại luôn vẽ bằng Source Han Sans thường (trước là bản khớp đậm/nhạt, có chân);
 chữ nghiêng mất font LXGW WenKai. Khi mở ngôn ngữ nguồn khác tiếng Anh (ví dụ Nhật→Việt), thêm font của họ đó (`JP_FONT_FAMILY`) vào
-`KEEP_FONTS`; `app/scripts/build-core.sh` chép theo danh sách này. tests/babeldoc-fonts-check.py kiểm ký hiệu thật sự vào PDF.
+`KEEP_FONTS`; `app/scripts/build-core.py` chép theo danh sách này. tests/babeldoc-fonts-check.py kiểm ký hiệu thật sự vào PDF.
 
 pdf2zh_next chạy BabelDOC trong tiến trình con `multiprocessing` (spawn), tiến trình con import lại `pdf_translate`, nên `install()`
 được gọi từ `pdf_translate/__init__.py`: nó chỉ cài một finder nhỏ, không nạp BabelDOC, nên lệnh không dùng BabelDOC không chậm đi.

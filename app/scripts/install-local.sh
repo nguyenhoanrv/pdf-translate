@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build bản release của trình đọc rồi cài vào /Applications/PDF Translate.app trên máy này.
 # Không ký, không .dmg, chỉ Apple Silicon. Gói app mang theo lõi Python tự chứa (Python di động, thư viện, model OCR, font BabelDOC) do
-# `build-core.sh` dựng, nên app chạy được khi không có uv, không có repo và không có mạng (trừ lời gọi LLM); repo có thể dời hay xóa sau khi cài.
+# `build-core.py` dựng, nên app chạy được khi không có uv, không có repo và không có mạng (trừ lời gọi LLM); repo có thể dời hay xóa sau khi cài.
 # Muốn app chạy mã repo thay cho lõi trong gói, đặt đường dẫn lõi trong Cài đặt.
 #
 # Dùng: app/scripts/install-local.sh            (dựng lõi, build rồi cài)
@@ -39,7 +39,7 @@ if [[ $build -eq 1 ]]; then
   command -v uv >/dev/null || die "không thấy uv (cần ở lúc dựng lõi, không cần ở máy chạy app). Cài từ https://docs.astral.sh/uv/."
   cd "$APP_DIR"
   [[ -d "$APP_DIR/node_modules" ]] || npm install
-  "$APP_DIR/scripts/build-core.sh"
+  (cd "$APP_DIR/.." && uv run python app/scripts/build-core.py)
   echo "Đang build bản release (vài phút)..."
   npm run tauri build -- --bundles app
 fi
