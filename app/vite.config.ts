@@ -4,6 +4,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath, URL } from "node:url";
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
+// Test so giờ hiển thị ("đọc lúc 09:00 hôm nay") theo giờ Việt Nam; máy CI chạy giờ UTC. Đặt trước khi vitest tạo worker.
+if (process.env.VITEST) process.env.TZ = "Asia/Ho_Chi_Minh";
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
