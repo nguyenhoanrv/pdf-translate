@@ -42,7 +42,8 @@
     },
     "category": "Productivity",
     "macOS": {
-      "minimumSystemVersion": "15.0"
+      "minimumSystemVersion": "15.0",
+      "signingIdentity": "-"
     },
     "shortDescription": "Đọc song song PDF gốc và bản dịch tiếng Việt"
   }
