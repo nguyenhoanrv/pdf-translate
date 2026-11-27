@@ -89,7 +89,20 @@ Key chỉ đọc từ biến môi trường và `--env-file` (mặc định `.en
 
 ## Trình đọc song song
 
-Ứng dụng macOS trong `app/` (Tauri 2 + PDF.js + React) mở một PDF tiếng Anh, bấm Dịch bằng lõi `pdf-translate` có thanh tiến độ, rồi cho đọc trang gốc và trang dịch cạnh nhau với cuộn đồng bộ, mục lục, tìm kiếm, bảng thuật ngữ và mở lại bản đã dịch. Ứng dụng không có backend và không lưu key: key và model nằm trong file cấu hình bạn chọn (cùng định dạng `.env` ở mục Cấu hình).
+Ứng dụng macOS và Windows trong `app/` (Tauri 2 + PDF.js + React) mở một PDF tiếng Anh, bấm Dịch bằng lõi `pdf-translate` có thanh tiến độ, rồi cho đọc trang gốc và trang dịch cạnh nhau với cuộn đồng bộ, mục lục, tìm kiếm, bảng thuật ngữ và mở lại bản đã dịch. Ứng dụng không có backend và không lưu key: key và model nằm trong file cấu hình bạn chọn (cùng định dạng `.env` ở mục Cấu hình).
+
+### Cài từ file cài (không cần mã nguồn)
+
+File cài mang sẵn lõi dịch, nên máy nhận không cần Python, uv hay mạng (trừ lời gọi tới nhà cung cấp LLM). File cài không được ký, nên lần mở đầu hệ điều hành chặn:
+
+- **macOS chip Apple (M1 trở lên), macOS 15 trở lên**: mở file `.dmg`, kéo PDF Translate vào Applications, rồi mở app. macOS báo không mở được thì vào Cài đặt hệ thống > Quyền riêng tư & Bảo mật, kéo xuống, bấm Vẫn mở (Open Anyway) cạnh dòng nhắc PDF Translate, rồi xác nhận Mở. Chỉ cần làm một lần.
+- **Windows 10 hoặc 11, 64-bit**: chạy file `…_x64-setup.exe`. Hộp SmartScreen "Windows protected your PC" hiện ra thì bấm More info, rồi Run anyway. Trình cài đặt app cho riêng tài khoản đang dùng, không cần quyền quản trị.
+
+Sau đó làm theo Màn chào: chọn hoặc tạo file cấu hình chứa key (mục Cấu hình ở trên).
+
+### Dựng file cài
+
+Workflow `.github/workflows/build.yml` dựng `.dmg` trên `macos-15` và trình cài NSIS trên `windows-latest` khi đẩy tag `v*` hoặc bấm Run workflow trong tab Actions. Mỗi nền dựng lõi bằng `app/scripts/build-core.py`, chạy `tests/bundled-core-check.py --trace`, `npm test`, `cargo test`, rồi `npm run tauri build -- --bundles dmg|nsis`; file cài nằm trong artifact của lần chạy (giữ 7 ngày). Lõi chỉ chạy trên đúng nền đã dựng nó, nên mỗi file cài phải dựng trên máy của nền đó.
 
 Cần cài trước:
 
@@ -101,13 +114,13 @@ cd app && npm install && npm run tauri dev   # chạy thử từ mã nguồn
 app/scripts/install-local.sh                 # hoặc build bản release và cài vào /Applications/PDF Translate.app
 ```
 
-`install-local.sh` dựng lõi tự chứa (`app/scripts/build-core.sh`), build bằng `npm run tauri build`, xóa bản cũ trong /Applications rồi chép bản mới (`--no-build` chỉ chép bản đã build). App mang theo lõi đó trong `Contents/Resources/core` (khoảng 670 MB, nén khoảng 290 MB: Python di động, thư viện, model OCR, font và model BabelDOC) và dùng nó trước `uv run pdf-translate` của repo và bản cài trên PATH, nên repo dời hay xóa được sau khi cài; muốn app chạy mã repo thì đặt đường dẫn lõi trong Cài đặt. Lõi phải có `--progress-json` và các lệnh `assist`, `annotate`; bản cũ hơn bị bỏ qua.
+`install-local.sh` dựng lõi tự chứa (`app/scripts/build-core.py`), build bằng `npm run tauri build`, xóa bản cũ trong /Applications rồi chép bản mới (`--no-build` chỉ chép bản đã build). App mang theo lõi đó trong `Contents/Resources/core` (khoảng 670 MB, nén khoảng 290 MB: Python di động, thư viện, model OCR, font và model BabelDOC) và dùng nó trước `uv run pdf-translate` của repo và bản cài trên PATH, nên repo dời hay xóa được sau khi cài; muốn app chạy mã repo thì đặt đường dẫn lõi trong Cài đặt. Lõi phải có `--progress-json` và các lệnh `assist`, `annotate`; bản cũ hơn bị bỏ qua.
 
-Lõi đóng gói không mang bytecode Python: lần dịch đầu tiên chậm thêm khoảng 3 giây để biên dịch vào `~/Library/Caches/pdf-translate/pycache` (khoảng 60 MB), các lần sau như thường. Để nhẹ, BabelDOC chỉ dùng họ font tiếng Anh (Noto Sans, Noto Serif, GoNotoKurrent) cộng `SourceHanSansCN-Regular` làm font dự phòng cho ký hiệu (→ ≤ ∈ ✓ ●) và chữ Hán mà LLM thêm vào bản dịch, thay cho 34 font Trung, Nhật, Hàn trước đây; ký hiệu và chữ Hán đó luôn vẽ bằng Source Han Sans thường, kể cả trong đoạn in đậm hay có chân (áp cho cả khi chạy từ repo, chi tiết ở `src/pdf_translate/babeldoc_fonts.py`). Lõi cũng không có `boto3` (model Bedrock không chạy trong app). Sau mỗi lần nâng pdf2zh_next, BabelDOC hay litellm-core, chạy `TRACE=1 zsh tests/bundled-core-check.sh`: bài này chạy mọi lệnh của lõi đóng gói trong môi trường sạch, chặn mạng, và liệt kê gói không đường nào nạp, để danh sách cắt trong `build-core.sh` không cắt nhầm.
+Lõi đóng gói không mang bytecode Python: lần dịch đầu tiên chậm thêm khoảng 3 giây để biên dịch vào `~/Library/Caches/pdf-translate/pycache` (Windows: `%LOCALAPPDATA%\pdf-translate\pycache`; khoảng 60 MB), các lần sau như thường. Để nhẹ, BabelDOC chỉ dùng họ font tiếng Anh (Noto Sans, Noto Serif, GoNotoKurrent) cộng `SourceHanSansCN-Regular` làm font dự phòng cho ký hiệu (→ ≤ ∈ ✓ ●) và chữ Hán mà LLM thêm vào bản dịch, thay cho 34 font Trung, Nhật, Hàn trước đây; ký hiệu và chữ Hán đó luôn vẽ bằng Source Han Sans thường, kể cả trong đoạn in đậm hay có chân (áp cho cả khi chạy từ repo, chi tiết ở `src/pdf_translate/babeldoc_fonts.py`). Lõi cũng không có `boto3` (model Bedrock không chạy trong app). Sau mỗi lần nâng pdf2zh_next, BabelDOC hay litellm-core, chạy `uv run python tests/bundled-core-check.py --trace`: bài này chạy mọi lệnh của lõi đóng gói trong môi trường sạch, chặn mạng, và liệt kê gói không đường nào nạp, để danh sách cắt trong `build-core.py` không cắt nhầm.
 
 Lần đầu mở app, Màn chào dẫn qua các bước dưới; sau đó chỉnh trong Cài đặt (nút trên thanh tiêu đề hoặc Cmd+,), thay đổi chỉ áp khi bấm Lưu:
 
-- **File cấu hình**: file chứa key, cùng định dạng `.env.example`. Đây là nguồn cấu hình duy nhất của lõi: app luôn truyền `--env-file` (file đã chọn, hoặc `/dev/null` khi chưa chọn) và xóa khỏi môi trường của lõi mọi biến `*_API_KEY`, `*_API_BASE`, `*_BASE_URL`, `PDF_TRANSLATE_*`, `LITELLM_*` và `UV_ENV_FILE`, nên một file `.env` cạnh PDF hay ở gốc repo không đổi được nơi gửi key hay model.
+- **File cấu hình**: file chứa key, cùng định dạng `.env.example`. Đây là nguồn cấu hình duy nhất của lõi: app luôn truyền `--env-file` (file đã chọn, hoặc `/dev/null`, trên Windows `NUL`, khi chưa chọn) và xóa khỏi môi trường của lõi mọi biến `*_API_KEY`, `*_API_BASE`, `*_BASE_URL`, `PDF_TRANSLATE_*`, `LITELLM_*` và `UV_ENV_FILE`, nên một file `.env` cạnh PDF hay ở gốc repo không đổi được nơi gửi key hay model.
 - **Model**: dùng cho cả lượt dịch lẫn lượt soát, truyền qua `--model`; để trống thì dùng `PDF_TRANSLATE_MODEL` trong file. `PDF_TRANSLATE_REVIEW_MODEL` và `PDF_TRANSLATE_GLOSSARY_MODEL` trong file vẫn có hiệu lực và hiện ở dạng chỉ đọc.
 - **Soát**: tắt thì app truyền `--no-review`.
 
@@ -130,7 +143,7 @@ Sửa bản dịch: bấm vào một đoạn ở bên dịch (hoặc bôi chọn
 
 Bôi chọn trên trang hiện một thanh nổi: bốn ô màu highlight (vàng là ý chính, xanh dương cần xem lại, đỏ dịch sai, xanh lá ghi nhớ), Ghi chú, Giải thích, Hỏi (và Sửa bản dịch ở bên dịch). Phím H highlight bằng màu dùng gần nhất, N mở ô ghi chú, E giải thích. Bấm vào một highlight mở thẻ Ghi chú để đổi màu, viết ghi chú (Cmd+Enter lưu) hay bỏ highlight (kèm Hoàn tác); Esc đóng thẻ, bấm ra ngoài không đóng. Thanh bên (cột icon, Cmd+\) có Mục lục, Tìm, Các trang (ảnh thu nhỏ có chấm màu highlight), Bản dịch (cần kiểm tra, lượt soát, chi phí từng lượt), Thuật ngữ, Ghi chú (lọc theo màu, "Xuất PDF": chọn bản gốc hay bản dịch, chọn nơi lưu, lõi ghi một PDF có highlight đúng màu và ghi chú dạng annotation để mở bằng Preview) và Hỏi AI.
 
-Phím tắt (bảng tra: Cmd+/ hoặc ?): Cmd+O mở, Cmd+, Cài đặt, Cmd+F tìm, Cmd+G và Cmd+Shift+G kết quả sau và trước, Cmd+= và Cmd+- zoom, Cmd+0 vừa chiều rộng, Cmd+\ thanh bên, ← → Space lật trang, F chế độ Tập trung (Esc thoát).
+Phím tắt (trên Windows dùng Ctrl thay Cmd; bảng tra: Cmd+/ hoặc ?): Cmd+O mở, Cmd+, Cài đặt, Cmd+F tìm, Cmd+G và Cmd+Shift+G kết quả sau và trước, Cmd+= và Cmd+- zoom, Cmd+0 vừa chiều rộng, Cmd+\ thanh bên, ← → Space lật trang, F chế độ Tập trung (Esc thoát).
 
 Hạn chế hiện tại:
 

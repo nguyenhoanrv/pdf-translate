@@ -1,6 +1,6 @@
 # PDF Translate: trình đọc song song
 
-Ứng dụng macOS (Tauri 2, PDF.js, React, TypeScript, shadcn/ui trên Base UI, Tailwind v4) cho `pdf-translate`. Cách cài và chạy nằm ở mục "Trình đọc song song" của [README gốc](../README.md). Giấy phép AGPL-3.0-or-later như phần còn lại của repo.
+Ứng dụng macOS và Windows (Tauri 2, PDF.js, React, TypeScript, shadcn/ui trên Base UI, Tailwind v4) cho `pdf-translate`. Cách cài và chạy nằm ở mục "Trình đọc song song" của [README gốc](../README.md). Giấy phép AGPL-3.0-or-later như phần còn lại của repo.
 
 ## Cấu trúc
 
@@ -16,8 +16,8 @@
 | `src/dialogs/` | Hộp Dịch và hộp dịch gộp (ước tính, chương, ô trang), Cài đặt, Sửa bản dịch (`token-editor.tsx` là CodeMirror), xem trước Dựng lại, danh sách chỗ lượt soát đã sửa; `app-dialogs.tsx` là nơi duy nhất xếp lệnh dịch (trừ Thử lại của hàng đợi) |
 | `src/stats/` | Màn Thống kê: chi phí theo tháng, theo lượt, so sánh model, bảng số (`chart` của shadcn trên Recharts), dữ liệu từ `list_run_stats` |
 | `src/onboarding/` | Màn chào ba bước: file cấu hình, kiểm kết nối (`check_connection`), dịch thử trang 1 |
-| `src-tauri/src/` | `core_locator.rs` tìm lõi (đường dẫn đặt tay, rồi lõi đóng gói trong app `Resources/core`, rồi `uv run` của repo, rồi bản cài trên PATH; phải có `--progress-json`, `assist` và `annotate`); `translate.rs` chạy lõi như tiến trình con trong process group riêng, dọn môi trường và luôn truyền `--env-file`; `env_check.rs` kiểm file cấu hình có key cho model chưa (chỉ trả có hay không, không trả giá trị key); `recents.rs` dò bản dịch có sẵn và thư viện (`recents.json`, trang đang đọc qua `set_last_page`, không giới hạn số mục; mục có `out_dir` không phải thư mục suy ra từ PDF hay thư mục đã biết trong phiên thì bị ẩn khỏi thư viện, không bị xóa khỏi file); `export_notes.rs` xuất ghi chú qua `pdf-translate annotate`; `assist.rs` giữ tiến trình trợ lý `assist --stdio` (request có kiểu, bảng id đang chờ, khởi động lại có giãn cách); `sidecar_files.rs` là cách duy nhất để ghi file cạnh bản dịch, và đọc `review.jsonl` (`load_review`), `runs.jsonl` của các bài trong Thư viện (`list_run_stats`); `onboarding.rs` chép file cấu hình mẫu ra chỗ người dùng chọn (`copy_env_template`, quyền `0600`) và chạy `pdf-translate check` (`check_connection`); `lib.rs` nối các lệnh và, khi thoát app (Cmd+Q hay đóng cửa sổ), giữ app lại tối đa 4 giây để giao diện ghi nốt ghi chú, chat và chỗ sửa rồi mới thoát |
-| `scripts/` | `build-core.sh`: dựng lõi Python tự chứa vào `src-tauri/resources/core` (Python di động của uv, thư viện theo `uv.lock`, model RapidOCR, font và model BabelDOC, lệnh `bin/pdf-translate`; không commit); `install-local.sh`: dựng lõi, build bản release và cài vào `/Applications/PDF Translate.app` |
+| `src-tauri/src/` | `core_locator.rs` tìm lõi (đường dẫn đặt tay, rồi lõi đóng gói trong app `Resources/core`, rồi `uv run` của repo, rồi bản cài trên PATH; phải có `--progress-json`, `assist` và `annotate`); `translate.rs` chạy lõi như tiến trình con trong cây tiến trình riêng (`proc_tree.rs`: process group trên macOS, Job Object trên Windows, để dừng là dừng cả cây), dọn môi trường và luôn truyền `--env-file`; `env_check.rs` kiểm file cấu hình có key cho model chưa (chỉ trả có hay không, không trả giá trị key); `recents.rs` dò bản dịch có sẵn và thư viện (`recents.json`, trang đang đọc qua `set_last_page`, không giới hạn số mục; mục có `out_dir` không phải thư mục suy ra từ PDF hay thư mục đã biết trong phiên thì bị ẩn khỏi thư viện, không bị xóa khỏi file); `export_notes.rs` xuất ghi chú qua `pdf-translate annotate`; `assist.rs` giữ tiến trình trợ lý `assist --stdio` (request có kiểu, bảng id đang chờ, khởi động lại có giãn cách); `sidecar_files.rs` là cách duy nhất để ghi file cạnh bản dịch, và đọc `review.jsonl` (`load_review`), `runs.jsonl` của các bài trong Thư viện (`list_run_stats`); `onboarding.rs` chép file cấu hình mẫu ra chỗ người dùng chọn (`copy_env_template`, quyền `0600` trên macOS) và chạy `pdf-translate check` (`check_connection`); `lib.rs` nối các lệnh và, khi thoát app (Cmd+Q hay đóng cửa sổ), giữ app lại tối đa 4 giây để giao diện ghi nốt ghi chú, chat và chỗ sửa rồi mới thoát |
+| `scripts/` | `build-core.py`: dựng lõi Python tự chứa vào `src-tauri/resources/core` trên macOS chip Apple hoặc Windows x64 (Python di động của uv, thư viện theo `uv.lock`, model RapidOCR, font và model BabelDOC, lệnh khởi chạy `launch.py` chép từ `core-launch.py`; không commit); `install-local.sh`: dựng lõi, build bản release và cài vào `/Applications/PDF Translate.app` |
 
 ## Giao diện
 
@@ -97,8 +97,8 @@ npm run tauri dev      # chạy thử
 npm test               # kiểm thử logic giao diện
 (cd .. && uv run python app/scripts/gen-override-guard-cases.py)   # sinh lại bộ ca đối chiếu chốt chặn bản sửa với lõi
 npm run tauri build    # tạo .app không ký để thử, không phân phối
-scripts/build-core.sh                # chỉ dựng lõi tự chứa (khoảng 670 MB, nén khoảng 290 MB; cần mạng lúc dựng; in kích thước từng phần)
-zsh ../tests/bundled-core-check.sh   # chạy mọi lệnh của lõi đóng gói trong môi trường sạch, chặn mạng; TRACE=1 liệt kê gói không đường nào nạp
+uv run python scripts/build-core.py               # chỉ dựng lõi tự chứa (khoảng 670 MB, nén khoảng 290 MB; cần mạng lúc dựng; in kích thước từng phần)
+uv run python ../tests/bundled-core-check.py      # chạy mọi lệnh của lõi đóng gói trong môi trường sạch, chặn mạng; --trace liệt kê gói không đường nào nạp
 scripts/install-local.sh            # dựng lõi, build rồi cài vào /Applications; sau khi cài, bản `.app` trong thư mục build bị xóa để Launchpad không hiện nhiều biểu tượng
 cd src-tauri && cargo test          # test Rust
 cargo test translate_integration -- --ignored --nocapture --test-threads=1   # tích hợp với lõi thật và stub LLM (dịch, dựng lại, hàng đợi, hủy, xuất ghi chú), cổng 9931-9934, 9941-9943
