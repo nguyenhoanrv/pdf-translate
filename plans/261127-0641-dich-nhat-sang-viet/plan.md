@@ -1,7 +1,7 @@
 ---
 title: "Dịch Nhật sang Việt"
 description: "Thêm tiếng Nhật làm ngôn ngữ nguồn: lõi tự nhận ngôn ngữ, dịch PDF kỹ thuật chữ ngang tiếng Nhật ra tiếng Việt giữ bố cục, và mọi tính năng đọc của app chạy với bản gốc tiếng Nhật."
-status: in-progress
+status: completed
 priority: P1
 effort: 12d
 branch: main
@@ -33,11 +33,11 @@ Sự thật đã kiểm khi lập plan (chi tiết ở `research/`):
 |---|-------|--------|
 | 1 | [Spike BabelDOC với nguồn tiếng Nhật](./phase-01-spike-babeldoc-tieng-nhat.md) | Completed (Gate duyệt, font C) |
 | 2 | [Ngôn ngữ nguồn trong lõi](./phase-02-ngon-ngu-nguon-trong-loi.md) | Completed |
-| 3 | [Prompt, thuật ngữ và soát cho nguồn Nhật](./phase-03-prompt-thuat-ngu-va-soat.md) | In progress (chờ duyệt bảng ngành) |
-| 4 | [OCR, trang ảnh và trang mục lục tiếng Nhật](./phase-04-ocr-trang-anh-va-muc-luc.md) | Completed (còn lỗi dựng lại scan, xem báo cáo kiểm) |
-| 5 | [Font và đóng gói](./phase-05-font-va-dong-goi.md) | In progress (chưa đẩy CI) |
-| 6 | [App: nhận ngôn ngữ, đọc và trợ lý](./phase-06-app-tieng-nhat.md) | In progress (chưa chạy GUI) |
-| 7 | [Kiểm bằng model thật](./phase-07-kiem-bang-model-that.md) | In progress |
+| 3 | [Prompt, thuật ngữ và soát cho nguồn Nhật](./phase-03-prompt-thuat-ngu-va-soat.md) | Completed (người dùng duyệt bảng ngành) |
+| 4 | [OCR, trang ảnh và trang mục lục tiếng Nhật](./phase-04-ocr-trang-anh-va-muc-luc.md) | Completed (lỗi dựng lại scan đã sửa, xem báo cáo kiểm) |
+| 5 | [Font và đóng gói](./phase-05-font-va-dong-goi.md) | Completed (CI macOS và Windows xanh; chưa mở trên máy Windows thật) |
+| 6 | [App: nhận ngôn ngữ, đọc và trợ lý](./phase-06-app-tieng-nhat.md) | Completed (kiểm trong trình duyệt; bản build Tauri chưa chạy, người dùng chấp nhận) |
+| 7 | [Kiểm bằng model thật](./phase-07-kiem-bang-model-that.md) | Completed |
 
 **Thứ tự:** phase 1 là cổng do người dùng duyệt; trượt thì dừng plan. Phase 2 cần phase 1. Phase 3 và 4 cần phase 2 (cả hai dùng `cjk.py` do phase 2 tạo); không sửa chung file nhưng người dùng chọn làm tuần tự trong một phiên. Phase 5 chỉ cần phase 1. Phase 6 cần hợp đồng CLI và file ca kiểm nhận diện của phase 2, và `result.json` có `source_lang`. Phase 7 cuối cùng.
 

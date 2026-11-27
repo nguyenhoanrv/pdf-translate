@@ -4,7 +4,7 @@ Ngày 2026-11-27. Plan: `plans/261127-0641-dich-nhat-sang-viet/`. Số đo thô:
 
 ## Kết luận
 
-**Đường văn bản đạt; đường scan và việc kiểm GUI chưa đạt hết.** Ba tiêu chí đạt trọn (CLI tự nhận, thuật ngữ, đường tiếng Anh) và ba đạt một phần (scan, trang 目次 ở bản scan, app); gói lõi tăng đúng như dự kiến. Plan **chưa đánh dấu xong**: còn việc ở phase 5 (đẩy CI) và phase 6 (chạy app thật), xem cuối báo cáo.
+**Plan đã đóng (2026-11-27). Đường văn bản và scan đạt; phần chưa kiểm được người dùng chấp nhận (xem cuối báo cáo).** Ba tiêu chí đạt trọn (CLI tự nhận, thuật ngữ, đường tiếng Anh) và ba đạt một phần (scan, trang 目次 ở bản scan, app); gói lõi tăng đúng như dự kiến. Plan **chưa đánh dấu xong**: còn việc ở phase 5 (đẩy CI) và phase 6 (chạy app thật), xem cuối báo cáo.
 
 | # | Tiêu chí | Kết quả |
 |---|---|---|
@@ -13,7 +13,7 @@ Ngày 2026-11-27. Plan: `plans/261127-0641-dich-nhat-sang-viet/`. Số đo thô:
 | 3 | Scan tiếng Nhật: OCR giữ chữ Nhật, dịch được, trang ảnh dựng lại không vỡ | **Đạt sau khi sửa** (mục 3b): OCR và dịch đạt; hai lỗi dựng lại đã sửa, còn chữ cỡ không đều giữa các khối và vài cảnh báo tràn ở trang dày |
 | 4 | Bảng thuật ngữ rút từ tài liệu có cặp Nhật→Việt hợp lý, bảng ngành `ja` được áp | **Đạt** (bảng ngành 62 dòng cần người dùng duyệt) |
 | 5 | Trang 目次 nhận và vẽ lại như trang Contents | **Đạt với PDF có lớp chữ**; **một phần với bản scan** |
-| 6 | App: ngôn ngữ đoán được, nhãn JA, chữ Nhật đúng, các tính năng đọc | **Một phần**: logic và test đạt, chưa chạy GUI |
+| 6 | App: ngôn ngữ đoán được, nhãn JA, chữ Nhật đúng, các tính năng đọc | **Đạt một phần**: xem và đọc đã chạy thật trong trình duyệt với IPC giả lập (mục 6b); chưa chạy bản build Tauri, chưa kiểm sửa rồi dựng lại, chưa mở bản Windows trên máy thật |
 | 7 | Đường tiếng Anh không đổi | Đạt (test hiện có và một lần dịch thật; xem mục Hồi quy) |
 | 8 | Gói lõi có tính năng, đo kích thước | Đạt cho macOS; Windows chưa kiểm (chưa đẩy CI) |
 | 9 | PDF Nhật giấy phép mở trong `samples/` | Đạt (bốn mẫu, sha256 và giấy phép trong báo cáo spike và `tests/fixtures/ja/*.json`) |
@@ -82,10 +82,44 @@ Chạy toàn bộ `tests/*-check.py` cùng `progress-json-smoke.py` và `assist-
 - `imagepage-layout-check`, `imagepage-render-check`, `imagepage-vision-check`: hỏng y hệt trên mã gốc (HEAD), không do thay đổi này.
 - `review-log-title-check`: hỏng thật do thay đổi này, vì dòng sổ lần chạy có thêm trường `source_lang` mà bài kiểm liệt kê trường cũ. Đã sửa danh sách trường trong bài kiểm và chạy lại riêng: qua.
 
+## Đọc bản dịch (2026-11-27)
+
+Người dùng nhờ phiên làm việc đọc thay. Đọc cặp nguồn và bản dịch của `jxiv-932` (24 đoạn thân bài), `jxiv-936` (35 đoạn có kana) và 5 đoạn BERT; so số liệu tự động trên 232 đoạn thân bài.
+
+**Tốt:** dịch đủ ý, không đoạn nào bị cắt cụt; thuật ngữ nhất quán (dịch máy tự động, mô hình ngôn ngữ lớn, tiền huấn luyện, tinh chỉnh); tên người viết romaji, mục tham khảo giữ nguyên văn; đổi đơn vị 万 và 億 đúng (2500 万 là 25 triệu, 20 億 là 2 tỷ, 約 6 割 là 60%). Đoạn thân bài còn chữ Nhật: 0 trong 172 đoạn của 936 (chỉ còn một mục tham khảo); ở 932 chỉ còn tên người kèm kanji trong ngoặc và câu ví dụ đặt trong ngoặc kép. Tiêu đề ngắn đã dịch (Tóm tắt, Giới thiệu).
+
+**Lỗi nội dung thật (3 chỗ, đều ở 936):**
+- Số bị đổi: "StableDiffusion 2.1" thành "2.0" ở đóng góp (1). Soát không bắt được. Trong 232 đoạn thân bài chỉ có một lỗi số thật; các khác biệt còn lại là đổi định dạng ("3. 1" thành "3.1", "30K" thành "30.000") hay đổi đơn vị 万, 億.
+- Đảo quan hệ tác giả: "Thomee らの YFCC100M をベースとした Gokaslan らの CommonCatalog" (CommonCatalog của Gokaslan, dựa trên YFCC100M của Thomee) thành "Thomee và cộng sự đã đề xuất CommonCatalog dựa trên YFCC100M của Gokaslan".
+- Đảo thứ tự tên: "CommonArt β" thành "β CommonArt"; và "(注1)" ở cuối đóng góp (1) bị rơi mất.
+
+**Lỗi trình bày hệ thống (đáng sửa sau):**
+- Dấu chú thích trong thân bài giữ nguyên "(注1)", "(注13)" trong khi phần chú thích dịch là "(Chú thích1)": không nhất quán, và thiếu dấu cách sau "Chú thích".
+- Mục liệt kê "(1)…(2)…(3)" nối liền không dấu cách ("ngữ cảnh(2) Sử dụng") vì BabelDOC đưa cho model dòng đã mất dấu cách ở chỗ xuống dòng; model chép lại đúng như vậy.
+- Một số chỗ mất dấu cách trong bản trích chữ của PDF kết quả ("năm2022", "Pang[8]"); chưa phân biệt được lỗi ở lời dịch hay ở khâu dựng.
+
+**BERT (tiếng Anh):** 65 đoạn; số liệu và thuật ngữ đúng, văn tự nhiên. Không có bản trước để so từng câu; chắc chắn ở mức đầu vào vì prompt và dấu vân tay tiếng Anh giống từng chữ.
+
+## Phần chưa kiểm, người dùng chấp nhận khi đóng plan
+
+Chưa chạy bản build Tauri; chưa kiểm chat, sửa một đoạn rồi Dựng lại và sửa 「４章」 trên mục lục trong app; chưa mở file cài trên máy Windows thật; mục lục scan cần ảnh 300 dpi; cỡ chữ giữa các khối ở đường trang ảnh chưa đều.
+
 ## Việc còn lại và chưa kiểm
 
-- **GUI**: chưa chạy app (tôi không điều khiển được app Tauri trong phiên này): chưa có ảnh chụp ô "JA", tô sáng chéo, chọn chữ → Giải thích, chat, ghi chú, sửa 「４章」 rồi dựng lại, bản Windows. Logic tương ứng có test (vitest 764+, cargo 118): hộp thoại ngôn ngữ, ước tính theo ngôn ngữ, nhãn JA, hàng đợi giữ `sourceLang`, `text-locate` với chữ Nhật, `cjk-cmap.pdf` chạy pdf.js thật (có và không có `cMapUrl`).
-- **Đẩy CI** (macOS và Windows qua `build.yml`) chưa làm: cần bạn đồng ý đẩy lên nhánh.
-- **Duyệt bảng ngành** `ai-vi.ja.csv` (62 dòng) trước khi commit.
+- **GUI còn lại**: chưa chạy bản build Tauri (macOS) và bản Windows; chưa kiểm chat, sửa một đoạn rồi Dựng lại, và sửa 「４章」 trên trang mục lục (cần lõi thật; phần NFKC của luật bảo vệ chỗ sửa có test vitest và `tests/japanese-text-check.py`). Cũng chưa có ảnh chụp màn hình lưu vào plans/. Phần đã kiểm ở mục 6b.
+- **CI** (2026-11-27, run 46011154487, commit `d3d967f`): workflow `build` chạy tay trên `main`, macOS và Windows x64 đều thành công (dựng lõi tự chứa có font Nhật, kiểm lõi trong môi trường sạch, test giao diện và Rust, đóng file cài). Chưa cài và mở file cài trên máy Windows thật.
+- **Bảng ngành** `ai-vi.ja.csv` (62 dòng): người dùng duyệt ngày 2026-11-27 (commit `a0547a3` ghi "chưa duyệt" vì viết trước khi duyệt).
 - **Đường scan**: hai lỗi dựng lại đã sửa (mục 3b); còn cỡ chữ chưa đều giữa các khối và mục lục scan nên đọc ở 300 dpi.
-- Đọc chất lượng văn bản dịch (nhận xét của người dùng), và so lướt BERT với bản trước.
+- **Việc nên làm sau** (từ mục Đọc bản dịch): thống nhất dấu chú thích (注N) thành một dạng; chèn dấu cách trước mục liệt kê (N) khi BabelDOC làm mất; thêm kiểm số vào lượt soát để bắt lỗi kiểu 2.1 thành 2.0.
+
+### 6b. Kiểm giao diện trong trình duyệt (2026-11-27)
+
+Chạy `vite dev` và một trang harness giả lập lệnh Tauri (`mockIPC`) nhưng nạp bản dịch thật của `jxiv-932.pdf` (bản gốc, mono, `paragraphs.json`, `result.json` từ lần chạy phase 7). Kết quả quan sát:
+
+- Vào thư viện thấy tài liệu; mở ra thì đầu ô trái ghi **JA · Bản gốc**, ô phải **VI · Bản dịch**, chữ Nhật hiển thị đúng (pdf.js có cmap).
+- Bôi chọn một dòng chữ Nhật: thanh nổi hiện (4 màu, Ghi chú, Giải thích, Hỏi) và đoạn tiếng Việt tương ứng ở ô phải được tô sáng.
+- Bấm Giải thích: thẻ mở, trích đúng câu Nhật và gọi `assist_ask` (câu trả lời không có vì lõi bị giả lập).
+- Tạo highlight vàng: vẽ ở cả hai ô, `save_notes` được gọi, thẻ ở tab Ghi chú lưu đúng chữ Nhật gốc kèm "Trang 2 · bản gốc" và nút "Tới đoạn".
+- Mục lục bên trái lấy các đầu mục đã dịch của tài liệu.
+
+Harness ngoài app (không phải bản build Tauri): các lệnh lõi, đọc ghi file và hộp thoại đều giả. Harness cũ thiếu vài lệnh mới (`load_review`, `list_run_stats`, `plugin:fs|stat`, siêu dữ liệu webview) nên mình bổ sung trong bản tạm rồi xóa.

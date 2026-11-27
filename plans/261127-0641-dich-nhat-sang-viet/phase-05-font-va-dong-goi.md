@@ -26,7 +26,7 @@ Gói lõi macOS và Windows vẽ đúng chữ Nhật còn lại trong bản dị
   - <!-- Red team: chữ đậm không đổi font -->thêm font Nhật: thêm `SourceHanSansJP-Regular.ttf` và `SourceHanSansJP-Bold.ttf` (khoảng 11,3 MB) vào `KEEP_FONTS`, đặt trước `GoNotoKurrent` trong danh sách fallback của mọi họ; `FontMapper` thử font khớp cờ đậm trước, nên thiếu bản Bold thì chữ đậm vẫn dùng `GoNotoKurrent-Bold`.
 - [x] Kiểm thứ tự fallback mới không đổi font của chữ Việt (vẫn Noto) và của ký hiệu (→ ≤ ∈ vẫn Source Han như ca sẵn có).
 - [x] Dựng lõi bằng `app/scripts/build-core.py`, chạy `tests/bundled-core-check.py --trace`, ghi kích thước trước và sau.
-- [ ] Đẩy lên nhánh và chạy workflow `build.yml` cho cả macOS và Windows (hỏi người dùng trước khi push); kiểm hai gói có font và dịch được một trang tiếng Nhật bằng stub LLM. <!-- Chưa làm: cần người dùng đồng ý đẩy lên nhánh. Gói macOS đã dựng và `bundled-core-check --trace` qua (+11,5 MB); Windows chưa kiểm. -->
+- [x] Đẩy lên nhánh và chạy workflow `build.yml` cho cả macOS và Windows (hỏi người dùng trước khi push); kiểm hai gói có font và dịch được một trang tiếng Nhật bằng stub LLM. <!-- Chưa làm: cần người dùng đồng ý đẩy lên nhánh. Gói macOS đã dựng và `bundled-core-check --trace` qua (+11,5 MB); Windows chưa kiểm. --> <!-- Đã chạy 2026-11-27 (run 46011154487, commit d3d967f): macOS và Windows x64 đều thành công, gồm kiểm lõi trong môi trường sạch, test giao diện và Rust. Chưa mở file cài trên máy Windows thật -->
 
 ## Verification
 
