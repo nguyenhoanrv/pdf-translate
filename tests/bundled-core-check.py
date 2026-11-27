@@ -105,7 +105,7 @@ def main() -> None:
             stub_log.flush()
             tail = (work / "stub-llm.log").read_text(encoding="utf-8", errors="replace")[-3000:]
             sys.exit(f"Lỗi: LLM giả không lên ở cổng {args.port} (mã thoát {stub.poll()}). Cuối log:\n{tail}")
-        cmd = [str(python), "-I", "-B", str(ROOT / "tests" / "bundled-core-paths.py"), str(core), str(work),
+        cmd = [str(python), "-I", "-B", "-X", "utf8", str(ROOT / "tests" / "bundled-core-paths.py"), str(core), str(work),
                f"http://127.0.0.1:{args.port}/v1", "--samples", str(samples)]
         mods = work / "mods"
         if args.trace:
@@ -122,7 +122,7 @@ def main() -> None:
     print(f"  {raw // MB} MB thô")
     print(f"  {packed // MB} MB nén gzip -6", flush=True)
     if args.trace:
-        subprocess.call([str(python), "-I", "-B", str(ROOT / "tests" / "bundled-unused-report.py"), str(core), str(mods)])
+        subprocess.call([str(python), "-I", "-B", "-X", "utf8", str(ROOT / "tests" / "bundled-unused-report.py"), str(core), str(mods)])
     # Lõi không mang bytecode và lệnh khởi chạy ghi bytecode vào cache của người dùng: một .pyc trong lõi là bundle app bị ghi lúc chạy.
     pyc = sum(1 for _ in core.rglob("*.pyc"))
     if pyc:
