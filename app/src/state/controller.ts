@@ -27,6 +27,7 @@ import {
   type TranslateResult,
 } from "../translate/client";
 import type { Estimate } from "../translate/estimate";
+import type { SourceChoice } from "../translate/source-lang";
 import { listRunStats, loadParagraphMap, loadRebuildBaseline, type RebuildBaseline } from "../translate/sidecar";
 import { ChatStore } from "./chat";
 import { OverridesStore, UserGlossaryStore } from "./edits";
@@ -94,6 +95,8 @@ export interface TranslateChoice {
   fresh: boolean;
   /** Dải trang của lần dịch (null là cả tài liệu); không có thì lấy ô trang của Cài đặt. */
   pages?: string | null;
+  /** Ngôn ngữ nguồn người dùng chọn trong hộp thoại; thiếu hay `auto` là để lõi tự nhận. */
+  sourceLang?: SourceChoice;
 }
 
 /** Một bài trong lần dịch nhiều file: dịch cả tài liệu, kèm ước tính lúc xếp hàng. */
@@ -107,6 +110,7 @@ export const jobOptionsOf = (settings: Settings, choice?: TranslateChoice | null
   model: modelArg(settings.model),
   noReview: choice ? !choice.review : settings.noReview,
   ignoreCache: choice ? choice.fresh : settings.ignoreCache,
+  ...(choice?.sourceLang && choice.sourceLang !== "auto" ? { sourceLang: choice.sourceLang } : {}),
 });
 
 export interface Controller {
@@ -509,6 +513,7 @@ export function useController(): Controller {
           pages: jobPages,
           noReview: job.options.noReview,
           ignoreCache: job.options.ignoreCache,
+          sourceLang: job.options.sourceLang ?? "auto",
           corePath: settings.corePath,
           rebuild: job.kind === "rebuild",
           append: job.kind === "append",

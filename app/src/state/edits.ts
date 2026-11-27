@@ -42,7 +42,8 @@ export function tokenRanges(s: string): { from: number; to: number; text: string
   return [...s.matchAll(STRICT_RE)].map((m) => ({ from: m.index, to: m.index + m[0].length, text: m[0] }));
 }
 
-const digitsOf = (s: string): string[] => (s.replace(STRICT_RE, " ").match(NUMBER_RE) ?? []).map((n) => n.replace(SEPARATOR_RE, ""));
+// NFKC trước khi đếm chữ số, như `override_problem` của lõi: chữ số toàn chiều rộng (４ trong 「４章」) và thường (4 trong "Chương 4") là một.
+const digitsOf = (s: string): string[] => (s.replace(STRICT_RE, " ").normalize("NFKC").match(NUMBER_RE) ?? []).map((n) => n.replace(SEPARATOR_RE, ""));
 
 function sameMultiset(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
@@ -90,7 +91,7 @@ export function tokenDiff(source: string, text: string): { missing: string[]; ex
  * thập phân hay hàng nghìn đổi tự do). Trả số đúng như đã viết trong chữ nguồn (thiếu) và trong bản sửa (thừa), để báo người dùng.
  */
 export function numberDiff(source: string, text: string): { missing: string[]; extra: string[] } {
-  const numbers = (s: string) => (s.replace(STRICT_RE, " ").match(NUMBER_RE) ?? []).map((raw) => ({ raw, key: raw.replace(SEPARATOR_RE, "") }));
+  const numbers = (s: string) => (s.replace(STRICT_RE, " ").normalize("NFKC").match(NUMBER_RE) ?? []).map((raw) => ({ raw, key: raw.replace(SEPARATOR_RE, "") }));
   const left = new Map<string, string[]>();
   for (const n of numbers(source)) left.set(n.key, [...(left.get(n.key) ?? []), n.raw]);
   const extra: string[] = [];

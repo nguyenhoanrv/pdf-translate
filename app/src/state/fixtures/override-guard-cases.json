@@ -370,6 +370,46 @@
    "strip": "số ３"
   },
   {
+   "what": "chữ số toàn chiều rộng đổi thành thường (NFKC)",
+   "source": "４章の結果",
+   "text": "Chương 4: kết quả",
+   "raw": null,
+   "stripped": null,
+   "strip": "Chương 4: kết quả"
+  },
+  {
+   "what": "số hai chữ số toàn chiều rộng",
+   "source": "第１２章",
+   "text": "Chương 12",
+   "raw": null,
+   "stripped": null,
+   "strip": "Chương 12"
+  },
+  {
+   "what": "đổi chữ số toàn chiều rộng",
+   "source": "４章",
+   "text": "Chương 5",
+   "raw": "số khác chữ nguồn",
+   "stripped": "số khác chữ nguồn",
+   "strip": "Chương 5"
+  },
+  {
+   "what": "chữ số thường đổi thành toàn chiều rộng",
+   "source": "Section 4",
+   "text": "Mục ４",
+   "raw": null,
+   "stripped": null,
+   "strip": "Mục ４"
+  },
+  {
+   "what": "số thập phân toàn chiều rộng và dấu chấm thường",
+   "source": "３.５倍",
+   "text": "gấp 3,5 lần",
+   "raw": null,
+   "stripped": null,
+   "strip": "gấp 3,5 lần"
+  },
+  {
    "what": "chỉ số trên (không phải Nd)",
    "source": "Superscript x²",
    "text": "x²",

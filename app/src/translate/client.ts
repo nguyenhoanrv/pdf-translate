@@ -2,6 +2,7 @@
 // Khi đổi hợp đồng, sửa đồng thời README gốc (mục --progress-json) và src/pdf_translate/events.py.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { SourceChoice, SourceLang } from "./source-lang";
 
 export type Stage = "ocr" | "glossary" | "translate";
 
@@ -54,6 +55,8 @@ export interface Segment {
 
 export interface TranslateResult {
   version?: string;
+  /** Ngôn ngữ nguồn lõi đã dùng (đã tự nhận hay người dùng chọn); thiếu ở bản dịch cũ, khi đó là `en`. */
+  source_lang?: SourceLang;
   status: "ok" | "cancelled" | "error";
   input: string;
   out_dir: string;
@@ -170,6 +173,8 @@ export interface TranslateOptions {
   pages?: string | null;
   noReview?: boolean;
   ignoreCache?: boolean;
+  /** `--source-lang`; thiếu là `auto`. Rust không gửi cờ này khi dựng lại hay dịch thêm: lõi dùng ngôn ngữ của bản đã có. */
+  sourceLang?: SourceChoice;
   out?: string | null;
   corePath?: string | null;
   /** Dựng lại bản dịch đã có (`--rebuild`): Rust bỏ `pages` và `ignoreCache`, lõi dùng lại trang của lần trước. */

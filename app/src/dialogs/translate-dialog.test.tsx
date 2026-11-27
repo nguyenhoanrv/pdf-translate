@@ -11,6 +11,7 @@ import { ROUGH_NOTE } from "../translate/estimate";
 import type { RunRecord } from "../translate/sidecar";
 import { TranslateDialog, type TranslateRequest } from "./translate-dialog";
 import type { BookView } from "./use-book-plan";
+import { NO_DETECTION } from "../translate/source-lang";
 
 afterEach(cleanup);
 
@@ -49,7 +50,7 @@ const run: RunRecord = {
 };
 
 function makeBook(over: Partial<BookView> = {}): BookView {
-  return { numPages: 634, chapters, translated: emptySet, queued: emptySet, segments: [], chars: () => 2000, request: vi.fn(), version: 0, ...over };
+  return { numPages: 634, chapters, translated: emptySet, queued: emptySet, segments: [], chars: () => 2000, request: vi.fn(), version: 0, detected: NO_DETECTION, ...over };
 }
 
 interface Setup {
@@ -243,7 +244,7 @@ describe("hộp Dịch: ước tính", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Soát lại bản dịch" }));
     expect(screen.getByTestId("estimate-note").textContent).toContain(ROUGH_NOTE);
     fireEvent.click(start());
-    expect(lastRequest(onStart)?.choice).toEqual({ review: false, fresh: false });
+    expect(lastRequest(onStart)?.choice).toEqual({ review: false, fresh: false, sourceLang: "auto" });
   });
 
   it("lượt soát mặc định lấy từ Cài đặt", () => {
@@ -295,5 +296,46 @@ describe("hộp Dịch: khóa và hàng đợi", () => {
     const body = screen.getByTestId("translate-body");
     expect(body.className).toContain("overflow-y-auto");
     expect(body.contains(start())).toBe(false);
+  });
+});
+
+describe("hộp Dịch: ngôn ngữ nguồn", () => {
+  const ja = { lang: "ja", letters: 2000, ambiguousCjk: false } as const;
+  const sourceLine = () => screen.getByTestId("source-lang-line").textContent;
+
+  it("tài liệu tiếng Nhật: hiện 'Tiếng Nhật (tự nhận)' và gửi auto (lõi tự nhận lại)", async () => {
+    const { onStart } = setup({ book: { detected: ja } });
+    expect(sourceLine()).toBe("Ngôn ngữ nguồn: Tiếng Nhật (tự nhận)");
+    fireEvent.click(start());
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(lastRequest(onStart)?.choice.sourceLang).toBe("auto");
+  });
+
+  it("chưa có chữ (bản scan): 'tự nhận khi OCR'; ít chữ: lõi sẽ tự nhận khi dịch", () => {
+    const { unmount } = setup();
+    expect(sourceLine()).toBe("Ngôn ngữ nguồn: tự nhận khi OCR");
+    unmount();
+    setup({ book: { detected: { lang: null, letters: 120, ambiguousCjk: false } } });
+    expect(sourceLine()).toMatch(/chưa đủ chữ để đoán/);
+  });
+
+  it("chọn tay Tiếng Anh ghi đè điều đoán và đi cùng lần dịch", async () => {
+    const { onStart } = setup({ book: { detected: ja } });
+    fireEvent.click(screen.getByRole("button", { name: "Tiếng Anh" }));
+    expect(sourceLine()).toBe("Ngôn ngữ nguồn: Tiếng Anh (bạn chọn)");
+    fireEvent.click(start());
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(lastRequest(onStart)?.choice.sourceLang).toBe("en");
+  });
+
+  it("ước tính theo ngôn ngữ: tiếng Nhật không dùng hệ số tiếng Anh", () => {
+    setup({ book: { detected: ja, chars: () => 3200, numPages: 10 }, runs: [] });
+    expect(stat("chi phí ước tính")).toMatch(/^~0,14 USD$|^~0,15 USD$|^~0,1\d USD$/);
+  });
+
+  it("dịch thêm vào bản dịch tiếng Nhật: ngôn ngữ theo bản dịch đã có, không có ô chọn", () => {
+    setup({ translation: { ...translation("1-5"), result: { ...translation("1-5").result, source_lang: "ja" } }, book: { detected: { lang: "en", letters: 900, ambiguousCjk: false } } });
+    expect(sourceLine()).toBe("Ngôn ngữ nguồn: Tiếng Nhật (theo bản dịch đã có)");
+    expect(screen.queryByRole("button", { name: "Tiếng Anh" })).toBeNull();
   });
 });

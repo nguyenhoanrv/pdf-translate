@@ -8,6 +8,7 @@ import type { ConnectionCheck, CoreInfo, EnvCheck, TranslateResult } from "../tr
 import { OnboardingScreen } from "./onboarding-screen";
 import type { OnboardingServices } from "./onboarding-services";
 import { useOnboarding } from "./use-onboarding";
+import { NO_DETECTION } from "../translate/source-lang";
 
 const invoke = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => "/home/u/.config/pdf-translate/.env"));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -31,7 +32,7 @@ function fakeServices(over: Partial<OnboardingServices> = {}): OnboardingService
     checkCore: vi.fn(async () => core),
     checkConnection: vi.fn(async () => connOk),
     probe: vi.fn(async () => null),
-    countPdf: vi.fn(async () => ({ numPages: 3, chars: [3919, 4000, 4100] })),
+    countPdf: vi.fn(async () => ({ numPages: 3, chars: [3919, 4000, 4100], detected: NO_DETECTION })),
     ...over,
   };
 }

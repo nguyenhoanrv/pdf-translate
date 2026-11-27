@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { viteStaticCopy } from "vite-plugin-static-copy";
 import { fileURLToPath, URL } from "node:url";
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
@@ -9,7 +10,14 @@ if (process.env.VITEST) process.env.TZ = "Asia/Ho_Chi_Minh";
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    // CMap, font chuẩn, wasm và hồ sơ màu của pdf.js (xem src/pdf/pdfjs-assets.ts): PDF tiếng Nhật không đọc được chữ nếu thiếu CMap
+    viteStaticCopy({
+      targets: ["cmaps", "standard_fonts", "wasm", "iccs"].map((dir) => ({ src: `node_modules/pdfjs-dist/${dir}/*`, dest: `pdfjs/${dir}`, rename: { stripBase: 3 } })),
+    }),
+  ],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

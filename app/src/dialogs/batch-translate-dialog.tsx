@@ -9,7 +9,8 @@ import type { EnvCheck } from "../translate/client";
 import { estimate as estimateOf, type Estimate } from "../translate/estimate";
 import type { RunRecord } from "../translate/sidecar";
 import type { CountPdf, PdfChars } from "./pdf-chars";
-import { BlockerAlert, estimateCost, estimateTime, EstimateStats, modelInUse, QueueAlert, RunSwitches, startBlocker, type EstimateView, type RunChoice } from "./translate-parts";
+import { SOURCE_NAMES } from "../translate/source-lang";
+import { BlockerAlert, defaultChoice, effectiveSource, estimateCost, estimateTime, EstimateStats, modelInUse, QueueAlert, RunSwitches, SourceLangField, startBlocker, type EstimateView, type RunChoice } from "./translate-parts";
 
 interface Props {
   open: boolean;
@@ -50,7 +51,7 @@ type Count = { status: "counting" } | { status: "ok"; value: PdfChars } | { stat
  * dịch, đang trong hàng đợi, mất file hay không đọc được để ước tính thì nêu lý do và không xếp hàng.
  */
 export function BatchTranslateDialog({ open, docs, settings, envCheck, core, history, queueBusy = false, countPdf, onOpenSettings, onStart, onClose }: Props) {
-  const [choice, setChoice] = useState<RunChoice>({ review: !settings.noReview, fresh: false });
+  const [choice, setChoice] = useState<RunChoice>(defaultChoice(!settings.noReview));
   const [counts, setCounts] = useState<ReadonlyMap<string, Count>>(new Map());
 
   const eligible = useMemo(() => docs.filter((d) => batchSkip(d) === null).map((d) => d.recent.pdf), [docs]);
@@ -81,12 +82,14 @@ export function BatchTranslateDialog({ open, docs, settings, envCheck, core, his
     const pdf = doc.recent.pdf;
     const skip = batchSkip(doc);
     const c = skip ? undefined : counts.get(pdf);
+    // mỗi bài tự nhận ngôn ngữ riêng từ phép đếm chữ sẵn có; lựa chọn chung chỉ có hiệu lực khi người dùng đổi khỏi "Tự nhận"
+    const lang = effectiveSource(choice.sourceLang, c?.status === "ok" ? c.value.detected : null);
     const est: Estimate | null =
       c?.status === "ok" && c.value.numPages > 0
-        ? estimateOf({ pages: wholeDoc(c.value.numPages), chars: (p) => c.value.chars[p - 1] ?? null, history, model, review: choice.review })
+        ? estimateOf({ pages: wholeDoc(c.value.numPages), chars: (p) => c.value.chars[p - 1] ?? null, history, model, review: choice.review, sourceLang: lang })
         : null;
     const reason = skip ?? (c?.status === "error" ? `Không đọc được PDF để ước tính: ${c.message}` : c?.status === "ok" && !c.value.numPages ? "PDF không có trang nào." : null);
-    return { doc, est, reason, counting: !reason && !est };
+    return { doc, est, reason, counting: !reason && !est, lang: est ? lang : null };
   });
   const ready = rows.filter((r) => r.est);
   const counting = rows.some((r) => r.counting);
@@ -123,13 +126,14 @@ export function BatchTranslateDialog({ open, docs, settings, envCheck, core, his
             <EstimateStats pages={counting ? null : (total?.pages ?? 0)} estimate={total} />
             {counting && <p className="text-xs text-muted-foreground">Đang đếm chữ từng bài để ước tính…</p>}
             <ul className="flex flex-col divide-y rounded-lg border" aria-label="Các bài sẽ dịch">
-              {rows.map(({ doc, est, reason, counting: busy }) => (
+              {rows.map(({ doc, est, reason, counting: busy, lang }) => (
                 <li key={doc.recent.pdf} className="flex items-center gap-3 px-3 py-2" data-skipped={reason ? "true" : undefined}>
                   <span className="grid min-w-0 flex-1">
                     <span className="truncate font-medium" title={doc.recent.pdf}>
                       {doc.title}
                     </span>
                     {reason && <span className="text-xs text-muted-foreground">{reason}</span>}
+                    {lang && <span className="text-xs text-muted-foreground" data-testid="row-source-lang">{SOURCE_NAMES[lang]}</span>}
                   </span>
                   {est && (
                     <span className="flex-none text-right font-mono text-xs whitespace-nowrap tabular-nums">
@@ -140,6 +144,7 @@ export function BatchTranslateDialog({ open, docs, settings, envCheck, core, his
                 </li>
               ))}
             </ul>
+            <SourceLangField choice={choice.sourceLang} detected={null} line={choice.sourceLang === "auto" ? "Mỗi bài tự nhận ngôn ngữ nguồn riêng (bản scan: khi OCR)." : undefined} onChange={(next) => setChoice({ ...choice, sourceLang: next })} />
             <RunSwitches choice={choice} onChange={setChoice} />
             <p className="text-xs text-muted-foreground">Model {model ?? "theo file cấu hình"}.</p>
             {queueBusy && <QueueAlert many />}

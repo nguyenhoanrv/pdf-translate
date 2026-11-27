@@ -107,3 +107,21 @@ describe("joinChunks", () => {
     expect(joinChunks([])).toBe("");
   });
 });
+
+describe("chữ tiếng Nhật (tô sáng chéo, chọn chữ, tìm kiếm trên ô bản gốc)", () => {
+  // src_text của paragraphs.json bỏ dấu cách ở chỗ xuống dòng (lõi: strip_cjk_spaces); text layer của pdf.js có thể còn dấu cách hay xuống dòng ở đó
+  const srcText = "近年の大規模言語モデルの発展は目覚ましく、機械翻訳を含む技術は大きな進展を遂げている。";
+  const layer = "近年の大規模言語モデルの発展は目覚ましく、機械 翻訳を含む技\n術は大きな進展を遂げている。";
+
+  it("tìm chữ nguồn qua chỗ xuống dòng và dấu cách lạc trong text layer", () => {
+    const [hit] = findAll(layer, srcText);
+    expect(hit).toEqual([0, layer.length]);
+    expect(findAll(layer, "機械翻訳")).toHaveLength(1);
+    expect(layer.slice(...findAll(layer, "機械翻訳")[0]!)).toBe("機械 翻訳");
+  });
+
+  it("looseKey: chữ Nhật toàn chiều rộng và ký hiệu NFKC (Ａ → A, ４ → 4) khớp chữ thường", () => {
+    expect(looseKey("ＡＰＩ の ４ 章").key).toBe("APIの4章");
+    expect(findAll("第４章 まとめ", "第4章")).toHaveLength(1);
+  });
+});

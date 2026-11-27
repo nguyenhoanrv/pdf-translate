@@ -8,6 +8,7 @@ import { loadOutline } from "../pdf/outline";
 import { emptySet, parseSpec, union, type PageSet } from "../pdf/page-set";
 import type { Reader } from "../pdf/reader";
 import type { Segment } from "../translate/client";
+import { detectPages, NO_COUNTS, scriptCounts, type Detection, type ScriptCounts } from "../translate/source-lang";
 import { pendingPagesFor, type QueueState } from "../state/queue";
 import type { Translation } from "../state/store";
 
@@ -25,14 +26,22 @@ export interface BookView {
   request(pages: PageSet): void;
   /** Đổi mỗi khi có thêm số đếm, để giao diện tính lại ước tính. */
   version: number;
+  /** Ngôn ngữ nguồn đoán từ chữ pdf.js của các trang đã đếm (cùng luật với lõi); `lang` null khi chưa đủ chữ. */
+  detected: Detection;
 }
 
 export const COUNT_CONCURRENCY = 6;
 
 /** Số chữ của một trang: tổng độ dài các đoạn chữ pdf.js đọc được (bộ đếm duy nhất của app cho ước tính). */
 export async function countPage(doc: PDFDocumentProxy, page: number): Promise<number> {
+  return (await countPageText(doc, page)).chars;
+}
+
+/** Số chữ của một trang cùng số chữ theo hệ chữ (kana, kanji, Latin) trên chính chữ đó, để đoán ngôn ngữ nguồn mà không đọc lại trang. */
+export async function countPageText(doc: PDFDocumentProxy, page: number): Promise<{ chars: number; script: ScriptCounts }> {
   const content = await (await doc.getPage(page)).getTextContent();
-  return content.items.reduce((n, item) => n + ("str" in item ? item.str.length : 0), 0);
+  const text = content.items.map((item) => ("str" in item ? item.str : "")).join("");
+  return { chars: content.items.reduce((n, item) => n + ("str" in item ? item.str.length : 0), 0), script: scriptCounts(text) };
 }
 
 export function useBookPlan(reader: Reader | null, translation: Translation | null, queue: QueueState, pdf: string | null): BookView {
@@ -56,9 +65,9 @@ export function useBookPlan(reader: Reader | null, translation: Translation | nu
   }, [doc, snap.docs, stamp]);
 
   // Cache số chữ theo trang, của tài liệu và bản dịch hiện tại.
-  const cache = useRef({ key: "", doc: null as PDFDocumentProxy | null, counts: new Map<number, number>(), pending: new Set<number>() });
+  const cache = useRef({ key: "", doc: null as PDFDocumentProxy | null, counts: new Map<number, number>(), scripts: new Map<number, ScriptCounts>(), pending: new Set<number>() });
   const [version, setVersion] = useState(0);
-  if (cache.current.doc !== doc || cache.current.key !== stamp) cache.current = { key: stamp, doc, counts: new Map(), pending: new Set() };
+  if (cache.current.doc !== doc || cache.current.key !== stamp) cache.current = { key: stamp, doc, counts: new Map(), scripts: new Map(), pending: new Set() };
 
   const request = useCallback(
     (pages: PageSet) => {
@@ -75,7 +84,9 @@ export function useBookPlan(reader: Reader | null, translation: Translation | nu
         while (next < wanted.length && cache.current === state) {
           const page = wanted[next++];
           try {
-            state.counts.set(page, await countPage(target, page));
+            const counted = await countPageText(target, page);
+            state.scripts.set(page, counted.script);
+            state.counts.set(page, counted.chars);
           } catch {
             state.counts.set(page, 0); // trang không đọc được chữ: tính như trang ảnh
           }
@@ -112,9 +123,16 @@ export function useBookPlan(reader: Reader | null, translation: Translation | nu
 
   const chars = useCallback((page: number) => cache.current.counts.get(page) ?? null, [version, doc, stamp]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const detected = useMemo(
+    () => detectPages([...cache.current.counts].sort(([a], [b]) => a - b).map(([page, n]) => ({ chars: n, script: cache.current.scripts.get(page) ?? NO_COUNTS }))),
+    // cache.current đổi theo doc và stamp; `version` đổi khi có thêm số đếm
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [version, doc, stamp],
+  );
+
   return useMemo(
-    () => ({ numPages, chapters, translated, queued, segments: translation?.result.segments ?? [], chars, request, version }),
-    [numPages, chapters, translated, queued, translation, chars, request, version],
+    () => ({ numPages, chapters, translated, queued, segments: translation?.result.segments ?? [], chars, request, version, detected }),
+    [numPages, chapters, translated, queued, translation, chars, request, version, detected],
   );
 }
 

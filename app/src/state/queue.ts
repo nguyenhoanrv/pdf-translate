@@ -16,6 +16,7 @@
 // - Job xong, lỗi hay bị hủy ở lại danh sách để người dùng xem cho tới khi bỏ đi. Hàng đợi không được giữ sau khi tắt app.
 import { parseSpec, toSpec, union } from "../pdf/page-set";
 import type { Stage, TranslateEvent, TranslateResult } from "../translate/client";
+import type { SourceChoice } from "../translate/source-lang";
 import type { Estimate, EstimateStep } from "../translate/estimate";
 
 export type JobKind = "translate" | "rebuild" | "append";
@@ -35,6 +36,8 @@ export interface JobOptions {
   noReview: boolean;
   /** "Dịch lại từ đầu" (`--ignore-cache`); Rust bỏ cờ này với dựng lại và dịch thêm. */
   ignoreCache: boolean;
+  /** Ngôn ngữ nguồn người dùng chọn lúc xếp hàng; thiếu là `auto` (lõi tự nhận). Giữ qua thử lại. */
+  sourceLang?: SourceChoice;
 }
 
 export interface QueueJob {

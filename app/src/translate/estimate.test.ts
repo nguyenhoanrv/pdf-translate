@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptySet, fromRanges } from "../pdf/page-set";
 import type { RunRecord } from "./sidecar";
-import { DEFAULT_SECONDS_PER_CHAR, DEFAULT_USD_PER_CHAR, IMAGE_PAGE_CHARS, ROUGH_NOTE, estimate, estimateWords, formatEstimate, learnable, wordsOf } from "./estimate";
+import { DEFAULT_SECONDS_PER_CHAR, DEFAULT_USD_PER_CHAR, IMAGE_PAGE_CHARS, JA_DEFAULTS, ROUGH_NOTE, estimate, estimateWords, formatEstimate, learnable, wordsOf } from "./estimate";
 
 const flat = (n: number) => () => n;
 const pages = fromRanges([[1, 10]]);
@@ -142,5 +142,34 @@ describe("estimateWords: ước tính cho số chữ đếm sẵn (các đoạn 
   it("chưa có lịch sử: hệ số mặc định, ghi ước tính thô", () => {
     const e = estimateWords(2, { chars: 500, imagePages: 0 }, { history: [], model: null, review: true });
     expect(e).toMatchObject({ pages: 2, chars: 500, rough: true, usd: 500 * DEFAULT_USD_PER_CHAR, seconds: 500 * DEFAULT_SECONDS_PER_CHAR });
+  });
+});
+
+describe("estimate theo ngôn ngữ nguồn", () => {
+  it("chưa có lịch sử tiếng Nhật: hệ số tiếng Nhật đo ở spike, thô", () => {
+    const ja = estimate({ pages, chars: flat(3200), history: [], model: M, review: true, sourceLang: "ja" })!;
+    expect(ja.rough).toBe(true);
+    expect(ja.usd).toBeCloseTo(32000 * JA_DEFAULTS.usdPerChar, 9);
+    expect(ja.usd! / 10).toBeCloseTo(0.0154, 3); // khoảng 0,015 USD mỗi trang (đo ở phase 7)
+    expect(ja.seconds).toBeCloseTo(32000 * JA_DEFAULTS.secondsPerChar, 6);
+  });
+
+  it("lịch sử tiếng Anh không làm hệ số cho tiếng Nhật và ngược lại (dòng cũ không có source_lang là tiếng Anh)", () => {
+    const en = run({ cost_usd: 0.6 });
+    const ja = run({ source_lang: "ja", cost_usd: 1.2 });
+    expect(learnable(en, M, true, "en")).toBe(true);
+    expect(learnable(en, M, true, "ja")).toBe(false);
+    expect(learnable(ja, M, true, "ja")).toBe(true);
+    expect(learnable(ja, M, true)).toBe(false);
+    const forJa = estimate({ pages, chars: flat(2000), history: [en, ja], model: M, review: true, sourceLang: "ja" })!;
+    expect(forJa.rough).toBe(false);
+    expect(forJa.runs).toBe(1);
+    expect(forJa.usd).toBeCloseTo(20000 * (1.2 / 20000), 9);
+    expect(estimate({ pages, chars: flat(2000), history: [ja], model: M, review: true })!.rough).toBe(true);
+  });
+
+  it("trang ảnh tiếng Nhật tính theo IMAGE_PAGE_CHARS riêng", () => {
+    expect(wordsOf(fromRanges([[1, 2]]), flat(0), "ja")).toEqual({ chars: 2 * JA_DEFAULTS.imagePageChars, imagePages: 2 });
+    expect(wordsOf(fromRanges([[1, 2]]), flat(0))).toEqual({ chars: 2 * IMAGE_PAGE_CHARS, imagePages: 2 });
   });
 });

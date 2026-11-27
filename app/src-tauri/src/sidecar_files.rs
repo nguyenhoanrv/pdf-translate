@@ -702,6 +702,9 @@ pub struct PassUsage {
 /// Một dòng của `runs.jsonl` (định nghĩa ở `src/pdf_translate/runs.py`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
+    /// Ngôn ngữ nguồn của lần chạy; thiếu ở dòng cũ (khi đó là tiếng Anh).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_lang: Option<String>,
     pub run_id: String,
     pub kind: RunKind,
     pub status: RunStatus,
@@ -1465,6 +1468,20 @@ mod tests {
     }
 
     // ----- runs.jsonl -----
+
+    #[test]
+    fn parse_runs_reads_lines_with_and_without_source_lang() {
+        let base = r#""run_id":"r1","kind":"translate","status":"ok","started_at":"2026-11-27T10:00:00+07:00","finished_at":"2026-11-27T10:05:00+07:00","model":"m","review_model":"m","pages":"1-4","page_count":4,"chars":12889,"usage":{},"cost_usd":0.05,"timing":{"translate_s":70.0},"reviewed_items":3,"changed_items":1"#;
+        let bytes = format!("{{{base}}}\n{{\"source_lang\":\"ja\",{base}}}\n{{\"source_lang\":null,{base}}}\n").into_bytes();
+        let runs = parse_runs(&bytes);
+        assert_eq!(runs.len(), 3, "dòng cũ không có source_lang vẫn đọc được");
+        assert_eq!(runs[0].source_lang, None);
+        assert_eq!(runs[1].source_lang.as_deref(), Some("ja"));
+        assert_eq!(runs[2].source_lang, None);
+        let json = serde_json::to_string(&runs[0]).unwrap();
+        assert!(!json.contains("source_lang"), "dòng cũ không được thêm khóa khi gửi cho webview: {json}");
+        assert!(serde_json::to_string(&runs[1]).unwrap().contains("\"source_lang\":\"ja\""));
+    }
 
     fn library_entry(pdf: &str, out_dir: &Path) -> recents::RecentEntry {
         recents::RecentEntry {

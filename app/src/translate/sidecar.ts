@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Side } from "./assist";
 import type { PassName, PassUsage, RunTiming } from "./client";
+import type { SourceLang } from "./source-lang";
 
 /** Hình chữ nhật chuẩn hóa 0..1 theo khung nhìn của trang (gốc trên trái): [x0, y0, x1, y1]. */
 export type Box = [number, number, number, number];
@@ -144,6 +145,8 @@ export const loadReview = (outDir: string) => invoke<ReviewEntry[]>("load_review
 /** Một dòng của `runs.jsonl` (src/pdf_translate/runs.py) kèm tài liệu của nó. */
 export interface RunRecord {
   pdf: string;
+  /** Ngôn ngữ nguồn của lần chạy (`runs.jsonl`); thiếu ở dòng cũ, khi đó là tiếng Anh. */
+  source_lang?: SourceLang;
   out_dir: string;
   run_id: string;
   kind: "translate" | "append" | "rebuild";

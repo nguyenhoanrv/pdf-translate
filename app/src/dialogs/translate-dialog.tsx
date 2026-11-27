@@ -16,7 +16,8 @@ import type { EnvCheck } from "../translate/client";
 import { estimate as estimateOf, type Estimate } from "../translate/estimate";
 import type { RunRecord } from "../translate/sidecar";
 import { readPageInput } from "./page-input";
-import { BlockerAlert, EstimateStats, modelInUse, QueueAlert, RunSwitches, startBlocker, type RunChoice } from "./translate-parts";
+import { sourceLangOf } from "../translate/source-lang";
+import { BlockerAlert, defaultChoice, effectiveSource, EstimateStats, modelInUse, QueueAlert, RunSwitches, SourceLangField, startBlocker, type RunChoice } from "./translate-parts";
 import type { BookView } from "./use-book-plan";
 
 /** Một lần dịch người dùng đã chọn trong hộp thoại. */
@@ -69,7 +70,7 @@ const OWNS_ENTER = "button, a, input, textarea, select, [role=switch], [role=che
  * Trạng thái của hộp giữ nguyên khi đóng tạm để mở Cài đặt ("Đổi model…") rồi quay lại; mở hộp mới thì người gọi dựng lại component.
  */
 export function TranslateDialog({ open, fileName, settings, envCheck, core, history, translation, book, preselectPage = null, queueBusy = false, onOpenSettings, onStart, onClose }: Props) {
-  const { numPages, chapters, translated, queued, request, chars, version } = book;
+  const { numPages, chapters, translated, queued, request, chars, version, detected } = book;
   const hasTranslation = translation !== null;
   const whole = hasTranslation && numPages > 0 && count(translated) >= numPages;
   const [mode, setMode] = useState<Mode>(whole && preselectPage === null ? "redo" : "append");
@@ -78,7 +79,7 @@ export function TranslateDialog({ open, fileName, settings, envCheck, core, hist
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [text, setText] = useState(preselectPage === null ? "" : String(preselectPage));
   const [showError, setShowError] = useState(false);
-  const [choice, setChoice] = useState<RunChoice>({ review: !settings.noReview, fresh: false });
+  const [choice, setChoice] = useState<RunChoice>(defaultChoice(!settings.noReview));
   const input = useRef<HTMLInputElement>(null);
 
   // Mục lục nạp sau khi hộp mở: chọn chương chứa trang mở sẵn, thay cho số trang đã điền.
@@ -110,11 +111,14 @@ export function TranslateDialog({ open, fileName, settings, envCheck, core, hist
   }, [open, numPages, pages, request]);
 
   const model = modelInUse(settings, envCheck);
+  // Dịch thêm dùng ngôn ngữ của bản dịch đã có (lõi không dò lại); các lần dịch đầu và dịch lại cả bản theo lựa chọn hay điều đoán được.
+  const locked = hasTranslation && activeMode === "append" ? sourceLangOf(translation.result) : null;
+  const sourceLang = locked ?? effectiveSource(choice.sourceLang, detected);
   const estimate = useMemo(
-    () => (numPages && !isEmpty(pages) ? estimateOf({ pages, chars, history, model, review: choice.review }) : null),
+    () => (numPages && !isEmpty(pages) ? estimateOf({ pages, chars, history, model, review: choice.review, sourceLang }) : null),
     // `version` đổi khi có thêm số đếm chữ
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pages, chars, version, history, model, choice.review, numPages],
+    [pages, chars, version, history, model, choice.review, numPages, sourceLang],
   );
 
   const blocker = startBlocker(settings, envCheck, core);
@@ -265,6 +269,7 @@ export function TranslateDialog({ open, fileName, settings, envCheck, core, hist
             )}
             {nothingLeft && <p className="text-sm text-muted-foreground" role="status">Các trang đã chọn đã được dịch hoặc đang chờ dịch.</p>}
 
+            <SourceLangField choice={choice.sourceLang} detected={detected} locked={locked} onChange={(next) => setChoice({ ...choice, sourceLang: next })} />
             <RunSwitches choice={choice} onChange={setChoice} freshDisabled={activeMode === "append" && hasTranslation ? "Chỉ dùng khi dịch lại; dịch thêm dùng lại bảng thuật ngữ của bản dịch đang có." : null} />
             <p className="text-xs text-muted-foreground">Model {model ?? "theo file cấu hình"}.</p>
             {queueBusy && <QueueAlert />}

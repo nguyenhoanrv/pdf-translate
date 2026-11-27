@@ -5,12 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatUsd } from "../library/library-model";
 import { formatDuration } from "../state/run-cost";
 import { settingsNotices } from "../state/settings";
 import type { AppState, Settings } from "../state/store";
 import type { EnvCheck } from "../translate/client";
 import { ROUGH_NOTE, type Estimate } from "../translate/estimate";
+import { isSourceChoice, SOURCE_NAMES, type Detection, type SourceChoice, type SourceLang } from "../translate/source-lang";
 
 /** Phần của ước tính mà ba ô cần (hộp gộp cộng nhiều ước tính thành một). */
 export type EstimateView = Pick<Estimate, "pages" | "usd" | "seconds" | "rough" | "imagePages">;
@@ -54,6 +56,54 @@ export function EstimateStats({ pages, estimate }: { pages: number | null; estim
 export interface RunChoice {
   review: boolean;
   fresh: boolean;
+  /** Ngôn ngữ nguồn: `auto` để lõi tự nhận (app chỉ đoán để hiện). */
+  sourceLang: SourceChoice;
+}
+
+/** Lựa chọn mặc định của hộp thoại Dịch. */
+export const defaultChoice = (review: boolean): RunChoice => ({ review, fresh: false, sourceLang: "auto" });
+
+/** Ngôn ngữ nguồn dùng để ước tính: người dùng chọn tay, không thì điều đoán được, không thì tiếng Anh. */
+export const effectiveSource = (choice: SourceChoice, detected: Detection | null): SourceLang => (choice !== "auto" ? choice : (detected?.lang ?? "en"));
+
+/** Dòng nói ngôn ngữ nguồn đang được hiểu là gì và vì sao, cho ô ngôn ngữ của hộp thoại. */
+export function sourceLangLine(choice: SourceChoice, detected: Detection | null, locked: SourceLang | null): string {
+  if (locked) return `Ngôn ngữ nguồn: ${SOURCE_NAMES[locked]} (theo bản dịch đã có)`;
+  if (choice !== "auto") return `Ngôn ngữ nguồn: ${SOURCE_NAMES[choice]} (bạn chọn)`;
+  if (detected?.lang) return `Ngôn ngữ nguồn: ${SOURCE_NAMES[detected.lang]} (tự nhận)`;
+  if (detected?.ambiguousCjk) return "Ngôn ngữ nguồn: chưa rõ (nhiều chữ Hán, ít kana). Hãy chọn tay nếu là tiếng Nhật.";
+  if (detected && detected.letters > 0) return "Ngôn ngữ nguồn: chưa đủ chữ để đoán, lõi sẽ tự nhận khi dịch";
+  return "Ngôn ngữ nguồn: tự nhận khi OCR";
+}
+
+/**
+ * Ô Ngôn ngữ nguồn: dòng trạng thái và ba lựa chọn Tự nhận / Tiếng Anh / Tiếng Nhật. `locked` là ngôn ngữ của bản dịch đã có (dịch thêm, dựng lại
+ * luôn dùng nó): chỉ hiện dòng, không cho chọn. Lõi tự nhận lại lúc chạy và kết quả của lõi là cuối cùng.
+ */
+export function SourceLangField({ choice, detected, locked = null, line, onChange }: { choice: SourceChoice; detected: Detection | null; locked?: SourceLang | null; line?: string; onChange(next: SourceChoice): void }) {
+  return (
+    <Field data-testid="source-lang">
+      <FieldLabel>Ngôn ngữ nguồn</FieldLabel>
+      {!locked && (
+        <ToggleGroup
+          aria-label="Ngôn ngữ nguồn"
+          value={[choice]}
+          onValueChange={(value: unknown[]) => {
+            const next = value[0];
+            if (isSourceChoice(next)) onChange(next);
+          }}
+          variant="outline"
+          size="sm"
+          spacing={0}
+        >
+          <ToggleGroupItem value="auto">Tự nhận</ToggleGroupItem>
+          <ToggleGroupItem value="en">Tiếng Anh</ToggleGroupItem>
+          <ToggleGroupItem value="ja">Tiếng Nhật</ToggleGroupItem>
+        </ToggleGroup>
+      )}
+      <FieldDescription data-testid="source-lang-line">{line ?? sourceLangLine(choice, detected, locked)}</FieldDescription>
+    </Field>
+  );
 }
 
 /** Hai công tắc: Soát lại bản dịch, Dịch lại từ đầu. `freshDisabled` kèm lý do khi cờ không có tác dụng (dịch thêm). */

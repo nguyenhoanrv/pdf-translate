@@ -159,7 +159,14 @@ pub struct TranslateOptions {
     /// bản dịch đã có; không đi cùng `rebuild`. `ignore_cache` bị bỏ qua (dịch thêm không dùng cache của BabelDOC).
     #[serde(default)]
     pub append: bool,
+    /// Ngôn ngữ nguồn người dùng chọn: `auto` (lõi tự nhận), `en` hoặc `ja`; thiếu là `auto`. Chỉ truyền cho lần dịch thường: dịch thêm và dựng
+    /// lại để lõi dùng ngôn ngữ của bản dịch đã có (truyền cờ khác bản cũ là lỗi, và trang mới toàn chữ Latin không được đổi cuốn sách Nhật thành Anh).
+    #[serde(default)]
+    pub source_lang: Option<String>,
 }
+/// Ngôn ngữ nguồn lõi nhận qua `--source-lang`.
+pub const SOURCE_LANGS: [&str; 3] = ["auto", "en", "ja"];
+
 /// File env truyền cho lõi khi người dùng chưa chọn: rỗng, nên lõi không nạp `.env` nào ở thư mục làm việc.
 #[cfg(unix)]
 pub const NO_ENV_FILE: &str = "/dev/null";
@@ -223,6 +230,11 @@ pub fn validate_env_file(env_file: Option<&str>) -> Result<(), String> {
 pub fn validate_options(options: &TranslateOptions) -> Result<(), String> {
     normalize_model(options.model.as_deref())?;
     validate_env_file(options.env_file.as_deref())?;
+    if let Some(lang) = options.source_lang.as_deref() {
+        if !SOURCE_LANGS.contains(&lang) {
+            return Err(format!("Ngôn ngữ nguồn \"{lang}\" không hỗ trợ: chỉ nhận auto, en hoặc ja."));
+        }
+    }
     if options.append && options.rebuild {
         return Err("Không thể vừa dịch thêm vừa dựng lại trong cùng một lần chạy.".into());
     }
@@ -300,8 +312,14 @@ pub fn build_command(core: &CoreInfo, input: &str, options: &TranslateOptions) -
         }
         if options.append {
             cmd.arg("--append");
-        } else if options.ignore_cache {
-            cmd.arg("--ignore-cache");
+        } else {
+            if options.ignore_cache {
+                cmd.arg("--ignore-cache");
+            }
+            // dịch thường: chọn tay mới truyền (auto là mặc định của lõi); dịch thêm và dựng lại dùng ngôn ngữ của bản đã có
+            if let Some(lang) = options.source_lang.as_deref().filter(|l| *l != "auto" && SOURCE_LANGS.contains(l)) {
+                cmd.arg("--source-lang").arg(lang);
+            }
         }
     }
     if options.no_review {
@@ -694,6 +712,40 @@ mod tests {
         assert!(!args.contains(&"--rebuild".into()));
         let plain = args_of(&build_command(&fake_core(), "/x.pdf", &TranslateOptions::default()));
         assert!(!plain.contains(&"--append".into()), "dịch thường không có --append");
+    }
+
+    #[test]
+    fn source_lang_is_passed_only_for_plain_translations() {
+        let ja = TranslateOptions { source_lang: Some("ja".into()), ..Default::default() };
+        assert_eq!(value_after(&args_of(&build_command(&fake_core(), "/x.pdf", &ja)), "--source-lang").as_deref(), Some("ja"));
+        let en = TranslateOptions { source_lang: Some("en".into()), ignore_cache: true, ..Default::default() };
+        let args = args_of(&build_command(&fake_core(), "/x.pdf", &en));
+        assert_eq!(value_after(&args, "--source-lang").as_deref(), Some("en"));
+        assert!(args.contains(&"--ignore-cache".into()), "--source-lang không làm mất --ignore-cache");
+        for source_lang in [None, Some("auto".to_string())] {
+            let o = TranslateOptions { source_lang, ..Default::default() };
+            assert!(!args_of(&build_command(&fake_core(), "/x.pdf", &o)).contains(&"--source-lang".into()), "auto để lõi tự nhận");
+        }
+        let append = TranslateOptions { append: true, pages: Some("3-4".into()), source_lang: Some("ja".into()), ..Default::default() };
+        assert!(!args_of(&build_command(&fake_core(), "/x.pdf", &append)).contains(&"--source-lang".into()), "dịch thêm dùng ngôn ngữ của bản đã có");
+        let rebuild = TranslateOptions { rebuild: true, source_lang: Some("ja".into()), ..Default::default() };
+        assert!(!args_of(&build_command(&fake_core(), "/x.pdf", &rebuild)).contains(&"--source-lang".into()), "dựng lại dùng ngôn ngữ của bản đã có");
+    }
+
+    #[test]
+    fn validate_options_rejects_unknown_source_lang() {
+        for ok in [None, Some("auto"), Some("en"), Some("ja")] {
+            let o = TranslateOptions { source_lang: ok.map(String::from), ..Default::default() };
+            assert!(validate_options(&o).is_ok(), "{ok:?}");
+        }
+        for bad in ["fr", "", "JA", "--ocr-lang", "ja "] {
+            let o = TranslateOptions { source_lang: Some(bad.into()), ..Default::default() };
+            assert!(validate_options(&o).unwrap_err().contains("Ngôn ngữ nguồn"), "{bad:?}");
+        }
+        let o: TranslateOptions = serde_json::from_str(r#"{"envFile":null,"sourceLang":"ja"}"#).unwrap();
+        assert_eq!(o.source_lang.as_deref(), Some("ja"));
+        let o: TranslateOptions = serde_json::from_str(r#"{"envFile":null}"#).unwrap();
+        assert_eq!(o.source_lang, None, "payload cũ không có sourceLang");
     }
 
     #[test]

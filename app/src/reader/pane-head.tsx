@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import type { NarrowPane } from "../shell/title-bar";
 import { platformKeys } from "@/lib/platform";
+import { SOURCE_LABELS, type SourceLang } from "../translate/source-lang";
 
 interface Props {
   side: NarrowPane;
@@ -20,6 +21,8 @@ interface Props {
    * (Song ngữ đã là một khung). Không truyền thì không có nút.
    */
   solo?: { active: boolean; disabled?: string | null; onToggle(): void };
+  /** Ngôn ngữ của bản gốc (nhãn ô bản gốc: EN, JA); thiếu là tiếng Anh. */
+  sourceLang?: SourceLang;
 }
 
 const LABEL: Record<NarrowPane, { tag: string; name: string; hint: string }> = {
@@ -69,8 +72,9 @@ function SoloButton({ side, active, disabled = null, onToggle }: { side: NarrowP
 }
 
 /** Đầu khung đọc: nhãn ngôn ngữ và tên khung, bên phải là tên file hay model và ngày dịch. */
-export function PaneHead({ side, single, detail, focus = false, solo }: Props) {
-  const { tag, name, hint } = LABEL[side];
+export function PaneHead({ side, single, detail, focus = false, solo, sourceLang = "en" }: Props) {
+  const { tag: fixedTag, name, hint } = LABEL[side];
+  const tag = side === "src" ? SOURCE_LABELS[sourceLang] : fixedTag;
   return (
     <div
       className={cn(

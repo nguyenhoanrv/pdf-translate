@@ -1,4 +1,5 @@
 import { getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask, type PDFDocumentProxy } from "pdfjs-dist";
+import { PDFJS_ASSETS } from "./pdfjs-assets";
 import { EventBus, GenericL10n, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import "pdfjs-dist/web/pdf_viewer.css";
 import "./pdf-layer.css";
@@ -72,7 +73,7 @@ export function createPane(container: HTMLDivElement): PdfPane {
         container.removeAttribute("aria-busy");
       };
       try {
-        pane.task = getDocument({ data });
+        pane.task = getDocument({ data, ...PDFJS_ASSETS });
         const doc = await pane.task.promise;
         const ready = new Promise<void>((resolve) => eventBus.on("pagesinit", () => resolve(), { once: true }));
         viewer.setDocument(doc);

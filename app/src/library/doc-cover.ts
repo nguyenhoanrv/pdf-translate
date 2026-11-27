@@ -7,6 +7,7 @@
 import { stat, readFile } from "@tauri-apps/plugin-fs";
 import { load as loadStore } from "@tauri-apps/plugin-store";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+import { PDFJS_ASSETS } from "../pdf/pdfjs-assets";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 export const MAX_COVER_BYTES = 200 * 1024 * 1024;
@@ -127,7 +128,7 @@ function storeFailedCovers(): FailedCovers {
 /** Dựng trang 1 bằng PDF.js ra ảnh JPEG nhỏ. */
 async function renderFirstPage(data: Uint8Array, signal: AbortSignal): Promise<Rendered> {
   if (!GlobalWorkerOptions.workerSrc) GlobalWorkerOptions.workerSrc = workerUrl;
-  const task = getDocument({ data, maxImageSize: MAX_IMAGE_PIXELS, canvasMaxAreaInBytes: CANVAS_MAX_BYTES });
+  const task = getDocument({ data, ...PDFJS_ASSETS, maxImageSize: MAX_IMAGE_PIXELS, canvasMaxAreaInBytes: CANVAS_MAX_BYTES });
   const stop = () => void task.destroy();
   signal.addEventListener("abort", stop, { once: true });
   try {

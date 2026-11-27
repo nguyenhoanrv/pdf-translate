@@ -8,6 +8,7 @@ import type { EnvCheck, RecentView } from "../translate/client";
 import { DEFAULT_SECONDS_PER_CHAR, DEFAULT_USD_PER_CHAR } from "../translate/estimate";
 import { BatchTranslateDialog } from "./batch-translate-dialog";
 import type { CountPdf, PdfChars } from "./pdf-chars";
+import { NO_DETECTION } from "../translate/source-lang";
 
 afterEach(cleanup);
 
@@ -45,7 +46,7 @@ function fakeCounter(pages: Record<string, number | Error>) {
     await act(async () => {
       for (const [pdf, done] of pending) {
         const n = pages[pdf];
-        done(n instanceof Error ? n : { numPages: n, chars: new Array<number>(n).fill(1000) });
+        done(n instanceof Error ? n : { numPages: n, chars: new Array<number>(n).fill(1000), detected: NO_DETECTION });
       }
       pending.clear();
     });
@@ -96,7 +97,7 @@ describe("hộp Dịch gộp", () => {
     const [items, choice] = onStart.mock.calls[0];
     expect(items.map((i: { pdf: string }) => i.pdf)).toEqual(["/d/a.pdf", "/d/b.pdf"]);
     expect(items[0].estimate).toMatchObject({ pages: 100, rough: true });
-    expect(choice).toEqual({ review: false, fresh: false });
+    expect(choice).toEqual({ review: false, fresh: false, sourceLang: "auto" });
   });
 
   it("bài đã dịch, mất file hay không đọc được để ước tính: nêu lý do, không đếm, không xếp hàng", async () => {

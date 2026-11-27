@@ -351,6 +351,14 @@ describe("hàng đợi: lựa chọn, chi phí, mốc từng bước", () => {
     expect(run([{ type: "retry", id: "d2", job: done.jobs[0] }], done)).toBe(done);
   });
 
+  it("retry giữ ngôn ngữ nguồn người dùng đã chọn", () => {
+    const ja: JobOptions = { ...options, sourceLang: "ja" };
+    const failed = run([{ type: "add", id: "j", pdf: "/d/j.pdf", outDir: "/d/j-vi", options: ja }, ...startAll("j"), { type: "exit", id: "j", code: 1, cancelled: false }]);
+    const again = run([{ type: "retry", id: "j2", job: failed.jobs[0] }], failed);
+    expect(again.jobs[0]?.options.sourceLang).toBe("ja");
+    expect(again.jobs[0]?.options.ignoreCache).toBe(false);
+  });
+
   it("gộp hai lần dịch thêm thì cộng ước tính; thiếu một bên thì không có ước tính", () => {
     const book = "/d/book.pdf";
     const a = (id: string, pages: string, e: Estimate | null): QueueAction => ({ type: "append", id, pdf: book, outDir: "/d/book-vi", pages, numPages: 634, options, estimate: e });
