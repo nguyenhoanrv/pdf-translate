@@ -19,6 +19,7 @@ import os
 import secrets
 import signal
 import sys
+import threading
 from pathlib import Path
 
 from . import __version__, parmap, resource_path
@@ -236,6 +237,41 @@ class Assistant:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+TOO_LONG = object()  # dòng request dài hơn MAX_LINE
+
+
+def read_stdin_lines(loop: asyncio.AbstractEventLoop, lines: asyncio.Queue) -> None:
+    """Đọc stdin từng dòng trong một luồng riêng và đẩy vào `lines`; hết stdin thì đẩy b"". Dòng dài quá MAX_LINE bị bỏ tới hết dòng
+    và báo bằng TOO_LONG.
+
+    Không dùng pipe của asyncio vì vòng sự kiện trên Windows không đọc được pipe ẩn danh mà app nối vào stdin. Đọc bằng os.read chứ
+    không qua sys.stdin.buffer: luồng này còn chờ đọc lúc tiến trình thoát, và nếu nó đang giữ khoá của bộ đệm stdin thì Python huỷ
+    tiến trình (SIGABRT) ở bước dọn dẹp."""
+    put = lambda item: loop.call_soon_threadsafe(lines.put_nowait, item)  # noqa: E731
+    buf, skipping = bytearray(), False
+    try:
+        while chunk := os.read(sys.stdin.fileno(), 1 << 16):
+            buf += chunk
+            while (end := buf.find(b"\n")) >= 0:
+                line = bytes(buf[:end + 1])
+                del buf[:end + 1]
+                if skipping:
+                    skipping = False
+                else:
+                    put(line)
+            if len(buf) > MAX_LINE:
+                if not skipping:
+                    put(TOO_LONG)
+                buf.clear()
+                skipping = True
+        if buf and not skipping:
+            put(bytes(buf))
+    except (OSError, ValueError):  # stdin hỏng thì coi như hết stdin: tiến trình thoát thay vì treo
+        pass
+    finally:
+        put(b"")
+
+
 async def serve(args) -> int:
     from .cli import isolate_stdout
 
@@ -253,25 +289,25 @@ async def serve(args) -> int:
                 stop.set()
 
     loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, stop.set)
-    reader = asyncio.StreamReader(limit=MAX_LINE)
-    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
+    if sys.platform != "win32":  # Windows: không có tín hiệu này cho vòng sự kiện; app dừng lõi bằng cách kết thúc cả cây tiến trình
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, stop.set)
+    lines: asyncio.Queue = asyncio.Queue()
+    threading.Thread(target=read_stdin_lines, args=(loop, lines), daemon=True).start()
     assistant = Assistant(emit, args.env_file, args.api_base)
     await asyncio.to_thread(__import__, "litellm")  # nạp trước (khoảng 2 giây) để câu hỏi đầu tiên không phải chờ
     await emit({"type": "ready", "version": __version__})
     try:
         while not stop.is_set():
-            read = asyncio.ensure_future(reader.readline())
+            read = asyncio.ensure_future(lines.get())
             waiter = asyncio.ensure_future(stop.wait())
             done, _ = await asyncio.wait({read, waiter}, return_when=asyncio.FIRST_COMPLETED)
             waiter.cancel()
             if read not in done:
                 read.cancel()
                 break
-            try:
-                raw = read.result()
-            except ValueError:  # dòng dài hơn giới hạn
+            raw = read.result()
+            if raw is TOO_LONG:
                 await emit({"type": "error", "message": "Request quá lớn"})
                 continue
             if not raw:  # EOF: app đã đóng stdin

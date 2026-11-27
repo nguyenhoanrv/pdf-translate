@@ -1780,6 +1780,7 @@ name = "pdf-translate"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "filelock" },
     { name = "litellm-core" },
     { name = "numpy" },
     { name = "ocrmypdf" },
@@ -1797,6 +1798,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "filelock", specifier = ">=3.12" },
     { name = "litellm-core", specifier = ">=1.110,<1.111" },
     { name = "numpy", specifier = ">=2" },
     { name = "ocrmypdf", specifier = ">=17,<18" },

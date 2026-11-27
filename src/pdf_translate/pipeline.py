@@ -6,7 +6,6 @@ import logging
 import os
 import secrets
 import shutil
-import signal
 import sys
 import time
 import uuid
@@ -16,7 +15,7 @@ from pathlib import Path
 
 from . import __version__, resource_path
 from .config import Settings, redact
-from .events import Progress, cancel_requested
+from .events import Progress, cancel_deferred, cancel_requested
 from .glossary import extract_glossary, fingerprint, merge_book_glossary, reusable_glossary, sha256_of
 from . import book as _book, edits, parmap
 from .llm import LLM
@@ -350,10 +349,7 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
             if failed.is_file():
                 shutil.copyfile(failed, out_dir / "last-run.json")  # lần dựng lại hỏng hoặc bị hủy không được che mất bản dịch đang có
             raise
-        # Đổi chỗ không bị SIGTERM ngắt giữa chừng: nửa bản mới nửa bản cũ còn tệ hơn cả hai. Tín hiệu đến lúc này được giữ lại và xử lý sau.
-        blocked = {signal.SIGTERM}
-        signal.pthread_sigmask(signal.SIG_BLOCK, blocked)
-        try:
+        with cancel_deferred():
             if result.get("paragraph_map_error"):
                 (out_dir / parmap.FILE_NAME).unlink(missing_ok=True)  # bản đồ cũ không còn khớp với PDF mới
             for src in sorted(work.iterdir()):
@@ -382,8 +378,6 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
             result["out_dir"] = str(out_dir)
             result["first_run"] = old.get("first_run") or {k: old[k] for k in ("model", "review_model", "glossary_report", "glossary_usage", "usage", "cost_usd", "elapsed_s", "finished_at", "proxy_stats", "timing") if k in old}
             atomic_write_text(old_path, json.dumps(result, ensure_ascii=False, indent=2))
-        finally:
-            signal.pthread_sigmask(signal.SIG_UNBLOCK, blocked)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return result

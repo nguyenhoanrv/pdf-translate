@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import __version__, resource_path
 from .config import DEFAULT_MODEL, Settings, install_redaction
-from .events import Progress, cancel_requested
+from .events import Progress, cancel_on_stdin_eof, cancel_requested
 
 
 def add_llm_args(p: argparse.ArgumentParser):
@@ -102,6 +102,8 @@ def _cmd_translate(args):
 
     progress = Progress(jsonl=args.progress_json, out=isolate_stdout() if args.progress_json else None)
     signal.signal(signal.SIGTERM, raise_on_sigterm)  # app hủy bằng SIGTERM: dọn tiến trình con rồi thoát mã 130
+    if args.cancel_on_stdin_eof:  # Windows: app hủy bằng cách đóng stdin
+        cancel_on_stdin_eof()
     opts = TranslateOptions(
         out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, ocr_lang=args.ocr_lang, image_mode=args.image_mode,
         pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, toc=not args.no_toc, rebuild=args.rebuild, append=args.append, port=args.port,
@@ -229,6 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--port", type=int, default=8765, help="cổng proxy soát (mặc định 8765)")
     t.add_argument("--timeout", type=int, default=600, help="timeout mỗi request dịch, giây")
     t.add_argument("--progress-json", action="store_true", help="stdout chỉ in JSON mỗi dòng một sự kiện (stage, progress, done, error); log người đọc đi stderr")
+    t.add_argument("--cancel-on-stdin-eof", action="store_true", help="hủy (dọn dẹp rồi thoát mã 130) khi stdin bị đóng; app dùng trên Windows, nơi không có SIGTERM")
     t.add_argument("pdf2zh_args", nargs="*", help="tham số thêm cho pdf2zh_next, đặt sau `--`")
     add_llm_args(t)
     t.set_defaults(func=cmd_translate)

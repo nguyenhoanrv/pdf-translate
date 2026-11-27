@@ -14,7 +14,11 @@ Trường mới chỉ được thêm, không đổi nghĩa trường cũ.
 `cost_usd` là tiền (USD) lần chạy này đã tốn tới lúc phát sự kiện: không giảm qua các sự kiện, sự kiện cuối trước `done` bằng
 `result.cost_usd`; null khi có lời gọi mà nhà cung cấp không báo giá (và LiteLLM không có bảng giá của model).
 """
+import _thread
+import contextlib
 import json
+import os
+import signal
 import sys
 import threading
 from typing import Any, Callable
@@ -25,8 +29,62 @@ from .config import redact
 
 STAGES = ("ocr", "glossary", "translate")
 
-# Đặt khi nhận SIGTERM. pdf2zh_next nuốt KeyboardInterrupt trong luồng sự kiện của nó, nên pipeline cần cờ này để biết luồng kết thúc vì bị hủy.
+# Đặt khi app yêu cầu hủy (SIGTERM trên Unix, stdin đóng trên Windows). pdf2zh_next nuốt KeyboardInterrupt trong luồng sự kiện của nó,
+# nên pipeline cần cờ này để biết luồng kết thúc vì bị hủy.
 cancel_requested = threading.Event()
+
+# Windows: yêu cầu hủy đến từ một luồng (`cancel_on_stdin_eof`) và ngắt luồng chính bằng KeyboardInterrupt; trong `cancel_deferred()`
+# lời ngắt được giữ lại tới cuối khối.
+_defer_lock = threading.Lock()
+_deferring = False
+_pending = False
+
+
+def request_cancel() -> None:
+    """Hủy từ một luồng phụ: đặt `cancel_requested` rồi ngắt luồng chính bằng KeyboardInterrupt (như SIGTERM trên Unix), trừ khi luồng
+    chính đang trong `cancel_deferred()`: khi đó lời ngắt đến lúc khối xong."""
+    global _pending
+    cancel_requested.set()
+    with _defer_lock:
+        if _deferring:
+            _pending = True
+            return
+    _thread.interrupt_main()
+
+
+def cancel_on_stdin_eof() -> None:
+    """Windows không có SIGTERM để app xin dừng êm: app nối stdin vào một ống và đóng nó khi người dùng bấm Dừng. Một luồng nền đọc bỏ
+    stdin tới hết rồi gọi `request_cancel`. stdin không đọc được (không phải ống) thì không theo dõi gì."""
+    def watch() -> None:
+        try:
+            while os.read(sys.stdin.fileno(), 4096):
+                pass
+        except (OSError, ValueError):
+            return
+        request_cancel()
+
+    threading.Thread(target=watch, name="cancel-on-stdin-eof", daemon=True).start()
+
+
+@contextlib.contextmanager
+def cancel_deferred():
+    """Yêu cầu hủy đến trong khối này được giữ lại, xử lý sau khi khối xong: đổi chỗ một bộ file không bị ngắt giữa chừng (nửa bản mới
+    nửa bản cũ còn tệ hơn cả hai). Giữ lời ngắt của `request_cancel`; trên Unix chặn cả SIGTERM (Windows không có tín hiệu này)."""
+    global _deferring, _pending
+    blocked = {signal.SIGTERM} if hasattr(signal, "pthread_sigmask") else None
+    if blocked:
+        signal.pthread_sigmask(signal.SIG_BLOCK, blocked)
+    with _defer_lock:
+        _deferring = True
+    try:
+        yield
+    finally:
+        with _defer_lock:
+            _deferring, pending, _pending = False, _pending, False
+        if blocked:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, blocked)
+        if pending:
+            _thread.interrupt_main()
 
 
 class Progress:

@@ -7,11 +7,12 @@ trỏ tới đó bằng biến PDF_TRANSLATE_RAPIDOCR_MODELS: thư mục đó ch
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import os
 import sys
 import threading
 from pathlib import Path
+
+from filelock import FileLock  # khoá giữa các tiến trình trên cả macOS và Windows
 
 CACHE_DIR = Path("~/.cache/pdf-translate/rapidocr").expanduser()
 BUNDLED_ENV = "PDF_TRANSLATE_RAPIDOCR_MODELS"
@@ -42,8 +43,7 @@ def _download_lock():
             yield
         return
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    with _BUILD_LOCK, open(CACHE_DIR / ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with _BUILD_LOCK, FileLock(CACHE_DIR / ".lock"):
         yield
 
 

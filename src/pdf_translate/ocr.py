@@ -39,17 +39,19 @@ def is_scanned(pdf: Path) -> bool:
 
 
 def ocrmypdf_command() -> list[str]:
-    """Lệnh chạy OCRmyPDF: tệp `ocrmypdf` cạnh Python đang chạy hoặc trên PATH, không có thì `python -m ocrmypdf`.
+    """Lệnh chạy OCRmyPDF: `python -m ocrmypdf` bằng chính Python đang chạy khi nó có OCRmyPDF (luôn đúng với repo và lõi đóng gói),
+    không thì tệp `ocrmypdf` trên PATH.
 
-    Lõi đóng gói trong app chỉ có Python và thư viện, không có tệp lệnh nào của OCRmyPDF."""
-    for candidate in (Path(sys.executable).parent / "ocrmypdf", shutil.which("ocrmypdf")):
-        if candidate and Path(candidate).exists():
-            return [str(candidate)]
+    Ưu tiên Python đang chạy vì plugin `pdf_translate.ocr_rapid` phải nạp được trong tiến trình OCRmyPDF, và một bản OCRmyPDF khác
+    trên PATH (Homebrew, `uv tool`) chạy bằng Python khác với thư viện nhị phân không khớp `PYTHONPATH` của lõi."""
     import importlib.util
 
-    if importlib.util.find_spec("ocrmypdf") is None:
+    if importlib.util.find_spec("ocrmypdf") is not None:
+        return [sys.executable, "-m", "ocrmypdf"]
+    found = shutil.which("ocrmypdf")
+    if found is None:
         raise FileNotFoundError("không tìm thấy ocrmypdf; cài thêm: uv tool install ocrmypdf")
-    return [sys.executable, "-m", "ocrmypdf"]
+    return [found]
 
 
 def ocr_pdf(src: Path, dst: Path, lang: str = "eng", deskew: dict[int, float] | None = None) -> int:

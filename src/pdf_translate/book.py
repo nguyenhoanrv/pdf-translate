@@ -15,7 +15,6 @@ import dataclasses
 import json
 import os
 import shutil
-import signal
 import time
 import uuid
 from datetime import datetime
@@ -23,6 +22,7 @@ from pathlib import Path
 
 from . import edits, parmap, splice
 from .glossary import merge_book_glossary, merge_book_reports, norm, sha256_of
+from .events import cancel_deferred
 from .memory import TranslationMemory, atomic_write_text
 from .pages import canonical, covered, parse_pages, to_spec
 
@@ -310,10 +310,7 @@ def _commit(book: Book, work: Path, result: dict, start: float, mode: str = "app
     final.update(P.document_title(Path(final["input"]), merged_map["paragraphs"] if merged_map else []))
     final["elapsed_s"] = round(time.monotonic() - start)
     final["finished_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
-    # Đổi chỗ không bị SIGTERM ngắt giữa chừng: nửa bản mới nửa bản cũ còn tệ hơn cả hai. Tín hiệu đến lúc này được giữ lại và xử lý sau.
-    blocked = {signal.SIGTERM}
-    signal.pthread_sigmask(signal.SIG_BLOCK, blocked)
-    try:
+    with cancel_deferred():
         skip = NOT_COMMITTED if mode == "append" else NOT_COMMITTED_REBUILD
         for src in sorted(work.iterdir()):
             if src.is_file() and src.name not in skip:
@@ -321,8 +318,6 @@ def _commit(book: Book, work: Path, result: dict, start: float, mode: str = "app
         with open(out_dir / "run.log", "a", encoding="utf-8") as f:
             f.write((work / "run.log").read_text(encoding="utf-8") if (work / "run.log").is_file() else "")
         atomic_write_text(out_dir / "result.json", json.dumps(final, ensure_ascii=False, indent=2))
-    finally:
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, blocked)
     return final
 
 
