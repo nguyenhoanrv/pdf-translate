@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "Repo GitHub và workflow build"
-status: in-progress
+status: completed
 priority: P1
 effort: "3h"
 dependencies: [1, 2, 3, 4]
@@ -50,6 +50,6 @@ Bấm chạy tay một lần: hai job chạy hết các bước (lỗi theo nề
 ## Todo
 
 - [x] Quét bí mật trong lịch sử (1.704 blob): chỉ key giả của test và tên biến trong file mẫu
-- [ ] Xin xác nhận, tạo repo private `pdf-translate`, đẩy `main`
+- [x] Xin xác nhận, tạo repo private `pdf-translate`, đẩy `main`
 - [x] `.github/workflows/build.yml`: hai nền, kiểm trước khi đóng file cài, artifact
 - [x] Mục cài từ file cài và dựng file cài trong README

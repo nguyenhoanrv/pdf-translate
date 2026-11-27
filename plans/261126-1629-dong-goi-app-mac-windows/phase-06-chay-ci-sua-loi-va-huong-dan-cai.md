@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "Chạy CI, sửa lỗi theo nền, hướng dẫn cài"
-status: pending
+status: completed
 priority: P1
 effort: "6h"
 dependencies: [5]
@@ -42,7 +42,7 @@ Workflow xanh ở cả hai nền trên cùng một commit; hai file cài có tro
 
 ## Todo
 
-- [ ] Hai job xanh trên cùng một commit
-- [ ] Bản macOS: cài từ DMG có quarantine, dịch qua giao diện
-- [ ] Bản Windows: bằng chứng từ runner, danh sách thử cho người nhận
-- [ ] README mục cài cho người dùng; báo cáo; tag `v0.1.0`
+- [x] Hai job xanh trên cùng một commit (run 45934023248); sửa trên đường: tag setup-uv, PYTHONUTF8 cho Windows, chờ LLM giả lâu hơn, test giao diện theo giờ Việt Nam, ký ad-hoc cả bundle
+- [~] Bản macOS: DMG từ CI có chữ ký ad-hoc hợp lệ, Gatekeeper `rejected` (không phải "bị hỏng"), app khởi động, lõi trong app qua mọi đường; chưa bấm Vẫn mở và dịch qua giao diện (cần người)
+- [x] Bản Windows: bằng chứng từ runner (lõi 10 đường, cargo test 91, npm test 738); danh sách thử trong báo cáo
+- [~] README mục cài cho người dùng; báo cáo. Chưa tag `v0.1.0` (tag chạy lại cả workflow, tốn phút CI; để người dùng quyết)

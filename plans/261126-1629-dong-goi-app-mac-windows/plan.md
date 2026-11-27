@@ -1,7 +1,7 @@
 ---
 title: "Đóng gói app cho macOS chip Apple và Windows"
 description: "Ra hai file cài không ký (dmg cho Mac chip Apple, trình cài NSIS cho Windows x64) để phát cho vài người quen, build bằng GitHub Actions trên repo private, lõi trong mỗi file cài qua bài kiểm chạy mọi lệnh trên chính nền đó."
-status: in-progress
+status: completed
 priority: P1
 effort: "25h"
 branch: main
@@ -41,8 +41,8 @@ Bằng chứng đã đo (2026-11-26):
 | 2 | [Script dựng lõi đa nền](./phase-02-script-dung-loi-da-nen.md) | Completed |
 | 3 | [Lõi Python trên Windows](./phase-03-loi-python-tren-windows.md) | Completed |
 | 4 | [App Rust và giao diện trên Windows](./phase-04-app-rust-va-giao-dien-tren-windows.md) | Completed |
-| 5 | [Repo GitHub và workflow build](./phase-05-repo-github-va-workflow-build.md) | In progress |
-| 6 | [Chạy CI, sửa lỗi theo nền, hướng dẫn cài](./phase-06-chay-ci-sua-loi-va-huong-dan-cai.md) | Pending |
+| 5 | [Repo GitHub và workflow build](./phase-05-repo-github-va-workflow-build.md) | Completed |
+| 6 | [Chạy CI, sửa lỗi theo nền, hướng dẫn cài](./phase-06-chay-ci-sua-loi-va-huong-dan-cai.md) | Completed |
 
 Phụ thuộc: 1 trước 2 (script dựng lõi được kiểm bằng bài kiểm mới); 3 và 4 sau 2 và độc lập nhau về file (3: `src/pdf_translate`; 4: `app/src-tauri/src`, `app/src`); 5 sau 1-4; 6 sau 5. Phase 1-4 kiểm được trên Mac này; Windows chỉ kiểm được thật ở phase 6.
 
@@ -54,11 +54,11 @@ Phụ thuộc: 1 trước 2 (script dựng lõi được kiểm bằng bài ki�
 
 ## Success Criteria
 
-- [ ] Workflow chạy xanh trên `macos-15` và `windows-latest` cùng một commit, artifact có hai file cài.
-- [ ] Trên mỗi runner, bài kiểm lõi đạt với lõi vừa dựng, trước khi đóng file cài.
-- [ ] `cargo test` và `npm test` đạt trên macOS và Windows.
-- [ ] Trên Mac này, bài kiểm lõi đóng gói vẫn đạt, kích thước lõi không tăng quá 5% so với 674 MB, và bản DMG cài từ file có quarantine dịch được qua giao diện.
-- [ ] README có mục cài cho người nhận trên từng nền.
+- [x] Workflow chạy xanh trên `macos-15` và `windows-latest` cùng một commit, artifact có hai file cài.
+- [x] Trên mỗi runner, bài kiểm lõi đạt với lõi vừa dựng, trước khi đóng file cài.
+- [x] `cargo test` và `npm test` đạt trên macOS và Windows.
+- [~] Trên Mac này, bài kiểm lõi đóng gói vẫn đạt, kích thước lõi không tăng quá 5% so với 674 MB, và bản DMG cài từ file có quarantine dịch được qua giao diện.
+- [x] README có mục cài cho người nhận trên từng nền.
 
 ## Rủi ro chính
 
@@ -90,3 +90,7 @@ Phụ thuộc: 1 trước 2 (script dựng lõi được kiểm bằng bài ki�
 - Bỏ phase ghim thư viện cho Mac Intel; đánh số lại; workflow hai nền; bỏ bước thử Rosetta và Release công khai.
 
 <!-- slug: dong-goi-app-mac-windows -->
+
+## Kết quả
+
+Xem [báo cáo](../reports/cook-261127-1030-dong-goi-app-mac-windows.md). Tiêu chí cài DMG có quarantine và dịch qua giao diện chỉ đạt một phần: đã kiểm chữ ký, Gatekeeper (`rejected`, không phải "bị hỏng"), app khởi động và lõi trong app qua mọi đường; chưa bấm Vẫn mở và dịch qua giao diện.
