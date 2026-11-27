@@ -1,0 +1,17 @@
+source,target,tgt_lng
+機械翻訳,dịch máy,vi
+大規模言語モデル,mô hình ngôn ngữ quy mô lớn,vi
+ニューラル機械翻訳,dịch máy nơ-ron,vi
+ポストエディット,hậu hiệu chỉnh,vi
+翻訳品質,chất lượng dịch,vi
+自動評価,đánh giá tự động,vi
+低資源言語,ngôn ngữ tài nguyên thấp,vi
+多言語,đa ngôn ngữ,vi
+文化的バイアス,thiên lệch văn hóa,vi
+翻訳ワークフロー,quy trình dịch,vi
+検索拡張生成,sinh tăng cường truy xuất,vi
+翻訳精度,độ chính xác dịch,vi
+インタラクティブな翻訳,dịch tương tác,vi
+プロンプト,prompt,vi
+LLM,LLM,vi
+GPT-4,GPT-4,vi

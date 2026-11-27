@@ -1,0 +1,15 @@
+source,target,tgt_lng
+拡散モデル,mô hình khuếch tán,vi
+拡散トランスフォーマー,Diffusion Transformer,vi
+画像生成,tạo ảnh,vi
+画像生成モデル,mô hình tạo ảnh,vi
+大規模言語モデル,mô hình ngôn ngữ quy mô lớn,vi
+生成AI,AI tạo sinh,vi
+指示追従,bám sát chỉ dẫn,vi
+著作権,bản quyền,vi
+データセット,tập dữ liệu,vi
+キャプション,chú thích ảnh,vi
+定量評価,đánh giá định lượng,vi
+事前学習,tiền huấn luyện,vi
+透明性,tính minh bạch,vi
+LLM,LLM,vi

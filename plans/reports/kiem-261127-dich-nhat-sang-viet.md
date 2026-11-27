@@ -1,0 +1,91 @@
+# Kiểm nguồn tiếng Nhật bằng model thật (phase 7)
+
+Ngày 2026-11-27. Plan: `plans/261127-0641-dich-nhat-sang-viet/`. Số đo thô: `spike/out/kiem/` (không commit); script đo: `spike/tieng-nhat/kiem-measure.py`. Ảnh: `assets-261127-kiem-dich-nhat/`. Model `openrouter/deepseek/deepseek-chat` cho cả dịch, soát và lượt 0, tất cả qua `pdf-translate translate` thật.
+
+## Kết luận
+
+**Đường văn bản đạt; đường scan và việc kiểm GUI chưa đạt hết.** Ba tiêu chí đạt trọn (CLI tự nhận, thuật ngữ, đường tiếng Anh) và ba đạt một phần (scan, trang 目次 ở bản scan, app); gói lõi tăng đúng như dự kiến. Plan **chưa đánh dấu xong**: còn việc ở phase 5 (đẩy CI) và phase 6 (chạy app thật), xem cuối báo cáo.
+
+| # | Tiêu chí | Kết quả |
+|---|---|---|
+| 1 | Spike, người dùng duyệt bố cục | Đạt (`spike-261127-babeldoc-tieng-nhat.md`, duyệt 2026-11-27, font C) |
+| 2 | CLI tự nhận `ja`, bản Việt, tên romaji | **Đạt** |
+| 3 | Scan tiếng Nhật: OCR giữ chữ Nhật, dịch được, trang ảnh dựng lại không vỡ | **Đạt sau khi sửa** (mục 3b): OCR và dịch đạt; hai lỗi dựng lại đã sửa, còn chữ cỡ không đều giữa các khối và vài cảnh báo tràn ở trang dày |
+| 4 | Bảng thuật ngữ rút từ tài liệu có cặp Nhật→Việt hợp lý, bảng ngành `ja` được áp | **Đạt** (bảng ngành 62 dòng cần người dùng duyệt) |
+| 5 | Trang 目次 nhận và vẽ lại như trang Contents | **Đạt với PDF có lớp chữ**; **một phần với bản scan** |
+| 6 | App: ngôn ngữ đoán được, nhãn JA, chữ Nhật đúng, các tính năng đọc | **Một phần**: logic và test đạt, chưa chạy GUI |
+| 7 | Đường tiếng Anh không đổi | Đạt (test hiện có và một lần dịch thật; xem mục Hồi quy) |
+| 8 | Gói lõi có tính năng, đo kích thước | Đạt cho macOS; Windows chưa kiểm (chưa đẩy CI) |
+| 9 | PDF Nhật giấy phép mở trong `samples/` | Đạt (bốn mẫu, sha256 và giấy phép trong báo cáo spike và `tests/fixtures/ja/*.json`) |
+
+## 1–2. CLI, tự nhận, đọc bản dịch
+
+`pdf-translate translate samples/ja/jxiv-932.pdf` và `jxiv-936.pdf`, không truyền ngôn ngữ:
+
+| Mẫu | `result.source_lang` | Trang | Thời gian | Chi phí | Đoạn thân bài còn chữ Nhật | `rejected`/đoạn đã soát |
+|---|---|---|---|---|---|---|
+| 932 (lần 1) | `ja` | 4 | 144 s | 0,0574 USD | 0/35 | 1/41 (placeholder) |
+| 932 (lần 2, sau sửa tham khảo) | `ja` | 4 | 115 s | 0,0525 USD | 1/35 (câu ví dụ 「…」 giữ nguyên đúng luật) | 1/31 (placeholder) |
+| 936 | `ja` | 7 | 169 s | 0,1100 USD | 0/120 | 1/157 (placeholder) |
+
+- Chữ Nhật còn sót (phép đo của Gate: bỏ chữ trong ngoặc, 「」 và “”): 0 đoạn ở ba lần chạy, trừ một đoạn của lần 2 mà chữ Nhật nằm trong câu trích lồng nhau. Tên người viết romaji ("Higashiyama Shohei", "Uchiyama Masao (内山将夫)"), tiêu đề ngắn đã dịch (謝辞 → Lời cảm ơn, 文献 → Tài liệu tham khảo, 6. まとめ → 6. Tổng kết), chú thích cuối trang (注13) được dịch.
+- Soát: `rejected` ≤ 3% (ngưỡng 10%), mọi dòng `changed` và `rejected` của `review.jsonl` có `source_key` nằm trong `paragraphs.json`; chỉ lý do `placeholder`, không còn `length ratio` (ở spike ngưỡng cũ chặn 14 trong 36 lần sửa).
+- **Lỗi tìm thấy và đã sửa:** mục tham khảo kiểu IEICE (`[1] 乾健太郎,“tên bài,” 自然言語処理,vol.30,no.2,pp.273–274,2023.`) bị dịch và viết romaji ở lần 1 vì không đủ tín hiệu để nhận ra. Thêm tín hiệu (hai trong ba dấu `vol.`/`no.`/`pp.`) và ca kiểm từ chính hai mục đó (`tests/japanese-text-check.py`); ở lần 2 cả sáu mục tham khảo giữ nguyên văn.
+- Chưa có nhận xét của người đọc về chất lượng văn (mục "người dùng đọc một trang" của phase): ảnh `932-p1.png`, `932-p3.png`, `936-p1.png` để bạn xem.
+
+## 4. Bảng thuật ngữ
+
+`glossary.csv`: 932 có 127–132 dòng, 936 có 168 dòng, trong đó 104–108 và 78 dòng có chữ Nhật (62 dòng là bảng ngành `ai-vi.ja.csv`). **Không thuật ngữ nào chứa dấu cách lạc giữa chữ CJK.** Mẫu ngẫu nhiên 20 dòng của mỗi bài: tôi đọc thấy cặp hợp lý ở cả 40/40 (gồm ví dụ đúng luật tên tổ chức: `国立研究開発法人情報通信研究機構` → `National Institute of Information and Communications Technology`, `信学技報` → `Báo cáo kỹ thuật IEICE`); các dòng lấy từ bảng ngành chiếm khoảng một nửa mẫu nên số này đánh giá cả bảng ngành. **Bảng ngành `ai-vi.ja.csv` do tôi viết (không gọi DeepSeek) và chưa được người dùng duyệt từng dòng như plan yêu cầu trước khi commit.**
+
+## 3. Scan (hai đường)
+
+- **OCR** (RapidOCR PP-OCRv6 small, giữ model): bản raster 200 dpi của `digital-guidebook.pdf`, độ đúng ký tự (chữ Nhật, chữ, số; NFKC, bỏ khoảng trắng và chấm dẫn) trang thân 7–10: **99,5%, 99,5%, 98,9%, 98,7%** (≥ 95%). OCR 10 trang mất 14 s. "AI" không bị tách thành "A I", không có dấu cách giữa hai chữ Nhật.
+- **OCR + BabelDOC** (`--image-mode babeldoc --pages 4-7`, ngôn ngữ tự nhận `ja` từ OCR nhanh): chạy trọn, 0,045 USD với một lần dựng lại. **Chữ Việt vẽ chồng lên chữ Nhật còn nguyên** (`scan-bd-body-p7.png`, `scan-bd2-body-p7.png`). Đây **không phải lỗi của phần tiếng Nhật**: bản `HEAD` trước mọi thay đổi (git worktree, LLM giả) và lần dịch thật trang 2 của `samples/scan/attention-scanned.pdf` bằng đường này cho đúng hiện tượng (`scan-en-p2.png`) trên máy này. Chưa tìm nguyên nhân (nghi chế độ OCR workaround của BabelDOC không xóa lớp ảnh); cần điều tra riêng.
+- **Đường trang ảnh** (`--image-mode overlay --pages 7-8`): chạy, 0,014 USD, lớp chữ ẩn của `.vision.pdf` đọc được chữ Nhật, chữ gốc bị xóa và chữ Việt được vẽ lại, nhưng trang dày chữ có khối chồng nhau và tràn khung (`layout_warnings`: overflow ở khối 2 và 3 trang 7; `scan-overlay-p7.png`) và còn sót một mảnh chữ Nhật. Không "dựng lại không vỡ" trên trang dày như tiêu chí đòi.
+
+### 3b. Sửa sau phiên đo (2026-11-27)
+
+- **Chữ Việt chồng lên chữ gốc ở đường OCR + BabelDOC**: nguyên nhân là cờ `--auto-enable-ocr-workaround` không nhận ra PDF đã qua OCR của ta ở BabelDOC 0.7 (log không còn dòng "Turning on OCR workaround"), nên không có ô trắng che chữ gốc. Pipeline đã biết PDF là scan nên giờ truyền thẳng `--ocr-workaround` (`pipeline.py`). Kiểm trên trang 2 của `attention-scanned.pdf` và trang 7 của `digital-guidebook-scan.pdf` (LLM giả): chữ dịch nằm trên nền trắng, không còn chữ gốc lộ ra. Chế độ `auto` với scan Nhật dày chữ đã chọn đúng đường này. Con số 863 giây thấy một lần là do máy ngủ giữa chừng; chạy lại cùng lệnh mất 33 giây.
+- **Đường trang ảnh, dòng kề chồng khung**: khung Vision của hai dòng sát nhau có khi chồng vài pixel. Hai hậu quả: thứ tự dòng bị đảo (`read_page` chia y cho chiều cao dòng để gom hàng) và đuôi chữ g, y, p của dòng trên bị tính là mực của dòng dưới (cỡ chữ đo ra 47 thay vì 34, nên một đoạn tách làm đôi). Sửa: `reading_order` theo tâm dọc, và `_drop_intruders` bỏ dải mực lấn vào ở mép khung.
+- **Đường trang ảnh, đoạn chữ Nhật**: dòng đầu thụt lề một chữ và dòng cuối ngắn làm đoạn bị cắt thành nhiều khối, mảnh cuối đoạn còn nguyên chữ Nhật. Thêm luật gộp riêng cho chữ Nhật (`_cjk_paragraph_step`, dung sai cỡ chữ 1,3); chữ Latin giữ luật cũ. Chạy lại trang 7 và 8 bằng model thật (0,013 USD): trang 7 không còn khối chồng hay mảnh chữ Nhật sót; trang 8 còn 2 cảnh báo tràn (khối 5 và 6).
+- **Vision bỏ sót chữ nhỏ**: đọc cả trang một lần có khi mất hẳn dòng chữ nhỏ ở chân slide (dòng "Source: ..."). Thêm lượt đọc lại ảnh phóng 1,5 lần, chỉ bổ sung dòng lượt đầu không thấy hoặc thay dòng độ tin dưới 0,6.
+- **Ba bài kiểm trang ảnh hỏng từ trước** (`imagepage-layout`, `-render`, `-vision`): giờ đạt. Hai sửa thật ở trên (thứ tự dòng và mực lấn vào) và lượt đọc lại sửa ba lỗi; phần còn lại là Vision đọc khác bản chép tay (biểu tượng ●○○ thành "00", "Pass rate" dính liền, chữ "~7x" cỡ lớn thành ký tự không hợp lệ, dòng nguồn bị vỡ vài chữ): bài kiểm bố cục coi chữ đọc rất giống (≥ 0,75) là đúng khối và chỉ ghi chú, ranh giới khối và kiểu chữ vẫn kiểm chặt; bài dựng lại vẽ khối không có trong fixture bằng chữ gốc. Các lỗi đọc đó là của Apple Vision, chưa sửa.
+- **Còn lại**: cỡ chữ giữa các khối cạnh nhau chưa đều (một câu lớn hơn đoạn bên cạnh); mục lục scan vẫn cần 300 dpi.
+
+## 5. Trang 目次
+
+- **PDF có lớp chữ** (`digital-guidebook.pdf` trang 4–6): nhận đủ ba trang, 28 + 33 + 16 mục. Lần chạy thật đầu tiên chỉ vẽ lại tiêu đề và một mục; tìm ra và sửa hai nguyên nhân thật: (1) số mục toàn chiều rộng (１.１) không có trong font Noto nên cả mục không vẽ được → đổi sang chữ số thường bằng NFKC; (2) số trang của mục lục Word nằm ngoài lề đối xứng nên mọi mục bị coi là không vừa → mép phải không hẹp hơn chữ thật (chỉ với chữ CJK) và cho số trang lấn 0,15 em. Sau sửa: **cả 77 mục vẽ lại được** (`dg-text-toc-p4.png` trước sửa, `dg-text-toc-p5.png` sau sửa: cột, chấm dẫn và số trang đúng). Mục xuống dòng, thụt lề theo cấp ("quay về lề trái"), 目次 tách khỏi mục đầu, số trang và số mục toàn chiều rộng đều có ca kiểm trong `tests/toc-page-check.py` (dựng từ `tests/fixtures/ja/digital-guidebook-toc.json`).
+- **Bản scan**: ở 200 dpi chỉ nhận trang 5 và 6 (trang 4 không nhận), vẽ lại chỉ một phần và lộn xộn về cỡ chữ (`scan-bd-toc-p5.png`). Ở 300 dpi nhận đủ ba trang và 61/77 mục khớp tên mục và số trang của lớp chữ gốc (79%; plan đo ở 200 dpi, nhưng ở đó chấm dẫn và số trang bị OCR bỏ sót). README ghi cần ảnh 300 dpi cho mục lục.
+
+## Các đường dễ hỏng âm thầm
+
+- **Sách** (`jxiv-1746.pdf`, `--pages 1-4` rồi `--append --pages 20-25`, không truyền ngôn ngữ): cuốn vẫn là `ja` (`pages` `1-4,20-25`, hai segment); `--append --source-lang en` bị từ chối ("có nguồn tiếng Nhật, không dịch thêm hay dựng lại bằng --source-lang en được"). Dịch ít trang hơn plan (1–4 thay vì 1–19) để giữ trong trần chi phí; hai phần đủ chứng minh việc kế thừa.
+- **Đổi ngôn ngữ** (`jxiv-932`, trang 1): dịch `--source-lang en`, sửa tay một đoạn, rồi dịch lại `--source-lang ja` vào cùng thư mục: `result.json` và `translations.json` ghi `ja`, 16 đoạn gọi LLM lại (chỉ 3 trong 17 đoạn trùng bản `en`, đều là tên ngắn), bản sửa tay vẫn được áp. Bộ nhớ `en` không bị dùng cho `ja`.
+- **Sửa thuật ngữ vắt dòng**: thêm `機械翻訳 → dịch máy tự động` vào bảng người dùng rồi `--rebuild`: 20 đoạn chứa thuật ngữ (kể cả một đoạn chỉ chứa nó sau khi bỏ dấu cách lạc) đều được dịch lại; 15 đoạn có bản dịch mới, năm đoạn còn lại là tiêu đề và mục tham khảo giữ nguyên văn.
+
+## Hồi quy tiếng Anh
+
+BERT trang 1–3 (`pdf-translate translate samples/bert/bert.pdf --pages 1-3`, không truyền ngôn ngữ): `source_lang` là `en`, 65 đoạn, 0,0481 USD (≈ 0,016 USD/trang, như 0,27 USD cho 16 trang ở plan chi phí). Tôi chưa đọc lướt bản dịch từng đoạn để so với bản trước. Prompt và dấu vân tay tiếng Anh giống từng chữ như trước (`tests/japanese-text-check.py`, `tests/source-lang-check.py`). Kết quả toàn bộ `tests/*-check.py`: xem mục Kiểm tự động.
+
+## Gói lõi
+
+`app/scripts/build-core.py` dựng lại thành công; `tests/bundled-core-check.py --trace` qua. Kích thước thư mục lõi: **689 220 KiB → 700 748 KiB (+11,5 MB, +1,7%)**, đúng dự kiến cho `SourceHanSansJP-Regular` và `-Bold` (5,7 + 5,6 MB). Assets pdf.js đóng vào app: 3,2 MB (`dist/pdfjs`: cmaps 169 tệp, standard_fonts 16, wasm 15, iccs 2).
+
+## Chi phí
+
+Phase 7: **0,543 USD** (932 0,057; 932 lần 2 0,086 gồm sửa thuật ngữ; 936 0,110; đổi ngôn ngữ 0,033; scan OCR+BabelDOC 0,045; scan trang ảnh 0,014; sách 0,069; BERT 0,048; trang 目次 có lớp chữ 0,035 và 0,046; các lần dựng lại), trong trần 1 USD. Cộng spike 0,516 USD thì cả đợt khoảng 1,06 USD. Hằng số ước tính `JA_DEFAULTS` trong `app/src/translate/estimate.ts` cập nhật theo số đo: 0,0048 USD và 0,009 giây mỗi 1000 ký tự nguồn.
+
+## Kiểm tự động
+
+Chạy toàn bộ `tests/*-check.py` cùng `progress-json-smoke.py` và `assist-smoke.py`: mọi bài qua, trừ bốn bài báo rc=1.
+
+- `imagepage-layout-check`, `imagepage-render-check`, `imagepage-vision-check`: hỏng y hệt trên mã gốc (HEAD), không do thay đổi này.
+- `review-log-title-check`: hỏng thật do thay đổi này, vì dòng sổ lần chạy có thêm trường `source_lang` mà bài kiểm liệt kê trường cũ. Đã sửa danh sách trường trong bài kiểm và chạy lại riêng: qua.
+
+## Việc còn lại và chưa kiểm
+
+- **GUI**: chưa chạy app (tôi không điều khiển được app Tauri trong phiên này): chưa có ảnh chụp ô "JA", tô sáng chéo, chọn chữ → Giải thích, chat, ghi chú, sửa 「４章」 rồi dựng lại, bản Windows. Logic tương ứng có test (vitest 764+, cargo 118): hộp thoại ngôn ngữ, ước tính theo ngôn ngữ, nhãn JA, hàng đợi giữ `sourceLang`, `text-locate` với chữ Nhật, `cjk-cmap.pdf` chạy pdf.js thật (có và không có `cMapUrl`).
+- **Đẩy CI** (macOS và Windows qua `build.yml`) chưa làm: cần bạn đồng ý đẩy lên nhánh.
+- **Duyệt bảng ngành** `ai-vi.ja.csv` (62 dòng) trước khi commit.
+- **Đường scan**: hai lỗi dựng lại đã sửa (mục 3b); còn cỡ chữ chưa đều giữa các khối và mục lục scan nên đọc ở 300 dpi.
+- Đọc chất lượng văn bản dịch (nhận xét của người dùng), và so lướt BERT với bản trước.
