@@ -6,7 +6,7 @@ OCRmyPDF lo phần còn lại như với Tesseract: render trang, xoay thẳng, 
 Vì cùng một bộ dựng lớp chữ, `pdf_translate.ocr.text_on_top` dùng được nguyên như cũ.
 
 Cấu hình theo plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md và eval-261125-2133-duong-scan-rapidocr.md:
-tắt bộ phân loại góc, bỏ dòng chữ CJK, giữ `Det.unclip_ratio` mặc định vì trang scan là trang tài liệu dày chữ (1,8 làm
+tắt bộ phân loại góc, bỏ dòng chữ CJK (chỉ với `-l eng`; `-l jpn` giữ chữ Nhật và gom khung ký tự thành từ), giữ `Det.unclip_ratio` mặc định vì trang scan là trang tài liệu dày chữ (1,8 làm
 dòng kề lấn nhau), sắp thứ tự đọc bằng XY-cut vì BabelDOC dựng đoạn theo thứ tự chữ trong PDF.
 `Rec.rec_batch_num` = 1: mặc định là 6 dòng mỗi lần, mà các dòng cùng lượt bị đệm tới dòng rộng nhất; đo trên 3 trang
 (257 dòng, cùng model, cùng chữ) thì đọc đủ giảm từ 22 xuống 8,5 giây CPU.
@@ -32,9 +32,9 @@ _PAGE_PREFIX = re.compile(r"^(\d+)_")
 _engine = rapid_engine.get_engine
 
 
-def read_lines(image) -> list[tuple[str, float, tuple[float, float, float, float], list[tuple[str, tuple[float, float, float, float]]]]]:
-    """(chữ, độ tin, khung dòng, [(từ, khung từ)]) theo pixel của ảnh BGR, đã bỏ dòng CJK và sắp theo thứ tự đọc."""
-    lines = [line[:4] for line in rapid_engine.raw_lines(image, _engine())]
+def read_lines(image, lang: str = "en") -> list[tuple[str, float, tuple[float, float, float, float], list[tuple[str, tuple[float, float, float, float]]]]]:
+    """(chữ, độ tin, khung dòng, [(từ, khung từ)]) theo pixel của ảnh BGR, sắp theo thứ tự đọc. `lang` "en" bỏ dòng CJK; "ja" giữ chữ Nhật (xem `raw_lines`)."""
+    lines = [line[:4] for line in rapid_engine.raw_lines(image, _engine(), lang)]
     return [lines[i] for i in reading_order([line[2] for line in lines])]
 
 
@@ -118,7 +118,7 @@ class RapidOcrEngine(OcrEngine):
 
     @staticmethod
     def languages(options) -> set[str]:
-        return {"eng"}
+        return {"eng", "jpn"}
 
     @staticmethod
     def get_orientation(input_file: Path, options) -> OrientationConfidence:
@@ -151,8 +151,9 @@ class RapidOcrEngine(OcrEngine):
         h, w = image.shape[:2]
         page = OcrElement(ocr_class=OcrClass.PAGE, bbox=BoundingBox(0, 0, w, h), dpi=dpi, page_number=page_number)
         texts = []
-        for text, conf, (x0, y0, x1, y1), words in read_lines(image):
-            line = OcrElement(ocr_class=OcrClass.LINE, bbox=BoundingBox(x0, y0, x1, y1), confidence=conf, language="eng")
+        code = "jpn" if "jpn" in (getattr(options, "languages", None) or []) else "eng"  # ngôn ngữ từ `-l` của OCRmyPDF (ocr.ocr_pdf đặt theo ngôn ngữ nguồn)
+        for text, conf, (x0, y0, x1, y1), words in read_lines(image, "ja" if code == "jpn" else "en"):
+            line = OcrElement(ocr_class=OcrClass.LINE, bbox=BoundingBox(x0, y0, x1, y1), confidence=conf, language=code)
             for word, (a, b, c, d) in words:
                 line.children.append(OcrElement(ocr_class=OcrClass.WORD, bbox=BoundingBox(a, b, c, d), text=word, confidence=conf))
             page.children.append(line)

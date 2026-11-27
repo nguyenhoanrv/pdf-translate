@@ -71,7 +71,7 @@ class Run:
             timing.setdefault(key, None)
         stats = result.get("proxy_stats") or {}
         return {
-            "run_id": self.run_id, "kind": self.kind, "status": status, "started_at": self.started_at, "finished_at": now_iso(),
+            "run_id": self.run_id, "kind": self.kind, "status": status, "source_lang": result.get("source_lang") or "en", "started_at": self.started_at, "finished_at": now_iso(),
             "model": self.model, "review_model": self.review_model, "pages": self.pages, "page_count": self.page_count, "chars": self.chars,
             "usage": {name: usage.get(name, dict(zero)) for name in PASSES}, "cost_usd": cost, "timing": timing,
             "reviewed_items": int(stats.get("reviewed_items", 0)), "changed_items": int(stats.get("changed_items", 0)),

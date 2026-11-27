@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import __version__
+from .cjk import join_cjk, strip_cjk_spaces
 from .memory import atomic_write_text, source_key
 
 FILE_NAME = "paragraphs.json"
@@ -132,7 +133,7 @@ def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
                 chosen[2] = True
                 item = chosen[1]
                 index += 1
-                src_text = " ".join(str(item.get("pdf_unicode", "")).split())
+                src_text = strip_cjk_spaces(" ".join(str(item.get("pdf_unicode", "")).split()))  # chữ Nhật: dấu cách ở chỗ xuống dòng không thuộc văn bản
                 records.append({
                     "id": paragraph_id(page_no, index, src_text),
                     "page": page_no,
@@ -249,7 +250,7 @@ def title_of(records: list[dict]) -> tuple[str, str] | None:
             picked.append(r)
         elif picked:
             break
-    src = " ".join(" ".join(str(r.get("src_text", "")) for r in picked).split())
+    src = join_cjk([str(r.get("src_text", "")) for r in picked])  # tên bài Nhật trải hai dòng: nối không dấu cách
     if not src:
         return None
     return src, " ".join(" ".join(str(r.get("dst_text", "")) for r in picked).split())

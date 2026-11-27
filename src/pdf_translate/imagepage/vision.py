@@ -219,7 +219,37 @@ def recognize(image: np.ndarray, languages: tuple[str, ...] = ("en-US",)) -> lis
     return _recognize_vision(image, languages)
 
 
+RETRY_SCALE = 1.5  # đọc lại ảnh phóng to: Vision đọc cả trang một lần có khi bỏ sót hẳn dòng chữ nhỏ mà ảnh phóng to lại thấy
+RETRY_REPLACE_BELOW = 0.6  # dòng đọc lượt đầu có độ tin thấp hơn mức này sẽ bị thay bằng dòng lượt hai nếu lượt hai tin hơn
+
+
+def _overlap_share(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    """Phần diện tích của khung `a` nằm trong khung `b`."""
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    area = max(1e-9, (a[2] - a[0]) * (a[3] - a[1]))
+    return max(0.0, w) * max(0.0, h) / area
+
+
 def _recognize_vision(image: np.ndarray, languages: tuple[str, ...]) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
+    """Đọc cả trang, rồi đọc lại ảnh phóng to để bổ sung dòng lượt đầu bỏ sót và thay dòng đọc kém (độ tin thấp)."""
+    import cv2
+
+    lines = _vision_pass(image, languages)
+    big = cv2.resize(image, None, fx=RETRY_SCALE, fy=RETRY_SCALE, interpolation=cv2.INTER_CUBIC)
+    back = 1.0 / RETRY_SCALE
+    for text, conf, box, words in _vision_pass(big, languages):
+        box = tuple(v * back for v in box)
+        words = [Word(w.text, tuple(v * back for v in w.bbox_px)) for w in words]
+        hits = [i for i, line in enumerate(lines) if _overlap_share(box, line[2]) > 0.3 or _overlap_share(line[2], box) > 0.3]
+        if not hits:
+            lines.append((text, conf, box, words))
+        elif len(hits) == 1 and lines[hits[0]][1] < RETRY_REPLACE_BELOW and conf > lines[hits[0]][1]:
+            lines[hits[0]] = (text, conf, box, words)
+    return lines
+
+
+def _vision_pass(image: np.ndarray, languages: tuple[str, ...]) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
     import cv2
     import Foundation
     import objc
@@ -265,16 +295,43 @@ def _recognize_vision(image: np.ndarray, languages: tuple[str, ...]) -> list[tup
     return out
 
 
+def reading_order(lines: list[Line]) -> list[Line]:
+    """Từ trên xuống, trái sang phải. Các dòng cùng hàng (tâm dọc lệch dưới nửa chiều cao dòng thấp hơn) xếp theo x.
+    Không chia toạ độ y cho chiều cao dòng để gom hàng: hai dòng sát nhau có khung chồng vài pixel sẽ bị đảo thứ tự."""
+    rows: list[list[Line]] = []
+    for line in sorted(lines, key=lambda l: (l.bbox_px[1] + l.bbox_px[3]) / 2):
+        cy = (line.bbox_px[1] + line.bbox_px[3]) / 2
+        if rows:
+            last = rows[-1][-1]
+            last_cy = (last.bbox_px[1] + last.bbox_px[3]) / 2
+            if abs(cy - last_cy) < 0.5 * min(line.bbox_px[3] - line.bbox_px[1], last.bbox_px[3] - last.bbox_px[1]):
+                rows[-1].append(line)
+                continue
+        rows.append([line])
+    return [l for row in rows for l in sorted(row, key=lambda l: l.bbox_px[0])]
+
+
 def read_page(pdf: Path, index: int, languages: tuple[str, ...] = ("en-US",)) -> PageScan:
     """Ảnh của trang và các dòng chữ Vision đọc được, theo thứ tự từ trên xuống, trái sang phải."""
     scan = page_image(pdf, index)
     for text, conf, box, words in recognize(scan.image, languages):
         scan.lines.append(Line(text, conf, box, scan.to_pt(box), words))
-    scan.lines.sort(key=lambda l: (round(l.bbox_px[1] / max(1.0, l.bbox_px[3] - l.bbox_px[1])), l.bbox_px[0]))
+    scan.lines = reading_order(scan.lines)
     return scan
 
 
-def write_text_layer_pdf(src: Path, lines_by_page: dict[int, list[Line]], dst: Path) -> None:
+def layer_font(source_lang: str = "en") -> Path:
+    """Font của lớp chữ ẩn. Tiếng Anh: NotoSans đóng gói. Tiếng Nhật: font có kana và kanji của BabelDOC (GoNotoKurrent), vì NotoSans không có chúng
+    và chữ Nhật thành NUL, làm lượt 0 đọc ra chuỗi rỗng."""
+    if source_lang == "en":
+        return resource_path("data", "fonts", "NotoSans-Regular.ttf")
+    from babeldoc.assets.assets import get_font_and_metadata
+
+    path, _ = get_font_and_metadata("GoNotoKurrent-Regular.ttf")
+    return Path(path)
+
+
+def write_text_layer_pdf(src: Path, lines_by_page: dict[int, list[Line]], dst: Path, source_lang: str = "en") -> None:
     """PDF gốc cộng lớp chữ ẩn (render mode 3) đặt đúng khung từng dòng.
 
     Lớp này là đầu vào của lượt 0 (`extract_glossary` đọc chữ từ PDF) và là bằng chứng gỡ lỗi: kéo chọn chữ trong
@@ -282,7 +339,7 @@ def write_text_layer_pdf(src: Path, lines_by_page: dict[int, list[Line]], dst: P
     """
     import pymupdf
 
-    font_file = resource_path("data", "fonts", "NotoSans-Regular.ttf")
+    font_file = layer_font(source_lang)
     measure = pymupdf.Font(fontfile=str(font_file))
     with pymupdf.open(str(src)) as doc:
         for index, lines in lines_by_page.items():

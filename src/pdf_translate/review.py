@@ -9,8 +9,12 @@ import json
 import re
 import threading
 import time
+import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import regex
+
+from .cjk import strip_cjk_spaces
 from .llm import LLM, LLMError
 from .memory import TranslationMemory, source_key
 
@@ -56,6 +60,50 @@ Trả về MỘT mảng JSON cùng độ dài và cùng "id", mỗi phần tử 
 {draft}
 """
 
+REVIEW_PROMPT_JA = """Bạn là biên tập viên bản dịch kỹ thuật Nhật→Việt. Dưới đây là yêu cầu dịch gốc (gồm luật, glossary và đoạn nguồn) và bản dịch nháp.
+
+Soát bản nháp theo thứ tự ưu tiên:
+1. Lỗi nghĩa và lỗi chính tả làm đổi nghĩa (số liệu sai, phủ định bị mất, chủ ngữ bị hiểu sai do tiếng Nhật hay lược chủ ngữ, câu bị bỏ sót hoặc thêm vào). Đối chiếu từng câu với đoạn nguồn; nếu bản nháp thiếu câu nào so với nguồn thì dịch bổ sung câu đó vào đúng vị trí, nếu thừa câu thì bỏ.
+2. Thuật ngữ phải đúng glossary trong yêu cầu và nhất quán. Mục tham khảo (bắt đầu bằng [số] hoặc tác giả và năm) mà bị dịch sang tiếng Việt cũng là lỗi loại này: trả nó về nguyên văn của nguồn.
+3. KHÔNG sửa văn phong, không đổi cách diễn đạt, không thay từ đồng nghĩa. Chỉ sửa khi có lỗi loại 1 hoặc 2. Nếu không có lỗi loại 1 hoặc 2, chép lại nguyên văn bản nháp.
+
+Luật về tiếng Nhật và tiếng Việt:
+- Tên người, địa danh viết theo romaji (lần đầu có thể kèm chữ gốc trong ngoặc); tên tổ chức, sản phẩm, mô hình giữ dạng Latin chính thức; từ viết tắt, tên tập dữ liệu, tên thư viện giữ nguyên. Mọi cụm từ thường, kể cả tiêu đề mục (như 概要 hay はじめに), chú thích hình và bảng, đều ở tiếng Việt: không đổi một tiêu đề hay cụm từ đã dịch đúng về chữ Nhật. Ví dụ tiếng Nhật được trích để bàn luận trong nguồn thì giữ nguyên chữ Nhật.
+- Mục trong danh sách tham khảo (tác giả, năm, tên bài, tên tạp chí hoặc hội nghị, số trang, arXiv) giữ nguyên toàn bộ như nguồn; không dịch tên bài báo.
+Tuyệt đối giữ nguyên mọi placeholder, tag, công thức, trích dẫn, số và dấu chú thích đúng như bản nháp.
+
+Nếu bản nháp đã đúng, chép lại nguyên văn bản nháp. Chỉ in bản dịch cuối cùng: không giải thích, không ghi chú, không thêm câu như "bản nháp đã đúng".
+
+=== YÊU CẦU DỊCH GỐC ===
+{request}
+
+=== BẢN NHÁP ===
+{draft}
+"""
+
+BATCH_REVIEW_PROMPT_JA = """Bạn là biên tập viên bản dịch kỹ thuật Nhật→Việt. Dưới đây là yêu cầu dịch gốc (luật, glossary, và mảng JSON các đoạn nguồn) và bản dịch nháp dạng mảng JSON cùng id.
+
+Soát từng đoạn theo thứ tự ưu tiên:
+1. Lỗi nghĩa và lỗi chính tả làm đổi nghĩa (số liệu sai, phủ định bị mất, chủ ngữ bị hiểu sai do tiếng Nhật hay lược chủ ngữ, câu bị bỏ sót hoặc thêm vào). Đối chiếu từng câu với đoạn nguồn; nếu bản nháp thiếu câu nào so với nguồn thì dịch bổ sung câu đó vào đúng vị trí, nếu thừa câu thì bỏ cùng id.
+2. Thuật ngữ phải đúng glossary trong yêu cầu và nhất quán. Mục tham khảo (bắt đầu bằng [số] hoặc tác giả và năm) mà bị dịch sang tiếng Việt cũng là lỗi loại này: trả nó về nguyên văn của nguồn giữa các đoạn.
+3. KHÔNG sửa văn phong, không đổi cách diễn đạt, không thay từ đồng nghĩa. Chỉ sửa khi có lỗi loại 1 hoặc 2. Nếu không có lỗi loại 1 hoặc 2, chép lại nguyên văn bản nháp.
+
+Luật về tiếng Nhật và tiếng Việt:
+- Tên người, địa danh viết theo romaji (lần đầu có thể kèm chữ gốc trong ngoặc); tên tổ chức, sản phẩm, mô hình giữ dạng Latin chính thức; từ viết tắt, tên tập dữ liệu, tên thư viện giữ nguyên. Mọi cụm từ thường, kể cả tiêu đề mục (layout_label là title hoặc section header; như 概要 hay はじめに), chú thích hình và bảng, đều ở tiếng Việt: không đổi một tiêu đề hay cụm từ đã dịch đúng về chữ Nhật. Ví dụ tiếng Nhật được trích để bàn luận trong nguồn thì giữ nguyên chữ Nhật.
+- Mục trong danh sách tham khảo (tác giả, năm, tên bài, tên tạp chí hoặc hội nghị, số trang, arXiv) giữ nguyên toàn bộ như nguồn; không dịch tên bài báo.
+Tuyệt đối giữ nguyên mọi placeholder, tag, công thức, trích dẫn, số và dấu chú thích đúng như bản nháp. Không gộp, không tách, không đổi thứ tự đoạn.
+
+Trả về MỘT mảng JSON cùng độ dài và cùng "id", mỗi phần tử {{"id": ..., "output": "bản dịch cuối"}}. Đoạn nào đã đúng thì chép nguyên văn nháp. Không giải thích, không ghi chú, không ```json.
+
+=== YÊU CẦU DỊCH GỐC ===
+{request}
+
+=== BẢN NHÁP (JSON) ===
+{draft}
+"""
+
+REVIEW_PROMPTS = {"en": (REVIEW_PROMPT, BATCH_REVIEW_PROMPT), "ja": (REVIEW_PROMPT_JA, BATCH_REVIEW_PROMPT_JA)}  # (một đoạn, theo lô)
+
 BATCH_MARKER = "## Here is the input:"
 SINGLE_MARKER = "Now translate the following text:"
 
@@ -74,9 +122,40 @@ VENUE_RE = re.compile(r"arXiv|CoRR|\bIn\s+(?:Proceedings|Proc\.|Advances|Interna
 YEAR_RE = re.compile(r"\b(?:19|20)\d\d\b")
 BODY_RE = re.compile(r"\b(?:we|our|this paper|this work|these|which|that|can|is|are)\b", re.I)
 
+# Tiếng Nhật: năm viết "2023年" liền chữ, nên không dùng `\b`; chữ Hán và kana không có ranh giới từ
+JA_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)")
+JA_VOLPAGE_RE = re.compile(r"[\d０-９]+\s*[巻号頁]|第\s*[\d０-９]+\s*[巻号]|(?<![A-Za-z])(?:pp?|vol|no)\.\s*\d", re.I)
+JA_LATIN_VOLPAGE_RE = re.compile(r"(?<![A-Za-z])(pp?|vol|no)\.\s*\d", re.I)
+JA_AUTHORS_RE = regex.compile(r"^\s*(?:[\p{Han}\p{Hiragana}\p{Katakana}・ー]{2,10}\s*[、,，・]\s*){0,6}[\p{Han}\p{Hiragana}\p{Katakana}・ー]{2,10}\s*[（(]\s*(?:19|20)\d\d")
+LATIN_AUTHOR_YEAR_RE = re.compile(r"^\s*[A-Z][\w'’\-]+,\s+[A-Z][\w'’.\-]*(?:\s+[A-Z][\w'’.\-]*){0,2}(?:,|\s+and\b|\s+et al\.?)[^()]{0,250}\((?:19|20)\d\d[a-z]?\)")  # "Abadi, Martin, ... and Li Zhang (2016)"
+JA_BODY_RE = re.compile(r"本研究|本稿|本論文|我々|私たち|である|であり|します|している|された|ことが|示した|提案")
+JA_ENTRY_NUMBER_RE = re.compile(r"^\s*(?:\{v\d+\}|[\[［]\s*[\d０-９]+\s*[\]］])")  # "[12]" ở đầu mục (BabelDOC gửi số này thành placeholder {vN})
+REGION_MIN_CHARS = 20  # đoạn ngắn hơn không đủ chắc để coi là nằm trong phần tham khảo
 
-def is_reference_entry(text: str) -> bool:
+
+def _nospace(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
+def is_ja_reference_entry(text: str, plain: str, region: str | None) -> bool:
+    """Đoạn tiếng Nhật là mục tham khảo khi (1) nằm trong phần sau tiêu đề 参考文献/引用文献/文献 của chính tài liệu (`region`: chữ phần đó đã bỏ
+    khoảng trắng; đoạn thân bài không bao giờ trùng), hoặc (2) có năm và ít nhất hai tín hiệu mạnh: danh sách tác giả kèm năm, 巻/号/pp./Vol.,
+    tên hội nghị hay nơi xuất bản Latin. Dấu 「」 không phải tín hiệu (thân bài cũng trích câu ví dụ)."""
+    squeezed = _nospace(plain)
+    if region and len(squeezed) >= REGION_MIN_CHARS and squeezed in region and (JA_YEAR_RE.search(plain) or JA_ENTRY_NUMBER_RE.match(text)):
+        return True  # chú thích cuối trang đứng sau tiêu đề trong chuỗi chữ không có năm hay số thứ tự nên không bị coi là mục tham khảo
+    if not JA_YEAR_RE.search(plain) or len(JA_BODY_RE.findall(plain)) >= 2:
+        return False
+    signals = sum(bool(x) for x in (JA_AUTHORS_RE.match(plain) or LATIN_AUTHOR_YEAR_RE.match(plain) or AUTHORS_RE.match(plain), JA_VOLPAGE_RE.search(plain), VENUE_RE.search(plain)))
+    # kiểu IEICE "著者, “tên bài,” tên tạp chí, vol.30, no.2, pp.273–274, 2023.": hai trong ba dấu vol./no./pp. là tín hiệu thứ hai
+    signals += len({m.group(1).lower() for m in JA_LATIN_VOLPAGE_RE.finditer(plain)}) >= 2
+    return signals >= 2
+
+
+def is_reference_entry(text: str, source_lang: str = "en", region: str | None = None) -> bool:
     plain = TAG_RE.sub("", text).strip()
+    if source_lang == "ja":
+        return is_ja_reference_entry(text, plain, region)
     if not YEAR_RE.search(plain):
         return False
     if AUTHORS_RE.match(plain):
@@ -99,14 +178,26 @@ def parse_json_array(text: str):
     return value if isinstance(value, list) else None
 
 
-def acceptable(source_text: str, draft_text: str, edited_text: str) -> str | None:
-    """None nếu bản soát chấp nhận được, ngược lại là lý do từ chối. So với ĐOẠN NGUỒN, vì nháp có thể chứa chính lỗi cần sửa."""
+def acceptable(source_text: str, draft_text: str, edited_text: str, source_lang: str = "en") -> str | None:
+    """None nếu bản soát chấp nhận được, ngược lại là lý do từ chối. So với ĐOẠN NGUỒN, vì nháp có thể chứa chính lỗi cần sửa.
+
+    Tiếng Nhật: chữ số toàn chiều rộng (４) và thường (4) coi như một (NFKC); độ dài so với BẢN NHÁP chứ không với nguồn, vì bản Việt dài gấp 1,8 đến
+    2,4 lần chữ Nhật (đo ở spike) nên ngưỡng 0,5–1,7 so với nguồn chặn gần hết bản sửa đúng; nguồn chỉ còn cận dưới 0,5 để chặn bản sửa rỗng."""
+    ja = source_lang == "ja"
+    fold = (lambda s: unicodedata.normalize("NFKC", s)) if ja else (lambda s: s)
     if sorted(STRICT_RE.findall(edited_text)) != sorted(STRICT_RE.findall(draft_text)):
         return "placeholder"
-    src_numbers = sorted(NUMBER_RE.findall(source_text)) if source_text else None
-    if src_numbers is not None and sorted(NUMBER_RE.findall(edited_text)) != src_numbers:
-        if sorted(NUMBER_RE.findall(draft_text)) == src_numbers:  # nháp vốn đúng số, bản soát làm lệch
+    src_numbers = sorted(NUMBER_RE.findall(fold(source_text))) if source_text else None
+    if src_numbers is not None and sorted(NUMBER_RE.findall(fold(edited_text))) != src_numbers:
+        if sorted(NUMBER_RE.findall(fold(draft_text))) == src_numbers:  # nháp vốn đúng số, bản soát làm lệch
             return "numbers"
+    if ja and draft_text:
+        ratio = len(edited_text) / max(1, len(draft_text))
+        if ratio < 0.5 or ratio > 1.7:
+            return f"length ratio {ratio:.2f} vs draft"
+        if source_text and len(edited_text) < 0.5 * len(source_text):
+            return f"length ratio {len(edited_text) / len(source_text):.2f} vs source"
+        return None
     base = source_text or draft_text
     ratio = len(edited_text) / max(1, len(base))
     if ratio < 0.5 or ratio > 1.7:
@@ -118,14 +209,14 @@ def override_problem(source: str | None, text: str) -> str | None:
     """Chốt chặn cho bản sửa tay: None nếu dùng được, ngược lại là lý do.
 
     Placeholder và thẻ (`{v1}`, `<style id='2'>`) phải giữ đúng như chữ nguồn, vì BabelDOC dùng chúng để dựng công thức và kiểu chữ.
-    Số phải giữ nguyên chữ số (dấu phân cách thập phân hay hàng nghìn được đổi tự do: 3.5 hay 3,5)."""
+    Số phải giữ nguyên chữ số (dấu phân cách thập phân hay hàng nghìn được đổi tự do: 3.5 hay 3,5; chữ số toàn chiều rộng như ４ tính bằng 4)."""
     if not text.strip():
         return "bản dịch rỗng"
     if source is None:
         return None
     if sorted(STRICT_RE.findall(text)) != sorted(STRICT_RE.findall(source)):
         return "placeholder hoặc thẻ khác chữ nguồn"
-    digits = lambda s: sorted(SEPARATOR_RE.sub("", n) for n in NUMBER_RE.findall(STRICT_RE.sub(" ", s)))  # noqa: E731
+    digits = lambda s: sorted(SEPARATOR_RE.sub("", n) for n in NUMBER_RE.findall(unicodedata.normalize("NFKC", STRICT_RE.sub(" ", s))))  # noqa: E731  NFKC: ４章 và "Chương 4" cùng một số
     if digits(text) != digits(source):
         return "số khác chữ nguồn"
     return None
@@ -184,6 +275,49 @@ def _with_batch_items(messages: list[dict], items: list[dict]) -> list[dict]:
     return out
 
 
+GLOSSARY_HEADER = "| Source Term | Target Term |\n|-------------|-------------|\n"
+GLOSSARY_ROW_RE = re.compile(r"^\|\s*(.+?)\s*\|\s*.+?\s*\|\s*$", re.M)
+GLOSSARY_RULE = ("## Glossary\n\nAlways use the glossary's **Target Term** for any occurrence of its **Source Term** (including variants, inside tags, "
+                 "or broken across lines).\n\nUnlisted terms are translated naturally.\n\n")
+
+
+def _inject_terms(content: str, terms: dict[str, str], source_text: str) -> str:
+    """Thêm vào mục glossary của request những thuật ngữ khớp với nguồn (đã bỏ dấu cách lạc) mà BabelDOC bỏ sót vì thuật ngữ vắt qua chỗ xuống dòng.
+
+    BabelDOC dựng mục này là bảng Markdown (`| Source Term | Target Term |`): lô ở `## Glossary Tables`, request đơn ở `## Glossary`; khi không khớp
+    thuật ngữ nào thì không có mục. Chỉ chèn thuật ngữ có chữ CJK (thuật ngữ Latin BabelDOC khớp được)."""
+    present = {m.group(1) for m in GLOSSARY_ROW_RE.finditer(content)}
+    missing = {s: t for s, t in terms.items() if s in source_text and s not in present}
+    if not missing:
+        return content
+    rows = "".join(f"| {s} | {t} |\n" for s, t in missing.items())
+    if GLOSSARY_HEADER in content:
+        return content.replace(GLOSSARY_HEADER, GLOSSARY_HEADER + rows, 1)
+    if BATCH_MARKER in content:
+        return content.replace(BATCH_MARKER, f"## Glossary Tables\n\n### Glossary: run\n\n{GLOSSARY_HEADER}{rows}\n\n{BATCH_MARKER}", 1)
+    block = f"{GLOSSARY_RULE}### Glossary: run\n\n{GLOSSARY_HEADER}{rows}\n\n"
+    for anchor in ("## Context / Hints", "## Output"):
+        if anchor in content:
+            return content.replace(anchor, block + anchor, 1)
+    return content
+
+
+def cjk_message(content: str, terms: dict[str, str] | None = None) -> str:
+    """Chữ gửi LLM của một message theo nguồn tiếng Nhật: xóa dấu cách lạc giữa hai chữ CJK trong phần đoạn nguồn (giá trị `input` của mảng JSON của lô,
+    hoặc phần sau SINGLE_MARKER của request đơn) và bổ sung glossary. Chỉ phần gửi đi bị sửa: khóa bộ nhớ, `review.jsonl` và bản đồ đoạn vẫn theo chữ BabelDOC gửi."""
+    parts = split_batch(content)
+    if parts is not None:
+        head, items, tail = parts
+        items = [{**it, "input": strip_cjk_spaces(str(it["input"]))} if "input" in it else it for it in items]
+        source_text = "\n".join(str(it.get("input", "")) for it in items)
+        return (_inject_terms(head, terms, source_text) if terms else head) + json.dumps(items, ensure_ascii=False, indent=2) + tail
+    if SINGLE_MARKER in content:
+        head, source = content.split(SINGLE_MARKER, 1)
+        source = strip_cjk_spaces(source)
+        return (_inject_terms(head, terms, source) if terms else head) + SINGLE_MARKER + source
+    return content
+
+
 class ProxyState:
     """Trạng thái của proxy: model, bộ nhớ dịch, chỗ người dùng sửa và các bộ đếm.
 
@@ -199,8 +333,11 @@ của `review.jsonl`."""
 
     def __init__(self, llm: LLM, review_llm: LLM | None = None, review: bool = True, log_path=None, dump_path=None,
                  memory: TranslationMemory | None = None, overrides: dict[str, str] | None = None, replay: bool = False, token: str | None = None,
-                 resume=None, run_id: str | None = None):
+                 resume=None, run_id: str | None = None, source_lang: str = "en", glossary_terms: dict[str, str] | None = None, reference_region: str | None = None):
         self.llm = llm
+        self.source_lang = source_lang
+        self.glossary_terms = glossary_terms or {}  # nguồn Nhật: thuật ngữ CJK của bảng thuật ngữ để chèn vào request khi BabelDOC bỏ sót
+        self.reference_region = reference_region  # nguồn Nhật: chữ (bỏ khoảng trắng) của phần sau tiêu đề 参考文献, để nhận mục tham khảo
         self.review_llm = review_llm or llm
         self.review = review
         self.log_path = log_path
@@ -277,12 +414,14 @@ của `review.jsonl`."""
         with self.lock:
             self.stats[key] += n
 
-    def review_batch(self, request_text: str, draft: str) -> tuple[str, str]:
-        """Soát mảng JSON nhiều đoạn. Trả về (JSON cuối, trạng thái): kept | changed:N | rejected."""
+    def review_batch(self, request_text: str, draft: str, llm_request: str | None = None) -> tuple[str, str]:
+        """Soát mảng JSON nhiều đoạn. Trả về (JSON cuối, trạng thái): kept | changed:N | rejected.
+
+        `request_text` là chữ BabelDOC gửi (khóa, nguồn của chốt chặn); `llm_request` là chữ đã chuẩn hóa gửi cho người soát (mặc định như `request_text`)."""
         draft_items = parse_json_array(draft)
         if not draft_items or not all(isinstance(it, dict) and "id" in it and "output" in it for it in draft_items):
             return draft, "rejected"
-        prompt = BATCH_REVIEW_PROMPT.format(request=request_text, draft=json.dumps(draft_items, ensure_ascii=False, indent=1))
+        prompt = REVIEW_PROMPTS[self.source_lang][1].format(request=llm_request or request_text, draft=json.dumps(draft_items, ensure_ascii=False, indent=1))
         edited_items = parse_json_array(self.review_llm.complete([{"role": "user", "content": prompt}])[0])
         if not edited_items:
             return draft, "rejected"
@@ -293,7 +432,7 @@ của `review.jsonl`."""
         for it in draft_items:
             d = str(it["output"])
             src = sources.get(str(it["id"]), "")
-            if src and is_reference_entry(src):
+            if src and is_reference_entry(src, self.source_lang, self.reference_region):
                 if d.strip() != src.strip():
                     self.log({"ts": time.time(), "status": "changed", "reason": "reference kept verbatim", "source_key": source_key(src), "draft": d, "final": src})
                     changed += 1
@@ -303,7 +442,7 @@ của `review.jsonl`."""
             outcome = {"src_chars": len(src), "has_digit": bool(NUMBER_RE.search(STRICT_RE.sub(" ", src))), "changed": False}
             outcomes.append(outcome)
             if e and e != d.strip():
-                reason = acceptable(src, d, e)
+                reason = acceptable(src, d, e, self.source_lang)
                 if reason is None:
                     final_items.append({"id": it["id"], "output": e})
                     changed += 1
@@ -318,21 +457,21 @@ của `review.jsonl`."""
             return draft, "kept"
         return json.dumps(final_items, ensure_ascii=False), f"changed:{changed}"
 
-    def review_single(self, request_text: str, draft: str) -> tuple[str, str]:
-        """Trả về (bản cuối, trạng thái): kept | changed | rejected."""
+    def review_single(self, request_text: str, draft: str, llm_request: str | None = None) -> tuple[str, str]:
+        """Trả về (bản cuối, trạng thái): kept | changed | rejected. `llm_request`: như ở `review_batch`."""
         src = source_of_single(request_text)
-        if src and is_reference_entry(src):
+        if src and is_reference_entry(src, self.source_lang, self.reference_region):
             self.bump("reviewed_items")
             if draft.strip() == src.strip():
                 return draft, "kept"
             self.bump("changed_items")
             self.log({"ts": time.time(), "status": "changed", "reason": "reference kept verbatim", "source_key": source_key(src), "draft": draft, "final": src})
             return src, "changed"
-        edited = self.review_llm.complete([{"role": "user", "content": REVIEW_PROMPT.format(request=request_text, draft=draft)}])[0].strip()
+        edited = self.review_llm.complete([{"role": "user", "content": REVIEW_PROMPTS[self.source_lang][0].format(request=llm_request or request_text, draft=draft)}])[0].strip()
         self.bump("reviewed_items")
         if not edited or edited == draft.strip():
             return draft, "kept"
-        reason = acceptable(src, draft, edited)
+        reason = acceptable(src, draft, edited, self.source_lang)
         if reason:
             self.log({"ts": time.time(), "status": "rejected", "reason": reason, "source_key": source_key(src), "draft": draft, "edited": edited})
             return draft, "rejected"
@@ -342,11 +481,15 @@ của `review.jsonl`."""
 
     def _draft_and_review(self, messages: list[dict], req: dict, request_text: str, kind: str | None) -> tuple[str, str, dict]:
         """Gọi LLM lấy bản nháp rồi soát. Trả về (bản cuối, trạng thái, usage). Ném LLMError nếu nhà cung cấp lỗi."""
-        draft, usage = self.llm.complete(messages, temperature=req.get("temperature") or 0.0, max_tokens=req.get("max_tokens"), top_p=req.get("top_p"))
+        llm_messages, llm_request = messages, None
+        if self.source_lang == "ja" and kind:  # chỉ chữ gửi LLM được chuẩn hóa; mọi khóa và chốt chặn dưới đây vẫn theo `request_text`
+            llm_messages = [{**m, "content": cjk_message(str(m.get("content", "")), self.glossary_terms)} for m in messages]
+            llm_request = "\n\n".join(str(m.get("content", "")) for m in llm_messages)
+        draft, usage = self.llm.complete(llm_messages, temperature=req.get("temperature") or 0.0, max_tokens=req.get("max_tokens"), top_p=req.get("top_p"))
         final, status = draft, "passthrough"
         if self.review and draft.strip() and kind:
             try:
-                final, status = self.review_batch(request_text, draft) if kind == "batch" else self.review_single(request_text, draft)
+                final, status = self.review_batch(request_text, draft, llm_request) if kind == "batch" else self.review_single(request_text, draft, llm_request)
             except Exception as e:  # noqa: BLE001 - lỗi lượt soát không được làm hỏng bản dịch
                 final, status = draft, f"review_error: {e}"
             self.bump("reviewed")

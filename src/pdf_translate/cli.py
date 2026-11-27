@@ -21,7 +21,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import __version__, resource_path
+from . import __version__, source_lang
 from .config import DEFAULT_MODEL, Settings, install_redaction
 from .events import Progress, cancel_on_stdin_eof, cancel_requested
 
@@ -92,9 +92,20 @@ def cmd_translate(args):
 
 
 def _ocr_lang(value: str) -> str:
-    if value != "eng":
-        raise argparse.ArgumentTypeError("OCR chỉ hỗ trợ tiếng Anh (nguồn của app)")
+    codes = [code for code, _ in source_lang.OCR_CODES.values()]
+    if value not in codes:
+        raise argparse.ArgumentTypeError(f"OCR chỉ hỗ trợ {' hoặc '.join(codes)} (tiếng Anh, tiếng Nhật), không phải {value!r}")
     return value
+
+
+def _source_lang_arg(args) -> str:
+    """`--source-lang`, hoặc `--ocr-lang` (bí danh cũ: eng là en, jpn là ja); hai cờ truyền cùng lúc mà khác nhau là lỗi."""
+    if args.ocr_lang is None:
+        return args.source_lang
+    alias = source_lang.from_ocr_code(args.ocr_lang)
+    if args.source_lang not in ("auto", alias):
+        sys.exit(f"lỗi: --ocr-lang {args.ocr_lang} (nguồn {alias}) khác --source-lang {args.source_lang}")
+    return alias
 
 
 def _cmd_translate(args):
@@ -105,7 +116,7 @@ def _cmd_translate(args):
     if args.cancel_on_stdin_eof:  # Windows: app hủy bằng cách đóng stdin
         cancel_on_stdin_eof()
     opts = TranslateOptions(
-        out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, ocr_lang=args.ocr_lang, image_mode=args.image_mode,
+        out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, source_lang=_source_lang_arg(args), image_mode=args.image_mode,
         pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, toc=not args.no_toc, rebuild=args.rebuild, append=args.append, port=args.port,
         timeout=args.timeout, extra_args=args.pdf2zh_args,
     )
@@ -126,7 +137,7 @@ def _cmd_translate(args):
 
 
 def cmd_glossary(args):
-    from .glossary import extract_glossary
+    from .glossary import core_table, extract_glossary
     from .llm import LLM
 
     from .glossary import page_texts
@@ -134,7 +145,9 @@ def cmd_glossary(args):
 
     s = settings_of(args)
     indexes = parse_pages(args.pages, len(page_texts(args.pdf))) if args.pages else None
-    extract_glossary(args.pdf, args.out, LLM(s.glossary_model, qps=s.qps, api_base=s.api_base), core_csv=args.core or resource_path("data", "ai-vi.csv"), workers=s.workers, review=not args.no_review, pages=indexes, pages_spec=args.pages)
+    lang, how = source_lang.resolve(args.source_lang, args.pdf, args.pages)
+    print(f"== Ngôn ngữ nguồn: {source_lang.NAMES[lang]} ({how})")
+    extract_glossary(args.pdf, args.out, LLM(s.glossary_model, qps=s.qps, api_base=s.api_base), core_csv=args.core or core_table(lang), workers=s.workers, review=not args.no_review, pages=indexes, pages_spec=args.pages, source_lang=lang)
 
 
 def cmd_ocr(args):
@@ -219,7 +232,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--core", type=Path, help="CSV bảng ngành làm tham chiếu cho lượt 0 (mặc định bảng AI/NLP đi kèm)")
     t.add_argument("--no-review", action="store_true", help="tắt lượt soát (nhanh hơn, rẻ hơn)")
     t.add_argument("--ocr", choices=["auto", "force", "skip"], default="auto", help="OCR cho PDF scan (mặc định tự phát hiện)")
-    t.add_argument("--ocr-lang", default="eng", type=_ocr_lang, help="ngôn ngữ của chữ trên bản scan (chỉ eng)")
+    t.add_argument("--source-lang", choices=source_lang.CHOICES, default="auto", help="ngôn ngữ của tài liệu: auto = tự nhận từ chữ của PDF (bản scan: OCR nhanh vài trang đầu), en tiếng Anh, ja tiếng Nhật (chữ ngang). Dựng lại và dịch thêm dùng ngôn ngữ của bản dịch đã có")
+    t.add_argument("--ocr-lang", default=None, type=_ocr_lang, help=argparse.SUPPRESS)  # bí danh cũ của --source-lang: eng là en, jpn là ja
     t.add_argument("--image-mode", choices=["auto", "overlay", "babeldoc"], default="auto", help="trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan): auto = Apple Vision (macOS) hoặc RapidOCR (nơi khác, hay ép bằng PDF_TRANSLATE_IMAGE_OCR=rapid) đọc chữ rồi vẽ lại chữ dịch với màu, font, cỡ lấy từ ảnh; overlay = luôn vẽ lại (lỗi nếu không có engine nào); babeldoc = luôn OCR RapidOCR rồi BabelDOC (ô trắng chữ đen)")
     t.add_argument("--pages", help="trang cần dịch, cú pháp pdf2zh_next: 1,2,5-8")
     t.add_argument("--no-dual", action="store_true", help="không xuất PDF song ngữ")
@@ -242,13 +256,14 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--core", type=Path)
     g.add_argument("--no-review", action="store_true")
     g.add_argument("--pages", help="chỉ rút thuật ngữ từ các trang này, cú pháp pdf2zh_next: 1,2,5-8")
+    g.add_argument("--source-lang", choices=source_lang.CHOICES, default="auto", help="ngôn ngữ của tài liệu (mặc định tự nhận)")
     add_llm_args(g)
     g.set_defaults(func=cmd_glossary)
 
     o = sub.add_parser("ocr", help="OCR một PDF scan thành PDF có lớp chữ nằm trên ảnh")
     o.add_argument("pdf", type=Path)
     o.add_argument("out", type=Path)
-    o.add_argument("--lang", default="eng")
+    o.add_argument("--lang", default="eng", type=_ocr_lang, help="eng (tiếng Anh) hoặc jpn (tiếng Nhật)")
     o.set_defaults(func=cmd_ocr)
 
     p = sub.add_parser("proxy", help="chạy proxy soát độc lập (cho bộ chấm hoặc gỡ lỗi)")

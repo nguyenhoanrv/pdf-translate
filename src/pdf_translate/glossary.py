@@ -17,7 +17,8 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import __version__
+from . import __version__, resource_path
+from .cjk import strip_cjk_spaces
 from .llm import LLM
 
 CHUNK_TOKENS = 600  # như BabelDOC; thử 1200 làm bảng mất thuật ngữ và dịch "task" lẫn "nhiệm vụ", "tác vụ"
@@ -25,6 +26,8 @@ BASE_CHUNK_TOKENS = 600  # cỡ khối mà giới hạn 30 thuật ngữ mỗi k
 CHARS_PER_TOKEN = 4
 REVIEW_BATCH = 60
 MAX_TRIMMED_SHARE = 0.3  # cắt phần tham khảo mà bỏ quá 30% văn bản thì coi là nhận nhầm tiêu đề, không cắt
+# Bài báo tiếng Nhật ngắn (JXIV, 4–7 trang) có danh sách tham khảo chiếm 33–56% chữ (đo ở spike): ngưỡng rộng hơn; tiêu đề 文献/参考文献 đứng riêng một dòng đã đủ chắc
+MAX_TRIMMED_SHARE_BY_LANG = {"en": MAX_TRIMMED_SHARE, "ja": 0.7}
 
 EXTRACT_PROMPT = """You are an expert terminologist for the field: {domain}. Extract key terms from the text below and translate them into Vietnamese.
 
@@ -84,6 +87,58 @@ Bảng cần soát (JSON):
 Trả về ONLY một JSON array, mỗi phần tử {{"src": "...", "tgt": "...", "action": "keep|fix|drop", "note": "lý do ngắn nếu fix hoặc drop"}}. Giữ đúng src như đầu vào, không thêm mục mới, không bỏ sót mục nào.
 """
 
+EXTRACT_PROMPT_JA = """You are an expert terminologist for the field: {domain}. Extract key terms from the Japanese text below and translate them into Vietnamese.
+
+Extraction rules:
+1. Include only named entities (people, organizations, datasets, conferences, model and system names, theorem/algorithm names) and domain-specific nouns or noun phrases essential to meaning.
+2. No full sentences, no particles or function words, no generic academic nouns (本研究, 提案手法, 結果, 手法, 問題, 場合) unless part of a standard term. Minimal noun phrases; a named entity may be longer.
+3. No mathematical items: variables, symbols, formula fragments.
+4. No table headers, column labels, section titles, or single everyday words (表, 図, 比較, 評価, 全体). They are not terminology.
+5. Write each term (src) exactly as it appears in the text, in Japanese script without spaces, in its base noun form (no particles, no verb endings). Terms written in Latin letters (GPT-4, BERT) stay as they are. Each term once, in order of first appearance. At most {max_terms} terms per text.
+
+Translation rules:
+1. Keep unchanged in Vietnamese (tgt = src): model and system names, acronyms, dataset and library names written in Latin letters.
+2. Names of people and places: use the romaji given in the document if any, otherwise Hepburn romaji in the order Family name, Given name. Names of companies, organizations and products: use the official Latin form (富士通 → Fujitsu); if none, romaji.
+3. If the term is in the reference glossary, use its translation exactly.
+4. Otherwise use the established Vietnamese technical term of this field (katakana loanwords and kanji compounds are translated, not transliterated); stay consistent. If Vietnamese has no stable term, keep the English technical term in tgt.
+
+Document summary (for context): {summary}
+
+{reference}
+Output ONLY a valid JSON array of objects {{"src": "...", "tgt": "..."}}. No comments, no backticks. If no terms: [].
+
+Text:
+```
+{text}
+```
+"""
+
+REVIEW_PROMPT_JA = """Bạn là chuyên gia thuật ngữ ngành {domain}, đang soát bảng thuật ngữ Nhật→Việt rút tự động từ tài liệu sau: {summary}
+
+Với MỖI mục trong bảng, quyết định một trong ba hành động:
+- "keep": bản dịch đúng, giữ nguyên.
+- "fix": bản dịch sai hoặc không chuẩn, cho bản dịch đúng trong trường "tgt".
+- "drop": mục không phải thuật ngữ (một câu, một mảnh câu, biến toán học, từ phổ thông, trợ từ) hoặc không nên ghim.
+
+Luật:
+1. CHỈ giữ nguyên (tgt = src) với mục viết bằng chữ Latin: tên mô hình và hệ thống cụ thể (BERT, GPT-4), từ viết tắt đứng một mình (LLM, NLI), tên tập dữ liệu, tên thư viện. Mục viết bằng chữ Nhật (kanji, kana) KHÔNG được để nguyên: phải dịch sang tiếng Việt, hoặc phiên âm romaji nếu là tên người, địa danh.
+2. Tên người, địa danh: romaji có trong tài liệu, không có thì Hepburn, thứ tự Họ Tên. Tên công ty, tổ chức, sản phẩm: dạng Latin chính thức (富士通 là Fujitsu), không có thì romaji.
+3. Cụm danh từ thường của ngành, kể cả từ katakana mượn tiếng Anh (データセット, ファインチューニング) và từ ghép kanji (機械翻訳, 拡散モデル), PHẢI dịch sang tiếng Việt thông dụng trong sách và giáo trình tiếng Việt của ngành, giữ từ viết tắt bên trong nếu có. Không được "sửa" bằng cách đổi bản dịch tiếng Việt thành tiếng Anh hay chữ Nhật. Nếu tiếng Việt chưa có từ ổn định thì giữ thuật ngữ tiếng Anh kèm nghĩa trong ngoặc.
+4. Nhất quán: cùng một gốc phải dịch cùng một kiểu (翻訳 luôn là "dịch"; 学習 luôn là "huấn luyện" hay "học" theo ngành, không đổi giữa các mục).
+5. Bỏ ("drop") các mục là tiêu đề cột bảng, tiêu đề mục, từ phổ thông đứng một mình (本研究, 提案手法, 結果, 表, 図), mảnh câu có trợ từ (に対する, を用いた), hoặc biến toán học. Không sửa chính tả của src.
+6. Bảng ngành dưới đây là chuẩn, không được sửa khác đi:
+{reference}
+
+Bảng cần soát (JSON):
+{entries}
+
+Trả về ONLY một JSON array, mỗi phần tử {{"src": "...", "tgt": "...", "action": "keep|fix|drop", "note": "lý do ngắn nếu fix hoặc drop"}}. Giữ đúng src như đầu vào, không thêm mục mới, không bỏ sót mục nào.
+"""
+
+EXTRACT_PROMPTS = {"en": EXTRACT_PROMPT, "ja": EXTRACT_PROMPT_JA}
+REVIEW_PROMPTS = {"en": REVIEW_PROMPT, "ja": REVIEW_PROMPT_JA}
+CHARS_PER_TOKEN_BY_LANG = {"en": CHARS_PER_TOKEN, "ja": 1}  # tiếng Nhật: khoảng một ký tự mỗi token, nên khối 600 token là 600 ký tự
+
 VIET_CHARS = set("ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ")
 
 
@@ -96,12 +151,13 @@ def raw_page_texts(pdf: Path) -> list[str]:
     for i in range(len(doc)):
         raw = doc[i].get_textpage().get_text_range().replace("\r\n", "\n")
         raw = re.sub(r"-\n(?=[a-z])", "", raw)
-        pages.append(raw.replace("￾", "").replace("­", ""))
+        pages.append(strip_cjk_spaces(raw.replace("￾", "").replace("­", "")))  # PDF Nhật: dấu cách chèn ở chỗ xuống dòng làm tiêu đề "文 献" không khớp
     return pages
 
 
 def flatten(raw: str) -> str:
-    return re.sub(r"\s+", " ", raw.replace("\n", " ")).strip()
+    """Một dòng liền: khoảng trắng gộp thành một dấu cách, riêng giữa hai ký tự CJK không còn dấu cách (xuống dòng giữa chữ Nhật không phải ranh giới từ)."""
+    return strip_cjk_spaces(re.sub(r"\s+", " ", raw.replace("\n", " ")).strip())
 
 
 def page_texts(pdf: Path) -> list[str]:
@@ -109,33 +165,65 @@ def page_texts(pdf: Path) -> list[str]:
 
 
 PAGE_SEP = "\n\f\n"
-REFERENCES_HEADING = re.compile(r"^[ \t]*(?:\d+\.?[ \t]+)?(?:references|bibliography)[ \t]*$", re.I | re.M)
-APPENDIX_HEADING = re.compile(r"^[ \t]*(?:[Aa]ppendix\b[^\n]*|APPENDIX\b[^\n]*|[A-Z][ \t]+[A-Z][a-z]+(?:[ \t]+[A-Za-z]+){1,8})[ \t]*$", re.M)
+REFERENCES_HEADING = re.compile(r"^[ \t]*(?:[\d０-９]+[.．]?[ \t\u3000]+)?(?:references|bibliography|参考文献|引用文献|文献)[ \t]*$", re.I | re.M)
+APPENDIX_HEADING = re.compile(r"^[ \t]*(?:[Aa]ppendix\b[^\n]*|APPENDIX\b[^\n]*|付録[^\n]*|[A-Z][ \t]+[A-Z][a-z]+(?:[ \t]+[A-Za-z]+){1,8})[ \t]*$", re.M)
 
 
-def trim_references(raw_pages: list[str]) -> tuple[list[str], int]:
-    """Bỏ phần danh sách tham khảo: từ tiêu đề References/Bibliography đứng riêng một dòng (lần xuất hiện cuối cùng) tới hết
-    tài liệu, trừ phần phụ lục (tiêu đề Appendix hoặc "A Tên mục") nếu có sau đó. Trả về (các trang đã cắt, số ký tự bỏ).
-    Không cắt khi phần bỏ quá MAX_TRIMMED_SHARE văn bản (tiêu đề nằm giữa thân bài)."""
+def split_references(raw_pages: list[str], source_lang: str = "en") -> tuple[list[str], str]:
+    """Bỏ phần danh sách tham khảo: từ tiêu đề References/Bibliography (hay 参考文献, 引用文献, 文献) đứng riêng một dòng (lần xuất hiện cuối cùng) tới hết
+    tài liệu, trừ phần phụ lục (tiêu đề Appendix, 付録 hoặc "A Tên mục") nếu có sau đó. Trả về (các trang đã cắt, chữ phần đã bỏ; rỗng nếu không cắt).
+    Không cắt khi phần bỏ quá `MAX_TRIMMED_SHARE_BY_LANG` văn bản (tiêu đề nằm giữa thân bài)."""
     joined = PAGE_SEP.join(raw_pages)  # dấu ngắt trang nằm giữa hai xuống dòng để tiêu đề đầu trang vẫn nằm ở đầu dòng
     found = list(REFERENCES_HEADING.finditer(joined))
     if not found:
-        return raw_pages, 0
+        return raw_pages, ""
     start = found[-1].start()
     appendix = APPENDIX_HEADING.search(joined, found[-1].end())
     end = appendix.start() if appendix else len(joined)
-    removed = end - start
-    if removed > MAX_TRIMMED_SHARE * len(joined):
-        return raw_pages, 0
-    return (joined[:start] + joined[end:]).split(PAGE_SEP), removed
+    if end - start > MAX_TRIMMED_SHARE_BY_LANG[source_lang] * len(joined):
+        return raw_pages, ""
+    return (joined[:start] + joined[end:]).split(PAGE_SEP), joined[start:end]
 
 
-def chunks_of(pages: list[str], chunk_tokens: int = CHUNK_TOKENS) -> list[str]:
-    limit = chunk_tokens * CHARS_PER_TOKEN
+def trim_references(raw_pages: list[str], source_lang: str = "en") -> tuple[list[str], int]:
+    """Như `split_references`; trả về (các trang đã cắt, số ký tự bỏ)."""
+    pages, removed = split_references(raw_pages, source_lang)
+    return pages, len(removed)
+
+
+def reference_region(pdf: Path) -> str:
+    """Chữ phần danh sách tham khảo của `pdf` đã bỏ mọi khoảng trắng ("" nếu không có): proxy dùng để nhận mục tham khảo tiếng Nhật."""
+    return re.sub(r"\s+", "", split_references(raw_page_texts(pdf), "ja")[1])
+
+
+TERM_MAX_CHARS = 60
+
+
+def glossary_terms(path: Path | None) -> dict[str, str]:
+    """Thuật ngữ có chữ CJK của bảng thuật ngữ `path` ở dạng an toàn để chèn vào bảng Markdown trong request: bỏ mục có `|`, `#` hay xuống dòng ở
+    chữ nguồn, bản dịch cũng bỏ các ký tự đó và cắt ở 60 ký tự."""
+    from .cjk import has_cjk
+
+    out: dict[str, str] = {}
+    for src, tgt in _read_rows(path):
+        src = strip_cjk_spaces(src)
+        if not src or not tgt or not has_cjk(src) or len(src) > TERM_MAX_CHARS or re.search(r"[|#\r\n]", src):
+            continue
+        tgt = re.sub(r"[|#\r\n]+", " ", tgt).strip()[:TERM_MAX_CHARS]
+        if tgt:
+            out.setdefault(src, tgt)
+    return out
+
+
+SENTENCE_END = re.compile(r"(?<=[。．！？])|(?<=[.!?])\s+")  # câu Nhật hết ở 。．！？ và không có dấu cách sau đó
+
+
+def chunks_of(pages: list[str], chunk_tokens: int = CHUNK_TOKENS, chars_per_token: int = CHARS_PER_TOKEN) -> list[str]:
+    limit = chunk_tokens * chars_per_token
     out = []
     for text in pages:
         buf = ""
-        for s in re.split(r"(?<=[.!?])\s+", text):
+        for s in SENTENCE_END.split(text):
             if len(buf) + len(s) + 1 > limit and buf:
                 out.append(buf)
                 buf = ""
@@ -157,6 +245,14 @@ def singular(key: str) -> str:
     if key.endswith("s") and not key.endswith("ss") and len(key) > 3:
         return key[:-1]
     return key
+
+
+CORE_TABLES = {"en": "ai-vi.csv", "ja": "ai-vi.ja.csv"}
+
+
+def core_table(source_lang: str = "en") -> Path:
+    """Bảng ngành đi kèm của ngôn ngữ nguồn (`--core` ghi đè)."""
+    return resource_path("data", CORE_TABLES[source_lang])
 
 
 def load_core(path: Path | None) -> dict[str, tuple[str, str]]:
@@ -270,11 +366,14 @@ def sha256_of(path: Path | None) -> str | None:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def fingerprint(pdf: Path, pages_spec: str | None, core_csv: Path | None, model: str, review: bool, chunk_tokens: int = CHUNK_TOKENS) -> dict:
-    """Mọi thứ làm đổi kết quả lượt 0: hai lần chạy có cùng dấu vân tay thì dùng lại được bảng thuật ngữ."""
+def fingerprint(pdf: Path, pages_spec: str | None, core_csv: Path | None, model: str, review: bool, chunk_tokens: int = CHUNK_TOKENS, source_lang: str = "en") -> dict:
+    """Mọi thứ làm đổi kết quả lượt 0: hai lần chạy có cùng dấu vân tay thì dùng lại được bảng thuật ngữ.
+
+    `source_lang` chỉ vào dấu vân tay khi khác `en`: báo cáo cũ (không có khóa) vẫn là của tiếng Anh."""
     return {
         "pdf_sha256": sha256_of(pdf), "pages": pages_spec or None, "core_sha256": sha256_of(core_csv), "model": model,
         "review": review, "chunk_tokens": chunk_tokens, "version": __version__,
+        **({"source_lang": source_lang} if source_lang != "en" else {}),
     }
 
 
@@ -290,7 +389,7 @@ def reusable_glossary(out_csv: Path, expected: dict) -> bool:
         return False
 
 
-def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print, progress=None, pages: list[int] | None = None, pages_spec: str | None = None, chunk_tokens: int = CHUNK_TOKENS, identity: Path | None = None, resume=None) -> dict:
+def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print, progress=None, pages: list[int] | None = None, pages_spec: str | None = None, chunk_tokens: int = CHUNK_TOKENS, identity: Path | None = None, resume=None, source_lang: str = "en") -> dict:
     """`progress(current, total)` được gọi sau mỗi khối rút xong (từ nhiều luồng, đã khóa).
 
     `pages` là chỉ số trang (từ 0) sẽ được dịch; chỉ các trang đó, và không kể phần tham khảo, được dùng để rút thuật ngữ.
@@ -300,12 +399,12 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
     raw_pages = raw_page_texts(pdf)
     all_pages = [flatten(r) for r in raw_pages]
     summary_text = " ".join(all_pages)[:6000]
-    trimmed, removed_chars = trim_references(raw_pages)
+    trimmed, removed_chars = trim_references(raw_pages, source_lang)
     if removed_chars:
         log(f"bỏ phần tham khảo: {removed_chars} ký tự")
     kept = [flatten(trimmed[i]) for i in (range(len(trimmed)) if pages is None else pages) if i < len(trimmed)]
     full_text = " ".join(kept)
-    chunks = chunks_of(kept, chunk_tokens)
+    chunks = chunks_of(kept, chunk_tokens, CHARS_PER_TOKEN_BY_LANG[source_lang])
     core = load_core(core_csv)
     max_terms = 30 * chunk_tokens // BASE_CHUNK_TOKENS
     log(f"{pdf.name}: {len(all_pages)} trang ({len(kept)} trang dùng để rút), {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục")
@@ -328,7 +427,7 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
         nonlocal done_chunks
         pairs = resume.chunk(chunk) if resume is not None else None
         if pairs is None:
-            prompt = EXTRACT_PROMPT.format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk, max_terms=max_terms)
+            prompt = EXTRACT_PROMPTS[source_lang].format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk, max_terms=max_terms)
             answer = llm.ask(prompt)
             pairs = []
             for it in parse_json_array(answer) or []:
@@ -387,7 +486,7 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
 
         def review_batch(batch: list[dict]) -> list:
             entries_json = json.dumps([{"src": m["src"], "tgt": m["tgt"]} for m in batch], ensure_ascii=False)
-            return parse_json_array(llm.ask(REVIEW_PROMPT.format(domain=domain, summary=summary, reference=ref_lines, entries=entries_json))) or []
+            return parse_json_array(llm.ask(REVIEW_PROMPTS[source_lang].format(domain=domain, summary=summary, reference=ref_lines, entries=entries_json))) or []
 
         with ThreadPoolExecutor(max_workers=workers) as review_pool:  # các đợt độc lập nhau; áp kết quả theo thứ tự để ổn định
             reviews = list(review_pool.map(review_batch, batches))
@@ -418,7 +517,7 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
         "chunks": len(chunks), "raw_pairs": len(raw), "merged": len(merged), "dropped_absent": dropped_absent,
         "core_overrides": core_overrides, "review_changes": changes, "entries": final, "usage": llm.usage_report(),
         "references_removed_chars": removed_chars, "chunk_tokens": chunk_tokens, "failed_calls": llm.failed_calls,
-        "fingerprint": fingerprint(identity or pdf, pages_spec, core_csv, llm.model, review, chunk_tokens),
+        "fingerprint": fingerprint(identity or pdf, pages_spec, core_csv, llm.model, review, chunk_tokens, source_lang),
     }
     report_path = out_csv.with_suffix(".report.json")
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

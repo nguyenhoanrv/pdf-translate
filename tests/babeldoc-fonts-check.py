@@ -74,6 +74,39 @@ def main() -> None:
     check(not empty, f"không họ nào có loại rỗng ({empty})")
     check(SYMBOL_FONT in vi["fallback"], f"{SYMBOL_FONT} nằm trong fallback của vi ({vi['fallback']})")
 
+    print("== font tiếng Nhật (phương án C: SourceHanSansJP Regular và Bold)")
+    jp = ("SourceHanSansJP-Regular.ttf", "SourceHanSansJP-Bold.ttf")
+    check(all(n in KEEP_FONTS and n in EMBEDDING_FONT_METADATA for n in jp), "KEEP_FONTS và metadata có hai font JP")
+    check(vi["fallback"][:2] == list(jp) and vi["fallback"].index("GoNotoKurrent-Regular.ttf") > 1, f"fallback của vi: JP đứng trước GoNotoKurrent ({vi['fallback']})")
+    normal = vi["normal"]
+    check(normal.index(jp[0]) < normal.index(SYMBOL_FONT) and normal.index("NotoSans-Regular.ttf") < normal.index(jp[0]), f"normal của vi: Noto trước JP, JP trước SourceHanSansCN ({normal})")
+    from types import SimpleNamespace
+
+    from babeldoc.format.pdf.document_il.utils.fontmap import FontMapper
+
+    mapper = FontMapper(SimpleNamespace(primary_font_family=None, lang_out="vi"))
+    regular, bold = pymupdf.Font("helv"), pymupdf.Font("hebo")
+    chosen = lambda font, ch: (mapper.map(font, ch) or SimpleNamespace(font_id=None)).font_id  # noqa: E731
+    check(chosen(regular, "直") == jp[0] and chosen(regular, "の") == jp[0], f"chữ Nhật thường (kanji, kana) vẽ bằng JP-Regular ({chosen(regular, '直')}, {chosen(regular, 'の')})")
+    check(chosen(bold, "直") == jp[1] and chosen(bold, "の") == jp[1], f"chữ Nhật đậm vẽ bằng JP-Bold ({chosen(bold, '直')}, {chosen(bold, 'の')})")
+    check(chosen(regular, "ạ") == "NotoSans-Regular.ttf" and chosen(bold, "ạ") == "NotoSans-Bold.ttf" and chosen(regular, "e") == "NotoSans-Regular.ttf", "chữ Việt và Latin vẫn vẽ bằng Noto (thường và đậm)")
+    serif = pymupdf.Font("tiro")
+    check(chosen(serif, "ạ") == "NotoSerif-Regular.ttf", "chữ Việt có chân vẫn Noto Serif")
+    check(all(chosen(regular, c) in (jp[0], SYMBOL_FONT) for c in "→≤∈✓●"), "ký hiệu rơi xuống font Source Han (JP hoặc CN) như trước")
+    with tempfile.TemporaryDirectory() as jtmp:
+        jdoc = pymupdf.open()
+        page = jdoc.new_page(width=300, height=200)
+        for y, (name, fontfile, text) in enumerate((("reg", jp[0], "直海骨令のカタカナ"), ("bold", jp[1], "直海骨令のカタカナ"))):
+            page.insert_font(fontname=name, fontfile=str(assets.get_font_and_metadata(fontfile)[0]))
+            page.insert_text((20, 40 + 40 * y), text, fontname=name, fontsize=14)
+        jpdf = Path(jtmp) / "jp.pdf"
+        jdoc.save(jpdf)
+        reread = pymupdf.open(jpdf)
+        got = reread[0].get_text()
+        check(unicodedata.normalize("NFKC", got).replace("\n", "") == "直海骨令のカタカナ" * 2, f"kanji và kana thường và đậm vẽ vào PDF, không mất ký tự ({got!r})")
+        names = {f[3] for f in reread[0].get_fonts()}
+        check(names == {"Source Han Sans JP Regular", "Source Han Sans JP Bold"}, f"PDF nhúng đúng hai font JP ({sorted(names)})")
+
     print("== ký hiệu")
     fallback = [pymupdf.Font(fontfile=str(assets.get_font_and_metadata(n)[0])) for n in vi["fallback"]]
     lost = [c for c in SYMBOLS if not any(f.has_glyph(ord(c)) for f in fallback)]

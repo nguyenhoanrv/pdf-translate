@@ -13,10 +13,10 @@ from datetime import datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import __version__, resource_path
+from . import __version__
 from .config import Settings, redact
 from .events import Progress, cancel_deferred, cancel_requested
-from .glossary import extract_glossary, fingerprint, merge_book_glossary, reusable_glossary, sha256_of
+from .glossary import core_table, extract_glossary, fingerprint, glossary_terms, merge_book_glossary, reference_region, reusable_glossary, sha256_of
 from . import book as _book, edits, parmap
 from .llm import LLM
 from .memory import TranslationMemory, atomic_write_text, source_key
@@ -25,6 +25,7 @@ from .pages import canonical, covered, parse_pages, to_spec
 from .resume import ResumeStore
 from .review import Proxy, ProxyState
 from .runs import Run, usage_of
+from . import source_lang as _lang
 
 
 @dataclass
@@ -35,7 +36,7 @@ class TranslateOptions:
     review: bool = True
     ocr: str = "auto"  # auto | force | skip
     image_mode: str = "auto"  # auto | overlay | babeldoc: trang chỉ có ảnh vẽ lại bằng Apple Vision hay RapidOCR (overlay) hay đi đường BabelDOC cũ
-    ocr_lang: str = "eng"
+    source_lang: str = "auto"  # auto | en | ja: `translate()` giải thành en hoặc ja trước mọi bước; dựng lại và dịch thêm lấy ngôn ngữ của bản đã có
     pages: str | None = None
     dual: bool = True
     mono: bool = True
@@ -178,6 +179,7 @@ def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: P
     progress = progress or Progress()
     kind = "append" if opts.append else "rebuild" if opts.rebuild else "translate"
     home = opts.out_dir.resolve() if opts.out_dir else None if opts.append else (pdf.resolve().parent / f"{pdf.stem}-vi").resolve()
+    opts = dataclasses.replace(opts, source_lang=_resolve_source_lang(pdf.resolve(), home, opts, progress))
     run = Run(kind=kind, home=home, model=settings.model, review_model=settings.review_model if opts.review else None, fresh=opts.ignore_cache)
     opts = dataclasses.replace(opts, run=run)
     progress.set_cost_source(run.cost)
@@ -206,6 +208,22 @@ def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: P
     return result
 
 
+def _resolve_source_lang(pdf: Path, home: Path | None, opts: TranslateOptions, progress: Progress) -> str:
+    """Ngôn ngữ nguồn của lần chạy: `en` hoặc `ja`. Dựng lại và dịch thêm dùng ngôn ngữ của bản dịch đã có (không dò lại: trang mới toàn chữ
+    Latin của một cuốn sách Nhật không được đổi nó thành `en`); chỉ báo lỗi khi cờ truyền rõ khác bản cũ."""
+    if opts.rebuild or opts.append:
+        old = _book.read_result(home) if home is not None else None
+        old_lang = ((old or {}).get("source_lang") or _lang.DEFAULT) if old else None
+        if opts.source_lang == "auto" or old_lang is None:
+            return old_lang or (_lang.DEFAULT if opts.source_lang == "auto" else opts.source_lang)
+        if opts.source_lang != old_lang:
+            raise RuntimeError(f"bản dịch trong {home} có nguồn {_lang.NAMES[old_lang]}, không dịch thêm hay dựng lại bằng --source-lang {opts.source_lang} được")
+        return old_lang
+    lang, how = _lang.resolve(opts.source_lang, pdf, opts.pages, opts.ocr, progress.log)
+    progress.log(f"== Ngôn ngữ nguồn: {_lang.NAMES[lang]} ({how})")
+    return lang
+
+
 def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress) -> dict:
     """Một lần chạy đầy đủ vào `opts.out_dir`; không phát sự kiện `done` (người gọi phát)."""
     from .bundled_assets import link_babeldoc_assets
@@ -226,6 +244,7 @@ def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progre
         "version": __version__, "status": "error", "input": str(pdf), "out_dir": str(out_dir), "pages": opts.pages,
         "model": settings.model, "review_model": settings.review_model if opts.review else None,
         "qps": settings.qps, "workers": settings.workers,
+        "source_lang": opts.source_lang,
         "run_id": run.run_id, "run_ids": [run.run_id],  # dịch thêm và dựng lại nối run_ids của bản cũ lúc commit (book._commit, _rebuild)
     }
     run.result = result
@@ -298,7 +317,7 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
         raise RuntimeError(f"chưa có bản dịch tốt trong {out_dir} để dựng lại: hãy dịch trước")
     _book.stale_workdirs(out_dir)
     old = json.loads(old_path.read_text(encoding="utf-8"))
-    memory = TranslationMemory(out_dir / "translations.json")
+    memory = TranslationMemory(out_dir / "translations.json", source_lang=opts.source_lang)
     if not memory.load() or not len(memory):
         raise RuntimeError("chưa có bộ nhớ dịch (translations.json) của bản dịch này: hãy dịch lại từ đầu thay vì dựng lại")
     glossary = out_dir / f"{name}.glossary.csv"
@@ -418,8 +437,8 @@ def _glossary_step(pdf: Path, source: Path, name: str, out_dir: Path, settings: 
     if glossary is None:
         glossary = out_dir / f"{name}.glossary.csv"
         glossary_start = time.monotonic()
-        core_csv = opts.core or resource_path("data", "ai-vi.csv")
-        expected = fingerprint(pdf, opts.pages, core_csv, settings.glossary_model, opts.review)
+        core_csv = opts.core or core_table(opts.source_lang)
+        expected = fingerprint(pdf, opts.pages, core_csv, settings.glossary_model, opts.review, source_lang=opts.source_lang)
         result["glossary_report"] = str(glossary.with_suffix(".report.json"))
         if not opts.ignore_cache and not opts.appending and reusable_glossary(glossary, expected):
             log(f"== Lượt 0: dùng lại bảng thuật ngữ {glossary} (cùng PDF, trang, bảng ngành, model và phiên bản)")
@@ -428,7 +447,7 @@ def _glossary_step(pdf: Path, source: Path, name: str, out_dir: Path, settings: 
             progress.stage("glossary", "Rút và soát bảng thuật ngữ")
             log(f"== Lượt 0: rút và soát bảng thuật ngữ (model: {settings.glossary_model}) -> {glossary}")
             page_indexes = parse_pages(opts.pages, total_pages)
-            report = extract_glossary(source, glossary, llm, core_csv=core_csv, workers=settings.workers, review=opts.review, log=log, progress=progress.callback("glossary"), pages=page_indexes, pages_spec=opts.pages, identity=pdf, resume=resume)
+            report = extract_glossary(source, glossary, llm, core_csv=core_csv, workers=settings.workers, review=opts.review, log=log, progress=progress.callback("glossary"), pages=page_indexes, pages_spec=opts.pages, identity=pdf, resume=resume, source_lang=opts.source_lang)
             result["glossary_usage"] = report["usage"]
             if opts.appending:  # bảng của cuốn: hàng đã có giữ nguyên bản dịch, hàng mới được thêm
                 merge_book_glossary(opts.book_glossary, glossary, glossary)
@@ -446,15 +465,17 @@ def _babeldoc_run(source: Path, out_dir: Path, settings: Settings, opts: Transla
         progress.stage("translate", "Dịch và dựng lại PDF")
         log(f"== Dịch bằng pdf2zh_next qua proxy {proxy.base_url} (soát: {'bật' if opts.review else 'tắt'}, model: {settings.model})")
         args = [
-            "--openaicompatible", "--term-openaicompatible", "--lang-in", "en", "--lang-out", "vi",
+            "--openaicompatible", "--term-openaicompatible", "--lang-in", opts.source_lang, "--lang-out", "vi",
             "--output", str(out_dir), "--qps", str(int(settings.qps)),
             "--openai-compatible-base-url", proxy.base_url, "--openai-compatible-api-key", state.token or "proxy", "--openai-compatible-model", settings.model,
             "--openai-compatible-timeout", str(opts.timeout),
             "--term-openai-compatible-base-url", proxy.base_url, "--term-openai-compatible-api-key", state.token or "proxy", "--term-openai-compatible-model", settings.model,
             "--no-auto-extract-glossary", "--glossaries", str(glossary),
-            "--custom-system-prompt", resource_path("prompts", "system-vi.txt").read_text(encoding="utf-8"),
+            "--custom-system-prompt", _lang.system_prompt(opts.source_lang),
             *flags,
         ]
+        if opts.source_lang == "ja":
+            args += ["--min-text-length", "1"]  # mặc định 5 ký tự bỏ qua tiêu đề ngắn của tiếng Nhật (概要, はじめに); spike: bản dịch tiêu đề 2 chữ vẫn ổn
         if pages:
             args += ["--pages", pages]
         if not dual:
@@ -511,7 +532,7 @@ def _toc_step(pdf: Path, outputs: list[Path], page_indexes: list[int] | None, st
         try:  # không phát sự kiện stage riêng: hợp đồng giai đoạn của app là ocr, glossary, translate
             from .tocpage import retouch_contents
 
-            result["toc"] = retouch_contents(pdf, outputs, page_indexes, state, glossary, resource_path("prompts", "system-vi.txt").read_text(encoding="utf-8"), log, ocr, workers)
+            result["toc"] = retouch_contents(pdf, outputs, page_indexes, state, glossary, _lang.system_prompt(state.source_lang), log, ocr, workers)
             map_rows["toc"] = result["toc"].pop("rows", [])  # hàng cho bản đồ đoạn, không ghi vào result.json
             if result["toc"]["pages"]:
                 log(f"== Mục lục: đã dựng lại trang {', '.join(map(str, result['toc']['pages']))}")
@@ -547,7 +568,7 @@ def _overlay_step(pdf: Path, name: str, out_dir: Path, settings: Settings, opts:
     for llm in (state.llm, state.review_llm):
         llm.min_interval = 1.0 / settings.qps if settings.qps > 0 else 0.0
     parallel = max(1, min(int(settings.qps), 4))
-    translator = PageTranslator(state, glossary, cache_path=out_dir / "imagepage-cache.json", ignore_cache=opts.ignore_cache or opts.bypass_cache, parallel=parallel, log=log)
+    translator = PageTranslator(state, glossary, cache_path=out_dir / "imagepage-cache.json", ignore_cache=opts.ignore_cache or opts.bypass_cache, parallel=parallel, log=log, source_lang=opts.source_lang)
     writer = OverlayWriter(pdf, base_pdf)
     ok = False
     try:
@@ -634,10 +655,11 @@ def _resume_fingerprint(pdf: Path, out_dir: Path, settings: Settings, opts: Tran
     selected = parse_pages(opts.pages, total_pages)
     return {
         "pdf_sha256": sha256_of(pdf), "pages": None if selected is None else to_spec(selected),
-        "core_sha256": sha256_of(opts.core or resource_path("data", "ai-vi.csv")), "glossary_sha256": sha256_of(opts.glossary),
+        "core_sha256": sha256_of(opts.core or core_table(opts.source_lang)), "glossary_sha256": sha256_of(opts.glossary),
         "book_glossary_sha256": sha256_of(opts.book_glossary), "user_glossary_sha256": sha256_of(out_dir / edits.USER_GLOSSARY_FILE),
         "model": settings.model, "review_model": settings.review_model if opts.review else None, "glossary_model": settings.glossary_model,
         "review": opts.review, "version": __version__,
+        **({"source_lang": opts.source_lang} if opts.source_lang != _lang.DEFAULT else {}),  # không có khóa = tiếng Anh: phần dở dang cũ vẫn dùng được
     }
 
 
@@ -694,7 +716,7 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
         vision_start = time.monotonic()
         progress.stage("ocr", f"Đọc chữ trong ảnh bằng {backend_name()}")
         log(f"== {len(image_pages)} trang chỉ có ảnh: đọc chữ bằng {backend_name()}")
-        lines, dense = read_lines(pdf, image_pages, progress.callback("ocr"))
+        lines, dense = read_lines(pdf, image_pages, progress.callback("ocr"), _lang.vision_languages(opts.source_lang))
         timing["vision_s"] = round(time.monotonic() - vision_start, 1)
         if opts.image_mode == "auto" and len(dense) * 2 >= len(image_pages):
             # scan sách hoặc bài báo (chữ nhỏ dày đặc, công thức): đường BabelDOC bố cục tốt hơn đường vẽ lại, xem plans/reports/eval-261120-trang-anh-ve-lai-chu.md
@@ -704,16 +726,18 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
             result.pop("image_pages", None)
         if image_pages and opts.glossary is None:  # lượt 0 đọc chữ từ PDF: dựng bản có lớp chữ ẩn của engine đọc ảnh trên các trang ảnh
             source = out_dir / f"{name}.vision.pdf"
-            write_text_layer_pdf(pdf, lines, source)
+            write_text_layer_pdf(pdf, lines, source, opts.source_lang)
             result["vision_layer"] = str(source)
     if not image_pages and (opts.ocr == "force" or force_ocr or (opts.ocr == "auto" and is_scanned(pdf))):
         source = out_dir / f"{name}.ocr.pdf"
         ocr_start = time.monotonic()
         progress.stage("ocr", "OCR PDF scan (RapidOCR)")
-        log(f"== PDF scan: OCR RapidOCR ({opts.ocr_lang}) -> {source}")
-        moved = ocr_pdf(pdf, source, lang=opts.ocr_lang, deskew=deskew)
+        log(f"== PDF scan: OCR RapidOCR ({_lang.ocr_code(opts.source_lang)}) -> {source}")
+        moved = ocr_pdf(pdf, source, lang=_lang.ocr_code(opts.source_lang), deskew=deskew)
         log(f"   lớp chữ đã đưa lên trên ảnh ở {moved} trang")
-        pdf2zh_flags += ["--auto-enable-ocr-workaround", "--enhance-compatibility"]
+        # Bật thẳng: cờ tự bật (--auto-enable-ocr-workaround) không nhận ra PDF đã qua OCR của ta ở BabelDOC 0.7, chữ Việt bị vẽ chồng lên chữ gốc còn nguyên.
+        # Ta đã quyết định đây là scan ở trên, nên không cần BabelDOC đoán lại.
+        pdf2zh_flags += ["--ocr-workaround", "--enhance-compatibility"]
         result["ocr"] = str(source)
         timing["ocr_s"] = round(time.monotonic() - ocr_start, 1)
 
@@ -721,7 +745,7 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
 
     # chỗ người dùng sửa (overrides.json, glossary-user.csv) được áp ở mọi lần chạy
     memory_final = out_dir / MEMORY_FILE
-    memory = TranslationMemory(memory_final)
+    memory = TranslationMemory(memory_final, source_lang=opts.source_lang)
     has_overrides = bool(edits.load_overrides(out_dir)[0])
     # Cache của BabelDOC khóa theo prompt nên không thấy chỗ sửa: có chỗ sửa thì bỏ qua nó và dùng bộ nhớ dịch (cùng model) thay vào chỗ của nó.
     # Đổi model thì bộ nhớ không dùng được (như cache), các đoạn được dịch lại bằng model mới và chỗ sửa vẫn được áp.
@@ -754,8 +778,10 @@ def _translate(pdf: Path, name: str, out_dir: Path, run_log: Path, settings: Set
             log(f"   bỏ qua bản sửa của đoạn {r['id']}: {r['reason']}")
 
     translate_start = time.monotonic()
+    ja = opts.source_lang == "ja"
     state = ProxyState(draft_llm, review_llm, review=opts.review, log_path=out_dir / "review.jsonl", memory=memory, overrides=overrides, replay=use_memory, token=secrets.token_hex(16),
-                       resume=resume, run_id=run.run_id)
+                       resume=resume, run_id=run.run_id, source_lang=opts.source_lang, glossary_terms=glossary_terms(glossary) if ja else None,
+                       reference_region=reference_region(source) if ja else None)
     try:
         if image_pages:
             _overlay_step(pdf, name, out_dir, settings, opts, progress, result, timing, glossary, state, image_pages, lines, text_pages, total_pages, map_rows)

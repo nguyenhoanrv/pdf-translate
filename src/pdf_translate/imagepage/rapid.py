@@ -23,12 +23,14 @@ Box = tuple[float, float, float, float]
 
 
 def recognize(image: np.ndarray, languages: tuple[str, ...] = ("en-US",)) -> list[tuple[str, float, Box, list[Word]]]:
-    """Như `vision.recognize`: (chữ, độ tin, khung dòng px, các từ). `languages` bị bỏ qua (model đa ngôn ngữ, chỉ lọc chữ CJK)."""
+    """Như `vision.recognize`: (chữ, độ tin, khung dòng px, các từ). Model đa ngôn ngữ nên `languages` chỉ chọn chế độ lọc: có `ja-*` thì giữ chữ Nhật
+    và gom khung ký tự thành từ, không thì bỏ dòng chữ CJK."""
     from .layout import _ink, _ring
 
     engine = rapid_engine.get_engine(unclip_ratio=UNCLIP_RATIO, threads=None)
     out = []
-    for text, conf, box, words, native in rapid_engine.raw_lines(image, engine):
+    lang = "ja" if any(code.lower().startswith("ja") for code in languages) else "en"
+    for text, conf, box, words, native in rapid_engine.raw_lines(image, engine, lang):
         ring = _ring(image, box, 4)
         bg = tuple(int(v) for v in np.median(ring, axis=0)[::-1]) if len(ring) else (255, 255, 255)
         ink = _ink(image, box, bg, [Word(t, b) for t, b in words] or None)

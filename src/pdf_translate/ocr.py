@@ -55,12 +55,13 @@ def ocrmypdf_command() -> list[str]:
 
 
 def ocr_pdf(src: Path, dst: Path, lang: str = "eng", deskew: dict[int, float] | None = None) -> int:
-    """OCR src thành dst (lớp chữ nằm trên ảnh). Trả về số trang được đảo lớp chữ. Chỉ nhận tiếng Anh (nguồn của app).
+    """OCR src thành dst (lớp chữ nằm trên ảnh). Trả về số trang được đảo lớp chữ. `lang`: mã OCR của ngôn ngữ nguồn (`eng`, `jpn`; xem `source_lang.OCR_CODES`).
 
     `deskew`, nếu truyền, được điền {số trang từ 1: góc đã xoay thẳng ảnh trang (độ, theo Pillow `rotate`)} của các trang vừa OCR;
     trang đã có lớp chữ (bị --skip-text bỏ qua) không có mặt."""
-    if lang != "eng":
-        raise ValueError(f"OCR chỉ hỗ trợ tiếng Anh (nguồn của app), không phải {lang!r}")
+    from .source_lang import from_ocr_code
+
+    from_ocr_code(lang)  # ValueError nếu không phải mã của một ngôn ngữ nguồn đã hỗ trợ
     with tempfile.TemporaryDirectory(prefix="pdf-translate-ocr-") as tmp:
         raw = Path(tmp) / "ocr.pdf"
         angles = Path(tmp) / "deskew.jsonl"

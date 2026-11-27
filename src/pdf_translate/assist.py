@@ -23,6 +23,8 @@ import threading
 from pathlib import Path
 
 from . import __version__, parmap, resource_path
+from .cjk import strip_cjk_spaces
+from .source_lang import DEFAULT as DEFAULT_SOURCE, NAMES as SOURCE_NAMES
 from .config import DEFAULT_MODEL, ensure_provider_key, load_env_file, redact
 from .llm import LLM, LLMError
 
@@ -52,6 +54,18 @@ def clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + " […]"
 
 
+JA_NOTE = "\n\nBản gốc là tiếng Nhật: tên người viết theo romaji; khi nhắc một thuật ngữ tiếng Nhật thì kèm chữ gốc trong ngoặc ở lần đầu."
+
+
+def source_lang_of(out_dir: Path) -> str:
+    """Ngôn ngữ nguồn của bản dịch trong `out_dir` (`result.json`; thiếu file hay thiếu khóa là tiếng Anh)."""
+    try:
+        lang = json.loads((out_dir / "result.json").read_text(encoding="utf-8")).get("source_lang")
+    except (OSError, ValueError, AttributeError):
+        return DEFAULT_SOURCE
+    return lang if lang in SOURCE_NAMES else DEFAULT_SOURCE
+
+
 def glossary_terms(out_dir: Path, text: str) -> tuple[list[tuple[str, str]], dict]:
     """(thuật ngữ trong bảng có xuất hiện trong `text`, report của lượt 0). Thiếu file nào thì bỏ phần đó, không báo lỗi."""
     try:
@@ -60,12 +74,12 @@ def glossary_terms(out_dir: Path, text: str) -> tuple[list[tuple[str, str]], dic
     except (OSError, ValueError, KeyError, TypeError):
         return [], {}
     terms: list[tuple[str, str]] = []
-    lowered = text.lower()
+    lowered = strip_cjk_spaces(text).lower()  # chữ Nhật chọn từ pdf.js có thể còn dấu cách ở chỗ xuống dòng
     try:
         with open(csv_path, encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f):
                 src, tgt = (row.get("source") or "").strip(), (row.get("target") or "").strip()
-                if src and tgt and src.lower() in lowered:
+                if src and tgt and strip_cjk_spaces(src).lower() in lowered:
                     terms.append((src, tgt))
     except OSError:
         pass
@@ -110,7 +124,7 @@ def build_context(out_dir: Path, paragraph_id: str | None, selection: str, nonce
     if report.get("domain") or report.get("summary"):
         parts.append(f"Ngành và tóm tắt tài liệu:\n{fence(clip(' — '.join(filter(None, [str(report.get('domain') or ''), str(report.get('summary') or '')])), 1500), nonce)}")
     if paragraph:
-        parts.append(f"Đoạn đang xem, bản gốc tiếng Anh:\n{fence(clip(str(paragraph.get('src_text', '')), MAX_PARAGRAPH), nonce)}")
+        parts.append(f"Đoạn đang xem, bản gốc {SOURCE_NAMES[source_lang_of(out_dir)]}:\n{fence(clip(str(paragraph.get('src_text', '')), MAX_PARAGRAPH), nonce)}")
         parts.append(f"Đoạn đang xem, bản dịch tiếng Việt:\n{fence(clip(str(paragraph.get('dst_text', '')), MAX_PARAGRAPH), nonce)}")
     if terms:
         parts.append("Thuật ngữ trong đoạn (gốc → dịch):\n" + fence("\n".join(f"{s} → {t}" for s, t in terms), nonce))
@@ -142,7 +156,10 @@ def build_messages(req: dict) -> list[dict]:
             clean.append({"role": m["role"], "content": m["content"][:MAX_MESSAGE_CHARS]})
     clean = clean[-MAX_MESSAGES:]
     nonce = secrets.token_hex(6)
-    system = resource_path("prompts", f"{mode}-vi.txt").read_text(encoding="utf-8").strip()
+    lang = source_lang_of(Path(out_dir))
+    system = resource_path("prompts", f"{mode}-vi.txt").read_text(encoding="utf-8").strip().replace("{source_name}", SOURCE_NAMES[lang])
+    if lang == "ja":
+        system += JA_NOTE
     context = build_context(Path(out_dir), paragraph_id, selection, nonce)
     if selection.strip():
         context += f"\n\nPhần người đọc đang chọn ({'bản gốc' if req.get('side') == 'src' else 'bản dịch'}):\n{fence(clip(selection, MAX_SELECTION), nonce)}"

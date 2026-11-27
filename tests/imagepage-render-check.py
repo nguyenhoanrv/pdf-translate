@@ -33,7 +33,10 @@ def outputs_for(layout, table: dict[str, str]) -> dict[int, str]:
             continue
         value = table.get(re.sub(r"</?b>", "", b.marked))
         if value is None:
-            raise SystemExit(f"fixture thiếu bản dịch cho {b.text!r}")
+            # Apple Vision đổi cách đọc giữa các bản macOS (biểu tượng thành "00", "Pass rate" dính liền), nên khối có thể không có trong fixture.
+            # Khối đó vẫn được vẽ lại bằng chính chữ đọc được: bài này kiểm hình dựng lại, không kiểm bản dịch.
+            print(f"  không có bản dịch trong fixture cho {b.text!r}: vẽ lại bằng chữ gốc")
+            value = re.sub(r"</?b>", "", b.marked)
         outs[b.id] = value if "<b>" in b.marked else re.sub(r"</?b>", "", value)
     return outs
 

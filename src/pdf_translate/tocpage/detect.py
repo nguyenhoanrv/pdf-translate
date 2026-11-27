@@ -8,10 +8,16 @@ số trang tăng dần từ trên xuống.
 import math
 import re
 import statistics
+import unicodedata
 from dataclasses import dataclass, field
+
+import regex
+
+from ..cjk import HAN, KANA, has_cjk, is_cjk
 
 MERGE_GAP = 0.9  # hai đoạn chữ cùng dòng cách nhau dưới mức này (theo cỡ chữ) là cùng một ô; khoảng cách tên mục tới số trang thường từ 1,5 em
 ROW_TOLERANCE = 0.5  # hai ô cùng dòng khi đường cơ sở lệch dưới mức này (theo cỡ chữ)
+HANGING_INDENT = 4.0  # mục lục tiếng Nhật: dòng tiếp của một mục có thể lệch trái tới bấy nhiêu em so với dòng đầu
 CONTINUATION_PITCH = 1.8  # dòng tiếp của một tên mục xuống dòng cách dòng trước dưới mức này (theo cỡ chữ)
 MIN_ENTRIES = 6
 COLUMN_START = 0.5  # cột phải bắt đầu ở nửa phải của trang, bằng một số mục hoặc tên mục (không phải số trang)
@@ -21,19 +27,19 @@ OCR_MONOTONIC_SHARE = 0.75  # lớp chữ OCR đọc sai vài số trang
 MARGIN_BAND = 0.1  # dòng nằm trong dải này (theo chiều cao trang) ở đầu hoặc cuối trang là chữ đầu cuối trang
 ALIGNED_SPREAD = 3.0  # số trang canh lề phải khi mép phải của chúng lệch dưới mức này (pt)
 
-NUMBER_RE = re.compile(r"^(?:[A-Z]|\d{1,3})(?:[.\-–,:]\d{1,3})*[.,]?$")  # 1, 1.1, A.1; OCR hay đọc "3.1" thành "3-1" hoặc "3,1"
+NUMBER_RE = re.compile(r"^(?:第\d{1,3}[章節編部]|(?:[A-Z]|\d{1,3})(?:[.\-–,:]\d{1,3})*[.,]?)$")  # 1, 1.1, A.1, 第3章; OCR hay đọc "3.1" thành "3-1" hoặc "3,1"; so sau NFKC (số toàn chiều rộng: ４.５)
 PAGE_RE = re.compile(r"^(?:\d{1,4}|[ivxlcdm]{1,8}|[IVXLCDM]{1,8}|[A-Z]{1,2}[-–.]?\d{1,4})$")  # 23, xv, A-1
 APPENDIX_PAGE_RE = re.compile(r"^([A-Z]{1,2})[-–.]?(\d{1,4})$")
-TITLE_RE = re.compile(r"\b(?:contents|table of contents|list of (?:figures|tables|algorithms|illustrations|exercises))\b", re.I)
+TITLE_RE = re.compile(r"\b(?:contents|table of contents|list of (?:figures|tables|algorithms|illustrations|exercises))\b|目\s*次|図\s*目次|表\s*目次", re.I)
 SHORT_ENTRIES = 3  # trang có tiêu đề "Contents" hay "List of Figures" chỉ cần bấy nhiêu mục
 NEIGHBOR_ENTRIES = 2  # trang sát một trang mục lục đã nhận ra (trang cuối ngắn) chỉ cần bấy nhiêu mục
 SERIF_HINTS = ("times", "garamond", "palatino", "pagella", "georgia", "minion", "charter", "bookman", "century", "cambria", "roman", "cmr", "cmbx", "cmti", "cmsl", "lmroman", "glyphless")  # glyphless: font lớp chữ OCR, sách thường là chữ có chân
 LOOSE_NUMBER_RE = re.compile(r"^(?=.*\d)[0-9A-Za-z.\-,:]{1,5}$")  # số mục bị OCR đọc sai ("4.1" thành "4a"): chấp nhận khi dòng có đủ số mục, tên và số trang
 LETTERS_RE = re.compile(r"[^\W\d_]{2,}")
-ALNUM_RE = re.compile(r"[0-9A-Za-z\u00c0-\u1ef9]")
-LEADER_RE = re.compile(r"^[.…·\s]{3,}$")  # ô chỉ gồm chấm dẫn
-DOTRUN_RE = re.compile(r"[.…·](?:[.…·\s]*[.…·])?")  # một dãy chấm, có thể cách nhau bằng khoảng trắng
-DOT_WORD_RE = re.compile(r"^[.…·]+$")
+ALNUM_RE = regex.compile(rf"[0-9A-Za-z\u00c0-\u1ef9{HAN}{KANA}]")
+LEADER_RE = re.compile(r"^[.…‥·・\s]{3,}$")  # ô chỉ gồm chấm dẫn (… ‥ ・ là chấm dẫn của PDF Nhật)
+DOTRUN_RE = re.compile(r"[.…‥·・](?:[.…‥·・\s]*[.…‥·・])?")  # một dãy chấm, có thể cách nhau bằng khoảng trắng
+DOT_WORD_RE = re.compile(r"^[.…‥·・]+$")
 ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
 
 
@@ -94,7 +100,8 @@ class Entry:
         out = self.lines[0].text.strip()
         for c in self.lines[1:]:
             t = c.text.strip()
-            out += t if out.endswith("-") and out[-2:-1].isalpha() and t[:1].islower() else " " + t
+            joiner = "" if out.endswith("-") and out[-2:-1].isalpha() and t[:1].islower() or is_cjk(out[-1:]) or is_cjk(t[:1]) else " "  # chỗ nối có chữ Nhật: không dấu cách
+            out += joiner + t
         return out
 
 
@@ -141,7 +148,7 @@ def _style(span: dict) -> tuple[bool, bool, bool, tuple[float, float, float]]:
 
 
 def dot_count(text: str) -> int:
-    return text.count(".") + text.count("·") + 3 * text.count("…")
+    return text.count(".") + text.count("·") + text.count("・") + 2 * text.count("‥") + 3 * text.count("…")
 
 
 def _pieces(span: dict, words) -> list[tuple[str, float, float, bool]]:
@@ -228,7 +235,7 @@ def read_cells(page, deskew: bool = False) -> list[Cell]:
         for text, x0, x1, leader in (_pieces(s, words) if not tilted else [(s["text"], x0s, x1s, bool(LEADER_RE.match(s["text"]) and dot_count(s["text"]) >= 3))]):
             last = cells[-1] if cells else None
             if last and last.leader == leader and abs(last.base - base) < ROW_TOLERANCE * s["size"] and -0.3 * s["size"] <= x0 - last.x1 < MERGE_GAP * s["size"]:
-                joiner = " " if x0 - last.x1 > 0.12 * s["size"] and not last.text.endswith(" ") and not text.startswith(" ") else ""
+                joiner = " " if x0 - last.x1 > 0.12 * s["size"] and not last.text.endswith(" ") and not text.startswith(" ") and not (is_cjk(last.text[-1:]) or is_cjk(text[:1])) else ""
                 last.text += joiner + text
                 last.x1, last.y0, last.y1 = max(last.x1, x1), min(last.y0, y0s), max(last.y1, y1s)
                 if len(text.strip()) > last.style_len:  # chữ nghiêng/đậm xen một vài ký tự không đổi kiểu của cả tên mục
@@ -310,7 +317,7 @@ def rows_of(cells: list[Cell]) -> list[list[Cell]]:
 
 def clean_page(text: str) -> str:
     """Số trang không có dấu câu thừa ở cuối ("7." do OCR)."""
-    return text.strip().rstrip(".,;:")
+    return unicodedata.normalize("NFKC", text.strip()).rstrip(".,;:")
 
 
 def page_value(text: str) -> int | None:
@@ -341,7 +348,7 @@ def _parse_row(row: list[Cell], tolerant: bool = False) -> tuple[str, Cell | Non
     if len(cells) >= 2 and (PAGE_RE.match(clean_page(cells[-1].text)) or (tolerant and len(cells) >= 3 and len(cells[-1].text.strip()) <= 4)):
         page = cells.pop()
     number = None
-    if len(cells) >= 2 and (NUMBER_RE.match(cells[0].text.strip()) or (page is not None and len(cells) == 2 and (LOOSE_NUMBER_RE.match(cells[0].text.strip()) or (tolerant and len(cells[0].text.strip()) <= 4)))):
+    if len(cells) >= 2 and (NUMBER_RE.match(unicodedata.normalize("NFKC", cells[0].text.strip())) or (page is not None and len(cells) == 2 and (LOOSE_NUMBER_RE.match(cells[0].text.strip()) or (tolerant and len(cells[0].text.strip()) <= 4)))):
         number = cells.pop(0)
     if not cells and page is not None and number is None:
         return "folio", None, None, None, None
@@ -365,8 +372,15 @@ def _columns(cells: list[Cell], width: float) -> list[tuple[list[Cell], float]]:
         left = [c for c in cells if c.x0 < boundary]
         right = [c for c in cells if c.x0 >= boundary]
         if left and right:
-            return [(left, boundary - 6), (right, width - left_margin)]
-    return [(cells, width - left_margin)]
+            return [(left, boundary - 6), (right, _right_limit(right, width, left_margin))]
+    return [(cells, _right_limit(cells, width, left_margin))]
+
+
+def _right_limit(cells: list[Cell], width: float, left_margin: float) -> float:
+    """Mép phải tối đa của chữ: đối xứng với lề trái. Mục lục tiếng Nhật (Word) có số trang nằm ngoài lề đối xứng, nên với chữ CJK không hẹp hơn chữ thật;
+    tiếng Anh giữ mép đối xứng (chữ đầu trang canh phải không được đè số trang)."""
+    limit = width - left_margin
+    return max(limit, max(c.x1 for c in cells)) if any(has_cjk(c.text) for c in cells) else limit
 
 
 def _scan(cells: list[Cell], page, limit: float, tolerant: bool = False):
@@ -383,7 +397,12 @@ def _scan(cells: list[Cell], page, limit: float, tolerant: bool = False):
         pending.clear()
 
     def near(prev: Cell, nxt: Cell) -> bool:
-        return 0 < nxt.base - prev.base <= CONTINUATION_PITCH * max(prev.size, nxt.size) and nxt.x0 >= prev.x0 - 1
+        if not 0 < nxt.base - prev.base <= CONTINUATION_PITCH * max(prev.size, nxt.size) or TITLE_RE.fullmatch(prev.text.strip()):
+            return False  # tiêu đề trang ("Contents", "目次") đứng riêng, không phải dòng đầu của một mục
+        if nxt.x0 >= prev.x0 - 1:
+            return True
+        # mục lục tiếng Nhật: dòng tiếp quay về lề trái của cấp trên, nên có thể lệch trái tới vài em so với dòng đầu (thụt lề theo cấp)
+        return (has_cjk(prev.text) or has_cjk(nxt.text)) and prev.x0 - nxt.x0 <= HANGING_INDENT * prev.size
 
     for row in rows_of(cells):
         kind, number, title, page_cell, leader = _parse_row(row, tolerant)

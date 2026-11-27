@@ -98,15 +98,16 @@ def _warm_up(engine) -> None:
 Box = tuple[float, float, float, float]
 
 
-def raw_lines(image, engine) -> list[tuple[str, float, Box, list[tuple[str, Box]], bool]]:
-    """(chữ, độ tin, khung dòng, [(từ, khung từ)], khung từ có từ model) theo pixel của ảnh BGR, đã bỏ dòng CJK, theo thứ tự engine trả.
+def raw_lines(image, engine, lang: str = "en") -> list[tuple[str, float, Box, list[tuple[str, Box]], bool]]:
+    """(chữ, độ tin, khung dòng, [(từ, khung từ)], khung từ có từ model) theo pixel của ảnh BGR, theo thứ tự engine trả.
 
-    Chữ Hán, kana, Hangul bị bỏ (thư viện `regex`, `\\p{Script=…}`): model đa ngôn ngữ có lúc đọc biểu tượng thành chữ Hán, mà nguồn
-    của app là tiếng Anh. Không có khung từ của model thì chia khung dòng theo số ký tự (cờ cuối là False)."""
+    `lang` "en" (mặc định) bỏ dòng có chữ Hán, kana, Hangul (`cjk.FOREIGN_SCRIPT_RE`): model đa ngôn ngữ có lúc đọc biểu tượng thành chữ Hán, mà
+    nguồn tiếng Anh không có chữ đó. `lang` "ja" giữ chúng và gom các khung một ký tự mà model trả cho dòng có kanji thành "từ" theo hệ chữ
+    (`group_words`), để lớp chữ không ra "A P I". Không có khung từ của model thì chia khung dòng theo số ký tự (cờ cuối là False)."""
     import numpy as np
-    import regex
 
-    cjk = regex.compile(r"[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]")
+    from .cjk import FOREIGN_SCRIPT_RE as cjk
+
     r = engine(image, return_word_box=True)
     if r.boxes is None:
         return []
@@ -117,7 +118,7 @@ def raw_lines(image, engine) -> list[tuple[str, float, Box, list[tuple[str, Box]
 
     out = []
     for i, (poly, text, score) in enumerate(zip(r.boxes, r.txts, r.scores)):
-        if not text.strip() or cjk.search(text):
+        if not text.strip() or (lang != "ja" and cjk.search(text)):
             continue
         words, native = [], False
         if r.word_results and i < len(r.word_results) and r.word_results[i]:
@@ -127,9 +128,42 @@ def raw_lines(image, engine) -> list[tuple[str, float, Box, list[tuple[str, Box]
             x0, y0, x1, y1 = box(poly)
             span = (x1 - x0) / max(1, len(text))
             pos = 0
-            for w in text.split():
+            for w in (script_runs(text) if lang == "ja" else text.split()):
                 start = text.index(w, pos)
                 words.append((w, (x0 + start * span, y0, x0 + (start + len(w)) * span, y1)))
                 pos = start + len(w)
+        elif lang == "ja":
+            words = group_words(text, words)
         out.append((text, float(score), box(poly), words, native))
     return out
+
+
+def script_runs(text: str) -> list[str]:
+    """Chuỗi CJK liền nhau là một từ, chuỗi không-CJK (Latin, số) giữa hai dấu cách là một từ."""
+    import regex
+
+    from .cjk import CLASS
+
+    return regex.findall(rf"[{CLASS}]+|[^\s{CLASS}]+", text)
+
+
+def group_words(text: str, words: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
+    """Gom các "từ" RapidOCR trả cho dòng có chữ Nhật (mỗi ký tự một khung) thành từ theo hệ chữ: chuỗi CJK liền nhau là một từ, chuỗi Latin hay số
+    liền nhau (không có dấu cách giữa chúng trong chữ của dòng) là một từ; khung từ là hợp các khung ký tự. Hai từ Latin cách nhau dấu cách thật
+    vẫn là hai từ. "APIの設計" ra "API" và "の設計"."""
+    from .cjk import has_cjk
+
+    out: list[tuple[str, Box, bool]] = []
+    pos = 0
+    for t, b in words:
+        start = text.find(t, pos)
+        spaced = start > pos and any(c.isspace() for c in text[pos:start])
+        if start >= 0:
+            pos = start + len(t)
+        cjk = has_cjk(t)
+        if out and not spaced and out[-1][2] == cjk:
+            prev_t, pb, _ = out[-1]
+            out[-1] = (prev_t + t, (min(pb[0], b[0]), min(pb[1], b[1]), max(pb[2], b[2]), max(pb[3], b[3])), cjk)
+        else:
+            out.append((t, b, cjk))
+    return [(t, b) for t, b, _ in out]

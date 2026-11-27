@@ -134,7 +134,7 @@ def open_book(pdf: Path, out_dir: Path, pages_spec: str | None) -> Book:
     outputs = [(out_dir / f"{name}.vi.mono.pdf"), (out_dir / f"{name}.vi.dual.pdf")]
     if not any(p.is_file() for p in outputs):
         raise BookError(f"thiếu PDF bản dịch trong {out_dir}: hãy dịch lại từ đầu")
-    memory = TranslationMemory(out_dir / MEMORY_FILE)
+    memory = TranslationMemory(out_dir / MEMORY_FILE, source_lang=old.get("source_lang") or "en")
     if not memory.load() or not len(memory) or parmap.read_map(out_dir) is None:
         raise BookError(f"bản dịch trong {out_dir} làm trước khi có bộ nhớ dịch và bản đồ đoạn nên không dịch thêm được: {RETRANSLATE_HINT}")
     if not (out_dir / f"{name}.glossary.csv").is_file():
@@ -255,7 +255,7 @@ def _merge_into_work(pdf: Path, book: Book, work: Path, mode: str = "append") ->
     started = datetime.fromisoformat(new_map["run_started_at"]).timestamp() if new_map.get("run_started_at") else time.time()
     parmap.write_map(work, pdf.name, records, started, book_rev=book.book_rev)
     # bộ nhớ dịch: bản trong thư mục tạm đã có mục cũ (nạp lúc bắt đầu) cộng mục mới; mọi đoạn của bản đồ phải có mục
-    memory = TranslationMemory(work / MEMORY_FILE)
+    memory = TranslationMemory(work / MEMORY_FILE, source_lang=book.old.get("source_lang") or "en")
     if not memory.load() or any(r["source_key"] not in memory.sources() for r in records):
         raise RuntimeError("bộ nhớ dịch sau khi gộp thiếu mục của bản đồ đoạn")
     # bảng thuật ngữ và báo cáo của nó
@@ -303,6 +303,7 @@ def _commit(book: Book, work: Path, result: dict, start: float, mode: str = "app
     final["out_dir"] = str(out_dir)
     final["total_pages"] = total
     final["source_sha256"] = book.sha
+    final["source_lang"] = old.get("source_lang") or "en"  # như source_sha256: của cuốn sách, không đổi theo lần dịch thêm
     final["book_rev"] = book.book_rev
     final["first_run"] = old.get("first_run") or {k: old[k] for k in FIRST_RUN_KEYS if k in old}
     final["run_ids"] = [*(old.get("run_ids") or []), final["run_id"]]  # nhật ký soát của mọi lần chạy còn góp vào bản dịch này

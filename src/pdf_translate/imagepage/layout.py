@@ -19,6 +19,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from .. import resource_path
+from ..cjk import has_cjk, is_cjk, join_cjk
 from .vision import Line, PageScan, Word
 
 DEBUG_ENV = "PDF_TRANSLATE_DEBUG_IMAGEPAGE"
@@ -30,6 +31,7 @@ SYMBOLS = set("●○•◦·›»‹«▪■□★☆→←↑↓✓✔✗✘�
 LETTER = re.compile(r"[^\W\d_]")
 GAP_SPLIT = 1.6  # khoảng trống giữa hai từ (theo chiều cao dòng) từ mức này trở lên thì tách thành hai dòng
 SIZE_TOLERANCE = 1.15  # hai dòng cùng khối khi cỡ chữ lệch dưới 15%
+CJK_SIZE_TOLERANCE = 1.3  # chữ Nhật: cỡ đo theo từng dòng lệch nhiều hơn (dòng ít nét cao cho cỡ nhỏ hơn dòng cùng đoạn)
 COLOR_TOLERANCE = 70.0  # khoảng cách màu chữ (RGB) tối đa trong một khối
 MAX_PITCH = 1.55  # khoảng cách giữa hai dòng cùng khối, theo cỡ chữ; hơn thế là đoạn mới
 ALIGN_TOLERANCE = 0.6  # lệch lề cho phép, theo cỡ chữ
@@ -137,7 +139,7 @@ class _Info:
 def _sub_line(scan: PageScan, line: Line, words: list[Word]) -> Line:
     x0, x1 = min(w.bbox_px[0] for w in words), max(w.bbox_px[2] for w in words)
     box = (x0, line.bbox_px[1], x1, line.bbox_px[3])
-    return Line(" ".join(w.text for w in words), line.conf, box, scan.to_pt(box), words)
+    return Line(join_cjk([w.text for w in words]), line.conf, box, scan.to_pt(box), words)
 
 
 def split_lines(scan: PageScan) -> list[tuple[Line, bool]]:
@@ -265,8 +267,35 @@ def _ring(img: np.ndarray, box, pad: int) -> np.ndarray:
 # --------------------------------------------------------------------------------------------------------------------
 # Mực chữ và nhận dạng font
 
-def _ink(img: np.ndarray, box, bg_rgb, words: list[Word] | None = None) -> tuple[np.ndarray, tuple[int, int, int, int], tuple[int, int, int]] | None:
+def _drop_intruders(alpha: np.ndarray, top_zone: int, bottom_zone: int) -> np.ndarray:
+    """Xoá mực của dòng kề nằm lấn vào khung (đuôi chữ g, y, p của dòng trên; chân chữ b, d, l của dòng dưới).
+
+    Khung Vision của hai dòng sát nhau có khi chồng nhau vài pixel. Mực lấn vào là dải hàng liền ở mép khung, nằm trọn trong vùng chồng, rồi tới
+    hàng trống và sau đó còn mực khác (chữ thật của dòng). Dải duy nhất thì là chữ thật, giữ nguyên."""
+    rows = (alpha > 0.4).any(axis=1)
+    bands, start = [], None
+    for r, on in enumerate(rows):
+        if on and start is None:
+            start = r
+        elif not on and start is not None:
+            bands.append((start, r))
+            start = None
+    if start is not None:
+        bands.append((start, len(rows)))
+    if len(bands) < 2:
+        return alpha
+    out = alpha.copy()
+    if top_zone > 0 and bands[0][1] <= top_zone:
+        out[:bands[0][1]] = 0.0
+        bands = bands[1:]
+    if bottom_zone > 0 and len(bands) >= 2 and bands[-1][0] >= len(rows) - bottom_zone:
+        out[bands[-1][0]:] = 0.0
+    return out
+
+
+def _ink(img: np.ndarray, box, bg_rgb, words: list[Word] | None = None, clip: tuple[float | None, float | None] = (None, None)) -> tuple[np.ndarray, tuple[int, int, int, int], tuple[int, int, int]] | None:
     """(bản đồ mực 0..1 đã cắt sát chữ, khung mực, màu chữ RGB) của một dòng; None nếu không thấy mực.
+    `clip` = (đáy dòng kề phía trên, đỉnh dòng kề phía dưới) khi khung của chúng chồng lên khung này, để bỏ mực dòng kề lấn vào.
 
     Chiều ngang chỉ lấy trong khung các từ (nới 2 px) để biểu tượng đứng sát dòng không bị tính là mực của dòng."""
     h, w = img.shape[:2]
@@ -288,6 +317,10 @@ def _ink(img: np.ndarray, box, bg_rgb, words: list[Word] | None = None) -> tuple
     fg = np.median(crop[dist >= 0.75 * top], axis=0)
     v = fg - bg
     alpha = np.clip(((crop - bg) @ v) / float(v @ v), 0.0, 1.0)
+    top_zone = int(clip[0] - cy0) if clip[0] is not None else 0
+    bottom_zone = int(cy1 - clip[1]) if clip[1] is not None else 0
+    if top_zone > 0 or bottom_zone > 0:
+        alpha = _drop_intruders(alpha, top_zone, bottom_zone)
     ys, xs = np.where(alpha > 0.4)
     if len(xs) < 4:
         return None
@@ -424,7 +457,21 @@ def fit_line(words: list[Word], text: str, tight: np.ndarray, ink_box) -> tuple[
     return out, [None if v is None else v[0] / em for v in strokes]
 
 
-def _measure(scan: PageScan, containers: _Containers, line: Line, symbol: bool) -> _Info:
+def _overlap_clip(line: Line, others: list[Line]) -> tuple[float | None, float | None]:
+    """(đáy dòng kề phía trên, đỉnh dòng kề phía dưới) nếu khung của chúng chồng lên khung `line` (cùng cột), không thì None."""
+    x0, y0, x1, y1 = line.bbox_px
+    top = bottom = None
+    for o in others:
+        if o is line or min(x1, o.bbox_px[2]) - max(x0, o.bbox_px[0]) <= 0:
+            continue
+        if o.bbox_px[1] < y0 < o.bbox_px[3] < y1:
+            top = max(top or 0.0, o.bbox_px[3])
+        elif y0 < o.bbox_px[1] < y1 < o.bbox_px[3]:
+            bottom = min(bottom if bottom is not None else 1e18, o.bbox_px[1])
+    return top, bottom
+
+
+def _measure(scan: PageScan, containers: _Containers, line: Line, symbol: bool, clip: tuple[float | None, float | None] = (None, None)) -> _Info:
     img = scan.image
     box = line.bbox_px
     container = containers.find(box) if not symbol else None
@@ -434,7 +481,7 @@ def _measure(scan: PageScan, containers: _Containers, line: Line, symbol: bool) 
         ring = _ring(img, box, 4)
         bg = tuple(int(v) for v in np.median(ring, axis=0)[::-1]) if len(ring) else (255, 255, 255)
     cid = container.id if container is not None else -1
-    ink = _ink(img, box, bg, line.words)
+    ink = _ink(img, box, bg, line.words, clip)
     if ink is None:
         x0, y0, x1, y1 = (int(round(v)) for v in box)
         return _Info(line, (x0, y0, x1, y1), cid, (0, 0, 0), bg, {}, [], symbol)
@@ -456,13 +503,35 @@ def _color_dist(a, b) -> float:
     return float(np.linalg.norm(np.array(a, float) - np.array(b, float)))
 
 
+def _cjk_paragraph_step(group: list[_Info], mode: str | None, li: _Info, size: float, tol: float, pitch: float) -> tuple[bool, str | None, float] | None:
+    """Đoạn chữ Nhật: dòng đầu thụt lề một chữ, các dòng giữa căn đều hai bên, dòng cuối ngắn và sát lề trái thân đoạn.
+    Luật chung (căn theo dòng đầu) cắt đoạn ở dòng thứ hai vì lề trái lệch, và cắt dòng cuối vì lề phải ngắn hơn. None: để luật chung quyết."""
+    ref = group[0]
+    right = max(i.ink[2] for i in group)
+    if len(group) == 1:
+        indent = ref.ink[0] - li.ink[0]
+        if mode is None and 0.5 * size <= indent <= 2.5 * size and li.ink[2] <= right + tol:
+            return True, "right", pitch  # dòng đầu thụt lề, dòng sau thụt ra lề thân
+        return None
+    if mode != "right":
+        return None
+    body_left = min(i.ink[0] for i in group[1:])
+    if group[-1].ink[2] < right - tol:
+        return False, mode, 0.0  # dòng cuối ngắn đã khép đoạn
+    if abs(li.ink[0] - body_left) > tol:
+        return False, mode, 0.0  # dòng thụt lề là đoạn mới
+    if li.ink[2] <= right + tol:
+        return True, mode, pitch  # dòng giữa (đủ rộng) hay dòng cuối (ngắn)
+    return False, mode, 0.0
+
+
 def _compatible(group: list[_Info], mode: str | None, li: _Info) -> tuple[bool, str | None, float]:
     """Dòng `li` có nối được vào cuối nhóm không. Trả về (được, chế độ căn lề, khoảng cách đường cơ sở)."""
     last = group[-1]
     if li.symbol or last.symbol or li.container != last.container:
         return False, mode, 0.0
     sa, sb = last.size(), li.size()
-    if max(sa, sb) / max(1e-6, min(sa, sb)) > SIZE_TOLERANCE:
+    if max(sa, sb) / max(1e-6, min(sa, sb)) > (CJK_SIZE_TOLERANCE if has_cjk(li.line.text) and has_cjk(last.line.text) else SIZE_TOLERANCE):
         return False, mode, 0.0
     if _color_dist(last.fg, li.fg) > COLOR_TOLERANCE:
         return False, mode, 0.0
@@ -478,6 +547,10 @@ def _compatible(group: list[_Info], mode: str | None, li: _Info) -> tuple[bool, 
             return False, mode, 0.0
     tol = ALIGN_TOLERANCE * size
     ref = group[0]
+    if has_cjk(li.line.text) and has_cjk(last.line.text):
+        verdict = _cjk_paragraph_step(group, mode, li, size, tol, pitch)
+        if verdict is not None:
+            return verdict
     checks = {
         "left": abs(li.ink[0] - ref.ink[0]) <= tol,
         "center": abs((li.ink[0] + li.ink[2]) / 2 - (ref.ink[0] + ref.ink[2]) / 2) <= tol,
@@ -517,27 +590,36 @@ def _join(lines: list[Line]) -> str:
             parts[-1] += t  # từ bị ngắt dòng bằng gạch nối: nối liền, giữ gạch
         else:
             parts.append(t)
-    text = " ".join(parts)
+    text = join_cjk(parts)  # chữ Nhật không có dấu cách giữa các dòng; chữ Latin vẫn một dấu cách
     return re.sub(r"~\s+(?=\d)", "~", text)
+
+
+def _short_label(text: str) -> bool:
+    """Nhãn ngắn: tối đa 4 từ; chữ Nhật không có dấu cách nên đếm theo số ký tự (tối đa 12)."""
+    return len(text) <= 12 if has_cjk(text) else len(text.split()) <= 4
 
 
 def _mark_bold(words: list[Word], flags: list[bool]) -> str:
     """Văn bản của khối với các từ đậm liền nhau được bọc <b>…</b> (qua cả chỗ xuống dòng)."""
     out: list[str] = []
     open_run = False
+    prev = ""
     for w, flag in zip(words, flags):
+        gap = "" if not prev or is_cjk(prev[-1:]) or is_cjk(w.text[:1]) else " "  # giữa hai từ Latin một dấu cách; chỗ nối có chữ Nhật thì không
         if flag and not open_run:
-            out.append("<b>")
+            out.append(gap + "<b>")
             open_run = True
         elif not flag and open_run:
-            out[-1] = out[-1].rstrip()
-            out.append("</b> ")
+            out.append("</b>" + gap)
             open_run = False
-        out.append(w.text + " ")
-    text = "".join(out).rstrip()
+        else:
+            out.append(gap)
+        out.append(w.text)
+        prev = w.text
+    text = "".join(out)
     if open_run:
         text += "</b>"
-    return re.sub(r"~\s+(?=\d)", "~", text.replace("<b> ", "<b>"))
+    return re.sub(r"~\s+(?=\d)", "~", text)
 
 
 def _align(group: list[_Info], container: Container, size: float) -> str:
@@ -649,7 +731,8 @@ def _grid_cells(containers: list[Container]) -> set[int]:
 def analyze(scan: PageScan, debug_dir: Path | None = None) -> PageLayout:
     """Dòng Vision của `scan` → khối có kiểu chữ, vật chứa và vùng trống, theo thứ tự đọc."""
     containers = _Containers(scan.image)
-    infos = [_measure(scan, containers, line, sym) for line, sym in split_lines(scan)]
+    split = split_lines(scan)
+    infos = [_measure(scan, containers, line, sym, _overlap_clip(line, [o for o, _ in split])) for line, sym in split]
     groups = _merge([i for i in infos if not i.symbol])
     for i in infos:
         if i.symbol:
@@ -721,7 +804,7 @@ def analyze(scan: PageScan, debug_dir: Path | None = None) -> PageLayout:
                 b.label = "table_cell"
             elif container is not None and container.flat and not container.is_page and single and _area(container.bbox_px) <= 6 * _area(b.bbox_px):
                 b.label = "button"
-            elif single and len(b.text.split()) <= 4:
+            elif single and _short_label(b.text):
                 b.label = "label"
     blocks = _reading_order(blocks)
     for n, b in enumerate(blocks):

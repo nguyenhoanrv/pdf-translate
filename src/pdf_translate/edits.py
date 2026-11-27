@@ -11,6 +11,7 @@ import csv
 import json
 from pathlib import Path
 
+from .cjk import strip_cjk_spaces
 from .glossary import norm
 from .memory import atomic_write_text
 from .review import override_problem  # noqa: F401 - chốt chặn bản sửa tay nằm ở review.py vì proxy cũng dùng
@@ -136,9 +137,9 @@ def pending_keys(out_dir: Path, records: list[dict], memory) -> set[str]:
         # trùng nhau cùng lúc) thì không phải thay đổi của người dùng: chỉ cần một đoạn khớp bộ nhớ là đủ.
         if machine is not None and all(machine.strip() != str(r["dst_raw"]).strip() for r in rows):
             keys.add(key)
-    terms = [t.lower() for t in changed_terms(load_user_glossary(out_dir), load_applied(out_dir)) if t.strip()]
-    if terms:
-        keys.update(key for key, rows in by_key.items() if any(t in str(rows[0]["src_raw"]).lower() for t in terms))
+    terms = [strip_cjk_spaces(t).lower() for t in changed_terms(load_user_glossary(out_dir), load_applied(out_dir)) if t.strip()]
+    if terms:  # chữ nguồn tiếng Nhật còn dấu cách ở chỗ xuống dòng: bỏ ở cả hai phía để thuật ngữ vắt dòng vẫn bắt được
+        keys.update(key for key, rows in by_key.items() if any(t in strip_cjk_spaces(str(rows[0]["src_raw"])).lower() for t in terms))
     return keys
 
 

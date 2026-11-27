@@ -258,7 +258,7 @@ def check_events_and_ledger(tmp: Path) -> None:
     rec2 = run2.write("ok")
     lines = [json.loads(line) for line in (home / LEDGER_FILE).read_text(encoding="utf-8").splitlines()]
     check(len(lines) == 2 and lines[0] == rec and lines[1] == rec2, "mỗi lần ghi nối đúng một dòng")
-    keys = {"run_id", "kind", "status", "started_at", "finished_at", "model", "review_model", "pages", "page_count", "chars", "usage", "cost_usd", "timing", "reviewed_items", "changed_items"}
+    keys = {"run_id", "kind", "status", "source_lang", "started_at", "finished_at", "model", "review_model", "pages", "page_count", "chars", "usage", "cost_usd", "timing", "reviewed_items", "changed_items"}
     check(set(rec) == keys, f"dòng có đủ trường ({sorted(set(rec) ^ keys)})")
     check(rec["status"] == "cancelled" and rec["cost_usd"] == 0.03 and rec["usage"]["review"]["calls"] == 0 and rec["usage"]["draft"]["cost_usd"] == 0.02, "tiền của lần bị hủy, lượt không chạy có usage 0")
     check(rec["timing"] == {"glossary_s": 1.5, "translate_s": 3.0, "toc_s": 0.1, "ocr_s": None, "map_s": None} and rec["reviewed_items"] == 5 and rec["changed_items"] == 2, f"timing có đủ bốn bước (null khi không chạy), bộ đếm theo đoạn ({rec['timing']})")

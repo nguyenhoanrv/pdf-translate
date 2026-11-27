@@ -8,6 +8,7 @@ xuống dòng. Mỗi kịch bản phải: nhận ra là mục lục, dựng lạ
 được nhận nhầm. Nếu có `pdf-that`, in thêm các trang được nhận ra (và kiểm các trang chỉ định bằng --pages).
 """
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -544,6 +545,77 @@ def check_parallel_pages() -> None:
         check(sum(c.count("Exercises") for c in plain_calls) == 3, "không có phần dở dang (không tra lại được) thì mỗi trang tự gửi tên của mình, như khi dịch lần lượt")
 
 
+JA_TOC = ROOT / "tests" / "fixtures" / "ja" / "digital-guidebook-toc.json"
+JA_GUIDEBOOK = ROOT / "samples" / "ja" / "digital-guidebook.pdf"
+JA_SHA = "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2"
+
+
+def build_ja_page(lines: list[str]) -> pymupdf.Document:
+    """Trang 目次 dựng từ dòng của lớp chữ thật (tests/fixtures/ja): số mục toàn chiều rộng, chấm dẫn, mục xuống dòng quay về lề trái."""
+    import re
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    y = 110.0
+    for line in lines:
+        m = re.match(r"^(.*?)\s*\.{3,}\s*(\d+)$", line)
+        text, number = (m.group(1), m.group(2)) if m else (line, None)
+        level = 1 if re.match(r"^[０-９]+ ", text) or text.strip() == "目次" else 2 if re.match(r"^[０-９]+\.[０-９]+", text) else 3 if re.match(r"^\d+\)", text) else 1
+        x = 97.0 + 12 * (level - 1)
+        if page.rect.height - y < 60:
+            break
+        page.insert_text((x, y), text, fontname="japan", fontsize=12)
+        if number is not None:
+            width = pymupdf.get_text_length(text, fontname="japan", fontsize=12)
+            page.insert_text((x + width + 6, y), "." * max(3, int((503 - x - width - 12) / 4.2)), fontname="helv", fontsize=12)
+            page.insert_text((503.9, y), number, fontname="helv", fontsize=12)
+        y += 18
+    return doc
+
+
+def check_japanese() -> None:
+    print("trang 目次 tiếng Nhật")
+    data = json.loads(JA_TOC.read_text(encoding="utf-8"))
+    check(bool(data.get("source")) and "PDL" in data.get("license", ""), "fixture ghi nguồn và giấy phép PDL1.0")
+    page4 = data["pages"][0]["lines"]
+    doc = build_ja_page(page4)
+    toc = parse_page(doc[0], 0)
+    check(toc is not None, "trang 目次 dựng từ fixture được nhận ra")
+    if toc is None:
+        return
+    titles = {e.title: e.page.text for e in toc.entries}
+    check(titles.get("１ はじめに") == "4" and titles.get("１.１ 目的とスコープ") == "4", "mục số toàn chiều rộng (１, １.１) và số trang đúng")
+    wrapped = next((t for t in titles if t.startswith("２.１ テキスト生成AI") and t.endswith("を用いるリスク")), None)
+    check(wrapped is not None and titles[wrapped] == "8", f"mục xuống dòng (quay về lề trái) ghép thành một mục không thêm dấu cách ({wrapped!r})")
+    check(sum(1 for e in toc.entries if len(e.lines) > 1) >= 4, "các mục xuống dòng khác cũng được ghép")
+    check(any(t.startswith("1) 情報検索サービス") for t in titles), "mục cấp 3 kiểu '1)' giữ nguyên")
+    check([h.title for h in toc.headings] == ["目次"], f"tiêu đề 目次 là heading, không dính vào mục đầu ({[h.title for h in toc.headings]})")
+    check(all(e.title != "目次目次" for e in toc.entries), "dòng 目次 không bị ghép đôi")
+    from pdf_translate.tocpage.render import Fonts, plan_entry
+    from pdf_translate.tocpage.translate import _prepare, split_prefix
+
+    _, prefixes = _prepare(toc)
+    check("1.1 " in prefixes.values() and not any(c in "０１２３４５６７８９" for v in prefixes.values() for c in v), "số mục toàn chiều rộng đổi sang chữ số thường (Noto không vẽ được １.１)")
+    check(toc.right_limit >= max(e.page.x1 for e in toc.entries), f"mép phải không hẹp hơn số trang thật ({toc.right_limit:.1f} so với {max(e.page.x1 for e in toc.entries):.1f}): mục lục Word của Nhật có số trang ngoài lề đối xứng")
+    fonts = Fonts()
+    drawn = [plan_entry(e, "1.1 Mục đích và phạm vi của tài liệu", toc, fonts) for e in toc.entries[:6]]
+    check(all(drawn), "mục dài hơn số trang thật vẫn được vẽ lại (Noto rộng hơn font gốc một chút)")
+    from pdf_translate.tocpage.translate import split_prefix
+
+    check(split_prefix("１.１ 目的とスコープ") == ("１.１ ", "目的とスコープ") and split_prefix("第3章 まとめ") == ("第3章 ", "まとめ") and split_prefix("2.1 Intro") == ("2.1 ", "Intro"), "split_prefix nhận số mục toàn chiều rộng và 第N章")
+    from pdf_translate.tocpage.detect import NUMBER_RE, PAGE_RE, TITLE_RE, clean_page
+
+    check(all(TITLE_RE.search(t) for t in ("目次", "図目次", "表目次", "目 次", "Contents", "List of Figures")), "TITLE_RE nhận 目次, 図目次, 表目次, '目 次'")
+    check(NUMBER_RE.match("第3章") is not None and PAGE_RE.match(clean_page("２６")) is not None and clean_page("２６") == "26", "số trang toàn chiều rộng chuẩn hóa NFKC")
+    if JA_GUIDEBOOK.is_file() and hashlib.sha256(JA_GUIDEBOOK.read_bytes()).hexdigest() == JA_SHA:
+        hits = [t.index + 1 for t in find_toc_pages(JA_GUIDEBOOK, list(range(10)))]
+        check(hits == [4, 5, 6], f"sách hướng dẫn thật: nhận ra các trang 目次 4–6 ({hits})")
+        pages = find_toc_pages(JA_GUIDEBOOK, [4, 5])
+        check(len(pages[0].entries) >= 30 and pages[0].entries[0].title == "４.５ ４章 まとめ" and pages[0].entries[0].page.text == "26", "trang 5: mục đầu '４.５ ４章 まとめ' trang 26")
+    else:
+        print("  skip sách hướng dẫn thật: thiếu hoặc sai sha256")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("pdf", nargs="?", type=Path, help="PDF thật để in danh sách trang mục lục được nhận ra")
@@ -557,6 +629,7 @@ def main() -> int:
     check_scan()
     check_scan_measure_and_tilt()
     check_parallel_pages()
+    check_japanese()
     print("trang không phải mục lục")
     check(parse_page(build_prose()[0], 0) is None, "trang văn xuôi không bị nhận nhầm")
     check(parse_page(build_table()[0], 0) is None, "trang bảng số liệu không bị nhận nhầm")

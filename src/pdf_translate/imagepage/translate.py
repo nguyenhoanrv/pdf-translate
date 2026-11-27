@@ -18,8 +18,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import resource_path
+from ..cjk import has_cjk, strip_cjk_spaces
 from ..events import cancel_requested
 from ..review import BATCH_MARKER, ProxyState, parse_json_array
+from ..source_lang import system_prompt
 from .layout import Block
 
 PROMPT_VERSION = "1"
@@ -101,17 +103,24 @@ def glossary_hash(entries: list[tuple[str, str]]) -> str:
 
 
 def relevant_terms(entries: list[tuple[str, str]], text: str) -> list[tuple[str, str]]:
-    """Các mục thuật ngữ có xuất hiện trong chữ của trang (như BabelDOC chỉ đưa mục liên quan vào prompt)."""
+    """Các mục thuật ngữ có xuất hiện trong chữ của trang (như BabelDOC chỉ đưa mục liên quan vào prompt).
+
+    Thuật ngữ có chữ CJK khớp chuỗi con (chữ Nhật không có ranh giới từ: 機械学習 nằm trong 機械学習の手法); thuật ngữ Latin giữ ranh giới từ."""
+    text = strip_cjk_spaces(text)
     found = []
     for src, tgt in entries:
-        if re.search(rf"(?<!\w){re.escape(src)}(?!\w)", text, re.I):
+        if has_cjk(src):
+            hit = strip_cjk_spaces(src).lower() in text.lower()
+        else:
+            hit = re.search(rf"(?<!\w){re.escape(src)}(?!\w)", text, re.I) is not None
+        if hit:
             found.append((src, tgt))
     return found
 
 
-def build_request(blocks: list[Block], terms: list[tuple[str, str]], hints: list[str]) -> str:
+def build_request(blocks: list[Block], terms: list[tuple[str, str]], hints: list[str], source_lang: str = "en") -> str:
     """Request batch cùng cấu trúc với request của BabelDOC để `ProxyState.handle` nhận ra và soát."""
-    system = resource_path("prompts", "system-vi.txt").read_text(encoding="utf-8").strip()
+    system = system_prompt(source_lang).strip()
     extra = resource_path("prompts", "image-page-vi.txt").read_text(encoding="utf-8").strip()
     parts = [system, extra, STRUCTURE_RULES]
     if hints:
@@ -144,8 +153,9 @@ def _strip_tags(text: str) -> str:
 class PageTranslator:
     """Dịch khối của từng trang ảnh qua `ProxyState` (nháp, soát, chốt chặn) với bộ nhớ đệm trên đĩa."""
 
-    def __init__(self, state: ProxyState, glossary: Path | None, cache_path: Path | None = None, ignore_cache: bool = False, parallel: int = 4, log: Callable = print):
+    def __init__(self, state: ProxyState, glossary: Path | None, cache_path: Path | None = None, ignore_cache: bool = False, parallel: int = 4, log: Callable = print, source_lang: str = "en"):
         self.state = state
+        self.source_lang = source_lang
         self.entries = load_glossary(glossary)
         self.glossary_key = glossary_hash(self.entries)
         self.cache_path = cache_path
@@ -163,6 +173,8 @@ class PageTranslator:
 
     def _key(self, blocks: list[Block]) -> str:
         payload = [PROMPT_VERSION, self.state.llm.model, self.state.review_llm.model if self.state.review else None, self.glossary_key, [(b.id, b.label, b.marked) for b in blocks]]
+        if self.source_lang != "en":
+            payload.append(self.source_lang)  # khóa tiếng Anh không đổi: cache cũ vẫn trúng
         return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
 
     def _save(self) -> None:
@@ -174,7 +186,7 @@ class PageTranslator:
 
     def _ask(self, blocks: list[Block], hints: list[str]) -> dict[int, str]:
         page_text = " ".join(b.text for b in blocks)
-        request = build_request(blocks, relevant_terms(self.entries, page_text), hints)
+        request = build_request(blocks, relevant_terms(self.entries, page_text), hints, self.source_lang)
         code, payload = self.state.handle({"messages": [{"role": "user", "content": request}], "temperature": 0.0})
         if code != 200:
             raise RuntimeError(payload.get("error", {}).get("message", f"nhà cung cấp trả mã {code}"))

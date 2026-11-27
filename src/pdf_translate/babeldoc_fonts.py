@@ -13,8 +13,13 @@ sách "fallback" của mọi họ: `FontMapper` chỉ dùng font "normal" khi kh
 bất kể kiểu. Ký hiệu có sẵn trong font của PDF gốc thì vẫn vẽ bằng font gốc như trước.
 
 Đánh đổi còn lại: ký hiệu và chữ Hán trong đoạn dựng lại luôn vẽ bằng Source Han Sans thường (trước là bản khớp đậm/nhạt, có chân);
-chữ nghiêng mất font LXGW WenKai. Khi mở ngôn ngữ nguồn khác tiếng Anh (ví dụ Nhật→Việt), thêm font của họ đó (`JP_FONT_FAMILY`) vào
-`KEEP_FONTS`; `app/scripts/build-core.py` chép theo danh sách này. tests/babeldoc-fonts-check.py kiểm ký hiệu thật sự vào PDF.
+chữ nghiêng mất font LXGW WenKai. `app/scripts/build-core.py` chép font theo danh sách này. tests/babeldoc-fonts-check.py kiểm ký hiệu thật sự vào PDF.
+
+Nguồn tiếng Nhật: bản dịch ra tiếng Việt nên chữ Nhật còn lại chỉ là tên, câu trích và mục tham khảo giữ nguyên văn. `GoNotoKurrent`
+(Regular và Bold) đã có cả kana lẫn kanji nhưng vẽ kanji theo dáng Trung Quốc (直, 令, 刃, 骨). Theo lựa chọn của người dùng ở spike (plans/reports/spike-261127-babeldoc-tieng-nhat.md,
+phương án C) thêm `SourceHanSansJP-Regular` và `-Bold` (khoảng 11,3 MB): đặt trước `SourceHanSansCN-Regular` ở danh sách "normal" (nơi `FontMapper`
+tìm đầu tiên cho chữ thường, và cho chữ đậm bằng bản Bold) và trước `GoNotoKurrent` ở danh sách "fallback". Chữ Việt và ký hiệu không đổi font: Noto Sans/Serif đứng
+trước JP trong "normal" và có glyph cho chữ Việt; ký hiệu vẫn rơi xuống Source Han như trước.
 
 pdf2zh_next chạy BabelDOC trong tiến trình con `multiprocessing` (spawn), tiến trình con import lại `pdf_translate`, nên `install()`
 được gọi từ `pdf_translate/__init__.py`: nó chỉ cài một finder nhỏ, không nạp BabelDOC, nên lệnh không dùng BabelDOC không chậm đi.
@@ -32,12 +37,15 @@ KEEP_FONTS = (
     "NotoSerif-Regular.ttf", "NotoSerif-Bold.ttf", "NotoSerif-Italic.ttf", "NotoSerif-BoldItalic.ttf",
     "GoNotoKurrent-Regular.ttf", "GoNotoKurrent-Bold.ttf",
     "SourceHanSansCN-Regular.ttf",
+    "SourceHanSansJP-Regular.ttf", "SourceHanSansJP-Bold.ttf",
 )
 SYMBOL_FONT = "SourceHanSansCN-Regular.ttf"
+JP_FONTS = ("SourceHanSansJP-Regular.ttf", "SourceHanSansJP-Bold.ttf")
 
 
 def trim_font_tables(module) -> None:
-    """Chỉ giữ `KEEP_FONTS` trong bảng metadata và mọi danh sách của mọi họ font, thêm `SYMBOL_FONT` vào cuối danh sách "fallback".
+    """Chỉ giữ `KEEP_FONTS` trong bảng metadata và mọi danh sách của mọi họ font, thêm `SYMBOL_FONT` vào cuối danh sách "fallback" và hai font JP vào
+    đầu danh sách đó và trước `SYMBOL_FONT` ở danh sách "normal".
 
     Gọi lại nhiều lần không sao. Báo lỗi nếu BabelDOC đổi tên font hay nếu một loại của một họ thành rỗng (FontMapper sẽ hỏng ở đó)."""
     metadata = module.EMBEDDING_FONT_METADATA
@@ -48,9 +56,14 @@ def trim_font_tables(module) -> None:
         del metadata[name]
     for lang, family in module.ALL_FONT_FAMILY.items():
         for kind, names in family.items():
-            names[:] = [n for n in names if n in KEEP_FONTS]
-            if kind == "fallback" and SYMBOL_FONT not in names:
-                names.append(SYMBOL_FONT)
+            names[:] = [n for n in names if n in KEEP_FONTS and n not in JP_FONTS]
+            if kind == "normal":  # trước SourceHanSansCN-Regular (nếu họ có): chữ Nhật thường và đậm dùng dáng Nhật
+                at = names.index(SYMBOL_FONT) if SYMBOL_FONT in names else len(names)
+                names[at:at] = JP_FONTS
+            elif kind == "fallback":
+                names[:0] = JP_FONTS  # trước GoNotoKurrent
+                if SYMBOL_FONT not in names:
+                    names.append(SYMBOL_FONT)
             if not names:
                 raise RuntimeError(f"họ font {lang} của BabelDOC không còn font loại {kind} sau khi cắt: cập nhật KEEP_FONTS trong {__name__}")
 

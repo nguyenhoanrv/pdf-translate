@@ -1,0 +1,21 @@
+{
+ "source": "https://jxiv.jst.go.jp/index.php/jxiv/preprint/download/936/2635",
+ "license": "CC BY 4.0 (tác giả khai)",
+ "note": "đoạn thân bài (src_raw của paragraphs.json, còn dấu cách lạc và placeholder như BabelDOC gửi)",
+ "items": [
+  "<style id='1'>一般社団法人 電子情報通信学会</style>THE INSTITUTE OF ELECTRONICS, INFORMATIONAND COMMUNICATION ENGINEERS",
+  "<style id='1'>信学技報</style>IEICE Technical Report",
+  "<style id='1'>CommonArt</style>{v3}<style id='4'>: </style>国産大規模言語モデルによる透明性の高い画像生成用 拡散トランスフォーマー",
+  "尾崎安範<style id='1'>(</style>責任著者<style id='3'>)</style>{v5}三嶋 隆史{v6}冨平 準喜{v7}",
+  "† <style id='1'>本部</style>, <style id='3'>株式会社 </style>AIdeaLab <style id='5'>〒</style>100–6001 <style id='7'>東京都千代田区霞が関三丁目</style>2 <style id='9'>番 </style>5 <style id='11'>号霞が関ビル </style>13F",
+  "†† <style id='1'>本部</style>, <style id='3'>株式会社 </style>AI Picasso <style id='5'>〒</style>107–0052 <style id='7'>東京都港区赤坂</style>3–13–4 <style id='9'>赤坂三河家ビル </style>5F E-mail: †{v11}ozaki,tomihira{v12}@aidealab.com, ††mishima@aipicasso.app",
+  "<style id='1'>あらまし </style><style id='3'>本研究では、著作権に配慮した透明性の高い画像生成モデルである</style>CommonArt {v5}<style id='6'>を提案する。データセッ トには </style>CC-0 <style id='8'>や </style>CC-BY<style id='10'>といった改変可能な画像約 </style>2500 <style id='12'>万枚と合成キャプション </style>5000 <style id='14'>万個を使い、アルゴリズムに は拡散トランスフォーマーを国産 </style>LLM<style id='16'>で条件付けすることとした。 </style>30000 L4 GPU <style id='18'>時間による学習の結果、</style>FID <style id='20'>と いった画像品質や </style>CLIP Score <style id='22'>といった指示追従の観点から日本語と英語を総合して定量評価した場合、従来の手法よ りも最も高い性能になることが示された。今後は動画生成モデルへの応用が考えられる。</style><style id='24'>キーワード </style><style id='26'>画像生成</style>,<style id='28'>大規模言語モデル</style>,<style id='30'>拡散モデル</style>, <style id='32'>生成 </style>AI",
+  "拡散モデルをはじめとした新しい世代の人工知能が、テキス トなどの入力に応じてテキストや画像などのコンテンツを大量 に生成している。これらの総称を内閣府の <style id='1'>AI</style>戦略会議は「生 成 <style id='3'>AI</style>」と呼んでいる{v5}。生成 <style id='6'>AI </style>は産業革命時の内燃機関と 同じく、我が国の労働力を補う可能性がある。特に我が国が力 を入れるコンテンツ産業の基礎となる可能性を秘めている。し かし、著作権侵害をはじめとする負のリスクが指摘されている。",
+  "そこで、本研究の目的は、我が国のコンテンツ産業を支えな がらも、負のリスクを抑えた、テキストからの画像生成モデル<style id='1'>(</style>以下、画像生成<style id='3'>AI)</style>、<style id='5'>CommonArt </style>{v7}を作ることとする。本研究",
+  "( <style id='1'>1 </style>) 国産の大規模言語モデルにより、<style id='3'>StableDiffusion 2.</style>{v5}と英語に対する同等程度の画像品質と指示追従を持ち、日本語 に対しては大幅に上回る、テキストからの画像生成モデルを初 めて <style id='6'>Apache-2.0</style>で公開した{v8}",
+  "( <style id='1'>2</style>) 画像生成 <style id='3'>AI </style>の透明性や再現性を担保するために、学 習に使用した <style id='5'>CC-0 </style>と <style id='7'>CC-BY</style>の画像データセットをすべて公 開した。また、画像テキストペアやプログラムは可能な限りす べて公開した。",
+  "( <style id='1'>3</style>) 既存の学習方法を効果的に組み合わせ、負のリスクで",
+  "<style id='1'>(注</style>1<style id='3'>):</style>https://huggingface.co/aipicasso/commonart-bet",
+  "<style id='1'>2. </style>従来の画像生成 <style id='3'>AI</style>を作る方法"
+ ]
+}

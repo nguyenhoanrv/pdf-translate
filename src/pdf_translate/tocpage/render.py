@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pymupdf
+import regex
 
 from .. import resource_path
 from . import scan
@@ -127,7 +128,7 @@ def plan_entry(entry: Entry, text: str, toc: TocPage, fonts: Fonts, raster: bool
         last = len(lines) - 1
         end = entry.lines[last].x0 + width(lines[last])
         page_x = page.x0 if entry.aligned else end + gap
-        if page_x + page_w > limit + 0.5:
+        if page_x + page_w > max(limit, page.x1 + 0.15 * size) + 0.5:  # Noto vẽ chữ số rộng hơn font gốc một chút: số trang canh lề phải được lấn ra tới 0,15 em
             continue
         runs = [Run(t, entry.lines[i].x0, entry.lines[i].base, size, first) for i, t in enumerate(lines)]
         erase = list(entry.lines)
@@ -275,7 +276,10 @@ def restore_links(page, links: list[dict], dx: float = 0.0) -> None:
 
 
 def _words(text: str) -> set[str]:
-    return set(text.split())
+    """Từ của chữ (để so hai trang giống nhau cỡ nào): chữ Nhật không có dấu cách nên mỗi ký tự CJK là một mục; chữ khác tách theo dấu cách như trước."""
+    from ..cjk import CLASS
+
+    return set(regex.findall(rf"[{CLASS}]|[^\s{CLASS}]+", text))
 
 
 def _same_text(a: str, b: str) -> float:

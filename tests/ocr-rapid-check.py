@@ -100,15 +100,55 @@ def check_cjk_filter_and_words() -> None:
     check([w for w, _ in words] == ["Hello", "world"] and words[0][1][0] == 50 and words[1][1][2] <= 250.001, "không có khung từ thì chia khung dòng theo số ký tự")
 
 
+def check_japanese_words() -> None:
+    print("nguồn tiếng Nhật: gom khung ký tự thành từ")
+
+    def poly(x0, y0, x1, y1):
+        return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dtype=float)
+
+    def chars(text: str, x0: float, y0: float, width: float = 20.0, height: float = 20.0):
+        """RapidOCR trả mỗi ký tự một khung khi dòng có kanji: (chữ, độ tin, khung)."""
+        return [(c, 0.99, poly(x0 + i * width, y0, x0 + (i + 1) * width, y0 + height)) for i, c in enumerate(text)]
+
+    line = "APIの設計と機械学習"
+    fake = SimpleNamespace(boxes=[poly(50, 50, 50 + 20 * len(line), 70), poly(50, 120, 250, 140)], txts=[line, "Hello world"], scores=[0.9, 0.9],
+                           word_results=[chars(line, 50, 50), [("Hello", 0.9, poly(50, 120, 130, 140)), ("world", 0.9, poly(150, 120, 250, 140))]])
+    saved = ocr_rapid._engine
+    ocr_rapid._engine = lambda det_only=False: (lambda image, **kw: fake)
+    try:
+        image = np.zeros((200, 600, 3), dtype=np.uint8)
+        ja = ocr_rapid.read_lines(image, "ja")
+        en = ocr_rapid.read_lines(image)
+    finally:
+        ocr_rapid._engine = saved
+    check([l[0] for l in ja] == [line, "Hello world"], "ja giữ dòng có kanji")
+    check([l[0] for l in en] == ["Hello world"], "en vẫn bỏ dòng CJK")
+    words = [w for w, _ in ja[0][3]]
+    check(words == ["API", "の設計と機械学習"], f"'APIの設計と機械学習' ra từ 'API' và 'の設計と機械学習', không còn khung một ký tự ({words})")
+    boxes = dict((w, b) for w, b in ja[0][3])
+    check(boxes["API"] == (50.0, 50.0, 110.0, 70.0) and boxes["の設計と機械学習"] == (110.0, 50.0, 270.0, 70.0), "khung từ là hợp khung các ký tự")
+    check([w for w, _ in ja[1][3]] == ["Hello", "world"], "hai từ Latin cách nhau dấu cách thật vẫn là hai từ")
+    from pdf_translate import rapid_engine
+
+    check(rapid_engine.script_runs("APIの設計 2024年版 v1.0") == ["API", "の設計", "2024", "年版", "v1.0"], "không có khung từ: chia theo hệ chữ")
+    fallback = SimpleNamespace(boxes=[poly(50, 50, 250, 70)], txts=["APIの設計"], scores=[0.9], word_results=None)
+    ocr_rapid._engine = lambda det_only=False: (lambda image, **kw: fallback)
+    try:
+        got = ocr_rapid.read_lines(image, "ja")
+    finally:
+        ocr_rapid._engine = saved
+    check([w for w, _ in got[0][3]] == ["API", "の設計"], "không có khung từ của model: 'API' và 'の設計'")
+
+
 def check_language() -> None:
     print("ngôn ngữ")
     try:
         ocr_pdf(BERT, Path("/nonexistent/out.pdf"), lang="vie")
-        check(False, "ocr_pdf từ chối ngôn ngữ khác tiếng Anh")
+        check(False, "ocr_pdf từ chối mã ngôn ngữ ngoài eng, jpn")
     except ValueError as exc:
-        check("tiếng Anh" in str(exc), "ocr_pdf từ chối ngôn ngữ khác tiếng Anh")
+        check("eng, jpn" in str(exc), "ocr_pdf từ chối mã ngôn ngữ ngoài eng, jpn")
     run = subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(BERT), "--ocr-lang", "vie"], capture_output=True, text=True)
-    check(run.returncode == 2 and "chỉ hỗ trợ tiếng Anh" in run.stderr, "CLI báo lỗi rõ ràng với --ocr-lang khác eng")
+    check(run.returncode == 2 and "chỉ hỗ trợ eng hoặc jpn" in run.stderr, "CLI báo lỗi rõ ràng với --ocr-lang ngoài eng, jpn")
 
 
 # ------------------------------------------------------------------------------------------------ tích hợp
@@ -182,6 +222,70 @@ def check_scan_pipeline(tmp: Path) -> None:
     check(recall >= 95, f"phủ chữ so với lớp chữ gốc của bert.pdf: {recall:.1f}% (≥ 95%)")
 
 
+JA_GUIDEBOOK = ROOT / "samples/ja/digital-guidebook.pdf"
+JA_SHA = "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2"
+
+
+def raster_pdf(src: Path, pages: list[int], dpi: int, dst: Path) -> Path:
+    """Scan giả: các trang `pages` (từ 0) của `src` dựng thành ảnh dpi cho trước, bỏ lớp chữ."""
+    with pymupdf.open(str(src)) as doc:
+        out = pymupdf.open()
+        for i in pages:
+            pix = doc[i].get_pixmap(dpi=dpi)
+            page = out.new_page(width=doc[i].rect.width, height=doc[i].rect.height)
+            page.insert_image(page.rect, pixmap=pix)
+        out.save(str(dst), deflate=True)
+    return dst
+
+
+def check_japanese_scan(tmp: Path) -> None:
+    import difflib
+    import hashlib
+    import unicodedata
+
+    print("bản scan tiếng Nhật (sách hướng dẫn của Cơ quan Số)")
+    if not JA_GUIDEBOOK.is_file() or hashlib.sha256(JA_GUIDEBOOK.read_bytes()).hexdigest() != JA_SHA:
+        print("  skip: thiếu samples/ja/digital-guidebook.pdf hoặc sai sha256")
+        return
+    from pdf_translate.tocpage import find_toc_pages
+
+    def norm(text: str) -> str:
+        return re.sub(r"[\s.…‥・·]", "", unicodedata.normalize("NFKC", text))  # NFKC, bỏ khoảng trắng và chấm dẫn
+
+    def accuracy(a: str, b: str) -> float:
+        sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+        return 100 * sum(m.size for m in sm.get_matching_blocks()) / max(1, len(a))
+
+    body = raster_pdf(JA_GUIDEBOOK, [6, 7, 8, 9], 200, tmp / "ja-body.pdf")
+    ocr_pdf(body, tmp / "ja-body-ocr.pdf", lang="jpn")
+    eng_only = raster_pdf(JA_GUIDEBOOK, [6], 200, tmp / "ja-one.pdf")
+    ocr_pdf(eng_only, tmp / "ja-one-eng.pdf", lang="eng")
+    with pymupdf.open(str(JA_GUIDEBOOK)) as truth, pymupdf.open(str(tmp / "ja-body-ocr.pdf")) as got, pymupdf.open(str(tmp / "ja-one-eng.pdf")) as eng:
+        accs = [accuracy(norm(truth[6 + i].get_text()), norm(got[i].get_text())) for i in range(4)]
+        check(all(a >= 95 for a in accs), f"trang thân 7–10: độ đúng ký tự (chữ Nhật, chữ, số; sau NFKC, bỏ khoảng trắng) {[round(a, 1) for a in accs]} (≥ 95%)")
+        check(not re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", eng[0].get_text()), "-l eng: dòng chữ Nhật bị lọc (đường tiếng Anh không đổi)")
+        check(len(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", got[0].get_text())) > 300, "-l jpn tới được raw_lines: lớp chữ có chữ Nhật")
+        text = got[0].get_text()
+        check("API" not in text.replace("AI", "") and not re.search(r"\bA\s+I\b", text), "chữ Latin 'AI' không bị tách thành 'A I'")
+        check(not re.search(r"[\u3040-\u30ff\u4e00-\u9fff] [\u3040-\u30ff\u4e00-\u9fff]", text), "không có dấu cách giữa hai chữ Nhật trong lớp chữ")
+        orig = {t.index: t for t in find_toc_pages(JA_GUIDEBOOK, [3, 4, 5])}
+    # trang 目次 4–6 ở 300 dpi (200 dpi làm OCR bỏ chấm dẫn và số trang, trang 4 không được nhận ra: xem báo cáo phase 7)
+    toc = raster_pdf(JA_GUIDEBOOK, [3, 4, 5], 300, tmp / "ja-toc.pdf")
+    ocr_pdf(toc, tmp / "ja-toc-ocr.pdf", lang="jpn")
+    found = {t.index + 3: t for t in find_toc_pages(tmp / "ja-toc-ocr.pdf", None, deskew=True)}
+    check(sorted(found) == [3, 4, 5], f"OCR: nhận ra cả ba trang 目次 4–6 ({sorted(p + 1 for p in found)})")
+    total = hit = 0
+    for index, page in orig.items():
+        for entry in page.entries:
+            total += 1
+            number = unicodedata.normalize("NFKC", entry.page.text.strip())
+            if index in found and any(
+                unicodedata.normalize("NFKC", x.page.text.strip()) == number and difflib.SequenceMatcher(None, norm(entry.title), norm(x.title)).ratio() >= 0.85 for x in found[index].entries
+            ):
+                hit += 1
+    check(total >= 70 and hit >= 0.75 * total, f"trang 目次 qua OCR: {hit}/{total} mục khớp tên mục (≥ 85% giống) và số trang của lớp chữ gốc (≥ 75%)")
+
+
 def model_available() -> str | None:
     """None nếu engine dựng được (đã có model hoặc tải được); ngược lại là lý do."""
     try:
@@ -194,6 +298,7 @@ def model_available() -> str | None:
 def main() -> int:
     check_reading_order()
     check_cjk_filter_and_words()
+    check_japanese_words()
     check_language()
     reason = model_available()
     if reason:
@@ -203,6 +308,7 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="ocr-rapid-check-") as tmp:
             check_deskew_direction(Path(tmp))
             check_scan_pipeline(Path(tmp))
+            check_japanese_scan(Path(tmp))
     print("ĐẠT" if not FAILURES else f"{len(FAILURES)} lỗi")
     return 1 if FAILURES else 0
 

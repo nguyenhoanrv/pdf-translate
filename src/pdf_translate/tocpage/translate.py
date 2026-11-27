@@ -21,7 +21,7 @@ INSTRUCTION = """Dưới đây là tên các mục trên MỘT trang mục lục
 Trả về MỘT mảng JSON cùng độ dài và cùng "id", mỗi phần tử {"id": ..., "output": "tên mục tiếng Việt"}. Không giải thích, không ```json.
 """
 MAX_GLOSSARY = 80
-PREFIX_RE = re.compile(r"^(\d{1,3}(?:\.\d{1,3})*\.?|[A-Z](?:\.\d{1,3})+\.?)\s+(?=\S)")  # "10 ", "2.1 ", "A.1 "; "A History" không phải số mục
+PREFIX_RE = re.compile(r"^([\d０-９]{1,3}(?:[.．][\d０-９]{1,3})*[.．]?|[A-Z](?:\.\d{1,3})+\.?|第[\d０-９]{1,3}[章節編部])\s+(?=\S)")  # "10 ", "2.1 ", "A.1 ", "１.１ ", "第3章 "; "A History" không phải số mục
 
 
 def split_prefix(text: str) -> tuple[str, str]:
@@ -62,7 +62,8 @@ def outputs_by_id(raw: str, count: int) -> dict[int, str] | None:
 def _prepare(toc: TocPage) -> tuple[list[tuple[str, str]], dict[str, str]]:
     """(các cặp (khóa, tên mục không có số mục), khóa -> số mục kèm khoảng trắng) của trang."""
     keyed = toc.keyed()
-    prefixes = {key: split_prefix(text)[0] for key, text in keyed}  # số mục dính trong ô tên: tách ra, dịch xong gắn lại
+    # số mục dính trong ô tên: tách ra, dịch xong gắn lại; NFKC vì font Noto không có chữ số toàn chiều rộng (１.１ của mục lục Nhật) nên cả mục sẽ không vẽ lại được
+    prefixes = {key: unicodedata.normalize("NFKC", split_prefix(text)[0]) for key, text in keyed}
     return [(key, split_prefix(text)[1]) for key, text in keyed], prefixes
 
 

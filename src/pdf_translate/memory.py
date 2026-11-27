@@ -11,6 +11,8 @@ import tempfile
 import threading
 from pathlib import Path
 
+from .cjk import strip_cjk_spaces
+
 VERSION = 1
 
 
@@ -35,8 +37,9 @@ def atomic_write_text(path: Path, text: str) -> None:
 class TranslationMemory:
     """Bộ nhớ trong tiến trình, tùy chọn lưu xuống `path`. An toàn khi nhiều luồng gọi."""
 
-    def __init__(self, path: Path | None = None):
+    def __init__(self, path: Path | None = None, source_lang: str = "en"):
         self.path = path
+        self.source_lang = source_lang  # ngôn ngữ nguồn của bản dịch; file khác ngôn ngữ không được nạp (file cũ không có khóa là tiếng Anh)
         self.model: str | None = None  # model đã tạo ra các bản dịch (lần dịch thường); dựng lại không phân biệt model
         self._items: dict[str, dict[str, str]] = {}
         self._lock = threading.Lock()
@@ -61,9 +64,9 @@ class TranslationMemory:
 
     def drop_matching(self, terms: list[str]) -> int:
         """Xóa mục có chữ nguồn chứa một trong `terms` (không phân biệt hoa thường). Trả về số mục đã xóa."""
-        lowered = [t.lower() for t in terms if t.strip()]
+        lowered = [strip_cjk_spaces(t).lower() for t in terms if t.strip()]  # chữ nguồn tiếng Nhật còn dấu cách ở chỗ xuống dòng: bỏ ở cả hai phía
         with self._lock:
-            doomed = [k for k, v in self._items.items() if any(t in v["src"].lower() for t in lowered)]
+            doomed = [k for k, v in self._items.items() if any(t in strip_cjk_spaces(v["src"]).lower() for t in lowered)]
             for k in doomed:
                 del self._items[k]
             self._dirty = self._dirty or bool(doomed)
@@ -71,9 +74,9 @@ class TranslationMemory:
 
     def count_matching(self, terms: list[str]) -> int:
         """Số mục có chữ nguồn chứa một trong `terms` (như `drop_matching` nhưng không xóa)."""
-        lowered = [t.lower() for t in terms if t.strip()]
+        lowered = [strip_cjk_spaces(t).lower() for t in terms if t.strip()]
         with self._lock:
-            return sum(1 for v in self._items.values() if any(t in v["src"].lower() for t in lowered))
+            return sum(1 for v in self._items.values() if any(t in strip_cjk_spaces(v["src"]).lower() for t in lowered))
 
     def clear(self) -> None:
         with self._lock:
@@ -93,6 +96,8 @@ class TranslationMemory:
             return False
         if expect_model is not None and data.get("model") != expect_model:
             return False
+        if (data.get("source_lang") or "en") != self.source_lang:
+            return False
         items = {k: v for k, v in data["items"].items() if isinstance(v, dict) and isinstance(v.get("src"), str) and isinstance(v.get("out"), str)}
         with self._lock:
             self._items = items
@@ -108,7 +113,7 @@ class TranslationMemory:
             with self._lock:
                 if not self._dirty and not force:
                     return
-                payload = json.dumps({"version": VERSION, "model": self.model, "items": self._items}, ensure_ascii=False)
+                payload = json.dumps({"version": VERSION, "model": self.model, "source_lang": self.source_lang, "items": self._items}, ensure_ascii=False)
                 self._dirty = False
             try:
                 atomic_write_text(self.path, payload)

@@ -54,16 +54,16 @@ def pages_spec(pages: list[int]) -> str:
     return ",".join(parts)
 
 
-def read_lines(pdf: Path, pages: list[int], progress: Callable[[int, int], None] | None = None) -> tuple[dict[int, list[Line]], list[int]]:
+def read_lines(pdf: Path, pages: list[int], progress: Callable[[int, int], None] | None = None, languages: tuple[str, ...] = ("en-US",)) -> tuple[dict[int, list[Line]], list[int]]:
     """Dòng chữ đọc được ở từng trang, và các trang là trang tài liệu dày chữ nhỏ (scan sách, bài báo).
 
-    Chỉ giữ chữ và khung, không giữ ảnh, để bộ nhớ không phình theo số trang."""
+    `languages`: ngôn ngữ nhận diện theo ngôn ngữ nguồn (`source_lang.vision_languages`). Chỉ giữ chữ và khung, không giữ ảnh, để bộ nhớ không phình theo số trang."""
     out: dict[int, list[Line]] = {}
     dense: list[int] = []
     for n, index in enumerate(pages, 1):
         if cancel_requested.is_set():
             raise KeyboardInterrupt
-        scan = read_page(pdf, index)
+        scan = read_page(pdf, index, languages)
         out[index] = scan.lines
         if is_document_page(scan):
             dense.append(index)
