@@ -9,3 +9,5 @@ Luật riêng cho nguồn tiếng Nhật:
 6. Tiêu đề mục, chú thích hình và bảng đều dịch sang tiếng Việt, kể cả tiêu đề ngắn như 概要 hay はじめに.
 7. Bỏ từ đệm thừa, tránh để bản dịch dài hơn nhiều so với nguồn. Tuyệt đối không bỏ bất kỳ ký hiệu, số chú thích, dấu trích dẫn, công thức hay placeholder nào.
 8. Mục trong danh sách tham khảo (参考文献, 引用文献, 文献: tác giả, năm, tên bài, tạp chí hoặc hội nghị, trang, arXiv) trả lại nguyên văn, kể cả phần tiếng Nhật và tên bài; không dịch bất kỳ phần nào.
+9. Không bỏ và không làm mạnh thêm các từ rào đón của nguồn (かもしれない, 可能性がある, と考えられる, と思われる, 示唆する): dịch là "có thể", "được cho là", "gợi ý", không thành "khẳng định" hay "chứng minh".
+10. 図N là "Hình N", 表N là "Bảng N", 式(N) là "Phương trình (N)".

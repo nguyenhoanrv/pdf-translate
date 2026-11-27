@@ -33,7 +33,7 @@ EN_HASHES = {
     "glossary_review": "502caf8f0d47402553fbb0ae9ace919013eac3ebaec26bbc0f39c0c2c93db861",
     "review_single": "cfb99fb9269371ec1ee1fdea4f252b02320275a351dbff0eaf76460b4bb707ff",
     "review_batch": "3190fee2f8170d76ca2591692f5b9e1bd7bc9c2438d97bf0cd4fc134a79c85b1",
-    "system": "8b55ca608e76b9fb59da3cd26d74022540dbe746729d8844da50e6e2ca666260",
+    "system": "3d1f858f9bae9b1576e43db21ad46fd35974c214aa8ad7957435427acd882c28",  # đổi có chủ ý: thêm luật rào đón, "we", Hình/Bảng (eval/style-check.py)
     "image_page": "487644e38bb966ccad2ffcba398ab62d40654bf1bf62af66087203ae1f6499fd",
     "chat": "2aa845c23d12d518d36629d9d52d2f102953f14d397025a1b1dce79624ab2946",
     "explain": "008cf6deda82ffb999dafe3e374988a4694b92df14e1c8e089d0bb92ec2c084e",
