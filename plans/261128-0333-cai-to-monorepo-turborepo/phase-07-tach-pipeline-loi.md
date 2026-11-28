@@ -95,3 +95,39 @@ packages/core/src/pdf_translate/pipeline/
 - Ruff với `PLR0913` và `PLR0915` báo 0 lỗi trong `packages/core/src`.
 - `git grep -nE 'result\["[a-z_]+"\]\s*=' packages/core/src` không còn chỗ ghi vào `result` dạng dict. Chỗ đọc `result.json` từ đĩa (`assist.py`, `old[...]`) được phép.
 - Chạy thật một lần ngắn bằng model rẻ (BERT trang 1-2, `--no-review`, dưới 0,05 USD) và so `result.json` với một lần chạy trên `pre-restructure`: cùng khóa, cùng số đoạn. **Hỏi anh trước khi chạy** vì có tốn tiền.
+
+## Bước 7C xong (hàm ngoài pipeline)
+
+Ngày 2026-11-29, nhánh `worktree-agent-acfc38835a78fbf86` cắt từ `a215b75`. Chỉ sửa các file ngoài pipeline: `glossary.py`, `review.py`, `annotate.py`, `cli.py`, `imagepage/{__init__,figures,layout,render,translate}.py`, `tocpage/__init__.py`. Không đổi nơi gọi nào trong `pipeline.py` hay trong test.
+
+Hàm đã tách:
+- `glossary.extract_glossary` (14 tham số, 104 câu lệnh) thành dataclass `GlossaryJob` với `run()`, cộng các bước `_summarize`, `_extract_all`, `_review` và hai hàm `_merge_pairs`, `_apply_review`. `extract_glossary(...)` giữ nguyên tham số và chỉ dựng `GlossaryJob(...).run()`.
+- `review.ProxyState`: thêm dataclass `ProxyConfig` và `ProxyState.from_config(config)`. `__init__` giữ nguyên 14 tham số từ khóa.
+- `annotate.annotate` (60 câu lệnh) thành `_load_highlights`, `_load_paragraphs` và `_add_highlight` (trả lý do bỏ qua hoặc None).
+- `cli.build_parser` (65 câu lệnh) thành một hàm `_add_<lệnh>` cho mỗi lệnh con, gọi theo đúng thứ tự cũ. Đầu ra `--help` của lệnh chính và cả 7 lệnh con, ở `COLUMNS=80` và `COLUMNS=200`, giống từng byte so với trước khi sửa. Bảng tham số của parser cũng giống, chỉ khác địa chỉ hàm. Lệnh `glossary` và `proxy` giờ dùng `GlossaryJob` và `ProxyState.from_config`. Đã chạy thử cả hai với stub: CSV và báo cáo của `glossary` giống hệt một lần gọi thẳng `extract_glossary`, và `proxy` trả lời request.
+- `imagepage/layout.analyze` (72 câu lệnh) thành `_group_style`, `_group_block` và `_limit_and_label`.
+- `imagepage/render._Placer.place` (69 câu lệnh) thành `_fit_for` (trả dataclass `_Fit`), `_attempt`, `_first_fit` và `_overflow`.
+- `tocpage.retouch_contents`: phần thay trang vào các PDF đầu ra tách thành `_replace_pages`. `imagepage.translate_and_render`: phần cộng báo cáo của một trang tách thành `_add_page`.
+
+Hàm giữ chữ ký cũ, có `noqa: PLR0913` kèm lý do. Pipeline và test gọi các hàm này theo vị trí hoặc theo từ khóa, nên không đổi được chữ ký:
+- `glossary.fingerprint` (7 tham số, test gọi theo vị trí)
+- `glossary.extract_glossary` (14)
+- `review.ProxyState.__init__` (14)
+- `tocpage.retouch_contents` (9, pipeline gọi theo vị trí)
+- `imagepage.translate_and_render` (9)
+- `imagepage.figures.translate_figures` (7)
+- `imagepage.translate.PageTranslator.__init__` (7)
+
+Kiểm sau từng hàm:
+- test của vùng đó;
+- `pytest -m macos` và golden `slides` cho `layout`, `render` và `translate_and_render`;
+- golden `text` cùng test redact, review-log, source-lang và rebuild cho `glossary` và `ProxyState`;
+- golden `toc` cho `tocpage`.
+
+Ruff (`PLR0913,PLR0915`, `max-args=6`) báo 0 lỗi trên các file trên. `annotate.py` còn một `F401` có từ trước (`atomic_write_text` không dùng), để phase 8 sửa.
+
+Cổng cuối:
+- `tools/run-test-shards.py`: 6/6 shard đạt, tổng 1 930 lượt ok. Mọi file bằng hoặc hơn cột "Chạy riêng" của `pytest-migration.md`.
+- `golden.py compare` (17 ca) chạy đủ ba lần. Lần thứ ba khớp cả 17 ca, thoát 0. Hai lần đầu chỉ lệch `slides/{b,c}-rebuild/out/imagepage-cache.json`, với lời báo "differs (formatting only)". Các lần chạy `--only slides` đều khớp.
+  - Nguyên nhân: các mục của `$.entries` được ghi theo thứ tự trang dịch xong trong thread pool (`imagepage/translate.py:237`). Golden đã khai đường này là không xét thứ tự (`UNORDERED_PATHS`), nhưng vẫn báo lỗi khi chỉ chuỗi JSON khác nhau.
+  - Đây là lỗi của công cụ golden, không phải của bước này. Thứ tự ghi cache không đổi. Chưa sửa vì `tools/` nằm ngoài phạm vi.
