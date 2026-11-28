@@ -1,5 +1,6 @@
-/.env
-spike/.env
+.env
+.env.*
+!.env.example
 spike/out/
 samples/
 .DS_Store
@@ -15,3 +16,10 @@ app/src-tauri/gen/
 app/src-tauri/resources/core/*
 !app/src-tauri/resources/core/.gitkeep
 app/.build-cache/
+apps/desktop/node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/resources/core/*
+!apps/desktop/src-tauri/resources/core/.gitkeep
+apps/desktop/.build-cache/
