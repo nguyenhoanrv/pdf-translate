@@ -126,6 +126,22 @@ def check_not_overwriting(out_dir: Path, pdf_total: int, pages_spec: str | None)
 
 
 @dataclasses.dataclass
+class BookJob:
+    """Một lần dịch thêm hay dựng lại theo trang, chạy bao quanh `pipeline._run` trong một thư mục tạm cạnh `out_dir`. `old` là result.json
+    hiện có (đọc từ đĩa, vẫn là dict), `pages` các trang chạy lần này (chỉ số từ 0), `glossary` bảng thuật ngữ của cuốn sách, `start` là
+    `time.monotonic()` lúc lệnh bắt đầu (`elapsed_s`)."""
+    pdf: Path
+    settings: Settings
+    opts: TranslateOptions
+    progress: Progress
+    out_dir: Path
+    old: dict
+    pages: list[int]
+    glossary: Path
+    start: float
+
+
+@dataclasses.dataclass
 class Book:
     """Cuốn sách đã qua kiểm đầu vào: trạng thái hiện có và các trang cần dịch."""
     out_dir: Path
@@ -223,6 +239,7 @@ def run_append(pdf: Path, settings: Settings, opts: TranslateOptions, progress: 
     old_mono = (out_dir / f"{pdf.stem}.vi.mono.pdf").is_file()
     book = open_book(pdf, out_dir, opts.pages)
     name, total, old = book.name, book.total, book.old
+    job = BookJob(pdf, settings, opts, progress, out_dir, old, book.new_pages, out_dir / f"{name}.glossary.csv", start)
     new_spec = to_spec(book.new_pages)
     work = out_dir.parent / f".{out_dir.name}.append-{uuid.uuid4().hex[:8]}"
     work.mkdir(parents=True)
@@ -232,7 +249,7 @@ def run_append(pdf: Path, settings: Settings, opts: TranslateOptions, progress: 
             if (out_dir / fname).is_file():
                 shutil.copyfile(out_dir / fname, work / fname)
         run_opts = dataclasses.replace(
-            opts, out_dir=work, pages=new_spec, glossary=None, book_glossary=out_dir / f"{name}.glossary.csv", append=False, appending=True, rebuild=False, replay_memory=True,
+            opts, out_dir=work, pages=new_spec, glossary=None, book_glossary=job.glossary, append=False, appending=True, rebuild=False, replay_memory=True,
             ignore_cache=True, mono=old_mono, dual=old_dual,
         )
         log(f"== Dịch thêm trang {new_spec} vào cuốn sách ({total} trang; đã dịch: {canonical(covered(old.get('pages'), total), total) or 'cả cuốn'}) trong thư mục tạm {work}")
@@ -248,7 +265,7 @@ def run_append(pdf: Path, settings: Settings, opts: TranslateOptions, progress: 
             if failed.is_file():
                 shutil.copyfile(failed, out_dir / "last-run.json")  # lần dịch thêm hỏng hay bị hủy không che mất bản dịch đang có
             raise
-        result = _commit(book, work, result, start)
+        result = _commit(job, book, work, result)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return result
@@ -305,7 +322,7 @@ def _load_json(path: Path) -> dict:
         return {}
 
 
-def _commit(book: Book, work: Path, result: RunResult, start: float, mode: str = "append") -> RunResult:
+def _commit(job: BookJob, book: Book, work: Path, result: RunResult, mode: str = "append") -> RunResult:
     """Đổi chỗ thư mục tạm vào `out_dir`: trong vùng chặn SIGTERM chỉ còn `os.replace`, `result.json` đổi sau cùng.
 
     `mode` "append": các trang mới thêm một phần vào `segments`. "rebuild": các trang dựng lại đã nằm trong cuốn sách; `segments` không đổi
@@ -333,7 +350,7 @@ def _commit(book: Book, work: Path, result: RunResult, start: float, mode: str =
     merged_map = parmap.read_map(work)  # bản đồ đã gộp: trang 1 có thể không nằm trong lần chạy này
     title = P.document_title(Path(final.input), merged_map["paragraphs"] if merged_map else [])
     final.title, final.title_vi = title["title"], title["title_vi"]
-    final.elapsed_s = round(time.monotonic() - start)
+    final.elapsed_s = round(time.monotonic() - job.start)
     final.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
     with cancel_deferred():
         skip = NOT_COMMITTED if mode == "append" else NOT_COMMITTED_REBUILD
@@ -346,11 +363,12 @@ def _commit(book: Book, work: Path, result: RunResult, start: float, mode: str =
     return final
 
 
-def rebuild_pages(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress, out_dir: Path, old: dict, pages: list[int], glossary: Path, start: float) -> RunResult:
-    """Dựng lại chỉ các trang `pages` (chỉ số từ 0) của cuốn sách đã dịch: chạy chúng trong thư mục tạm với bộ nhớ dịch phát lại và chỗ người dùng
+def rebuild_pages(job: BookJob) -> RunResult:
+    """Dựng lại chỉ các trang `job.pages` (chỉ số từ 0) của cuốn sách đã dịch: chạy chúng trong thư mục tạm với bộ nhớ dịch phát lại và chỗ người dùng
     sửa, ghép vào PDF của cuốn (thay đúng các trang đó), gộp bản đồ đoạn theo trang rồi đổi chỗ. Các trang khác giữ nguyên file. Người gọi phát sự kiện `done`."""
     from . import pipeline as P
 
+    pdf, out_dir, old, pages, glossary, progress = job.pdf, job.out_dir, job.old, job.pages, job.glossary, job.progress
     name = pdf.stem
     total = old.get("total_pages") or page_count(pdf)
     old_mono, old_dual = (out_dir / f"{name}.vi.mono.pdf").is_file(), (out_dir / f"{name}.vi.dual.pdf").is_file()
@@ -364,11 +382,11 @@ def rebuild_pages(pdf: Path, settings: Settings, opts: TranslateOptions, progres
         shutil.copyfile(glossary, work / glossary.name)
         if glossary.with_suffix(".report.json").is_file():
             shutil.copyfile(glossary.with_suffix(".report.json"), work / glossary.with_suffix(".report.json").name)
-        run_opts = dataclasses.replace(opts, out_dir=work, glossary=work / glossary.name, pages=spec, ignore_cache=True, rebuild=False, append=False, replay_memory=True, mono=old_mono, dual=old_dual)
+        run_opts = dataclasses.replace(job.opts, out_dir=work, glossary=work / glossary.name, pages=spec, ignore_cache=True, rebuild=False, append=False, replay_memory=True, mono=old_mono, dual=old_dual)
         progress.log(f"== Dựng lại trang {spec} ({len(pages)}/{len(covered(old.get('pages'), total))} trang đã dịch) từ bộ nhớ dịch trong thư mục tạm {work}")
         book = Book(out_dir, name, total, old, old.get("source_sha256") or sha256_of(pdf) or "", pages, int(old.get("book_rev", 0)) + 1)
         try:
-            result = P._run(pdf, settings, run_opts, progress)
+            result = P._run(pdf, job.settings, run_opts, progress)
             fail_on_request_errors(result, work, "dựng lại")
             if result.paragraph_map_error:
                 raise RuntimeError(f"không dựng được bản đồ đoạn của các trang dựng lại ({result.paragraph_map_error}); giữ nguyên bản dịch cũ")
@@ -379,10 +397,10 @@ def rebuild_pages(pdf: Path, settings: Settings, opts: TranslateOptions, progres
             if failed.is_file():
                 shutil.copyfile(failed, out_dir / "last-run.json")
             raise
-        result = _commit(book, work, result, start, "rebuild")
+        result = _commit(job, book, work, result, "rebuild")
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return result
 
 
-__all__ = ["BookError", "Book", "open_book", "run_append", "rebuild_pages", "segment_of", "segments_of", "check_not_overwriting", "stale_workdirs", "norm"]
+__all__ = ["BookError", "Book", "BookJob", "open_book", "run_append", "rebuild_pages", "segment_of", "segments_of", "check_not_overwriting", "stale_workdirs", "norm"]

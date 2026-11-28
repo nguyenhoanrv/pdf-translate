@@ -81,7 +81,7 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
         assert opts.run is not None
         return _rebuild_nothing(pdf, out_dir, old, progress, memory, opts.run)
     if affected != translated:
-        return _book.rebuild_pages(pdf, settings, opts, progress, out_dir, old, sorted(affected), glossary, time.monotonic())
+        return _book.rebuild_pages(_book.BookJob(pdf, settings, opts, progress, out_dir, old, sorted(affected), glossary, time.monotonic()))
     return _rebuild_all(_Rebuild(pdf, out_dir, old_path, old, memory, glossary), settings, opts, progress)
 
 
