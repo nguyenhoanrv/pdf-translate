@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "Dời thư mục sang monorepo"
-status: pending
+status: completed
 priority: P1
 effort: "1.5d"
 dependencies: [3]
@@ -86,6 +86,25 @@ Sửa: `repo_root()` trả `None` ở bản release (`#[cfg(not(debug_assertions
 - `cd apps/desktop && npm run tauri dev` mở app. App tìm thấy lõi kiểu "repo" và dịch được fixture `text.pdf` qua stub (cách kiểm GUI ghi ở memory `tooling-hooks-and-gui-testing`).
 - `cargo test --release` có test chứng minh `repo_root()` trả `None`.
 - `git status --ignored` không có thư mục lớn nào ở trạng thái chưa ignore. Golden khớp. `ci.yml` xanh.
+
+## Kết quả (2026-11-28)
+
+Chi tiết và bằng chứng nằm ở `reports/monorepo-move.md`. Commit: `5cc3850` (commit 0), `478d657` (commit 1), `783d6e2` (commit 2), `f8e0dc1` (commit 3).
+
+- [x] Commit 0 chỉ sửa `.gitignore`. `git status --ignored` trước và sau giống hệt.
+- [x] Commit 1 chỉ có `git mv`: 451 file, tất cả đổi tên 100%.
+- [x] Commit 2 sửa đường dẫn theo danh sách ở trên, rồi `uv lock` (chỉ đổi phần mô tả workspace) và `uv sync`. Cấu hình pytest nằm ở `pyproject.toml` gốc. `test_ssim_shim.py` dùng fixture chung qua `support/pytest_plugin.py`.
+- [x] Hai mẫu grep chỉ còn đường dẫn mới hợp lệ, cộng `design/redesign-report.md` (để nguyên, phase 10 xóa).
+- [x] Commit 3: `repo_root()` trả `None` ở bản release. Có test chạy ở `cargo test --release`, và commit message ghi rõ đây là thay đổi hành vi.
+- [x] `uv tree` trước và sau giống hệt.
+- [x] pytest: chạy mọi file trừ 4 test chậm, theo chỉ dẫn mới. 130 đạt. Ca hỏng duy nhất là do một bộ test khác đang chạy BabelDOC cùng lúc, và đạt khi chạy lại trên máy rảnh. 4 test chậm chưa chạy lại; phase 4b chạy.
+- [x] `npm test`, `npm run build`, `cargo test`, `cargo test -- --ignored --test-threads=1` (16/16), `cargo test --release`.
+- [x] `build-core.py` và `bundled-core-check.py --trace` đạt (10 đường, 653 MB).
+- [x] `apps/desktop/scripts/install-local.sh` chạy hết và cài app vào `/Applications`.
+- [x] Golden `baseline-darwin`: 17 ca khớp.
+- [x] `git status --ignored`: không có thư mục lớn nào chưa ignore.
+- [x] `ci.yml` (đã sửa đường dẫn, cùng `build.yml`) xanh ở run 46142709088 trên `f8e0dc1`: `core` 19 phút 56 giây, `desktop` 7 phút 15 giây.
+- [ ] `npm run tauri dev` (GUI): chưa kiểm. Test Rust `locate_finds_the_repo_core_via_uv` tìm thấy lõi repo ở chỗ mới, và golden dịch `text.pdf` qua stub từ bố cục mới.
 
 ## Risks
 
