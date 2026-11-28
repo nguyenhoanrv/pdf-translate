@@ -7,6 +7,7 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  workflow_dispatch:  # chạy tay: chạy cả ca chậm nhất bị bỏ ở push và PR (xem bước Test lõi)
 
 permissions:
   contents: read
@@ -54,8 +55,12 @@ jobs:
           uv run python -c "from babeldoc.assets.assets import warmup; warmup()"
           uv run python -c "from pdf_translate import ocr_rapid; ocr_rapid._engine()"
 
+      # Push và PR bỏ ca chậm nhất (khoảng 8 phút trên runner) để job gần mốc 15 phút; chạy tay thì chạy cả ca đó.
+      # Không dùng marker `slow` để lọc: mọi test chạy BabelDOC (dựng lại, dịch thêm, sổ chạy, redact, parmap) đều có nó.
       - name: Test lõi
-        run: uv run pytest -m "not samples and not macos" -v --durations=20
+        env:
+          DESELECT: ${{ github.event_name != 'workflow_dispatch' && '--deselect=tests/test_rebuild.py::test_edits_and_glossary' || '' }}
+        run: uv run pytest -m "not samples and not macos" -v --durations=20 $DESELECT
 
       - name: Golden Linux
         run: uv run python tools/golden/golden.py compare --baseline tools/golden/baseline-linux
