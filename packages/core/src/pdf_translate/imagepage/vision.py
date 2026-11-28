@@ -79,7 +79,7 @@ def vision_available() -> bool:
     if sys.platform != "darwin":
         return False
     try:
-        import Vision  # noqa: F401
+        import Vision  # noqa: F401  # pyright: ignore[reportMissingImports] - pyobjc-framework-vision is a macOS-only dependency
     except ImportError:
         return False
     return hasattr(Vision, "VNRecognizeTextRequest")
@@ -265,9 +265,9 @@ def _recognize_vision(
 
 def _vision_pass(image: np.ndarray, languages: tuple[str, ...]) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
     import cv2
-    import Foundation
-    import objc
-    import Vision
+    import Foundation  # pyright: ignore[reportMissingImports] - pyobjc-framework-vision is a macOS-only dependency
+    import objc  # pyright: ignore[reportMissingImports] - pyobjc-framework-vision is a macOS-only dependency
+    import Vision  # pyright: ignore[reportMissingImports] - pyobjc-framework-vision is a macOS-only dependency
 
     height, width = image.shape[:2]
     ok, png = cv2.imencode(".png", image)
