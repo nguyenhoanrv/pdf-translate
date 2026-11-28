@@ -37,7 +37,7 @@ Sự thật đã kiểm khi lập plan (2026-11-28) và khi phản biện:
 |---|-------|--------|
 | 1 | [Chụp mốc và golden](./phase-01-chup-moc-golden.md) | Pending |
 | 2 | [Chuyển test sang pytest](./phase-02-chuyen-test-sang-pytest.md) | Pending |
-| 3 | [CI chạy ở mọi PR](./phase-03-ci-chay-moi-pr.md) | Pending |
+| 3 | [CI chạy ở mọi PR](./phase-03-ci-chay-moi-pr.md) | Completed |
 | 4 | [Dời thư mục sang monorepo](./phase-04-doi-thu-muc-monorepo.md) | Pending |
 | 5 | [Turborepo và workspace](./phase-05-turborepo-va-workspace.md) | Pending |
 | 6 | [Gói contracts và sinh mã](./phase-06-goi-contracts-sinh-ma.md) | Pending |

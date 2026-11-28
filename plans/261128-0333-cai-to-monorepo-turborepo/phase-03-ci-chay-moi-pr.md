@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "CI chạy ở mọi PR"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 dependencies: [2]
@@ -58,3 +58,15 @@ Mọi push và PR chạy test lõi (gồm test đầu-cuối của pipeline trê
 
 - Model BabelDOC tải lần đầu có thể chậm hoặc rớt mạng. Dùng cache và `restore-keys` như `build.yml` đang làm.
 - Lõi có lỗi chỉ xuất hiện trên Linux: ghi vào report và mở việc riêng. Chỉ đánh dấu `macos` cho ca đó khi lý do là Vision.
+
+## Kết quả (2026-11-28)
+
+Chi tiết và thời gian chạy nằm ở `reports/ci-baseline.md`.
+
+- [x] Bước 1: `ci.yml` có hai job `core` và `desktop` như mô tả, viết theo cây thư mục hiện tại (`app/`, `tests/`, `tools/golden`); phase 4 sửa đường dẫn khi dời `app/`. Cache gồm `~/.cache/babeldoc/{models,fonts,cmap,tiktoken}` và `~/.cache/pdf-translate/rapidocr`, khóa theo `uv.lock`, có `restore-keys`. Không cache `~/.cache/pdf2zh_next` hay `~/.cache/babeldoc/working`. Bước làm ấm tải model khi cache trống. Gói apt lấy từ trang prerequisites của Tauri 2, đọc qua web (phiên này không có Context7).
+- [x] Bước 2: `golden.py compare --baseline tools/golden/baseline-linux` khớp cả 11 ca trên runner thật ở cả hai lần chạy xanh. Vì vậy không phải ghi lại hay commit `baseline-linux`.
+- [x] Bước 3: nhánh đã được đẩy (anh cho phép). Cả hai job xanh ở run 46132262722: `core` 20 phút 52 giây, `desktop` 3 phút 37 giây.
+- [x] Bước 4: lần đầu `core` mất 27 phút 53 giây. Ca chậm nhất `test_edits_and_glossary` (480 giây) chỉ chạy ở `workflow_dispatch`, và bị bỏ bằng `--deselect` thay cho marker `slow`. Lý do: `slow` đã gắn cho mọi test pipeline, nên lọc theo marker sẽ tắt cả lưới. Không file test nào bị sửa. Sau bước này `core` vẫn trên 15 phút (xem report).
+- [x] Kiểm: commit tạm 5b897f7 làm hỏng một kiểm trong `test_rebuild.py`, và job `core` đỏ đúng ở kiểm đó (run 46130796075). Revert 471b000 cho lại màu xanh.
+- [x] Kiểm: log pytest có rebuild, append, runs, redact, progress và parmap ở trạng thái PASSED.
+- Không có lỗi chỉ xuất hiện trên Linux, nên không có `reports/ci-linux-findings.md`, và không thêm marker `macos`.
