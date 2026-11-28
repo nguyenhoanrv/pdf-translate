@@ -291,7 +291,7 @@ describe("UserGlossaryStore", () => {
   });
 });
 
-describe("pendingChanges: bộ ca dùng chung với lõi (tests/rebuild-check.py, edits.pending_keys)", () => {
+describe("pendingChanges: bộ ca dùng chung với lõi (tests/test_rebuild.py, edits.pending_keys)", () => {
   const records = pendingCases.records;
   it.each(pendingCases.cases)("$name", (c) => {
     const paragraphs = records.map((r) => ({ ...para(), ...r, kind: "body" as const, dst_raw: (c as { records_override?: Record<string, string> }).records_override?.[r.id] ?? r.dst_raw, src_text: r.src_raw, dst_text: r.dst_raw }));

@@ -3,7 +3,7 @@ import cases from "./fixtures/source-lang-cases.json";
 import { detect, detectCounts, detectPages, NO_COUNTS, scriptCounts, sourceLangOf } from "./source-lang";
 
 describe("nhận ngôn ngữ nguồn", () => {
-  // cùng file ca kiểm với tests/source-lang-check.py của lõi
+  // cùng file ca kiểm với tests/test_source_lang.py của lõi
   for (const c of cases.cases) {
     it(`ca '${c.name}' -> ${c.expect}`, () => {
       expect(detect(c.text)).toBe(c.expect);

@@ -2,7 +2,7 @@
  "generated_by": "app/scripts/gen-override-guard-cases.py",
  "cases": [
   {
-   "what": "giữ placeholder, đổi dấu thập phân (tests/parmap-check.py)",
+   "what": "giữ placeholder, đổi dấu thập phân (tests/test_parmap.py)",
    "source": "{v1}Value is 3.5 <style id='2'>here</style>",
    "text": "{v1}Giá trị 3,5 <style id='2'>đây</style>",
    "raw": null,
@@ -10,7 +10,7 @@
    "strip": "{v1}Giá trị 3,5 <style id='2'>đây</style>"
   },
   {
-   "what": "mất placeholder (tests/parmap-check.py)",
+   "what": "mất placeholder (tests/test_parmap.py)",
    "source": "{v1}Value is 3.5 <style id='2'>here</style>",
    "text": "Giá trị 3,5 <style id='2'>đây</style>",
    "raw": "placeholder hoặc thẻ khác chữ nguồn",
@@ -18,7 +18,7 @@
    "strip": "Giá trị 3,5 <style id='2'>đây</style>"
   },
   {
-   "what": "đổi chữ số (tests/parmap-check.py)",
+   "what": "đổi chữ số (tests/test_parmap.py)",
    "source": "{v1}Value is 3.5 <style id='2'>here</style>",
    "text": "{v1}Giá trị 4 <style id='2'>đây</style>",
    "raw": "số khác chữ nguồn",
@@ -26,7 +26,7 @@
    "strip": "{v1}Giá trị 4 <style id='2'>đây</style>"
   },
   {
-   "what": "đổi dấu phân cách (tests/rebuild-check.py)",
+   "what": "đổi dấu phân cách (tests/test_rebuild.py)",
    "source": "Giá 3.5 và 1,000",
    "text": "Giá 3,5 và 1.000",
    "raw": null,
@@ -34,7 +34,7 @@
    "strip": "Giá 3,5 và 1.000"
   },
   {
-   "what": "đổi chữ số (tests/rebuild-check.py)",
+   "what": "đổi chữ số (tests/test_rebuild.py)",
    "source": "a 3 b",
    "text": "a 4 b",
    "raw": "số khác chữ nguồn",

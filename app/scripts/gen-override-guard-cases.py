@@ -19,11 +19,11 @@ SRC_PH = "{v1}Value is 3.5 <style id='2'>here</style>"
 
 CASES: list[tuple[str | None, str, str]] = [
     # (chữ nguồn, bản sửa, mô tả)
-    (SRC_PH, "{v1}Giá trị 3,5 <style id='2'>đây</style>", "giữ placeholder, đổi dấu thập phân (tests/parmap-check.py)"),
-    (SRC_PH, "Giá trị 3,5 <style id='2'>đây</style>", "mất placeholder (tests/parmap-check.py)"),
-    (SRC_PH, "{v1}Giá trị 4 <style id='2'>đây</style>", "đổi chữ số (tests/parmap-check.py)"),
-    ("Giá 3.5 và 1,000", "Giá 3,5 và 1.000", "đổi dấu phân cách (tests/rebuild-check.py)"),
-    ("a 3 b", "a 4 b", "đổi chữ số (tests/rebuild-check.py)"),
+    (SRC_PH, "{v1}Giá trị 3,5 <style id='2'>đây</style>", "giữ placeholder, đổi dấu thập phân (tests/test_parmap.py)"),
+    (SRC_PH, "Giá trị 3,5 <style id='2'>đây</style>", "mất placeholder (tests/test_parmap.py)"),
+    (SRC_PH, "{v1}Giá trị 4 <style id='2'>đây</style>", "đổi chữ số (tests/test_parmap.py)"),
+    ("Giá 3.5 và 1,000", "Giá 3,5 và 1.000", "đổi dấu phân cách (tests/test_rebuild.py)"),
+    ("a 3 b", "a 4 b", "đổi chữ số (tests/test_rebuild.py)"),
     ("Hello world", "   ", "bản dịch chỉ có khoảng trắng"),
     ("Hello world", "", "bản dịch rỗng"),
     (None, "", "không có chữ nguồn, bản dịch rỗng"),
