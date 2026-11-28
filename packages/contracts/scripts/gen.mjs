@@ -223,9 +223,11 @@ function genPython(bundles, outDir, work) {
     "",
   ].join("\n");
   writeFileSync(path.join(outDir, "__init__.py"), init);
-  run("uv", ["run", "--frozen", "--group", "codegen", "--project", ROOT, "ruff", "format", "--quiet", outDir], { cwd: ROOT, env: pythonEnv });
+  // --isolated: ruff's defaults, never the lint config of packages/core (line-length 140) that `gen` would find when it
+  // writes in place, so in-place and `--check` output are the same bytes.
+  run("uv", ["run", "--frozen", "--group", "codegen", "--project", ROOT, "ruff", "format", "--isolated", "--quiet", outDir], { cwd: ROOT, env: pythonEnv });
   // A second pass must not change anything: the committed files are exactly what ruff format leaves.
-  run("uv", ["run", "--frozen", "--group", "codegen", "--project", ROOT, "ruff", "format", "--check", "--quiet", outDir], { cwd: ROOT, env: pythonEnv });
+  run("uv", ["run", "--frozen", "--group", "codegen", "--project", ROOT, "ruff", "format", "--isolated", "--check", "--quiet", outDir], { cwd: ROOT, env: pythonEnv });
 }
 
 function genRust(bundles, outDir, work) {

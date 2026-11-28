@@ -5,6 +5,8 @@
   "license": "AGPL-3.0-or-later",
   "description": "Lõi dịch Python (uv); các script chỉ bọc lệnh uv để turbo gọi được",
   "scripts": {
+    "lint": "uv run ruff check . && uv run ruff format --check .",
+    "typecheck": "uv run pyright",
     "test": "uv run python ../../tools/run-test-shards.py",
     "test:ci": "uv run python ../../tools/run-test-shards.py ci",
     "test:full": "uv run --directory ../.. pytest"
