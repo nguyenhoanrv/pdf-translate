@@ -154,3 +154,117 @@ Ghi chú cho CI Linux (chưa chạy trên Linux):
 - `test_real_pdf` (toc) và `test_translate_live` (nhóm A) skip với lý do không phải `samples` hay `macos`. Chúng là ca tùy chọn, nên bước kiểm `pytest -rs` của phase phải coi hai lý do này là hợp lệ.
 
 Tên cũ đã sửa ngoài `tests/`: `README.md` (danh sách các file test), `app/scripts/build-core.py`, `app/scripts/core-shims/skimage/metrics/__init__.py`, `app/src-tauri/src/assist_integration_tests.rs`, `src/pdf_translate/babeldoc_fonts.py`, `src/pdf_translate/imagepage/__init__.py`, `src/pdf_translate/ocr_rapid.py` (chỉ comment hoặc docstring), `tests/support/make-slide-samples.py` và `tools/golden/make-fixtures.py`. Còn đúng một chỗ: `pyproject.toml:15` nhắc `tests/ocr-rapid-check.py`. Chỗ này không được sửa trong giai đoạn này; khi sửa thì thay bằng `tests/test_ocr_rapid.py`.
+
+## Closing verification
+
+Ngày 2026-11-28, macOS arm64, máy dev có đủ `samples/`, model RapidOCR và cache BabelDOC ấm. Mã ở commit `38dd5b3` (cả 29 script đã chuyển). Trong lúc chạy, phase 3 đã commit thêm, nhưng chỉ đổi `.github/workflows/ci.yml` và `plans/`, còn `src/`, `tests/`, `tools/` và `pyproject.toml` vẫn giống hệt `38dd5b3`. Không lần chạy nào gọi model thật.
+
+### Bước 6: cả bộ trên máy dev
+
+`uv run pytest -q -rs --durations=30`: 138 test đạt, 3 test skip, 0 FAIL, mất 49 phút 58 giây, tổng 1 801 lượt ok.
+
+Ba lý do skip:
+- `test_translate_live` và `test_real_pdf`: hai ca tùy chọn, như đã ghi ở nhóm A và nhóm B.
+- `test_append.py::test_image_page_in_new_part`: "máy không có Apple Vision: bỏ qua trang ảnh". Xem mục "Phát hiện khi đóng phase" bên dưới.
+
+Lượt kiểm của từng file so với mốc. Cột "Chạy chung" là lần chạy cả bộ ở trên. Cột "Chạy riêng" là vòng `for f in tests/test_*.py; do uv run pytest -q -rs "$f"; done` trên máy dev (bước kiểm thứ tự, bên dưới). Cột "Clone sạch" là bước 7. Với 7 file có biến thể `synthetic`, số trong ngoặc là phần so được với mốc, như ở mục "Ca đã chuyển".
+
+| File | Mốc | Chạy chung | Chạy riêng | Clone sạch |
+|---|---:|---:|---:|---:|
+| test_annotate.py | 33 | 33 | 33 | 33 |
+| test_append.py | 60 | 112 (56) | 116 (60) | 56 |
+| test_assist.py | 58 | 58 | 58 | 58 |
+| test_babeldoc_fonts.py | 27 | 27 | 27 | 27 |
+| test_cancel_deferred.py | 3 | 3 | 3 | 3 |
+| test_check_command.py | 11 | 11 | 11 | 11 |
+| test_deskew_box.py | 22 | 22 | 22 | 9 |
+| test_figure_labels.py | 18 | 18 | 18 | 18 |
+| test_glossary_trim.py | 20 | 20 | 20 | 12 |
+| test_imagepage_japanese.py | 25 | 25 | 25 | 25 |
+| test_imagepage_layout.py | `ĐẠT` | 85 | 85 | bỏ chọn |
+| test_imagepage_rapid.py | 30 | 30 | 30 | 30 |
+| test_imagepage_render.py | `ĐẠT` | 161 | 161 | bỏ chọn |
+| test_imagepage_translate.py | `ĐẠT` | 15 | 15 | bỏ chọn |
+| test_imagepage_vision.py | `ĐẠT` | 10 | 10 | bỏ chọn |
+| test_japanese_text.py | 88 | 88 | 88 | 79 |
+| test_llm_retry.py | 7 | 7 | 7 | 7 |
+| test_ocr_rapid.py | 32 | 32 | 32 | 17 |
+| test_parmap.py | 153 | 184 (153) | 184 (153) | 144 |
+| test_private_tmpdir.py | 3 `assert` | đạt | đạt | đạt |
+| test_progress_json.py | 53 | 90 (63) | 90 (63) | 27 |
+| test_provider_routing.py | 9 | 9 | 9 | 9 |
+| test_rebuild.py | 134 | 224 (134) | 224 (134) | 124 |
+| test_redact.py | 21 | 21 | 21 | 21 |
+| test_review_log_title.py | 50 | 50 | 50 | 50 |
+| test_runs_ledger.py | 88 | 176 (88) | 176 (88) | 88 |
+| test_source_lang.py | 65 | 74 (65) | 74 (65) | 60 |
+| test_ssim_shim.py | 14 | 14 | 14 | 12 |
+| test_toc_page.py | 202 | 202 | 202 | 200 |
+| Tổng | 1 223 + 5 `ĐẠT` | 1 801 | 1 805 | 1 120 |
+
+Khi chạy riêng, mọi file đều đạt hoặc vượt mốc. Khi chạy chung, chỉ `test_append.py` thiếu 4 lượt, do một ca bị skip. Ngưỡng ghi tay của bốn file `imagepage` (80/80 khối, kiểu chữ ≥ 90%, mono ≤ 1,5 lần, từ đúng ≥ 98%) vẫn được kiểm, và cả hai lần chạy đều đạt.
+
+### Bước 7: clone sạch, không có `samples/`
+
+Clone `38dd5b3` vào một thư mục tạm, chạy `uv sync`, rồi chạy `uv run pytest -m "not samples and not macos" -rs -v --durations=0`. Máy vẫn là macOS, nên `test_figure_labels` đọc chữ bằng Vision, và cache BabelDOC đã ấm sẵn.
+
+Kết quả: 95 test đạt, 1 test skip, 45 test bị bỏ chọn, 0 FAIL, mất 27 phút 34 giây, tổng 1 120 lượt ok.
+- Lý do skip duy nhất là `test_real_pdf` ("chỉ chạy khi đặt TOC_CHECK_PDF"), một ca tùy chọn. `test_translate_live` có marker `samples` và `macos`, nên bị bỏ chọn chứ không skip.
+- Các test rebuild (124 lượt), append (56), runs (88), redact (21), progress (27) và parmap (144) đều chạy thật trên cuốn thử tổng hợp.
+
+Thời gian theo file (cộng setup, call và teardown):
+
+| File | Giây |
+|---|---:|
+| test_rebuild.py | 859 |
+| test_runs_ledger.py | 262 |
+| test_append.py | 225 |
+| test_parmap.py | 115 |
+| test_progress_json.py | 49 |
+| test_figure_labels.py | 29 |
+| test_assist.py | 29 |
+| test_babeldoc_fonts.py | 21 |
+| test_source_lang.py | 19 |
+| test_check_command.py | 11 |
+| test_redact.py | 10 |
+| test_toc_page.py | 8 |
+| 12 file còn lại | dưới 2 mỗi file |
+
+Tám test chậm nhất:
+
+| Test | Giây |
+|---|---:|
+| test_rebuild.py::test_edits_and_glossary[synthetic] | 501 |
+| test_rebuild.py::test_rebuild_by_page[synthetic] | 287 |
+| test_runs_ledger.py::test_book_ledger[synthetic] | 262 |
+| test_append.py::test_book[synthetic] | 171 |
+| test_rebuild.py::test_toc_rows | 71 |
+| test_append.py::test_toc_page_in_new_part[synthetic] | 54 |
+| test_progress_json.py::test_text_runs[synthetic] | 49 |
+| test_parmap.py::test_toc_map | 35 |
+
+Đây là số đo trên macOS arm64. Runner Linux của CI có thể chậm hơn, và ở lần chạy đầu còn phải nạp thư viện và làm ấm cache BabelDOC.
+
+### Không phụ thuộc thứ tự
+
+Chạy riêng từng file trên máy dev, có đủ `samples/` và mọi marker: cả 29 file thoát 0, tổng 1 805 lượt ok, khoảng 53 phút. Lý do skip chỉ là hai ca tùy chọn. Ca trang ảnh của append đạt.
+
+### Bước 8: Rust, lõi đóng gói, golden
+
+- `cd app/src-tauri && cargo test -- --ignored --test-threads=1`: 16 test đạt (6 của assist, 10 của translate), mất 5 phút 24 giây. Stub được gọi ở `tests/support/stub_llm.py`. `--test-threads=1` là cách chạy ghi ở đầu `translate_integration_tests.rs`.
+- `uv run python app/scripts/build-core.py`: dựng lõi 653 MB trong 21 giây, dùng `app/.build-cache`. Sau đó chạy `uv run python tools/build-core/checks/bundled-core-check.py --trace`: đạt cả 10 đường (translate text, scan, slides, hủy qua stdin, glossary, ocr, annotate, assist, check), lõi không có `.pyc`, 653 MB thô, 299 MB nén, 7,7 MB gói không được nạp. Lần chạy mất 2 phút 29 giây.
+- `uv run python tools/golden/golden.py compare --baseline tools/golden/baseline-darwin`: "17 cases match baseline-darwin", thoát 0, mất 3 phút 47 giây.
+
+Sau mọi lần chạy, không còn stub, lõi hay tiến trình pytest nào sống. Thư mục clone tạm đã được xóa.
+
+### Phát hiện khi đóng phase
+
+- **Ca trang ảnh của append bị skip một lần khi chạy chung.** Trong lần chạy cả bộ, `test_append.py::test_image_page_in_new_part` gặp lệnh `--append` thoát khác 0 và có chữ "Vision" trong stderr, nên đã skip. Ca này chạy thứ 20, khoảng phút 35, sau một loạt lần chạy BabelDOC. Không tái hiện được trong 9 lần thử:
+  - chạy riêng 6 lần;
+  - chạy cùng `test_annotate.py` 1 lần;
+  - chạy ngay sau ca đứng trước nó, `test_runs_ledger.py::test_book_ledger[bert]`, 1 lần;
+  - và trong vòng chạy riêng từng file, 1 lần.
+  Điều kiện skip (`proc.returncode != 0 and "Vision" in proc.stderr`) chép nguyên từ `append-check.py`. Vì vậy mọi lỗi của Vision lúc chạy (ví dụ `RuntimeError("Vision lỗi: …")` trong `imagepage/vision.py`) đều bị coi là "máy không có Vision". Lần đó stderr không được lưu, nên chưa rõ đó là lỗi Vision thoáng qua hay một bug thật.
+  - Theo luật của phase, cả test lẫn lõi đều chưa sửa.
+  - Đề xuất mở việc riêng: chỉ skip khi `vision_available()` trả về False, và cho lỗi Vision còn lại thành FAIL, kèm đuôi stderr.
+- Lõi dựng ở `app/src-tauri/resources/core` (đã gitignore) được để lại. Phase 4 dời thư mục này.

@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "Chuyển test sang pytest"
-status: pending
+status: completed
 priority: P1
 effort: "3.5d"
 dependencies: [1]
@@ -61,10 +61,13 @@ Toàn bộ test Python chạy bằng một lệnh `uv run pytest`. Các test đ�
 
 ## Verification
 
-- `uv run pytest -q` xanh trên máy dev. Lượt kiểm của từng script không ít hơn mốc, trừ các script đã FAIL sẵn và ghi ở phase 1.
-- Clone sạch, không có `samples/`: `uv run pytest -m "not samples and not macos"` xanh, và các test rebuild, append, runs, redact, progress, parmap **chạy thật** (không skip). Kiểm bằng `pytest -rs`: lý do skip chỉ là `samples` hoặc `macos`.
-- Không phụ thuộc thứ tự: chạy cả bộ và chạy riêng từng file (`for f in tests/test_*.py; do uv run pytest -q "$f"; done`) đều xanh.
-- `cd app/src-tauri && cargo test -- --ignored` chạy được với stub ở đường dẫn mới. `bundled-core-check --trace` qua. Golden khớp.
+- [x] `uv run pytest -q` xanh trên máy dev: 138 đạt, 3 skip, 0 FAIL, 49 phút 58 giây.
+- [x] Lượt kiểm của từng script không ít hơn mốc, đo khi chạy riêng từng file: 1 805 lượt. Khi chạy chung thì `test_append.py` thiếu 4 lượt, vì ca trang ảnh bị skip một lần do lỗi Vision không tái hiện được. Xem mục "Closing verification" của report.
+- [x] Clone sạch, không có `samples/`: `uv run pytest -m "not samples and not macos"` xanh (95 đạt, 27 phút 34 giây). Các test rebuild, append, runs, redact, progress và parmap **chạy thật**. Với `pytest -rs`, lý do skip duy nhất là ca tùy chọn `test_real_pdf`.
+- [x] Không phụ thuộc thứ tự: cả bộ và từng file chạy riêng (`for f in tests/test_*.py; do uv run pytest -q "$f"; done`) đều xanh.
+- [x] `cd app/src-tauri && cargo test -- --ignored` chạy được với stub ở đường dẫn mới: 16 đạt.
+- [x] `bundled-core-check --trace` qua.
+- [x] Golden khớp: 17 ca khớp `baseline-darwin`.
 
 ## Risks
 
@@ -72,15 +75,15 @@ Toàn bộ test Python chạy bằng một lệnh `uv run pytest`. Các test đ�
 
 ## Tiến độ
 
-Phase 2 chưa xong.
+Phase 2 đã xong (2026-11-28).
 
-- **Giai đoạn 1 (2026-11-28) đã xong:**
-  - Hạ tầng: `conftest.py`, `tests/support/`, pytest trong nhóm dev và `[tool.pytest.ini_options]`.
-  - Đã dời stub, hai script dựng mẫu và các bài kiểm lõi đóng gói (sang `tools/build-core/checks/`), và sửa mọi nơi gọi.
-  - Đã chuyển 12 script: cancel-deferred, private-tmpdir, llm-retry, provider-routing, check-command, redact, source-lang, progress-json, parmap, rebuild, append, runs-ledger.
-  - Chi tiết, số lượt kiểm, ca còn cần `samples/` và API cho giai đoạn 2: [reports/pytest-migration.md](./reports/pytest-migration.md).
-- **Giai đoạn 2 còn lại:**
-  - Chuyển 17 script còn lại.
-  - Bước 7: chạy trên clone sạch.
-  - Bước 8: `bundled-core-check --trace` với lõi đã dựng, và golden.
-  - Chạy `cargo test -- --ignored` đầy đủ.
+- **Giai đoạn 1:**
+  - Dựng hạ tầng: `conftest.py`, `tests/support/`, pytest trong nhóm dev.
+  - Dời stub, script dựng mẫu và các bài kiểm lõi đóng gói.
+  - Chuyển 12 script.
+- **Giai đoạn 2:** chuyển 17 script còn lại (nhóm A và B).
+- **Đóng phase:** đã chạy bước 6, 7, 8 và mọi mục Verification.
+- Số liệu, thời gian theo file (đầu vào cho phase 3) và phát hiện: [reports/pytest-migration.md](./reports/pytest-migration.md), mục "Closing verification".
+- Việc mở riêng, chưa sửa:
+  - Lỗi `pthread_sigmask` của `events.cancel_deferred`.
+  - Điều kiện skip "Vision trong stderr" của ca trang ảnh trong append.
