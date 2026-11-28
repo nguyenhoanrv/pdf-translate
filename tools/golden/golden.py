@@ -446,9 +446,12 @@ def diff_files(baseline: Path, current: Path) -> list[str]:
             continue
         if name.endswith((".json", ".jsonl")):
             found: list[str] = []
-            diff_values(load_ordered(ta), load_ordered(tb), "$", found,
-                        frozenset(UNORDERED_PATHS.get(Path(name).name, ())))
-            problems += [f"{name}: {d}" for d in found] or [f"{name}: differs (formatting only)"]
+            unordered = frozenset(UNORDERED_PATHS.get(Path(name).name, ()))
+            diff_values(load_ordered(ta), load_ordered(tb), "$", found, unordered)
+            if found:
+                problems += [f"{name}: {d}" for d in found]
+            elif not unordered:  # with order-free paths a pure reordering is expected, not a formatting problem
+                problems.append(f"{name}: differs (formatting only)")
         else:
             la, lb = ta.splitlines(), tb.splitlines()
             line = next((i for i, (x, y) in enumerate(zip(la, lb)) if x != y), min(len(la), len(lb)))
