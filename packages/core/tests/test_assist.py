@@ -5,7 +5,8 @@
 Kiểm: sự kiện ready; Explain và chat trả delta rồi done kèm usage; ngữ cảnh gửi đi (đoạn gốc và dịch, thuật ngữ chỉ khi có trong đoạn,
 tóm tắt, tên tài liệu, dấu phân cách chống lệnh lẫn trong tài liệu); hai câu hỏi chạy song song; cancel dừng delta trong 1 giây và
 đóng kết nối HTTP; thiếu key thì báo lỗi mà tiến trình không chết; lỗi nhà cung cấp chứa key thì key không lọt ra sự kiện hay stderr;
-model đi kèm từng request; request sai (JSON hỏng, thiếu id, mode lạ, out_dir lạ, role system...) báo lỗi chứ không làm chết tiến trình;
+model đi kèm từng request; request sai (JSON hỏng, thiếu id, mode lạ, out_dir lạ, role system...) báo lỗi chứ không làm chết tiến trình; tin nhắn có
+khóa lạ vẫn được trả lời;
 đóng stdin thì thoát; ghi stdout bị vỡ ống thì thoát; SIGTERM thì thoát; thời gian tới chữ đầu tiên.
 """
 import json
@@ -211,6 +212,12 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
         c.send(line)
         ev = c.wait_for(lambda e, b=before: c.log.index(e) >= b and e.get("type") == "error", 5)
         check(ev is not None and (rid is None or ev.get("id") == rid), f"lỗi cho request sai {line[:40]!r}: {ev and ev.get('message')}")
+    # tin nhắn có khóa lạ (ở dòng và ở từng message, như corpus/assist-request/unknown-key.jsonl) không làm phiên assist sập
+    c.send({"id": "u1", "type": "ask", "mode": "chat", "model": "openai/stub", "out_dir": str(out), "extra": {"nested": True},
+            "messages": [{"role": "user", "content": "Hỏi có khóa lạ", "lạ": 1}]})
+    check(c.wait_for(lambda e: e.get("id") == "u1" and e.get("type") == "done") is not None and all(e.get("type") != "error" for e in c.of("u1")),
+          "tin nhắn có khóa lạ vẫn được trả lời, phiên assist không sập")
+    c.send({"id": "u1", "type": "cancel", "lạ": True})
     sent = len([r for r in stub_requests(stub_log) if r["event"] == "request"])
     c.send({"id": "ok", "type": "ask", "mode": "explain", "model": "openai/stub", "out_dir": str(out), "selection": "sau lỗi", "paragraph_id": "zzz-khong-co"})
     check(c.wait_for(lambda e: e.get("id") == "ok" and e.get("type") == "done") is not None, "sau chuỗi request sai tiến trình vẫn trả lời; paragraph_id lạ chỉ thiếu đoạn")
