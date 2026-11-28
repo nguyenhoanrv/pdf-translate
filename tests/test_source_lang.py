@@ -1,51 +1,32 @@
 """Kiểm ngôn ngữ nguồn của lõi: định nghĩa chữ CJK, nhận diện, giải ngôn ngữ, kế thừa ở dựng lại và dịch thêm, khóa cache, cờ CLI.
 
-  uv run python tests/source-lang-check.py
+  uv run pytest -q tests/test_source_lang.py
 
-Phần cuối chạy một lần dịch thật qua máy chủ LLM giả (cổng 9931, không tốn API) trên samples/ja/jxiv-932.pdf; thiếu mẫu hoặc sai sha256 thì bỏ qua.
+Phần cuối chạy một lần dịch thật qua máy chủ LLM giả (không tốn API) trên tools/golden/fixtures/ja.pdf, và trên samples/ja/jxiv-932.pdf
+khi có mẫu đúng sha256. PDF tiếng Anh là tools/golden/fixtures/text.pdf; bert.pdf chỉ còn ở ca nhận diện có marker `samples`.
 """
-import hashlib
 import json
 import os
-import socket
 import subprocess
 import sys
-import tempfile
-import time
 import types
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pdf_translate import cjk, pipeline, source_lang  # noqa: E402
-from pdf_translate.glossary import fingerprint  # noqa: E402
-from pdf_translate.memory import TranslationMemory  # noqa: E402
+import pytest
 
-FIXTURE = ROOT / "app" / "src" / "translate" / "fixtures" / "source-lang-cases.json"
-JA = ROOT / "samples" / "ja"
-EN_PDF = ROOT / "samples" / "bert" / "bert.pdf"
+from pdf_translate import cjk, pipeline, source_lang
+from pdf_translate.glossary import fingerprint
+from pdf_translate.memory import TranslationMemory
+from support.paths import CORE, FIXTURES, REPO
+
+FIXTURE = REPO / "app" / "src" / "translate" / "fixtures" / "source-lang-cases.json"
+EN_PDF = FIXTURES / "text.pdf"
 SHA256 = {
     "jxiv-932.pdf": "66fb49ca22e9171ef749a6b43f8c362bf8a7df06e9bf4b2155cdd9034f77a5d8",
     "jxiv-936.pdf": "9920821a203715890b870c1c1aedec38c02cdbbbc8992cdfe8f6f0ca8e54dda4",
     "jxiv-1746.pdf": "7a67a6d3783b2072596893bf2511068dd0b44a4057991982b54356ae9292fd14",
     "digital-guidebook.pdf": "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2",
 }
-PORT = 9931
-FAILURES: list[str] = []
-
-
-def check(ok: bool, what: str) -> None:
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        FAILURES.append(what)
-
-
-def sample(name: str) -> Path | None:
-    path = JA / name
-    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != SHA256[name]:
-        print(f"  skip {name}: thiếu hoặc sai sha256")
-        return None
-    return path
 
 
 def raises(fn, exc=Exception) -> str | None:
@@ -56,8 +37,7 @@ def raises(fn, exc=Exception) -> str | None:
     return None
 
 
-def check_cjk() -> None:
-    print("cjk.py")
+def test_cjk(check):
     check(cjk.strip_cjk_spaces("API の 設計") == "API の設計", "giữa kana và kanji xóa, giáp chữ Latin giữ")
     check(cjk.strip_cjk_spaces("我 々") == "我々", "々 là chữ CJK")
     check(cjk.strip_cjk_spaces("機械 翻訳 は GPT-4 を 使う。 次 に") == "機械翻訳は GPT-4 を使う。次に", "chuỗi hỗn hợp Latin, số, dấu câu toàn chiều rộng")
@@ -73,22 +53,30 @@ def check_cjk() -> None:
     check(cjk.FOREIGN_SCRIPT_RE.search("안녕") is not None and cjk.FOREIGN_SCRIPT_RE.search("abc") is None, "FOREIGN_SCRIPT_RE gồm Hangul")
 
 
-def check_detection() -> None:
-    print("nhận diện")
+def test_detection(check):
     cases = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
     for case in cases:
         check(source_lang.detect(case["text"]) == case["expect"], f"ca '{case['name']}' -> {case['expect']}")
     check(source_lang.detection(cases[-1]["text"]).ambiguous_cjk, "nhiều chữ Hán không có kana được đánh dấu ambiguous_cjk")
-    for name in SHA256:
-        path = sample(name)
-        if path:
-            found = source_lang.detect_pdf(path)
-            check(found.lang == "ja", f"detect_pdf({name}) = ja ({found.lang}, {found.letters} chữ)")
-    if EN_PDF.is_file():
-        found = source_lang.detect_pdf(EN_PDF)
-        check(found.lang == "en", f"detect_pdf(bert.pdf) = en ({found.lang})")
+    found = source_lang.detect_pdf(EN_PDF)
+    check(found.lang == "en", f"detect_pdf(text.pdf) = en ({found.lang})")
+    found = source_lang.detect_pdf(FIXTURES / "ja.pdf")
+    check(found.lang == "ja", f"detect_pdf(ja.pdf) = ja ({found.lang}, {found.letters} chữ)")
     check(source_lang.ocr_code("ja") == "jpn" and source_lang.vision_languages("ja") == ("ja-JP", "en-US") and source_lang.ocr_code("en") == "eng", "bảng mã OCR và Vision")
     check(source_lang.from_ocr_code("jpn") == "ja" and raises(lambda: source_lang.from_ocr_code("vie"), ValueError) is not None, "from_ocr_code")
+
+
+@pytest.mark.samples
+@pytest.mark.parametrize("name", list(SHA256))
+def test_detection_ja_samples(check, sample, name):
+    found = source_lang.detect_pdf(sample(f"ja/{name}", SHA256[name]))
+    check(found.lang == "ja", f"detect_pdf({name}) = ja ({found.lang}, {found.letters} chữ)")
+
+
+@pytest.mark.samples
+def test_detection_bert(check, sample):
+    found = source_lang.detect_pdf(sample("bert/bert.pdf"))
+    check(found.lang == "en", f"detect_pdf(bert.pdf) = en ({found.lang})")
 
 
 def make_pdf(path: Path, text: str | None) -> None:
@@ -101,8 +89,8 @@ def make_pdf(path: Path, text: str | None) -> None:
     doc.save(path)
 
 
-def check_resolve(tmp: Path) -> None:
-    print("giải ngôn ngữ")
+def test_resolve(check, tmp_path):
+    tmp = tmp_path
     logs: list[str] = []
     check(source_lang.resolve("ja", EN_PDF, log=logs.append) == ("ja", "chọn tay"), "chọn tay không đọc PDF")
     short = tmp / "short.pdf"
@@ -114,10 +102,14 @@ def check_resolve(tmp: Path) -> None:
     check(msg is not None and "--source-lang" in msg, "scan không đọc được: báo lỗi rõ, yêu cầu chọn tay (OCR tắt)")
     msg = raises(lambda: source_lang.resolve("auto", blank, log=logs.append), source_lang.SourceLangError)
     check(msg is not None and "--source-lang" in msg, "scan trắng sau OCR nhanh: báo lỗi rõ, không âm thầm dùng en")
-    path = sample("jxiv-932.pdf")
-    if path:
-        check(source_lang.resolve("auto", path, log=logs.append) == ("ja", "tự nhận"), "auto trên PDF Nhật = ja")
-        check(source_lang.resolve("auto", path, "2-3", log=logs.append)[0] == "ja", "auto theo --pages")
+
+
+@pytest.mark.samples
+def test_resolve_ja_sample(check, sample):
+    logs: list[str] = []
+    path = sample("ja/jxiv-932.pdf", SHA256["jxiv-932.pdf"])
+    check(source_lang.resolve("auto", path, log=logs.append) == ("ja", "tự nhận"), "auto trên PDF Nhật = ja")
+    check(source_lang.resolve("auto", path, "2-3", log=logs.append)[0] == "ja", "auto theo --pages")
 
 
 def write_result(home: Path, **extra) -> None:
@@ -125,8 +117,8 @@ def write_result(home: Path, **extra) -> None:
     (home / "result.json").write_text(json.dumps({"status": "ok", "finished_at": "2026-11-27T00:00:00+07:00", **extra}), encoding="utf-8")
 
 
-def check_inherit(tmp: Path) -> None:
-    print("dựng lại và dịch thêm kế thừa ngôn ngữ")
+def test_inherit(check, tmp_path):
+    tmp = tmp_path
     progress = pipeline.Progress()
     pdf = EN_PDF
     ja_home, old_home = tmp / "book-ja", tmp / "book-old"
@@ -144,8 +136,8 @@ def check_inherit(tmp: Path) -> None:
     check(resolve(None, append=True) == "en", "append thiếu --out: để run_append báo lỗi")
 
 
-def check_cache_keys(tmp: Path) -> None:
-    print("khóa cache mang ngôn ngữ")
+def test_cache_keys(check, tmp_path):
+    tmp = tmp_path
     path = tmp / "translations.json"
     ja = TranslationMemory(path, source_lang="ja")
     ja.put("k", "src", "out")
@@ -176,8 +168,7 @@ def check_cache_keys(tmp: Path) -> None:
     check(keys["en"] != keys["ja"], "khóa cache trang ảnh khác nhau theo ngôn ngữ")
 
 
-def check_cli() -> None:
-    print("cờ CLI")
+def test_cli(check):
     from pdf_translate import cli
 
     parser = cli.build_parser()
@@ -196,68 +187,37 @@ def check_cli() -> None:
     check(run.returncode == 2 and "chỉ hỗ trợ eng hoặc jpn" in run.stderr, "--ocr-lang ngoài eng/jpn bị từ chối")
 
 
-def port_open(port: int) -> bool:
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", port)) == 0
+@pytest.fixture(params=["fixture", pytest.param("jxiv-932", marks=pytest.mark.samples)])
+def ja_pdf(request, sample) -> Path:
+    if request.param == "jxiv-932":
+        return sample("ja/jxiv-932.pdf", SHA256["jxiv-932.pdf"])
+    return FIXTURES / "ja.pdf"
 
 
-def check_end_to_end(tmp: Path) -> None:
-    print("một lần dịch thật qua máy chủ LLM giả (nguồn Nhật)")
-    pdf = sample("jxiv-932.pdf")
-    if not pdf:
-        return
-    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(PORT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        for _ in range(50):
-            if port_open(PORT):
-                break
-            time.sleep(0.2)
-        env = {**os.environ, "OPENAI_API_KEY": "stub"}
-        out = tmp / "ja-vi"
+@pytest.mark.slow
+def test_end_to_end(check, stub_llm, tmp_path, ja_pdf):
+    """Một lần dịch thật qua máy chủ LLM giả (nguồn Nhật)."""
+    pdf = ja_pdf
+    stub = stub_llm()
+    env = {**os.environ, "OPENAI_API_KEY": "stub"}
+    out = tmp_path / "ja-vi"
 
-        def run(*extra: str) -> subprocess.CompletedProcess:
-            return subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--progress-json", "--model", "openai/stub", "--api-base", f"http://127.0.0.1:{PORT}/v1",
-                                   "--env-file", os.devnull, *extra], capture_output=True, text=True, env=env, cwd=ROOT, timeout=900)
+    def run(*extra: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--progress-json", "--model", "openai/stub", "--api-base", stub.url,
+                               "--env-file", os.devnull, *extra], capture_output=True, text=True, env=env, cwd=CORE, timeout=900)
 
-        first = run()
-        result = json.loads((out / "result.json").read_text(encoding="utf-8")) if (out / "result.json").is_file() else {}
-        check(first.returncode == 0 and result.get("source_lang") == "ja", f"auto trên PDF Nhật: result.json có source_lang=ja (rc {first.returncode}) {first.stderr[-300:] if first.returncode else ''}")
-        done = [json.loads(line) for line in first.stdout.splitlines() if line.strip()][-1]
-        check(done["type"] == "done" and done["result"]["source_lang"] == "ja", "sự kiện done mang source_lang")
-        check("Ngôn ngữ nguồn: tiếng Nhật (tự nhận)" in first.stderr, "log ghi ngôn ngữ nguồn")
-        memory = json.loads((out / "translations.json").read_text(encoding="utf-8"))
-        check(memory.get("source_lang") == "ja", "translations.json ghi source_lang=ja")
-        ledger = [json.loads(line) for line in (out / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
-        check(ledger and ledger[-1].get("source_lang") == "ja", "runs.jsonl ghi source_lang=ja")
-        rebuilt = run("--rebuild")
-        result2 = json.loads((out / "result.json").read_text(encoding="utf-8"))
-        check(rebuilt.returncode == 0 and result2.get("source_lang") == "ja", f"dựng lại với auto giữ ja (rc {rebuilt.returncode})")
-        wrong = run("--rebuild", "--source-lang", "en")
-        check(wrong.returncode != 0 and "tiếng Nhật" in wrong.stdout + wrong.stderr, "dựng lại với --source-lang en trên bản ja bị từ chối")
-    finally:
-        stub.terminate()
-        stub.wait(timeout=10)
-
-
-def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="source-lang-check-") as tmp_name:
-        tmp = Path(tmp_name)
-        check_cjk()
-        check_detection()
-        check_resolve(tmp)
-        check_inherit(tmp)
-        check_cache_keys(tmp)
-        check_cli()
-        check_end_to_end(tmp)
-    print()
-    if FAILURES:
-        print(f"{len(FAILURES)} ca hỏng:")
-        for f in FAILURES:
-            print(" -", f)
-        sys.exit(1)
-    print("tất cả qua")
-
-
-if __name__ == "__main__":
-    main()
+    first = run()
+    result = json.loads((out / "result.json").read_text(encoding="utf-8")) if (out / "result.json").is_file() else {}
+    check(first.returncode == 0 and result.get("source_lang") == "ja", f"auto trên PDF Nhật: result.json có source_lang=ja (rc {first.returncode}) {first.stderr[-300:] if first.returncode else ''}")
+    done = [json.loads(line) for line in first.stdout.splitlines() if line.strip()][-1]
+    check(done["type"] == "done" and done["result"]["source_lang"] == "ja", "sự kiện done mang source_lang")
+    check("Ngôn ngữ nguồn: tiếng Nhật (tự nhận)" in first.stderr, "log ghi ngôn ngữ nguồn")
+    memory = json.loads((out / "translations.json").read_text(encoding="utf-8"))
+    check(memory.get("source_lang") == "ja", "translations.json ghi source_lang=ja")
+    ledger = [json.loads(line) for line in (out / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
+    check(ledger and ledger[-1].get("source_lang") == "ja", "runs.jsonl ghi source_lang=ja")
+    rebuilt = run("--rebuild")
+    result2 = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    check(rebuilt.returncode == 0 and result2.get("source_lang") == "ja", f"dựng lại với auto giữ ja (rc {rebuilt.returncode})")
+    wrong = run("--rebuild", "--source-lang", "en")
+    check(wrong.returncode != 0 and "tiếng Nhật" in wrong.stdout + wrong.stderr, "dựng lại với --source-lang en trên bản ja bị từ chối")

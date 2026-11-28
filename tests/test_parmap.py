@@ -1,41 +1,32 @@
 """Kiểm bản đồ đoạn (`parmap.py`), bộ nhớ dịch (`memory.py`) và tra cứu của proxy (`review.ProxyState`).
 
-  uv run python tests/parmap-check.py [--no-pipeline]
+  uv run pytest -q tests/test_parmap.py                  # cả bộ
+  uv run pytest -q tests/test_parmap.py -m "not slow"    # bỏ phần chạy pipeline thật
 
 Phần 1 đến 4 chạy với IL tự dựng và LLM giả, không cần mạng: chuẩn hóa khung, nối mục dịch với đoạn IL (chữ lặp, đoạn vắt
 cột, CropBox lệch gốc), file IL cũ hoặc đổi cấu trúc, bộ nhớ dịch (ghi nguyên tử, file hỏng), tra cứu theo ghi đè, bộ nhớ, lô con,
-token của proxy. Phần 5 chạy pipeline thật trên 2 trang BERT qua tests/support/stub_llm.py (tự bật ở cổng 9911): bản đồ có đủ đoạn,
-mỗi đoạn nằm trong trang, chữ gốc khớp chữ của PDF trong khung, lượt lấy bản đồ không gọi LLM, không còn thư mục tạm,
-kết quả không có file `*.debug.*` hay chữ gỡ lỗi.
+token của proxy. Phần 5 chạy pipeline thật trên 2 trang đầu của cuốn thử (tổng hợp, và BERT khi có samples/) qua stub LLM:
+bản đồ có đủ đoạn, mỗi đoạn nằm trong trang, chữ gốc khớp chữ của PDF trong khung, lượt lấy bản đồ không gọi LLM, không còn
+thư mục tạm, kết quả không có file `*.debug.*` hay chữ gỡ lỗi.
 """
-import argparse
 import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pdf_translate import memory, parmap  # noqa: E402
-from pdf_translate.memory import TranslationMemory, source_key  # noqa: E402
-from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, Proxy, ProxyState, _with_batch_items, sources_of_batch, split_batch  # noqa: E402
+import pytest
 
-FAILURES: list[str] = []
-
-
-def check(ok: bool, what: str) -> None:
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        FAILURES.append(what)
-
+from pdf_translate import memory, parmap
+from pdf_translate.memory import TranslationMemory, source_key
+from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, Proxy, ProxyState, _with_batch_items, sources_of_batch, split_batch
+from support import toc
+from support.paths import CORE, FIXTURES
 
 def raises(fn, exc) -> bool:
     try:
@@ -69,8 +60,7 @@ def item(inp, out, plain, placeholders=None):
 CROP = box(0, 0, 600, 800)
 
 
-def check_helpers() -> None:
-    print("== chuẩn hóa khung và làm sạch chữ")
+def test_helpers(check):
     check(parmap.normalize_box(box(60, 700, 300, 780), CROP) == [0.1, 0.025, 0.5, 0.125], "khung PDF gốc dưới trái -> 0..1 gốc trên trái")
     check(parmap.normalize_box(box(110, 110, 210, 210), box(100, 100, 300, 500)) == [0.05, 0.725, 0.55, 0.975], "CropBox lệch gốc được trừ đi")
     check(parmap.normalize_box(box(-20, -5, 700, 900), CROP) == [0.0, 0.0, 1.0, 1.0], "khung tràn ra ngoài trang bị cắt về 0..1")
@@ -85,8 +75,8 @@ def check_helpers() -> None:
     check(source_key(" abc \n") == source_key("abc") and source_key("abc") != source_key("abd") and len(source_key("x")) == 16, "source_key bỏ khoảng trắng hai đầu, dài 16 ký tự")
 
 
-def check_il(tmp: Path) -> None:
-    print("== nối mục dịch với đoạn IL")
+def test_il(check, tmp_path):
+    tmp = tmp_path
     d = tmp / "il1"
     d.mkdir()
     pages = [
@@ -186,8 +176,8 @@ def check_il(tmp: Path) -> None:
     check(rec["dst_text"] == "[VI] •Giá trị ]" and rec["src_text"] == "• Value ]" and rec["source_key"] == source_key("{v1}<style id='2'>Value</style> {v2}"), "chữ dịch sạch, chữ gốc đọc được, source_key theo chữ có placeholder")
 
 
-def check_rows_and_files(tmp: Path) -> None:
-    print("== hàng mục lục và trang ảnh, ghi và đọc bản đồ")
+def test_rows_and_files(check, tmp_path):
+    tmp = tmp_path
     rows = [{"page": 2, "box": [60, 120, 300, 140], "page_w": 600, "page_h": 800, "src": "1 Introduction", "dst": "1 Giới thiệu", "source_key": source_key("Introduction")},
             {"page": 2, "box": [60, 100, 300, 118], "page_w": 600, "page_h": 800, "src": "Contents", "dst": "Mục lục", "source_key": source_key("Contents")},
             {"page": 0, "box": [0, 0, 1200, 10], "page_w": 600, "page_h": 800, "src": "x", "dst": "<b>y</b>", "source_key": "k"},
@@ -215,7 +205,7 @@ def check_rows_and_files(tmp: Path) -> None:
     check((fixed["page_w"], fixed["page_h"]) == (unrot.width, unrot.height) == (600, 800) and all(abs(a - b) < 0.01 for a, b in zip(fixed["box"], tuple(want))), f"khối trang ảnh trên trang xoay được đổi về khung chưa xoay ({fixed['box']})")
     toc_fixed = parmap.fix_rotation([{**img_row, "box": [10, 20, 30, 40]}], "toc", rot)[0]
     check(toc_fixed["box"] == [10, 20, 30, 40] and (toc_fixed["page_w"], toc_fixed["page_h"]) == (600, 800), "hàng mục lục giữ khung (đã chưa xoay) và sửa kích thước trang")
-    check(parmap.fix_rotation([img_row], "image", ROOT / "samples" / "bert" / "bert.pdf")[0] == img_row, "trang không xoay giữ nguyên")
+    check(parmap.fix_rotation([img_row], "image", FIXTURES / "text.pdf")[0] == img_row, "trang không xoay giữ nguyên")
     check(parmap.fix_rotation([], "image", rot) == [] and parmap.fix_rotation([{**img_row, "page": 99}], "image", rot)[0]["box"] == [100, 50, 300, 150], "không có hàng hoặc trang ngoài tài liệu thì giữ nguyên")
     body = [{"page": 3, "id": "p3-01-aaaaaa"}, {"page": 4, "id": "p4-01-bbbbbb"}]
     merged = parmap.merge_records(body, recs, {3})
@@ -235,8 +225,8 @@ def check_rows_and_files(tmp: Path) -> None:
     check(parmap.read_map(tmp / "khong-co") is None, "thư mục không có bản đồ đọc ra None")
 
 
-def check_memory(tmp: Path) -> None:
-    print("== bộ nhớ dịch")
+def test_memory(check, tmp_path):
+    tmp = tmp_path
     path = tmp / "mem" / "translations.json"
     m = TranslationMemory(path)
     check(m.get("k") is None and len(m) == 0, "bộ nhớ mới trống")
@@ -342,8 +332,8 @@ def outputs_of(payload) -> dict:
     return {str(it["id"]): it["output"] for it in json.loads(payload["choices"][0]["message"]["content"])}
 
 
-def check_proxy_state(tmp: Path) -> None:
-    print("== ProxyState: tra cứu, lô con, bộ đếm")
+def test_proxy_state(check, tmp_path):
+    tmp = tmp_path
     llm = FakeLLM()
     st = ProxyState(llm, review=False, memory=TranslationMemory(tmp / "p1.json"))
     code, pl = st.handle(batch_req({0: "alpha", 1: "beta"}))
@@ -449,8 +439,7 @@ def http(url, body=None, token=None):
         return e.code, json.loads(e.read() or b"{}")
 
 
-def check_proxy_token() -> None:
-    print("== token của proxy")
+def test_proxy_token(check):
     st = ProxyState(FakeLLM(), review=False, token="s3cret")
     with Proxy(st, port=0) as p:
         url = p.base_url + "/chat/completions"
@@ -467,183 +456,158 @@ def check_proxy_token() -> None:
 
 
 # ---------- pipeline thật qua stub ----------
-STUB_PORT = 9911
+WORK_CACHE = Path.home() / ".cache" / "babeldoc" / "working"
 
 
-def port_open(port: int) -> bool:
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", port)) == 0
+def work_dirs() -> set[str]:
+    return set(p.name for p in WORK_CACHE.iterdir()) if WORK_CACHE.is_dir() else set()
 
 
-def check_pipeline(tmp: Path) -> None:
-    print("== pipeline thật: 2 trang BERT qua stub")
-    stub = None
-    if not port_open(STUB_PORT):
-        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(STUB_PORT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(50):
-            if port_open(STUB_PORT):
-                break
-            time.sleep(0.2)
-    work_cache = Path.home() / ".cache" / "babeldoc" / "working"
-    before = set(p.name for p in work_cache.iterdir()) if work_cache.is_dir() else set()
-    try:
-        env = {**os.environ, "OPENAI_API_KEY": "stub"}
-        out = tmp / "bert-vi"
-        pdf = ROOT / "samples" / "bert" / "bert.pdf"
-        for label, extra in (("có cache BabelDOC", []), ("--ignore-cache", ["--ignore-cache"])):
-            shutil.rmtree(out, ignore_errors=True)
-            proc = subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--pages", "1-2", "--no-review", "--model", "openai/stub",
-                                   "--api-base", f"http://127.0.0.1:{STUB_PORT}/v1", "--env-file", os.devnull, *extra], capture_output=True, text=True, env=env, cwd=ROOT)
-            check(proc.returncode == 0, f"[{label}] dịch xong (mã {proc.returncode})")
-            result = json.loads((out / "result.json").read_text(encoding="utf-8"))
-            check(result.get("paragraph_count", 0) > 20 and "paragraph_map_error" not in result, f"[{label}] result.json có paragraph_map và paragraph_count ({result.get('paragraph_count')})")
-            check(result.get("paragraph_map_llm_items") == 0, f"[{label}] lượt lấy bản đồ không gọi LLM (llm_items={result.get('paragraph_map_llm_items')})" if extra else f"[{label}] lượt lấy bản đồ không gọi LLM ({result.get('paragraph_map_llm_items')})")
-            names = sorted(p.name for p in out.iterdir())
-            check(not any(".debug." in n or "decompressed" in n or n.startswith(".map-work") for n in names), f"[{label}] thư mục kết quả không có file debug hay thư mục tạm: {names}")
-            check({"bert.vi.mono.pdf", "bert.vi.dual.pdf", "paragraphs.json", "translations.json"} <= set(names), f"[{label}] tên file kết quả giữ nguyên và có paragraphs.json, translations.json")
-            check(sorted(Path(p).name for p in result["outputs"]) == ["bert.vi.dual.pdf", "bert.vi.mono.pdf"], f"[{label}] result.outputs chỉ có mono và dual")
-            import pymupdf
-
-            with pymupdf.open(str(out / "bert.vi.mono.pdf")) as mono:
-                text = "".join(p.get_text() for p in mono)
-            check("paragraph[" not in text and "pagenumber:" not in text, f"[{label}] PDF kết quả không có chữ gỡ lỗi")
-            data = parmap.read_map(out)
-            recs = data["paragraphs"]
-            ids = [r["id"] for r in recs]
-            check(len(set(ids)) == len(ids), f"[{label}] mã đoạn không trùng ({len(ids)} đoạn)")
-            check(all(0 <= v <= 1 for r in recs for b in [r["src_box"], *r["dst_boxes"]] for v in b), f"[{label}] mọi khung nằm trong 0..1")
-            check(all(b[0] < b[2] and b[1] < b[3] for r in recs for b in [r["src_box"], *r["dst_boxes"]]), f"[{label}] mọi khung có diện tích dương")
-            check({r["page"] for r in recs} == {1, 2} and all(r["dst_text"] and r["src_text"] for r in recs), f"[{label}] chỉ có trang 1 và 2, mọi đoạn có chữ gốc và chữ dịch")
-            mem = TranslationMemory(out / "translations.json")
-            check(mem.load() and all(r["source_key"] in mem.sources() for r in recs), f"[{label}] mọi source_key của bản đồ có trong translations.json")
-            check(all(f"p{r['page']}-" in r["id"] for r in recs), f"[{label}] mã đoạn khớp số trang")
-            with pymupdf.open(str(pdf)) as src:
-                bad = 0
-                for r in recs:
-                    page = src[r["page"] - 1]
-                    x0, y0, x1, y1 = r["src_box"]
-                    clip = pymupdf.Rect(x0 * page.rect.width, y0 * page.rect.height, x1 * page.rect.width, y1 * page.rect.height)
-                    have = set(re.findall(r"[a-z]{4,}", page.get_text("text", clip=clip).lower()))
-                    want = set(re.findall(r"[a-z]{4,}", r["src_text"].lower()))
-                    if want and len(have & want) / len(want) < 0.5:
-                        bad += 1
-                check(bad <= max(1, len(recs) // 20), f"[{label}] chữ gốc khớp chữ của PDF trong khung ({len(recs) - bad}/{len(recs)})")
-        run_toc_and_image(tmp, env)
-        # dịch từ trang 3: IL chỉ chứa trang được chọn, số trang phải là 3 chứ không phải 1
-        shutil.rmtree(out, ignore_errors=True)
-        proc = subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--pages", "3", "--no-review", "--no-toc", "--model", "openai/stub",
-                               "--api-base", f"http://127.0.0.1:{STUB_PORT}/v1", "--env-file", os.devnull, "--ignore-cache"], capture_output=True, text=True, env=env, cwd=ROOT)
-        recs = (parmap.read_map(out) or {"paragraphs": []})["paragraphs"]
-        check(proc.returncode == 0 and len(recs) > 10 and {r["page"] for r in recs} == {3} and all(r["id"].startswith("p3-") for r in recs), f"--pages 3: mọi đoạn ở trang 3 ({sorted({r['page'] for r in recs})})")
-        with pymupdf.open(str(pdf)) as src:
-            page = src[2]
-            bad = 0
-            for r in recs:
-                x0, y0, x1, y1 = r["src_box"]
-                clip = pymupdf.Rect(x0 * page.rect.width, y0 * page.rect.height, x1 * page.rect.width, y1 * page.rect.height)
-                have = set(re.findall(r"[a-z]{4,}", page.get_text("text", clip=clip).lower()))
-                want = set(re.findall(r"[a-z]{4,}", r["src_text"].lower()))
-                if want and not (have & want):
-                    bad += 1
-        check(bad <= max(1, len(recs) // 20), f"--pages 3: chữ gốc khớp chữ trang 3 trong khung ({len(recs) - bad}/{len(recs)})")
-        after = set(p.name for p in work_cache.iterdir()) if work_cache.is_dir() else set()
-        check(not any(".map-" in n for n in after - before), "không còn thư mục làm việc của lượt lấy bản đồ trong ~/.cache/babeldoc/working")
-    finally:
-        if stub:
-            stub.terminate()
+@pytest.fixture(scope="module")
+def work_cache_before() -> set[str]:
+    """Thư mục làm việc của BabelDOC trước lần chạy pipeline đầu tiên của file này."""
+    return work_dirs()
 
 
-def translate_cli(pdf: Path, out: Path, env: dict, *extra: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--model", "openai/stub", "--api-base", f"http://127.0.0.1:{STUB_PORT}/v1",
-                           "--env-file", os.devnull, "--ignore-cache", *extra], capture_output=True, text=True, env=env, cwd=ROOT)
+def translate_cli(api_base: str, pdf: Path, out: Path, *extra: str) -> subprocess.CompletedProcess:
+    env = {**os.environ, "OPENAI_API_KEY": "stub"}
+    return subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--model", "openai/stub", "--api-base", api_base,
+                           "--env-file", os.devnull, *extra], capture_output=True, text=True, env=env, cwd=CORE)
 
 
-def run_toc_and_image(tmp: Path, env: dict) -> None:
-    import importlib.util
-
+@pytest.mark.slow
+@pytest.mark.parametrize(("label", "extra"), [("có cache BabelDOC", []), ("--ignore-cache", ["--ignore-cache"])], ids=["cache", "ignore-cache"])
+def test_pipeline_map(check, stub_llm, book, tmp_path, work_cache_before, label, extra):
     import pymupdf
 
-    print("== bản đồ của trang mục lục và trang ảnh")
-    spec = importlib.util.spec_from_file_location("toc_page_check", ROOT / "tests" / "toc-page-check.py")
-    toc_mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(toc_mod)
-    # mục lục: một trang mục lục dựng lại bởi tocpage, hàng thay cho đoạn của BabelDOC
-    doc = toc_mod.build_source("ragged")
+    out = tmp_path / f"{book.stem}-vi"
+    pdf = book.pdf
+    proc = translate_cli(stub_llm().url, pdf, out, "--pages", "1-2", "--no-review", *extra)
+    check(proc.returncode == 0, f"[{label}] dịch xong (mã {proc.returncode})")
+    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    check(result.get("paragraph_count", 0) > book.min_items_p12 and "paragraph_map_error" not in result, f"[{label}] result.json có paragraph_map và paragraph_count ({result.get('paragraph_count')})")
+    check(result.get("paragraph_map_llm_items") == 0, f"[{label}] lượt lấy bản đồ không gọi LLM (llm_items={result.get('paragraph_map_llm_items')})" if extra else f"[{label}] lượt lấy bản đồ không gọi LLM ({result.get('paragraph_map_llm_items')})")
+    names = sorted(p.name for p in out.iterdir())
+    check(not any(".debug." in n or "decompressed" in n or n.startswith(".map-work") for n in names), f"[{label}] thư mục kết quả không có file debug hay thư mục tạm: {names}")
+    check({book.out_name("mono"), book.out_name("dual"), "paragraphs.json", "translations.json"} <= set(names), f"[{label}] tên file kết quả giữ nguyên và có paragraphs.json, translations.json")
+    check(sorted(Path(p).name for p in result["outputs"]) == [book.out_name("dual"), book.out_name("mono")], f"[{label}] result.outputs chỉ có mono và dual")
+    with pymupdf.open(str(out / book.out_name("mono"))) as mono:
+        text = "".join(p.get_text() for p in mono)
+    check("paragraph[" not in text and "pagenumber:" not in text, f"[{label}] PDF kết quả không có chữ gỡ lỗi")
+    data = parmap.read_map(out)
+    recs = data["paragraphs"]
+    ids = [r["id"] for r in recs]
+    check(len(set(ids)) == len(ids), f"[{label}] mã đoạn không trùng ({len(ids)} đoạn)")
+    check(all(0 <= v <= 1 for r in recs for b in [r["src_box"], *r["dst_boxes"]] for v in b), f"[{label}] mọi khung nằm trong 0..1")
+    check(all(b[0] < b[2] and b[1] < b[3] for r in recs for b in [r["src_box"], *r["dst_boxes"]]), f"[{label}] mọi khung có diện tích dương")
+    check({r["page"] for r in recs} == {1, 2} and all(r["dst_text"] and r["src_text"] for r in recs), f"[{label}] chỉ có trang 1 và 2, mọi đoạn có chữ gốc và chữ dịch")
+    mem = TranslationMemory(out / "translations.json")
+    check(mem.load() and all(r["source_key"] in mem.sources() for r in recs), f"[{label}] mọi source_key của bản đồ có trong translations.json")
+    check(all(f"p{r['page']}-" in r["id"] for r in recs), f"[{label}] mã đoạn khớp số trang")
+    with pymupdf.open(str(pdf)) as src:
+        bad = 0
+        for r in recs:
+            page = src[r["page"] - 1]
+            x0, y0, x1, y1 = r["src_box"]
+            clip = pymupdf.Rect(x0 * page.rect.width, y0 * page.rect.height, x1 * page.rect.width, y1 * page.rect.height)
+            have = set(re.findall(r"[a-z]{4,}", page.get_text("text", clip=clip).lower()))
+            want = set(re.findall(r"[a-z]{4,}", r["src_text"].lower()))
+            if want and len(have & want) / len(want) < 0.5:
+                bad += 1
+        check(bad <= max(1, len(recs) // 20), f"[{label}] chữ gốc khớp chữ của PDF trong khung ({len(recs) - bad}/{len(recs)})")
+
+
+@pytest.mark.slow
+def test_pages_from_three(check, stub_llm, book, tmp_path, work_cache_before):
+    """Dịch từ trang 3: IL chỉ chứa trang được chọn, số trang phải là 3 chứ không phải 1."""
+    import pymupdf
+
+    out = tmp_path / f"{book.stem}-vi"
+    pdf = book.pdf
+    proc = translate_cli(stub_llm().url, pdf, out, "--pages", "3", "--no-review", "--no-toc", "--ignore-cache")
+    recs = (parmap.read_map(out) or {"paragraphs": []})["paragraphs"]
+    check(proc.returncode == 0 and len(recs) > book.min_items_p3 and {r["page"] for r in recs} == {3} and all(r["id"].startswith("p3-") for r in recs), f"--pages 3: mọi đoạn ở trang 3 ({sorted({r['page'] for r in recs})})")
+    with pymupdf.open(str(pdf)) as src:
+        page = src[2]
+        bad = 0
+        for r in recs:
+            x0, y0, x1, y1 = r["src_box"]
+            clip = pymupdf.Rect(x0 * page.rect.width, y0 * page.rect.height, x1 * page.rect.width, y1 * page.rect.height)
+            have = set(re.findall(r"[a-z]{4,}", page.get_text("text", clip=clip).lower()))
+            want = set(re.findall(r"[a-z]{4,}", r["src_text"].lower()))
+            if want and not (have & want):
+                bad += 1
+    check(bad <= max(1, len(recs) // 20), f"--pages 3: chữ gốc khớp chữ trang 3 trong khung ({len(recs) - bad}/{len(recs)})")
+    check(not any(".map-" in n for n in work_dirs() - work_cache_before), "không còn thư mục làm việc của lượt lấy bản đồ trong ~/.cache/babeldoc/working")
+
+
+@pytest.mark.slow
+def test_toc_map(check, stub_llm, tmp_path):
+    """Bản đồ của trang mục lục: một trang mục lục dựng lại bởi tocpage, hàng thay cho đoạn của BabelDOC."""
+    api_base = stub_llm().url
+    tmp = tmp_path
     pdf = tmp / "toc-doc.pdf"
-    doc.save(str(pdf))
+    shutil.copyfile(FIXTURES / "toc.pdf", pdf)  # toc.build_source("ragged")
     out = tmp / "toc-doc-vi"
-    proc = translate_cli(pdf, out, env)
+    proc = translate_cli(api_base, pdf, out, "--ignore-cache")
     check(proc.returncode == 0, f"[mục lục] dịch xong (mã {proc.returncode})")
     result = json.loads((out / "result.json").read_text(encoding="utf-8"))
     recs = (parmap.read_map(out) or {"paragraphs": []})["paragraphs"]
     check(result.get("toc", {}).get("pages") == [1], f"[mục lục] trang 1 được dựng lại (toc={result.get('toc')})")
     check("rows" not in result.get("toc", {}), "[mục lục] hàng của bản đồ không lọt vào result.json")
-    toc = [r for r in recs if r["kind"] == "toc"]
-    check(len(toc) >= 10 and all(r["kind"] == "toc" for r in recs if r["page"] == 1), f"[mục lục] trang 1 chỉ có đoạn toc, không còn đoạn body ({len(toc)} hàng)")
-    check(any(r["src_text"] == "Introduction" and r["source_key"] == source_key("Introduction") for r in toc), "[mục lục] hàng 'Introduction': source_key theo tên mục")
-    merged_doc = toc_mod.build_source("merged")  # số mục dính trong ô tên: "1 Introduction"
+    rows = [r for r in recs if r["kind"] == "toc"]
+    check(len(rows) >= 10 and all(r["kind"] == "toc" for r in recs if r["page"] == 1), f"[mục lục] trang 1 chỉ có đoạn toc, không còn đoạn body ({len(rows)} hàng)")
+    check(any(r["src_text"] == "Introduction" and r["source_key"] == source_key("Introduction") for r in rows), "[mục lục] hàng 'Introduction': source_key theo tên mục")
+    merged_doc = toc.build_source("merged")  # số mục dính trong ô tên: "1 Introduction"
     pdf2 = tmp / "toc-merged.pdf"
     merged_doc.save(str(pdf2))
     out2 = tmp / "toc-merged-vi"
-    check(translate_cli(pdf2, out2, env).returncode == 0, "[mục lục dính số] dịch xong")
+    check(translate_cli(api_base, pdf2, out2, "--ignore-cache").returncode == 0, "[mục lục dính số] dịch xong")
     rows2 = [r for r in (parmap.read_map(out2) or {"paragraphs": []})["paragraphs"] if r["kind"] == "toc"]
     check(any(r["src_text"] == "1 Introduction" and r["dst_text"].startswith("1 ") and r["source_key"] == source_key("Introduction") for r in rows2), "[mục lục dính số] hàng '1 Introduction': số mục tách khỏi chữ nguồn proxy khóa theo")
-    check(all(r["src_box"] == r["dst_boxes"][0] and 0 <= r["src_box"][0] < r["src_box"][2] <= 1 for r in toc), "[mục lục] khung hợp lệ, hai bên cùng khung")
+    check(all(r["src_box"] == r["dst_boxes"][0] and 0 <= r["src_box"][0] < r["src_box"][2] <= 1 for r in rows), "[mục lục] khung hợp lệ, hai bên cùng khung")
     check(len({r["id"] for r in recs}) == len(recs), "[mục lục] mã đoạn không trùng")
-    # trang ảnh: slide
-    slides = ROOT / "samples" / "slides" / "opus-effort-levels.pdf"
-    if slides.is_file():
-        out = tmp / "slides-vi"
-        proc = translate_cli(slides, out, env)
-        check(proc.returncode == 0, f"[trang ảnh] dịch xong (mã {proc.returncode})")
-        result = json.loads((out / "result.json").read_text(encoding="utf-8"))
-        recs = (parmap.read_map(out) or {"paragraphs": []})["paragraphs"]
-        if result.get("image_pages"):
-            check(len(recs) > 10 and all(r["kind"] == "image" for r in recs), f"[trang ảnh] mọi đoạn là image ({len(recs)} khối)")
-            check({r["page"] for r in recs} <= set(result["image_pages"]), "[trang ảnh] chỉ có trang ảnh")
-            check(all(0 <= v <= 1 for r in recs for v in r["src_box"]) and all(r["dst_text"] and "<b>" not in r["dst_text"] for r in recs), "[trang ảnh] khung trong 0..1, chữ dịch không còn thẻ <b>")
-            check(result.get("paragraph_count") == len(recs) and "paragraph_map_llm_items" not in result, "[trang ảnh] toàn trang ảnh không chạy lượt IL")
-            mem = TranslationMemory(out / "translations.json")
-            check(mem.load() and all(r["source_key"] in mem.sources() for r in recs), "[trang ảnh] source_key của khối có trong translations.json")
-        else:
-            print("  (máy không có Apple Vision: bỏ qua kiểm trang ảnh)")
-    # tài liệu trộn: 1 trang BERT và 1 slide
-    if slides.is_file():
-        mixed = tmp / "mixed.pdf"
-        with pymupdf.open(str(ROOT / "samples" / "bert" / "bert.pdf")) as bert, pymupdf.open(str(slides)) as sl:
-            merged = pymupdf.open()
-            merged.insert_pdf(bert, from_page=0, to_page=1)
-            merged.insert_pdf(sl, from_page=0, to_page=0)
-            merged.save(str(mixed))
-        out = tmp / "mixed-vi"
-        proc = translate_cli(mixed, out, env)
-        check(proc.returncode == 0, f"[trộn] dịch xong (mã {proc.returncode})")
-        result = json.loads((out / "result.json").read_text(encoding="utf-8"))
-        recs = (parmap.read_map(out) or {"paragraphs": []})["paragraphs"]
-        if result.get("image_pages") == [3]:
-            kinds = {(r["page"], r["kind"]) for r in recs}
-            check({p for p, k in kinds if k == "body"} == {1, 2} and {p for p, k in kinds if k == "image"} == {3}, f"[trộn] trang 1-2 là body, trang 3 là image ({sorted(kinds)})")
-            check(result.get("paragraph_map_llm_items") == 0 and len({r["id"] for r in recs}) == len(recs), "[trộn] lượt IL không gọi LLM, mã đoạn không trùng")
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--no-pipeline", action="store_true", help="bỏ phần chạy pipeline thật")
-    args = ap.parse_args()
-    with tempfile.TemporaryDirectory() as t:
-        tmp = Path(t)
-        check_helpers()
-        check_il(tmp)
-        check_rows_and_files(tmp)
-        check_memory(tmp)
-        check_proxy_state(tmp)
-        check_proxy_token()
-        if not args.no_pipeline:
-            check_pipeline(tmp)
-    print("ĐẠT" if not FAILURES else f"{len(FAILURES)} KIỂM TRA HỎNG: " + "; ".join(FAILURES))
-    return 1 if FAILURES else 0
+@pytest.mark.samples
+@pytest.mark.slow
+def test_image_map(check, stub_llm, sample, tmp_path):
+    """Bản đồ của trang ảnh (slide); máy không có Apple Vision thì bỏ qua các kiểm trang ảnh, như script cũ."""
+    slides = sample("slides/opus-effort-levels.pdf")
+    out = tmp_path / "slides-vi"
+    proc = translate_cli(stub_llm().url, slides, out, "--ignore-cache")
+    check(proc.returncode == 0, f"[trang ảnh] dịch xong (mã {proc.returncode})")
+    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    recs = (parmap.read_map(out) or {"paragraphs": []})["paragraphs"]
+    if not result.get("image_pages"):
+        pytest.skip("máy không có Apple Vision: bỏ qua kiểm trang ảnh")
+    check(len(recs) > 10 and all(r["kind"] == "image" for r in recs), f"[trang ảnh] mọi đoạn là image ({len(recs)} khối)")
+    check({r["page"] for r in recs} <= set(result["image_pages"]), "[trang ảnh] chỉ có trang ảnh")
+    check(all(0 <= v <= 1 for r in recs for v in r["src_box"]) and all(r["dst_text"] and "<b>" not in r["dst_text"] for r in recs), "[trang ảnh] khung trong 0..1, chữ dịch không còn thẻ <b>")
+    check(result.get("paragraph_count") == len(recs) and "paragraph_map_llm_items" not in result, "[trang ảnh] toàn trang ảnh không chạy lượt IL")
+    mem = TranslationMemory(out / "translations.json")
+    check(mem.load() and all(r["source_key"] in mem.sources() for r in recs), "[trang ảnh] source_key của khối có trong translations.json")
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+@pytest.mark.samples
+@pytest.mark.slow
+def test_mixed_map(check, stub_llm, sample, tmp_path):
+    """Tài liệu trộn: 2 trang BERT và 1 slide."""
+    import pymupdf
+
+    slides = sample("slides/opus-effort-levels.pdf")
+    mixed = tmp_path / "mixed.pdf"
+    with pymupdf.open(str(sample("bert/bert.pdf"))) as bert, pymupdf.open(str(slides)) as sl:
+        merged = pymupdf.open()
+        merged.insert_pdf(bert, from_page=0, to_page=1)
+        merged.insert_pdf(sl, from_page=0, to_page=0)
+        merged.save(str(mixed))
+    out = tmp_path / "mixed-vi"
+    proc = translate_cli(stub_llm().url, mixed, out, "--ignore-cache")
+    check(proc.returncode == 0, f"[trộn] dịch xong (mã {proc.returncode})")
+    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    recs = (parmap.read_map(out) or {"paragraphs": []})["paragraphs"]
+    if result.get("image_pages") == [3]:
+        kinds = {(r["page"], r["kind"]) for r in recs}
+        check({p for p, k in kinds if k == "body"} == {1, 2} and {p for p, k in kinds if k == "image"} == {3}, f"[trộn] trang 1-2 là body, trang 3 là image ({sorted(kinds)})")
+        check(result.get("paragraph_map_llm_items") == 0 and len({r["id"] for r in recs}) == len(recs), "[trộn] lượt IL không gọi LLM, mã đoạn không trùng")

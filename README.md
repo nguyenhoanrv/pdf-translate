@@ -187,12 +187,16 @@ uv run python tests/support/stub_llm.py --port 9911
 OPENAI_API_KEY=stub uv run pdf-translate translate samples/scan/attention-scanned.pdf --out /tmp/thu --model openai/stub --api-base http://127.0.0.1:9911/v1 --pages 1-2
 ```
 
-Kiểm tra `--progress-json` (chạy trọn vẹn và hủy giữa chừng, không cần bật stub trước):
+Bộ test pytest (không tốn API, tự bật stub ở cổng trống khi cần; test pipeline chạy trên PDF tổng hợp trong `tools/golden/fixtures/`, ca cần `samples/` hay macOS tự bỏ qua kèm lý do):
 
 ```bash
-uv run python tests/progress-json-smoke.py
+uv run pytest -q                                  # cả bộ
+uv run pytest -q -m "not samples and not macos"   # như CI, không cần samples/
+uv run pytest -q tests/test_progress_json.py      # --progress-json: chạy trọn vẹn và hủy giữa chừng
 ```
 
-Các bài kiểm tra khác (đều chạy không tốn API, tự bật stub ở cổng riêng khi cần): `tests/parmap-check.py` (bản đồ đoạn, bộ nhớ dịch, tra cứu của proxy), `tests/rebuild-check.py` (dựng lại, sửa đoạn, sửa thuật ngữ, hủy và hỏng giữa chừng), `tests/assist-smoke.py` (trợ lý), `tests/redact-check.py` (che key, cấu hình chỉ từ `--env-file`), `tests/annotate-check.py` (xuất annotation), `tests/toc-page-check.py` (trang mục lục), `tests/figure-labels-check.py` (chữ trong hình dạng ảnh), `tests/runs-ledger-check.py` (sổ lần chạy, chi phí trong sự kiện, nhật ký soát theo lần chạy, dịch tiếp sau hủy), `tests/review-log-title-check.py` (nhật ký soát, phần dở dang, tên bài, nhãn bố cục; không cần stub), `tests/check-command-check.py` (lệnh `check`).
+Trong đó: `tests/test_parmap.py` (bản đồ đoạn, bộ nhớ dịch, tra cứu của proxy), `tests/test_rebuild.py` (dựng lại, sửa đoạn, sửa thuật ngữ, hủy và hỏng giữa chừng), `tests/test_redact.py` (che key, cấu hình chỉ từ `--env-file`), `tests/test_runs_ledger.py` (sổ lần chạy, chi phí trong sự kiện, nhật ký soát theo lần chạy, dịch tiếp sau hủy), `tests/test_append.py` (dịch thêm), `tests/test_check_command.py` (lệnh `check`).
+
+Các bài kiểm tra chưa chuyển sang pytest (chạy bằng `uv run python tests/<tên>.py`): `tests/assist-smoke.py` (trợ lý), `tests/annotate-check.py` (xuất annotation), `tests/toc-page-check.py` (trang mục lục), `tests/figure-labels-check.py` (chữ trong hình dạng ảnh), `tests/review-log-title-check.py` (nhật ký soát, phần dở dang, tên bài, nhãn bố cục; không cần stub).
 
 Bộ chấm mù và bài test gieo lỗi của lượt soát nằm trong `eval/` (`uv run python eval/review-seeded.py`).
