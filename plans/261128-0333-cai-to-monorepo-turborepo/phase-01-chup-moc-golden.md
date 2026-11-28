@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: "Chụp mốc và golden"
-status: pending
+status: completed
 priority: P1
 effort: "1.5d"
 dependencies: []
@@ -68,6 +68,17 @@ Có một lệnh so được "bản dịch sau cải tổ có giống hệt trư
 - Cố ý sửa một chữ trong `src/pdf_translate/prompts/system-vi.txt` (không commit) thì `compare` báo khác ở thân request. Cách này chứng minh golden thấy prompt.
 - `check-no-personal-data.py` thoát 0.
 - `reports/test-baseline.md` có 29 dòng script test, mỗi dòng có số lượt kiểm hoặc danh sách ngưỡng.
+
+## Kết quả (2026-11-28)
+
+- [x] Bước 1: nhánh và tag `pre-restructure` (có sẵn trước phase).
+- [x] Bước 2: 5 fixture trong `tools/golden/fixtures/` (lớn nhất 199 KB), dựng bằng `tools/golden/make-fixtures.py`. `text.pdf` có 2 trang để có ca dịch thêm; `scan.pdf` dùng JPEG chất lượng 75 để dưới 200 KB.
+- [x] Bước 3: `tools/golden/golden.py record|compare`, đủ ca a đến d. Khác với bước 3: dựng lại và dịch thêm không truyền `--ignore-cache`, vì lõi từ chối cờ này đi cùng `--append` (`book.py:191`), app không gửi nó với hai lệnh này, và lượt dịch bên trong của cả hai luôn bỏ cache (`book.py:209,343`, `pipeline.py:357`). Khóa thời gian và id được che bằng `<kiểu>` chứ không bị xóa, nên khóa, thứ tự và kiểu JSON vẫn được so. Golden ghi thêm mọi file khác của thư mục ra (trừ `run.log`), kể cả bảng thuật ngữ và `glossary-user.applied.json`.
+- [x] Bước 4: nguồn bất định duy nhất tìm thấy là thứ tự mục trong `translations.json` (theo thứ tự luồng xong); golden sắp lại theo khóa. Ghi hai lần liên tiếp ra giống hệt; `compare` khớp hai lần trên macOS và hai lần trong container `linux/amd64`.
+- [x] Bước 5: `tools/check-no-personal-data.py` thoát 0 trên `tools/golden/`.
+- [x] Bước 6: `reports/test-baseline.md`, 29 script đều đạt trên `main`.
+- [x] Kiểm: sửa một chữ của `prompts/system-vi.txt` (không commit, đã trả lại) làm `compare` báo 28 chỗ khác ở `requests.json` (prompt nháp và prompt soát).
+- `baseline-linux` được ghi bằng Docker trên macOS (`tools/golden/README.md`). Phase 3 chỉ cần chạy `compare` trên runner. Nếu runner thật lệch với container thì ghi lại mốc trên CI và ghi lý do.
 
 ## Risks
 
