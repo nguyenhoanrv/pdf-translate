@@ -14,6 +14,9 @@
     // to them hits its 5 s test timeout. Desktop tests (~1-2 min) go first. Core alone: `--filter=@pdf-translate/core --only`.
     "@pdf-translate/core#test": { "dependsOn": ["@pdf-translate/desktop#test"], "cache": false },
     "test:ci": { "cache": false },
+    // packages/contracts: writes the generated types into other packages (core, desktop), so never cached. No task
+    // depends on it: the generated code is committed, and CI runs `gen -- --check` in the desktop job.
+    "gen": { "cache": false },
     "test:full": { "cache": false }
   }
 }
