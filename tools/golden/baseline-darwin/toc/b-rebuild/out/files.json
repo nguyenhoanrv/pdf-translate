@@ -1,0 +1,16 @@
+[
+ "glossary-user.applied.json",
+ "glossary-user.csv",
+ "overrides.json",
+ "paragraphs.json",
+ "result.json",
+ "review.jsonl",
+ "run.log",
+ "runs.jsonl",
+ "toc.glossary.csv",
+ "toc.glossary.effective.csv",
+ "toc.glossary.report.json",
+ "toc.vi.dual.pdf",
+ "toc.vi.mono.pdf",
+ "translations.json"
+]

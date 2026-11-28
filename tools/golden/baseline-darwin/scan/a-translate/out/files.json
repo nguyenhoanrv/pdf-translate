@@ -1,0 +1,14 @@
+[
+ "glossary-user.applied.json",
+ "paragraphs.json",
+ "result.json",
+ "review.jsonl",
+ "run.log",
+ "runs.jsonl",
+ "scan.glossary.csv",
+ "scan.glossary.report.json",
+ "scan.ocr.pdf",
+ "scan.vi.dual.pdf",
+ "scan.vi.mono.pdf",
+ "translations.json"
+]
