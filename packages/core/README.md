@@ -9,4 +9,6 @@ Usage, options and the files a run writes are documented in the repository [READ
 uv run pdf-translate translate paper.pdf     # from the repository root
 uv run python tools/run-test-shards.py       # tests (packages/core/tests), as concurrent shards
 uv run pytest                                # the same tests, one sequential session
+npm run lint --workspace @pdf-translate/core       # ruff check + ruff format --check (config in pyproject.toml)
+npm run typecheck --workspace @pdf-translate/core  # pyright
 ```

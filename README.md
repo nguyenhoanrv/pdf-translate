@@ -180,11 +180,14 @@ Số liệu chấm mù và các quyết định nằm trong `plans/reports/`.
 Repo là một npm workspace (`apps/*`, `packages/*`, một `package-lock.json` ở gốc) chạy bằng Turborepo. Mỗi gói có `package.json` riêng, mà script của nó bọc lệnh `uv`, `vitest` hay `cargo`; cấu hình task ở `turbo.json`. Cài một lần ở gốc bằng `npm install` (cần thêm uv và Rust), rồi:
 
 ```bash
-npx turbo run lint typecheck test                                  # mọi gói: tsc, vitest, cargo test, rồi pytest (shard song song)
+npx turbo run lint typecheck test                                  # mọi gói: tsc, ruff, pyright, vitest, cargo test, rồi pytest (shard song song)
+npx turbo run lint typecheck --filter=@pdf-translate/core          # chỉ lõi: ruff check, ruff format --check, pyright
 npx turbo run typecheck test --filter=@pdf-translate/desktop       # chỉ app (build giao diện trước cargo test)
 npx turbo run test --filter=@pdf-translate/core --only             # chỉ lõi, như uv run python tools/run-test-shards.py
 npm run test:full --workspace @pdf-translate/core                  # lõi, uv run pytest tuần tự ở gốc repo
 ```
+
+Ruff và pyright của lõi ghim trong nhóm uv `dev` và cấu hình ở `packages/core/pyproject.toml` (luật E, F, W, I, PLR0913, PLR0915, dòng 140; pyright basic cho `src/`, `tests/` chỉ báo import không tìm thấy; bỏ qua mã sinh `pdf_translate/contracts/`). Sửa định dạng bằng `cd packages/core && uv run ruff format . && uv run ruff check --fix .`. CI chạy lint và typecheck của lõi một lần, trong job `desktop`.
 
 `turbo.json` xếp test của desktop chạy trước test lõi: các shard của lõi chiếm gần hết CPU trong khoảng 11 phút, chạy song song thì vitest quá hạn 5 giây. Vì thế chỉ chạy lõi thì thêm `--only`, không thì turbo kéo cả test của desktop vào. Không bật remote cache. Turborepo gửi telemetry ẩn danh nếu không tắt: đặt `export TURBO_TELEMETRY_DISABLED=1` trong shell (CI đã đặt), hoặc chạy `npx turbo telemetry disable` một lần cho máy.
 
