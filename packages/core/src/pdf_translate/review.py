@@ -11,7 +11,9 @@ from collections import Counter
 import threading
 import time
 import unicodedata
+from dataclasses import dataclass, fields
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import regex
 
@@ -321,6 +323,26 @@ def cjk_message(content: str, terms: dict[str, str] | None = None) -> str:
     return content
 
 
+@dataclass
+class ProxyConfig:
+    """Tham số dựng `ProxyState` (xem `ProxyState.from_config`); nghĩa của từng trường như tham số cùng tên của `ProxyState`."""
+
+    llm: LLM
+    review_llm: LLM | None = None
+    review: bool = True
+    log_path: str | Path | None = None
+    dump_path: str | Path | None = None
+    memory: TranslationMemory | None = None
+    overrides: dict[str, str] | None = None
+    replay: bool = False
+    token: str | None = None
+    resume: object | None = None  # ResumeStore
+    run_id: str | None = None
+    source_lang: str = "en"
+    glossary_terms: dict[str, str] | None = None
+    reference_region: str | None = None
+
+
 class ProxyState:
     """Trạng thái của proxy: model, bộ nhớ dịch, chỗ người dùng sửa và các bộ đếm.
 
@@ -334,9 +356,10 @@ dòng soát đã lưu được ghi lại vào `review.jsonl` dưới `run_id` c�
 lần bị ngắt; các bộ đếm (reviewed_items, changed_items, dòng `items`) chỉ tính phần lần này thật sự soát. `run_id` được ghi vào mọi dòng
 của `review.jsonl`."""
 
-    def __init__(self, llm: LLM, review_llm: LLM | None = None, review: bool = True, log_path=None, dump_path=None,
-                 memory: TranslationMemory | None = None, overrides: dict[str, str] | None = None, replay: bool = False, token: str | None = None,
-                 resume=None, run_id: str | None = None, source_lang: str = "en", glossary_terms: dict[str, str] | None = None, reference_region: str | None = None):
+    def __init__(  # noqa: PLR0913 - keeps the keyword interface that the tests and the pipeline call; new code uses from_config
+            self, llm: LLM, review_llm: LLM | None = None, review: bool = True, log_path=None, dump_path=None,
+            memory: TranslationMemory | None = None, overrides: dict[str, str] | None = None, replay: bool = False, token: str | None = None,
+            resume=None, run_id: str | None = None, source_lang: str = "en", glossary_terms: dict[str, str] | None = None, reference_region: str | None = None):
         self.llm = llm
         self.source_lang = source_lang
         self.glossary_terms = glossary_terms or {}  # nguồn Nhật: thuật ngữ CJK của bảng thuật ngữ để chèn vào request khi BabelDOC bỏ sót
@@ -358,6 +381,11 @@ của `review.jsonl`."""
         # reviewed, rejected: đếm theo request (lô); changed, reviewed_items, changed_items: đếm theo đoạn
         self.stats = {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "resume": 0, "llm_items": 0,
                       "reviewed_items": 0, "changed_items": 0}
+
+    @classmethod
+    def from_config(cls, config: "ProxyConfig") -> "ProxyState":
+        """Dựng từ một `ProxyConfig` (cùng các tham số của `__init__`, dưới dạng trường)."""
+        return cls(**{f.name: getattr(config, f.name) for f in fields(config)})
 
     def lookup(self, key: str, source_text: str | None = None) -> tuple[str, str] | None:
         """(bản dịch, nguồn) nếu đã có chỗ sửa, (khi `replay`) bộ nhớ dịch, hoặc phần dở dang; nguồn là "override", "memory" hoặc "resume".
