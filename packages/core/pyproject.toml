@@ -23,6 +23,8 @@ dependencies = [
     "pymupdf>=1.24",
     "pillow>=10.1",
     "filelock>=3.12",
+    # kiểu sinh từ packages/contracts/schema (pdf_translate/contracts/, pydantic v2): bên đọc và bên ghi file trung gian dùng qua contracts_io.py
+    "pydantic>=2.14,<3",
 ]
 
 [project.scripts]

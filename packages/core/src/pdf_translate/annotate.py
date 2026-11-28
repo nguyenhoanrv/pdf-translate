@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pymupdf
 
+from .contracts.notes import Box4, Highlight
+from .contracts_io import field_valid, valid
 from .memory import atomic_write_text
 
 MAX_RECTS = 500
@@ -46,7 +48,7 @@ def _load(path: Path, what: str) -> dict:
 
 
 def _valid_box(box) -> bool:
-    return isinstance(box, (list, tuple)) and len(box) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box) and box[2] > box[0] and box[3] > box[1]
+    return valid(Box4, box) and box[2] > box[0] and box[3] > box[1]  # 4 số (không nhận bool), rồi khung không rỗng
 
 
 def _to_page(page: pymupdf.Page, box, unrotated: bool = False) -> pymupdf.Rect:
@@ -88,11 +90,11 @@ def annotate(pdf: Path, notes_path: Path, side: str, out: Path, map_path: Path |
                 skipped.append({"id": hid, "reason": "mục sai dạng"})
                 continue
             color = h.get("color")
-            if not isinstance(color, str) or color not in COLORS:
+            if not field_valid(Highlight, "color", color):
                 skipped.append({"id": hid, "reason": f"màu {color!r} không hợp lệ (cần {', '.join(COLORS)})"})
                 continue
             page_no = h.get("page")
-            if not isinstance(page_no, int) or isinstance(page_no, bool) or not 1 <= page_no <= len(doc):
+            if not field_valid(Highlight, "page", page_no) or not 1 <= page_no <= len(doc):
                 skipped.append({"id": hid, "reason": f"trang {page_no!r} ngoài tài liệu"})
                 continue
             rects = [r for r in (h.get("rects") or [])[:MAX_RECTS] if _valid_box(r)]

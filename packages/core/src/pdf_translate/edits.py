@@ -12,6 +12,9 @@ import json
 from pathlib import Path
 
 from .cjk import strip_cjk_spaces
+from .contracts.glossary_user_applied import AppliedGlossaryFile
+from .contracts.overrides import OverrideItem
+from .contracts_io import dump, field_valid
 from .glossary import norm
 from .memory import atomic_write_text
 from .review import override_problem  # noqa: F401 - chốt chặn bản sửa tay nằm ở review.py vì proxy cũng dùng
@@ -19,6 +22,11 @@ from .review import override_problem  # noqa: F401 - chốt chặn bản sửa t
 OVERRIDES_FILE = "overrides.json"
 USER_GLOSSARY_FILE = "glossary-user.csv"
 APPLIED_FILE = "glossary-user.applied.json"
+
+
+def _override_usable(it: object) -> bool:
+    """Mục có đủ hai trường lõi dùng (`source_key`, `translation`) đúng kiểu của schema. `src_text` chỉ để người đọc file nên không kiểm."""
+    return isinstance(it, dict) and all(field_valid(OverrideItem, name, it.get(name)) for name in ("source_key", "translation"))
 
 
 def load_overrides(out_dir: Path, sources: dict[str, str] | None = None) -> tuple[dict[str, str], list[dict]]:
@@ -34,7 +42,7 @@ def load_overrides(out_dir: Path, sources: dict[str, str] | None = None) -> tupl
     accepted: dict[str, str] = {}
     rejected: list[dict] = []
     for pid, it in items.items():
-        if not isinstance(it, dict) or not isinstance(it.get("source_key"), str) or not isinstance(it.get("translation"), str):
+        if not _override_usable(it):
             rejected.append({"id": str(pid), "reason": "mục sai dạng"})
             continue
         key, text = it["source_key"], it["translation"].strip()
@@ -50,7 +58,7 @@ def ids_by_key(out_dir: Path) -> dict[str, str]:
     """source_key -> mã đoạn trong overrides.json, để báo bản sửa bị từ chối theo mã đoạn mà người dùng thấy."""
     try:
         items = json.loads((out_dir / OVERRIDES_FILE).read_text(encoding="utf-8")).get("items", {})
-        return {it["source_key"]: str(pid) for pid, it in items.items() if isinstance(it, dict) and isinstance(it.get("source_key"), str)}
+        return {it["source_key"]: str(pid) for pid, it in items.items() if isinstance(it, dict) and field_valid(OverrideItem, "source_key", it.get("source_key"))}
     except (OSError, ValueError, AttributeError):
         return {}
 
@@ -99,7 +107,10 @@ def changed_terms(current: dict[str, tuple[str, str]], applied: dict[str, tuple[
 
 
 def load_applied(out_dir: Path) -> dict[str, tuple[str, str]]:
-    """Bảng người dùng của lần chạy thành công gần nhất: norm(source) -> (source, target)."""
+    """Bảng người dùng của lần chạy thành công gần nhất: norm(source) -> (source, target).
+
+    Đọc tay chứ không qua `AppliedTerm`: mục có đủ hai khóa là được nhận, giá trị không phải chuỗi được đổi bằng `str()` (model
+    sinh ra đòi chuỗi, dùng nó thì bên đọc chặt hơn hiện nay)."""
     try:
         data = json.loads((out_dir / APPLIED_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -110,7 +121,8 @@ def load_applied(out_dir: Path) -> dict[str, tuple[str, str]]:
 
 
 def save_applied(out_dir: Path, current: dict[str, tuple[str, str]]) -> None:
-    atomic_write_text(out_dir / APPLIED_FILE, json.dumps({k: {"source": s, "target": t} for k, (s, t) in current.items()}, ensure_ascii=False, indent=1))
+    snapshot = AppliedGlossaryFile.model_validate({k: {"source": s, "target": t} for k, (s, t) in current.items()})
+    atomic_write_text(out_dir / APPLIED_FILE, dump(snapshot, indent=1))
 
 
 def pending_keys(out_dir: Path, records: list[dict], memory) -> set[str]:

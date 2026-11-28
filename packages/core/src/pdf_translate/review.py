@@ -396,6 +396,8 @@ của `review.jsonl`."""
         self._write_log(record)
 
     def _write_log(self, record: dict) -> None:
+        """Hình dạng một dòng: packages/contracts/schema/review.schema.json. Dựng tay, không qua `contracts_io.dump`: lệnh `proxy` chạy
+        không có `run_id` (ghi null, schema đòi chuỗi ở dòng changed/rejected), và dòng lấy lại từ phần dở dang được ghi nguyên văn."""
         if not self.log_path:
             return
         line = json.dumps({**record, "run_id": self.run_id}, ensure_ascii=False)

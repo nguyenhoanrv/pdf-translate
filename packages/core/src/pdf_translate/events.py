@@ -9,7 +9,9 @@ Hợp đồng sự kiện (app đọc, xem plans/261119-1547-trinh-doc-song-song
   {"type": "progress", "stage": str, "percent": float 0-100, "current": int|null, "total": int|null, "message": str, "cost_usd": float|null}
   {"type": "done", "result": <nội dung result.json>}
   {"type": "error", "message": str, "log_path": str|null, "cancelled": bool}
-Trường mới chỉ được thêm, không đổi nghĩa trường cũ.
+Trường mới chỉ được thêm, không đổi nghĩa trường cũ. Hình dạng: packages/contracts/schema/progress-event.schema.json. Sự kiện được
+dựng tay, không qua `contracts_io.dump`: `cost_usd` có thể là số nguyên `0` (chưa gọi LLM) và `done.result` là `result.json` với thứ
+tự khóa theo từng đường chạy, model sẽ đổi cả hai.
 
 `cost_usd` là tiền (USD) lần chạy này đã tốn tới lúc phát sự kiện: không giảm qua các sự kiện, sự kiện cuối trước `done` bằng
 `result.cost_usd`; null khi có lời gọi mà nhà cung cấp không báo giá (và LiteLLM không có bảng giá của model).

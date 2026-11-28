@@ -280,11 +280,14 @@ def write_map(out_dir: Path, source_pdf: str, records: list[dict], run_started_a
     if book_rev is not None:
         payload["book_rev"] = book_rev
     path = out_dir / FILE_NAME
+    # Hình dạng: packages/contracts/schema/paragraphs.schema.json. Ghi tay, không qua `contracts_io.dump`: dịch thêm gộp các đoạn của bản đồ
+    # cũ mà `read_map` không kiểm từng đoạn, nên kiểm ở đây thì một bản đồ cũ có đoạn lạ (đang được chuyển nguyên) sẽ làm hỏng lần dịch thêm.
     atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=1))
     return path
 
 
 def read_map(out_dir: Path) -> dict | None:
+    """Bản đồ đoạn nếu có `version` 1 và mảng `paragraphs`; các đoạn không được kiểm ở đây (như Rust): ai dùng trường nào thì kiểm trường đó."""
     try:
         data = json.loads((out_dir / FILE_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):

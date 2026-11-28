@@ -7,6 +7,9 @@ dịch thêm trang đã dịch) không ghi. Mỗi dòng:
   pages (chuỗi trang của lần chạy, số từ 1), page_count, chars (số ký tự lớp chữ của các trang đó, đơn vị của bộ đếm trong ocr.py),
   usage {glossary, draft, review} (mỗi lượt: prompt_tokens, completion_tokens, calls, cost_usd), cost_usd (null khi có lượt không biết giá),
   timing (ocr_s, glossary_s, translate_s, map_s luôn có, null khi bước đó không chạy; cùng các bước đo được khác), reviewed_items, changed_items.
+
+Hình dạng một dòng: packages/contracts/schema/runs.schema.json (model `contracts.runs.RunRecord`). Dòng được dựng tay, không qua
+`contracts_io.dump`: `cost_usd` là số nguyên `0` khi chưa có lượt nào gọi LLM, model sẽ ghi thành `0.0`.
 """
 import json
 import os

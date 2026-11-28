@@ -12,6 +12,8 @@ import threading
 from pathlib import Path
 
 from .cjk import strip_cjk_spaces
+from .contracts.translations import MemoryItem, TranslationMemoryFile
+from .contracts_io import dump, valid
 
 VERSION = 1
 
@@ -98,7 +100,7 @@ class TranslationMemory:
             return False
         if (data.get("source_lang") or "en") != self.source_lang:
             return False
-        items = {k: v for k, v in data["items"].items() if isinstance(v, dict) and isinstance(v.get("src"), str) and isinstance(v.get("out"), str)}
+        items = {k: v for k, v in data["items"].items() if valid(MemoryItem, v)}  # mục hỏng bị bỏ từng mục, các mục khác vẫn dùng
         with self._lock:
             self._items = items
             self.model = data.get("model") if isinstance(data.get("model"), str) else None
@@ -113,10 +115,10 @@ class TranslationMemory:
             with self._lock:
                 if not self._dirty and not force:
                     return
-                payload = json.dumps({"version": VERSION, "model": self.model, "source_lang": self.source_lang, "items": self._items}, ensure_ascii=False)
+                snapshot = {"version": VERSION, "model": self.model, "source_lang": self.source_lang, "items": dict(self._items)}  # mục không bị sửa tại chỗ, chỉ bị thay
                 self._dirty = False
             try:
-                atomic_write_text(self.path, payload)
+                atomic_write_text(self.path, dump(TranslationMemoryFile.model_validate(snapshot)))
             except BaseException:
                 with self._lock:
                     self._dirty = True  # ghi hỏng thì lần save sau phải ghi lại

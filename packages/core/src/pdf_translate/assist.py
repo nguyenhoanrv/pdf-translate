@@ -26,6 +26,8 @@ from . import __version__, parmap, resource_path
 from .cjk import strip_cjk_spaces
 from .source_lang import DEFAULT as DEFAULT_SOURCE, NAMES as SOURCE_NAMES
 from .config import DEFAULT_MODEL, ensure_provider_key, load_env_file, redact
+from .contracts.assist_request import AskRequest, ChatMessage
+from .contracts_io import field_valid, valid
 from .llm import LLM, LLMError
 
 MAX_LINE = 4 * 1024 * 1024
@@ -36,7 +38,6 @@ MAX_MESSAGE_CHARS = 8000
 MAX_CONCURRENT = 8
 MAX_GLOSSARY_TERMS = 30
 REQUEST_TIMEOUT = 300.0
-ROLES = ("user", "assistant")
 
 
 class BadRequest(ValueError):
@@ -132,25 +133,28 @@ def build_context(out_dir: Path, paragraph_id: str | None, selection: str, nonce
 
 
 def build_messages(req: dict) -> list[dict]:
-    """Dựng danh sách messages gửi LLM từ request đã kiểm. Ném BadRequest nếu request sai."""
+    """Dựng danh sách messages gửi LLM từ request đã kiểm. Ném BadRequest nếu request sai.
+
+    Kiểm từng khóa theo kiểu của `AskRequest` (không kiểm cả dòng bằng model): khóa lạ bị bỏ qua, khóa vắng có giá trị mặc định,
+    và mỗi lỗi có lời báo riêng."""
     mode = req.get("mode")
-    if mode not in ("explain", "chat"):
+    if not field_valid(AskRequest, "mode", mode):
         raise BadRequest("mode phải là explain hoặc chat")
     out_dir = req.get("out_dir")
-    if not isinstance(out_dir, str) or not out_dir or not Path(out_dir).is_dir():
+    if not field_valid(AskRequest, "out_dir", out_dir) or not out_dir or not Path(out_dir).is_dir():
         raise BadRequest("thư mục bản dịch không tồn tại")
     selection = req.get("selection") or ""
-    if not isinstance(selection, str):
+    if not field_valid(AskRequest, "selection", selection):
         raise BadRequest("selection phải là chuỗi")
     paragraph_id = req.get("paragraph_id")
-    if paragraph_id is not None and not isinstance(paragraph_id, str):
+    if not field_valid(AskRequest, "paragraph_id", paragraph_id):
         raise BadRequest("paragraph_id phải là chuỗi")
     history = req.get("messages") or []
     if not isinstance(history, list) or len(history) > 200:
         raise BadRequest("messages không hợp lệ")
     clean: list[dict] = []
     for m in history:
-        if not isinstance(m, dict) or m.get("role") not in ROLES or not isinstance(m.get("content"), str):
+        if not valid(ChatMessage, m):
             raise BadRequest("mỗi message cần role user hoặc assistant và content là chuỗi")
         if m["content"].strip():
             clean.append({"role": m["role"], "content": m["content"][:MAX_MESSAGE_CHARS]})
@@ -227,7 +231,7 @@ class Assistant:
             await self.emit({"type": "error", "message": "Request phải là một đối tượng JSON"})
             return
         rid = req.get("id")
-        if not isinstance(rid, str) or not rid or len(rid) > 100:
+        if not field_valid(AskRequest, "id", rid):  # chuỗi 1-100 ký tự, cùng luật cho ask và cancel
             await self.emit({"type": "error", "message": "Request thiếu id"})
             return
         kind = req.get("type")
