@@ -393,7 +393,7 @@ def sha256_of(path: Path | None) -> str | None:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def fingerprint(
+def fingerprint(  # noqa: PLR0913 - positional interface used by the pipeline and tests
     pdf: Path,
     pages_spec: str | None,
     core_csv: Path | None,
@@ -401,7 +401,7 @@ def fingerprint(
     review: bool,
     chunk_tokens: int = CHUNK_TOKENS,
     source_lang: str = "en",
-) -> dict:  # noqa: PLR0913 - positional interface used by the pipeline and tests
+) -> dict:
     """Mọi thứ làm đổi kết quả lượt 0: hai lần chạy có cùng dấu vân tay thì dùng lại được bảng thuật ngữ.
 
     `source_lang` chỉ vào dấu vân tay khi khác `en`: báo cáo cũ (không có khóa) vẫn là của tiếng Anh."""

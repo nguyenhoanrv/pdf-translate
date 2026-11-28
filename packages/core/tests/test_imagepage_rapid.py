@@ -100,16 +100,18 @@ def fake_result(items):
 
 def test_raw_lines(check):
     image = np.full((200, 400, 3), 255, np.uint8)
-    engine = lambda _img, return_word_box=True: fake_result(
+    engine = lambda _img, return_word_box=True: fake_result(  # noqa: E731
         [
             ("Hello world", (10, 10, 210, 40), True),
             ("品 mixed", (10, 50, 110, 80), True),
             ("カタカナ", (10, 90, 110, 120), False),
             ("one two", (10, 130, 110, 160), False),
         ]
-    )  # noqa: E731
+    )
     lines = rapid_engine.raw_lines(image, engine)
-    check([l[0] for l in lines] == ["Hello world", "one two"], f"bỏ dòng có chữ Hán và kana, giữ thứ tự engine: {[l[0] for l in lines]}")
+    check(
+        [ln[0] for ln in lines] == ["Hello world", "one two"], f"bỏ dòng có chữ Hán và kana, giữ thứ tự engine: {[ln[0] for ln in lines]}"
+    )
     check(lines[0][4] and [w for w, _ in lines[0][3]] == ["Hello", "world"], "khung từ của model được giữ (cờ native)")
     check(
         not lines[1][4] and [w for w, _ in lines[1][3]] == ["one", "two"] and lines[1][3][1][1][0] > lines[1][3][0][1][2] - 1e-6,

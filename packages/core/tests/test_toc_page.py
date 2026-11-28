@@ -368,7 +368,10 @@ def test_edge_cases(check, tmp_path: Path) -> None:
         and _style({"flags": 4, "font": "X", "color": 0})[0] is True,
         "font không báo serif được coi là sans, có cờ serif là serif",
     )
-    c = lambda t: Cell(t, 0, 1, 0, 1, 1, 10, True, False, False, (0, 0, 0))
+
+    def c(t):
+        return Cell(t, 0, 1, 0, 1, 1, 10, True, False, False, (0, 0, 0))
+
     check(
         Entry(None, [c("A state-of-the-"), c("art survey")], c("5")).title == "A state-of-the-art survey",
         "dòng kết thúc bằng gạch nối trong từ ghép được nối liền",
@@ -512,10 +515,10 @@ def test_scan_measure_and_tilt(check) -> None:
         d.save(str(scan_path))
         ocr_pdf(scan_path, ocr_path)
         ocr_dirs = [
-            math.atan2(l["dir"][1], l["dir"][0])
+            math.atan2(ln["dir"][1], ln["dir"][0])
             for b in pymupdf.open(str(ocr_path))[0].get_text("dict")["blocks"]
             if b["type"] == 0
-            for l in b["lines"]
+            for ln in b["lines"]
         ]
         print(f"    góc lớp chữ sau xoay thẳng: lớn nhất {math.degrees(max(map(abs, ocr_dirs))):.2f} độ")
         # --deskew với RapidOCR: không có nó lớp chữ nghiêng đủ 1 độ
@@ -549,11 +552,11 @@ def test_scan_measure_and_tilt(check) -> None:
         check(report["pages"] == [1], "dựng lại được trang scan nghiêng")
         out = pymupdf.open(str(mono))[0]
         dirs = [
-            l["dir"]
+            ln["dir"]
             for b in out.get_text("dict")["blocks"]
             if b["type"] == 0
-            for l in b["lines"]
-            if "Ngắn" in "".join(sp["text"] for sp in l["spans"])
+            for ln in b["lines"]
+            if "Ngắn" in "".join(sp["text"] for sp in ln["spans"])
         ]
         check(
             bool(dirs) and all(abs(math.atan2(d[1], d[0]) - found[0].frame.angle) < 0.004 for d in dirs),
@@ -734,8 +737,6 @@ def test_japanese(check) -> None:
     fonts = Fonts()
     drawn = [plan_entry(e, "1.1 Mục đích và phạm vi của tài liệu", toc, fonts) for e in toc.entries[:6]]
     check(all(drawn), "mục dài hơn số trang thật vẫn được vẽ lại (Noto rộng hơn font gốc một chút)")
-    from pdf_translate.tocpage.translate import split_prefix
-
     check(
         split_prefix("１.１ 目的とスコープ") == ("１.１ ", "目的とスコープ")
         and split_prefix("第3章 まとめ") == ("第3章 ", "まとめ")

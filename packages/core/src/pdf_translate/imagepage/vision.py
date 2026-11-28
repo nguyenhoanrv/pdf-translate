@@ -70,7 +70,7 @@ def is_document_page(scan: "PageScan") -> bool:
     if len(scan.lines) < DENSE_MIN_LINES.get(image_backend() or "vision", DENSE_MIN_LINES["vision"]):
         return False
     height = scan.image.shape[0]
-    return float(np.median([(l.bbox_px[3] - l.bbox_px[1]) / height for l in scan.lines])) < DENSE_LINE_HEIGHT
+    return float(np.median([(ln.bbox_px[3] - ln.bbox_px[1]) / height for ln in scan.lines])) < DENSE_LINE_HEIGHT
 
 
 def vision_available() -> bool:
@@ -312,7 +312,7 @@ def reading_order(lines: list[Line]) -> list[Line]:
     """Từ trên xuống, trái sang phải. Các dòng cùng hàng (tâm dọc lệch dưới nửa chiều cao dòng thấp hơn) xếp theo x.
     Không chia toạ độ y cho chiều cao dòng để gom hàng: hai dòng sát nhau có khung chồng vài pixel sẽ bị đảo thứ tự."""
     rows: list[list[Line]] = []
-    for line in sorted(lines, key=lambda l: (l.bbox_px[1] + l.bbox_px[3]) / 2):
+    for line in sorted(lines, key=lambda ln: (ln.bbox_px[1] + ln.bbox_px[3]) / 2):
         cy = (line.bbox_px[1] + line.bbox_px[3]) / 2
         if rows:
             last = rows[-1][-1]
@@ -321,7 +321,7 @@ def reading_order(lines: list[Line]) -> list[Line]:
                 rows[-1].append(line)
                 continue
         rows.append([line])
-    return [l for row in rows for l in sorted(row, key=lambda l: l.bbox_px[0])]
+    return [ln for row in rows for ln in sorted(row, key=lambda ln: ln.bbox_px[0])]
 
 
 def read_page(pdf: Path, index: int, languages: tuple[str, ...] = ("en-US",)) -> PageScan:

@@ -59,14 +59,14 @@ def run(ctx: RunContext, outputs: list[Path], page_indexes: list[int] | None) ->
         ctx.timing["figures_s"] = round(time.monotonic() - start, 1)
 
 
-def _figure_step(
+def _figure_step(  # noqa: PLR0913 - giữ giao diện cho test
     pdf: Path,
     outputs: list[Path],
     page_indexes: list[int] | None,
     state: ProxyState,
     glossary: Path,
     settings: Settings,
-    opts: TranslateOptions,  # noqa: PLR0913 - giữ giao diện cho test
+    opts: TranslateOptions,
     progress: Progress,
     timing: dict,
     result: dict,

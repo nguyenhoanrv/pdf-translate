@@ -127,8 +127,8 @@ def test_japanese_words(check, monkeypatch):
     image = np.zeros((200, 600, 3), dtype=np.uint8)
     ja = ocr_rapid.read_lines(image, "ja")
     en = ocr_rapid.read_lines(image)
-    check([l[0] for l in ja] == [line, "Hello world"], "ja giữ dòng có kanji")
-    check([l[0] for l in en] == ["Hello world"], "en vẫn bỏ dòng CJK")
+    check([ln[0] for ln in ja] == [line, "Hello world"], "ja giữ dòng có kanji")
+    check([ln[0] for ln in en] == ["Hello world"], "en vẫn bỏ dòng CJK")
     words = [w for w, _ in ja[0][3]]
     check(
         words == ["API", "の設計と機械学習"],

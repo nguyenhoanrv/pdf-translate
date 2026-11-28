@@ -612,9 +612,9 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
         and r["source_key"] != p1["source_key"]
     )
     pages_with = lambda key: sorted({r["page"] for r in recs if r["source_key"] == key})  # noqa: E731
-    edit = lambda r, mark: {
+    edit = lambda r, mark: {  # noqa: E731
         r["id"]: {"source_key": r["source_key"], "src_text": r["src_text"], "translation": r["dst_raw"].replace("[VI]", mark, 1)}
-    }  # noqa: E731
+    }
     hashes = {p.name: sha(p) for p in out.glob("*.pdf")}
     n = stub_count(log)
 

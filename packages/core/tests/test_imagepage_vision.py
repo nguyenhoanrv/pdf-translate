@@ -66,7 +66,7 @@ def test_word_accuracy_and_text_layer(check, sample, tmp_path):
     for i in pages:
         scan = read_page(pdf, i)
         scans[i] = scan
-        want, got = tokens(expected_pages[i]), tokens(" ".join(l.text for l in scan.lines))
+        want, got = tokens(expected_pages[i]), tokens(" ".join(ln.text for ln in scan.lines))
         missing, extra = want - got, got - want
         page_right = sum(want.values()) - sum(missing.values())
         right, total = right + page_right, total + sum(want.values())
@@ -75,7 +75,7 @@ def test_word_accuracy_and_text_layer(check, sample, tmp_path):
             print(f"   thiếu hoặc sai: {sorted(missing.elements())}")
         if extra:
             print(f"   thừa: {sorted(extra.elements())}")
-        check(not any(len(l.words) == 0 for l in scan.lines), f"trang {i + 1}: mỗi dòng có từ")
+        check(not any(len(ln.words) == 0 for ln in scan.lines), f"trang {i + 1}: mỗi dòng có từ")
     ratio = right / total if total else 0.0
     print(f"tổng: {right}/{total} từ đúng = {ratio:.2%} (yêu cầu ≥ {min_ratio:.0%})")
     check(ratio >= min_ratio, f"tỉ lệ từ đúng {right}/{total} = {ratio:.2%} (≥ {min_ratio:.0%})")
@@ -85,7 +85,7 @@ def test_word_accuracy_and_text_layer(check, sample, tmp_path):
     write_text_layer_pdf(pdf, {i: sc.lines for i, sc in scans.items()}, out)
     layer = page_texts(out)
     for i in pages:
-        vision_text = " ".join(l.text for l in scans[i].lines)
+        vision_text = " ".join(ln.text for ln in scans[i].lines)
         lacking = tokens(layer[i]) and sum((tokens(vision_text) - tokens(layer[i])).values()) > MAX_LAYER_MISSING * sum(
             tokens(vision_text).values()
         )

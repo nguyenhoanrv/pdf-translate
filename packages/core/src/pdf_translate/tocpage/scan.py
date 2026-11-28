@@ -98,7 +98,6 @@ def measure(page, toc: TocPage, fonts) -> None:
     """Đo từ ảnh: cỡ chữ (khớp bề rộng mực), chữ nghiêng, màu mực. Ghi thẳng vào các ô của `toc`; số trang dùng cỡ chữ của tên mục cùng
     cấp."""
     raster = Raster(page, toc.frame)
-    cache: dict[int, tuple[float | None, bool | None]] = {}
 
     def look(cell: Cell) -> tuple[float | None, bool | None]:
         x0, y0, x1, y1, inside = raster.window(raster.cell_quad(cell))

@@ -100,11 +100,11 @@ def boxed(text: str, box: tuple[float, float, float, float]) -> Line:
 def test_order_and_overlap(check):
     upper, lower = boxed("上の行", (1779, 1004, 2392, 1058)), boxed("下の行", (1779, 1047, 2299, 1105))
     check(
-        [l.text for l in reading_order([lower, upper])] == ["上の行", "下の行"],
+        [ln.text for ln in reading_order([lower, upper])] == ["上の行", "下の行"],
         "hai dòng sát nhau có khung chồng 11 px vẫn xếp trên rồi dưới",
     )
     left, right = boxed("左", (100, 500, 300, 540)), boxed("右", (400, 506, 600, 548))
-    check([l.text for l in reading_order([right, left])] == ["左", "右"], "hai dòng cùng hàng xếp theo x")
+    check([ln.text for ln in reading_order([right, left])] == ["左", "右"], "hai dòng cùng hàng xếp theo x")
     check(
         layout._overlap_clip(lower, [upper, lower]) == (1058, None) and layout._overlap_clip(upper, [upper, lower]) == (None, 1047),
         "dòng kề chồng khung: biết đáy dòng trên và đỉnh dòng dưới",

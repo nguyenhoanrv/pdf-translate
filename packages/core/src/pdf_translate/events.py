@@ -26,10 +26,10 @@ import sys
 import threading
 from typing import Any, Callable
 
-CostSource = Callable[[], float | None]
-
 from .config import redact
 from .contracts_io import RunResult, result_data
+
+CostSource = Callable[[], float | None]
 
 STAGES = ("ocr", "glossary", "translate")
 
