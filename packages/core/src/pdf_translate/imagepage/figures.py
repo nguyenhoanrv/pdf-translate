@@ -134,8 +134,9 @@ def _save(doc, path: Path) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def translate_figures(pdf: Path, outputs: list[Path], figures: list[Figure], translator: PageTranslator, total_pages: int,
-                      languages: tuple[str, ...] = ("en-US",), log: Callable[[str], None] = print) -> dict:
+def translate_figures(  # noqa: PLR0913 - positional interface that the pipeline and the tests call
+        pdf: Path, outputs: list[Path], figures: list[Figure], translator: PageTranslator, total_pages: int,
+        languages: tuple[str, ...] = ("en-US",), log: Callable[[str], None] = print) -> dict:
     """OCR, dịch rồi vẽ lại từng hình vào mọi PDF trong `outputs` (mono, song ngữ hai nửa hoặc xen trang), hình này xong mới tới hình sau
     để chỉ giữ một ảnh 300 dpi trong bộ nhớ. Mọi lời gọi PyMuPDF, pdfium và OCR ở luồng gọi.
 

@@ -64,64 +64,77 @@ def _to_page(page: pymupdf.Page, box, unrotated: bool = False) -> pymupdf.Rect:
     return pymupdf.Rect(x0 * w, y0 * h, x1 * w, y1 * h) * page.derotation_matrix
 
 
-def annotate(pdf: Path, notes_path: Path, side: str, out: Path, map_path: Path | None = None) -> dict:
-    """Ghi PDF có annotation vào `out`. Trả về {"annotations": số đã thêm, "skipped": [{"id", "reason"}]}."""
-    if side not in ("src", "dst"):
-        raise AnnotateError("--side phải là src hoặc dst")
+def _load_highlights(notes_path: Path) -> list:
+    """Danh sách highlight của `notes.json`; phiên bản khác hay thiếu danh sách thì ném AnnotateError."""
     notes = _load(notes_path, "file ghi chú")
     if notes.get("version") != NOTES_VERSION:
         raise AnnotateError(f"file ghi chú {notes_path} có phiên bản {notes.get('version')!r}, lệnh này chỉ đọc phiên bản {NOTES_VERSION} (highlight có màu)")
     highlights = notes.get("highlights")
     if not isinstance(highlights, list):
         raise AnnotateError("file ghi chú không có danh sách highlights")
+    return highlights
+
+
+def _load_paragraphs(map_file: Path) -> dict[str, dict]:
+    """Đoạn của bản đồ đoạn theo id; thiếu file hay file hỏng thì rỗng."""
     paragraphs: dict[str, dict] = {}
-    map_file = map_path or notes_path.with_name("paragraphs.json")
     if map_file.is_file():
         try:
             paragraphs = {str(p.get("id")): p for p in _load(map_file, "bản đồ đoạn").get("paragraphs", []) if isinstance(p, dict)}
         except AnnotateError:
             paragraphs = {}
+    return paragraphs
+
+
+def _add_highlight(doc: pymupdf.Document, h: dict, side: str, paragraphs: dict[str, dict]) -> str | None:
+    """Thêm annotation của một highlight vào `doc`. Trả về lý do bỏ qua, hoặc None khi đã thêm."""
+    color = h.get("color")
+    if not field_valid(Highlight, "color", color):
+        return f"màu {color!r} không hợp lệ (cần {', '.join(COLORS)})"
+    page_no = h.get("page")
+    if not field_valid(Highlight, "page", page_no) or not 1 <= page_no <= len(doc):
+        return f"trang {page_no!r} ngoài tài liệu"
+    rects = [r for r in (h.get("rects") or [])[:MAX_RECTS] if _valid_box(r)]
+    whole = h.get("side") != side or bool(h.get("needs_review")) or not rects
+    if whole:
+        para = paragraphs.get(str(h.get("paragraph_id")))
+        boxes = (para or {}).get("src_box") and ([para["src_box"]] if side == "src" else para.get("dst_boxes") or [para["src_box"]])
+        rects = [b for b in (boxes or []) if _valid_box(b)]
+        if not rects:
+            return "không có hình chữ nhật hay đoạn tương ứng"
+        if para and para.get("page") != page_no and isinstance(para.get("page"), int) and 1 <= para["page"] <= len(doc):
+            page_no = para["page"]
+    page = doc[page_no - 1]
+    quads = [_to_page(page, r, unrotated=whole) for r in rects]
+    annot = page.add_highlight_annot(quads=[q.quad for q in quads])
+    if annot is None:
+        return "không thêm được annotation"
+    note = h.get("note")
+    annot.set_colors(stroke=tuple(c / 255 for c in COLORS[color]))
+    info = {"title": "pdf-translate"}
+    if isinstance(note, str) and note.strip():
+        info["content"] = note.strip()
+    annot.set_info(**info)
+    annot.update()
+    return None
+
+
+def annotate(pdf: Path, notes_path: Path, side: str, out: Path, map_path: Path | None = None) -> dict:
+    """Ghi PDF có annotation vào `out`. Trả về {"annotations": số đã thêm, "skipped": [{"id", "reason"}]}."""
+    if side not in ("src", "dst"):
+        raise AnnotateError("--side phải là src hoặc dst")
+    highlights = _load_highlights(notes_path)
+    paragraphs = _load_paragraphs(map_path or notes_path.with_name("paragraphs.json"))
     skipped: list[dict] = []
     added = 0
     with pymupdf.open(str(pdf)) as doc:
         for i, h in enumerate(highlights):
             hid = str(h.get("id", f"#{i}")) if isinstance(h, dict) else f"#{i}"
-            if not isinstance(h, dict):
-                skipped.append({"id": hid, "reason": "mục sai dạng"})
-                continue
-            color = h.get("color")
-            if not field_valid(Highlight, "color", color):
-                skipped.append({"id": hid, "reason": f"màu {color!r} không hợp lệ (cần {', '.join(COLORS)})"})
-                continue
-            page_no = h.get("page")
-            if not field_valid(Highlight, "page", page_no) or not 1 <= page_no <= len(doc):
-                skipped.append({"id": hid, "reason": f"trang {page_no!r} ngoài tài liệu"})
-                continue
-            rects = [r for r in (h.get("rects") or [])[:MAX_RECTS] if _valid_box(r)]
-            whole = h.get("side") != side or bool(h.get("needs_review")) or not rects
-            if whole:
-                para = paragraphs.get(str(h.get("paragraph_id")))
-                boxes = (para or {}).get("src_box") and ([para["src_box"]] if side == "src" else para.get("dst_boxes") or [para["src_box"]])
-                rects = [b for b in (boxes or []) if _valid_box(b)]
-                if not rects:
-                    skipped.append({"id": hid, "reason": "không có hình chữ nhật hay đoạn tương ứng"})
-                    continue
-                if para and para.get("page") != page_no and isinstance(para.get("page"), int) and 1 <= para["page"] <= len(doc):
-                    page_no = para["page"]
-            page = doc[page_no - 1]
-            quads = [_to_page(page, r, unrotated=whole) for r in rects]
-            annot = page.add_highlight_annot(quads=[q.quad for q in quads])
-            if annot is None:
-                skipped.append({"id": hid, "reason": "không thêm được annotation"})
-                continue
-            note = h.get("note")
-            annot.set_colors(stroke=tuple(c / 255 for c in COLORS[color]))
-            info = {"title": "pdf-translate"}
-            if isinstance(note, str) and note.strip():
-                info["content"] = note.strip()
-            annot.set_info(**info)
-            annot.update()
-            added += 1
+            reason = _add_highlight(doc, h, side, paragraphs) if isinstance(h, dict) else "mục sai dạng"
+            if reason is None:
+                added += 1
+            else:
+                skipped.append({"id": hid, "reason": reason})
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_name(out.name + ".tmp")
         doc.save(str(tmp), garbage=3, deflate=True)

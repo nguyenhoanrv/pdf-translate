@@ -728,6 +728,83 @@ def _grid_cells(containers: list[Container]) -> set[int]:
 
 # --------------------------------------------------------------------------------------------------------------------
 
+def _group_style(group: list[_Info], page_size: float) -> tuple[tuple[str, bool], float, float, str | None]:
+    """Kiểu chữ của một nhóm dòng chữ (không phải ký hiệu): ((họ font, đậm), độ khớp, tỉ lệ bề ngang, chữ có thẻ <b> hoặc None)."""
+    marked = None
+    family_score = {"sans": 0.0, "serif": 0.0}
+    for i in group:
+        for fam in family_score:
+            best = [i.fits[(fam, b)][0] for b in (False, True) if (fam, b) in i.fits]
+            family_score[fam] += max(best, default=0.0) * len(i.line.text)
+    family_score["sans"] += FAMILY_PRIOR * sum(len(i.line.text) for i in group)
+    letters = sum(sum(c.isalpha() for c in i.line.text) for i in group)
+    if letters <= SHORT_LETTERS and float(np.median([i.size() for i in group])) < DISPLAY_RATIO * page_size:
+        family_score["sans"] += SHORT_PRIOR * sum(len(i.line.text) for i in group)  # chữ ngắn cỡ thường: bằng chứng serif yếu, nghiêng về sans
+    family = max(family_score, key=family_score.get)
+    words = [w for i in group for w in i.line.words]
+    ratios = [r for i in group for r in (i.ratios if len(i.ratios) == len(i.line.words) else [None] * len(i.line.words))]
+    state, flags = classify_weight(words, ratios, allow_mixed=family == "sans")
+    bold = state == "bold"
+    key = (family, bold)
+    if state == "mixed":  # chữ đậm lẫn chữ thường (phần dẫn đậm): vẽ chữ thường, giữ chỗ đậm bằng thẻ <b>
+        marked = _mark_bold(words, flags)
+    usable = [i for i in group if key in i.fits]
+    fit = max(0.0, sum(i.fits[key][0] * len(i.line.text) for i in usable) / max(1, sum(len(i.line.text) for i in usable)))
+    width_ratio = float(np.median([i.fits[key][2] for i in usable] or [1.0]))
+    return key, fit, width_ratio, marked
+
+
+def _group_block(scan: PageScan, group: list[_Info], by_id: dict[int, Container], page_size: float) -> Block:
+    """Khối (chưa có id, giới hạn hay nhãn cuối) của một nhóm dòng đã gộp."""
+    group.sort(key=lambda i: (i.baseline(), i.ink[0]))
+    symbol = group[0].symbol
+    marked = None
+    if symbol:
+        key = ("sans", False)
+        fit, width_ratio = 0.0, 1.0
+    else:
+        key, fit, width_ratio, marked = _group_style(group, page_size)
+    size = float(np.median([i.size(key) for i in group]))
+    pitches = [group[n + 1].baseline(key) - group[n].baseline(key) for n in range(len(group) - 1)]
+    pitch = float(np.median(pitches)) if pitches else 1.25 * size
+    ink_boxes = [i.ink for i in group]
+    bbox = (min(b[0] for b in ink_boxes), min(b[1] for b in ink_boxes), max(b[2] for b in ink_boxes), max(b[3] for b in ink_boxes))
+    container = by_id.get(group[0].container) if not symbol else None
+    lines = [i.line for i in group]
+    text = _join(lines)
+    style = Style(key[0], key[1], group[0].fg, group[0].bg, size, width_ratio, fit)
+    return Block(
+        -1, lines, text, marked or text, bbox, scan.to_pt(bbox), container.id if container else -1, style, "left" if symbol else _align(group, container, size),
+        "symbol" if symbol else "text", bool(LETTER.search(text)) and not symbol, pitch, group[0].baseline(key), ink_boxes,
+    )
+
+
+def _limit_and_label(blocks: list[Block], containers: list[Container], by_id: dict[int, Container]) -> None:
+    """Đặt vùng nới được (`limit_px`) và nhãn (tiêu đề, ô bảng, nút, nhãn ngắn) cho từng khối."""
+    median_size = float(np.median([b.style.size_px for b in blocks if b.translate] or [1.0]))
+    grid = _grid_cells(containers)
+    for b in blocks:
+        container = by_id.get(b.container)
+        pad = max(3, int(0.2 * b.style.size_px))
+        if container is not None and container.flat:
+            b.limit_px = _free_limits(container, b.bbox_px, pad)
+        else:
+            grow = int(0.5 * b.style.size_px)
+            b.limit_px = (b.bbox_px[0] - grow, b.bbox_px[1] - grow, b.bbox_px[2] + grow, b.bbox_px[3] + grow)
+            b.limit_known = False
+        if b.label == "symbol":
+            continue
+        single = len(b.lines) == 1
+        if b.style.size_px >= 1.6 * median_size:
+            b.label = "title"
+        elif container is not None and container.id in grid:
+            b.label = "table_cell"
+        elif container is not None and container.flat and not container.is_page and single and _area(container.bbox_px) <= 6 * _area(b.bbox_px):
+            b.label = "button"
+        elif single and _short_label(b.text):
+            b.label = "label"
+
+
 def analyze(scan: PageScan, debug_dir: Path | None = None) -> PageLayout:
     """Dòng Vision của `scan` → khối có kiểu chữ, vật chứa và vùng trống, theo thứ tự đọc."""
     containers = _Containers(scan.image)
@@ -738,74 +815,11 @@ def analyze(scan: PageScan, debug_dir: Path | None = None) -> PageLayout:
         if i.symbol:
             groups.append([i])
 
-    blocks: list[Block] = []
     by_id = {c.id: c for c in containers.items}
     page_size = float(np.median([i.size() for i in infos if not i.symbol] or [1.0]))
-    for group in groups:
-        group.sort(key=lambda i: (i.baseline(), i.ink[0]))
-        symbol = group[0].symbol
-        marked = None
-        if symbol:
-            key = ("sans", False)
-            fit, width_ratio = 0.0, 1.0
-        else:
-            family_score = {"sans": 0.0, "serif": 0.0}
-            for i in group:
-                for fam in family_score:
-                    best = [i.fits[(fam, b)][0] for b in (False, True) if (fam, b) in i.fits]
-                    family_score[fam] += max(best, default=0.0) * len(i.line.text)
-            family_score["sans"] += FAMILY_PRIOR * sum(len(i.line.text) for i in group)
-            letters = sum(sum(c.isalpha() for c in i.line.text) for i in group)
-            if letters <= SHORT_LETTERS and float(np.median([i.size() for i in group])) < DISPLAY_RATIO * page_size:
-                family_score["sans"] += SHORT_PRIOR * sum(len(i.line.text) for i in group)  # chữ ngắn cỡ thường: bằng chứng serif yếu, nghiêng về sans
-            family = max(family_score, key=family_score.get)
-            words = [w for i in group for w in i.line.words]
-            ratios = [r for i in group for r in (i.ratios if len(i.ratios) == len(i.line.words) else [None] * len(i.line.words))]
-            state, flags = classify_weight(words, ratios, allow_mixed=family == "sans")
-            bold = state == "bold"
-            key = (family, bold)
-            if state == "mixed":  # chữ đậm lẫn chữ thường (phần dẫn đậm): vẽ chữ thường, giữ chỗ đậm bằng thẻ <b>
-                marked = _mark_bold(words, flags)
-            usable = [i for i in group if key in i.fits]
-            fit = max(0.0, sum(i.fits[key][0] * len(i.line.text) for i in usable) / max(1, sum(len(i.line.text) for i in usable)))
-            width_ratio = float(np.median([i.fits[key][2] for i in usable] or [1.0]))
-        size = float(np.median([i.size(key) for i in group]))
-        pitches = [group[n + 1].baseline(key) - group[n].baseline(key) for n in range(len(group) - 1)]
-        pitch = float(np.median(pitches)) if pitches else 1.25 * size
-        ink_boxes = [i.ink for i in group]
-        bbox = (min(b[0] for b in ink_boxes), min(b[1] for b in ink_boxes), max(b[2] for b in ink_boxes), max(b[3] for b in ink_boxes))
-        container = by_id.get(group[0].container) if not symbol else None
-        lines = [i.line for i in group]
-        text = _join(lines)
-        style = Style(key[0], key[1], group[0].fg, group[0].bg, size, width_ratio, fit)
-        blocks.append(Block(
-            -1, lines, text, marked or text, bbox, scan.to_pt(bbox), container.id if container else -1, style, "left" if symbol else _align(group, container, size),
-            "symbol" if symbol else "text", bool(LETTER.search(text)) and not symbol, pitch, group[0].baseline(key), ink_boxes,
-        ))
-
+    blocks = [_group_block(scan, group, by_id, page_size) for group in groups]
     if blocks:
-        median_size = float(np.median([b.style.size_px for b in blocks if b.translate] or [1.0]))
-        grid = _grid_cells(containers.items)
-        for b in blocks:
-            container = by_id.get(b.container)
-            pad = max(3, int(0.2 * b.style.size_px))
-            if container is not None and container.flat:
-                b.limit_px = _free_limits(container, b.bbox_px, pad)
-            else:
-                grow = int(0.5 * b.style.size_px)
-                b.limit_px = (b.bbox_px[0] - grow, b.bbox_px[1] - grow, b.bbox_px[2] + grow, b.bbox_px[3] + grow)
-                b.limit_known = False
-            if b.label == "symbol":
-                continue
-            single = len(b.lines) == 1
-            if b.style.size_px >= 1.6 * median_size:
-                b.label = "title"
-            elif container is not None and container.id in grid:
-                b.label = "table_cell"
-            elif container is not None and container.flat and not container.is_page and single and _area(container.bbox_px) <= 6 * _area(b.bbox_px):
-                b.label = "button"
-            elif single and _short_label(b.text):
-                b.label = "label"
+        _limit_and_label(blocks, containers.items, by_id)
     blocks = _reading_order(blocks)
     for n, b in enumerate(blocks):
         b.id = n

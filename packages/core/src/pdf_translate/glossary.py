@@ -14,12 +14,18 @@ import hashlib
 import json
 import re
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import __version__, resource_path
 from .cjk import strip_cjk_spaces
 from .llm import LLM
+
+if TYPE_CHECKING:
+    from .resume import ResumeStore
 
 CHUNK_TOKENS = 600  # như BabelDOC; thử 1200 làm bảng mất thuật ngữ và dịch "task" lẫn "nhiệm vụ", "tác vụ"
 BASE_CHUNK_TOKENS = 600  # cỡ khối mà giới hạn 30 thuật ngữ mỗi khối được định cho
@@ -366,7 +372,7 @@ def sha256_of(path: Path | None) -> str | None:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def fingerprint(pdf: Path, pages_spec: str | None, core_csv: Path | None, model: str, review: bool, chunk_tokens: int = CHUNK_TOKENS, source_lang: str = "en") -> dict:
+def fingerprint(pdf: Path, pages_spec: str | None, core_csv: Path | None, model: str, review: bool, chunk_tokens: int = CHUNK_TOKENS, source_lang: str = "en") -> dict:  # noqa: PLR0913 - positional interface used by the pipeline and tests
     """Mọi thứ làm đổi kết quả lượt 0: hai lần chạy có cùng dấu vân tay thì dùng lại được bảng thuật ngữ.
 
     `source_lang` chỉ vào dấu vân tay khi khác `en`: báo cáo cũ (không có khóa) vẫn là của tiếng Anh."""
@@ -389,70 +395,145 @@ def reusable_glossary(out_csv: Path, expected: dict) -> bool:
         return False
 
 
-def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print, progress=None, pages: list[int] | None = None, pages_spec: str | None = None, chunk_tokens: int = CHUNK_TOKENS, identity: Path | None = None, resume=None, source_lang: str = "en") -> dict:
-    """`progress(current, total)` được gọi sau mỗi khối rút xong (từ nhiều luồng, đã khóa).
+@dataclass
+class GlossaryJob:
+    """Đầu vào của lượt 0. `run()` làm đúng việc của `extract_glossary`, nhận cùng các tham số dưới dạng trường."""
 
-    `pages` là chỉ số trang (từ 0) sẽ được dịch; chỉ các trang đó, và không kể phần tham khảo, được dùng để rút thuật ngữ.
-    Tóm tắt và đoán ngành vẫn đọc phần đầu tài liệu để có ngữ cảnh.
-    `identity` là PDF gốc dùng để tính dấu vân tay khi `pdf` là bản đã qua OCR (bản OCR có thể khác byte giữa các lần chạy).
-    `resume` (ResumeStore): tóm tắt và các khối đã rút xong ở lần chạy trước bị lỗi hay hủy được dùng lại, không gọi LLM; khối mới rút xong được ghi vào đó."""
-    raw_pages = raw_page_texts(pdf)
-    all_pages = [flatten(r) for r in raw_pages]
-    summary_text = " ".join(all_pages)[:6000]
-    trimmed, removed_chars = trim_references(raw_pages, source_lang)
-    if removed_chars:
-        log(f"bỏ phần tham khảo: {removed_chars} ký tự")
-    kept = [flatten(trimmed[i]) for i in (range(len(trimmed)) if pages is None else pages) if i < len(trimmed)]
-    full_text = " ".join(kept)
-    chunks = chunks_of(kept, chunk_tokens, CHARS_PER_TOKEN_BY_LANG[source_lang])
-    core = load_core(core_csv)
-    max_terms = 30 * chunk_tokens // BASE_CHUNK_TOKENS
-    log(f"{pdf.name}: {len(all_pages)} trang ({len(kept)} trang dùng để rút), {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục")
+    pdf: Path
+    out_csv: Path
+    llm: LLM
+    core_csv: Path | None = None
+    workers: int = 4
+    review: bool = True
+    log: Callable = print
+    progress: Callable[[int, int], None] | None = None
+    pages: list[int] | None = None
+    pages_spec: str | None = None
+    chunk_tokens: int = CHUNK_TOKENS
+    identity: Path | None = None
+    resume: "ResumeStore | None" = None
+    source_lang: str = "en"
 
-    summary_answer = resume.summary() if resume is not None else None
-    if summary_answer is None:
-        summary_answer = llm.ask(SUMMARY_PROMPT.format(text=summary_text))
-        if resume is not None and summary_answer:  # chuỗi rỗng là lời gọi lỗi: lần sau hỏi lại
-            resume.put_summary(summary_answer)
-    summary_raw = parse_json_array(summary_answer)
-    summary_obj = summary_raw[0] if summary_raw and isinstance(summary_raw[0], dict) else {}
-    domain = summary_obj.get("domain") or "không rõ"
-    summary = summary_obj.get("summary") or ""
-    log(f"ngành: {domain}\ntóm tắt: {summary}")
+    def run(self) -> dict:
+        """`progress(current, total)` được gọi sau mỗi khối rút xong (từ nhiều luồng, đã khóa).
 
-    done_chunks = 0
-    done_lock = threading.Lock()
+        `pages` là chỉ số trang (từ 0) sẽ được dịch; chỉ các trang đó, và không kể phần tham khảo, được dùng để rút thuật ngữ.
+        Tóm tắt và đoán ngành vẫn đọc phần đầu tài liệu để có ngữ cảnh.
+        `identity` là PDF gốc dùng để tính dấu vân tay khi `pdf` là bản đã qua OCR (bản OCR có thể khác byte giữa các lần chạy).
+        `resume` (ResumeStore): tóm tắt và các khối đã rút xong ở lần chạy trước bị lỗi hay hủy được dùng lại, không gọi LLM; khối mới rút xong được ghi vào đó."""
+        log = self.log
+        raw_pages = raw_page_texts(self.pdf)
+        all_pages = [flatten(r) for r in raw_pages]
+        summary_text = " ".join(all_pages)[:6000]
+        trimmed, removed_chars = trim_references(raw_pages, self.source_lang)
+        if removed_chars:
+            log(f"bỏ phần tham khảo: {removed_chars} ký tự")
+        kept = [flatten(trimmed[i]) for i in (range(len(trimmed)) if self.pages is None else self.pages) if i < len(trimmed)]
+        full_text = " ".join(kept)
+        chunks = chunks_of(kept, self.chunk_tokens, CHARS_PER_TOKEN_BY_LANG[self.source_lang])
+        core = load_core(self.core_csv)
+        log(f"{self.pdf.name}: {len(all_pages)} trang ({len(kept)} trang dùng để rút), {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục")
 
-    def extract(chunk: str):
-        nonlocal done_chunks
-        pairs = resume.chunk(chunk) if resume is not None else None
-        if pairs is None:
-            prompt = EXTRACT_PROMPTS[source_lang].format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk, max_terms=max_terms)
-            answer = llm.ask(prompt)
-            pairs = []
-            for it in parse_json_array(answer) or []:
-                if isinstance(it, dict) and it.get("src") and it.get("tgt"):
-                    src, tgt = str(it["src"]).strip(), str(it["tgt"]).strip()
-                    if 0 < len(src) < 100 and tgt:
-                        pairs.append((src, tgt))
-            if resume is not None and answer:  # chuỗi rỗng là lời gọi lỗi: lần sau rút lại khối này
-                resume.put_chunk(chunk, pairs)
-                resume.save()
-        if progress:
-            with done_lock:
-                done_chunks += 1
-                progress(done_chunks, len(chunks))
-        return pairs
+        domain, summary = self._summarize(summary_text)
+        log(f"ngành: {domain}\ntóm tắt: {summary}")
 
-    pool = ThreadPoolExecutor(max_workers=workers)
-    try:
-        raw = [p for lst in pool.map(extract, chunks) for p in lst]
-    except BaseException:  # hủy (KeyboardInterrupt) hoặc lỗi: bỏ các khối chưa chạy thay vì chờ hết rồi mới thoát
-        pool.shutdown(wait=False, cancel_futures=True)
-        raise
-    pool.shutdown()
-    log(f"rút được {len(raw)} cặp thô từ {len(chunks)} khối")
+        raw = self._extract_all(chunks, core, domain, summary)
+        log(f"rút được {len(raw)} cặp thô từ {len(chunks)} khối")
 
+        merged, dropped_absent, core_overrides = _merge_pairs(raw, full_text, core)
+        log(f"sau gộp: {len(merged)} mục ({core_overrides} trùng bảng ngành, bỏ {dropped_absent} mục không có trong văn bản)")
+
+        changes: list[dict] = []
+        doc_entries = [m for m in merged if m["origin"] == "doc"]
+        if self.review and doc_entries:
+            changes = self._review(doc_entries, core, domain, summary)
+            counts = {a: sum(1 for c in changes if c["action"] == a) for a in ("fix", "drop", "rejected-fix")}
+            log(f"soát: {counts['fix']} sửa, {counts['drop']} bỏ, {counts['rejected-fix']} sửa bị từ chối (đổi tiếng Việt thành tiếng Anh)")
+
+        final = [m for m in merged if not m.get("dropped")]
+        rows = write_glossary_csv(self.out_csv, core, final)
+        llm = self.llm
+        report = {
+            "pdf": str(self.pdf), "model": llm.model, "domain": domain, "summary": summary,
+            "chunks": len(chunks), "raw_pairs": len(raw), "merged": len(merged), "dropped_absent": dropped_absent,
+            "core_overrides": core_overrides, "review_changes": changes, "entries": final, "usage": llm.usage_report(),
+            "references_removed_chars": removed_chars, "chunk_tokens": self.chunk_tokens, "failed_calls": llm.failed_calls,
+            "fingerprint": fingerprint(self.identity or self.pdf, self.pages_spec, self.core_csv, llm.model, self.review, self.chunk_tokens, self.source_lang),
+        }
+        report_path = self.out_csv.with_suffix(".report.json")
+        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        log(f"ghi {self.out_csv} ({rows} dòng) và {report_path} | tokens vào={llm.usage['prompt_tokens']} ra={llm.usage['completion_tokens']} gọi={llm.usage['calls']}{cost_text(llm)}")
+        return report
+
+    def _summarize(self, summary_text: str) -> tuple[str, str]:
+        """Ngành và tóm tắt của tài liệu: 1 lần gọi LLM, hoặc lấy lại từ `resume`."""
+        resume = self.resume
+        summary_answer = resume.summary() if resume is not None else None
+        if summary_answer is None:
+            summary_answer = self.llm.ask(SUMMARY_PROMPT.format(text=summary_text))
+            if resume is not None and summary_answer:  # chuỗi rỗng là lời gọi lỗi: lần sau hỏi lại
+                resume.put_summary(summary_answer)
+        summary_raw = parse_json_array(summary_answer)
+        summary_obj = summary_raw[0] if summary_raw and isinstance(summary_raw[0], dict) else {}
+        return summary_obj.get("domain") or "không rõ", summary_obj.get("summary") or ""
+
+    def _extract_all(self, chunks: list[str], core: dict, domain: str, summary: str) -> list[tuple[str, str]]:
+        """Cặp thuật ngữ thô của mọi khối, rút song song, giữ thứ tự khối."""
+        max_terms = 30 * self.chunk_tokens // BASE_CHUNK_TOKENS
+        resume, progress = self.resume, self.progress
+        done_chunks = 0
+        done_lock = threading.Lock()
+
+        def extract(chunk: str):
+            nonlocal done_chunks
+            pairs = resume.chunk(chunk) if resume is not None else None
+            if pairs is None:
+                prompt = EXTRACT_PROMPTS[self.source_lang].format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk, max_terms=max_terms)
+                answer = self.llm.ask(prompt)
+                pairs = []
+                for it in parse_json_array(answer) or []:
+                    if isinstance(it, dict) and it.get("src") and it.get("tgt"):
+                        src, tgt = str(it["src"]).strip(), str(it["tgt"]).strip()
+                        if 0 < len(src) < 100 and tgt:
+                            pairs.append((src, tgt))
+                if resume is not None and answer:  # chuỗi rỗng là lời gọi lỗi: lần sau rút lại khối này
+                    resume.put_chunk(chunk, pairs)
+                    resume.save()
+            if progress:
+                with done_lock:
+                    done_chunks += 1
+                    progress(done_chunks, len(chunks))
+            return pairs
+
+        pool = ThreadPoolExecutor(max_workers=self.workers)
+        try:
+            raw = [p for lst in pool.map(extract, chunks) for p in lst]
+        except BaseException:  # hủy (KeyboardInterrupt) hoặc lỗi: bỏ các khối chưa chạy thay vì chờ hết rồi mới thoát
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        pool.shutdown()
+        return raw
+
+    def _review(self, doc_entries: list[dict], core: dict, domain: str, summary: str) -> list[dict]:
+        """Soát các mục của tài liệu bằng LLM theo đợt. Sửa `doc_entries` tại chỗ (`tgt`, `dropped`), trả về danh sách thay đổi."""
+        ref_lines = "\n".join(f"- {s} → {t}" for s, t in core.values()) or "(không có)"
+        batches = [doc_entries[i : i + REVIEW_BATCH] for i in range(0, len(doc_entries), REVIEW_BATCH)]
+
+        def review_batch(batch: list[dict]) -> list:
+            entries_json = json.dumps([{"src": m["src"], "tgt": m["tgt"]} for m in batch], ensure_ascii=False)
+            return parse_json_array(self.llm.ask(REVIEW_PROMPTS[self.source_lang].format(domain=domain, summary=summary, reference=ref_lines, entries=entries_json))) or []
+
+        with ThreadPoolExecutor(max_workers=self.workers) as review_pool:  # các đợt độc lập nhau; áp kết quả theo thứ tự để ổn định
+            reviews = list(review_pool.map(review_batch, batches))
+        changes: list[dict] = []
+        for batch, result in zip(batches, reviews):
+            _apply_review(batch, result, changes)
+        return changes
+
+
+def _merge_pairs(raw: list[tuple[str, str]], full_text: str, core: dict) -> tuple[list[dict], int, int]:
+    """Gộp cặp thô: không phân biệt hoa thường, số nhiều về số ít, bỏ mục không có trong văn bản, bầu bản dịch theo phiếu,
+    bảng ngành thắng khi xung đột. Trả về (mục đã gộp xếp theo số lần xuất hiện, số mục bị bỏ, số mục trùng bảng ngành)."""
     low_text = full_text.lower()
     groups: dict[str, dict] = {}
     for src, tgt in raw:
@@ -476,50 +557,33 @@ def extract_glossary(pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None =
         best = max(g["targets"].values(), key=lambda t: (t["votes"], -len(t["text"])))
         merged.append({"src": display_src, "tgt": best["text"], "count": count, "origin": "doc", "votes": best["votes"], "alternatives": len(g["targets"])})
     merged.sort(key=lambda m: -m["count"])
-    log(f"sau gộp: {len(merged)} mục ({core_overrides} trùng bảng ngành, bỏ {dropped_absent} mục không có trong văn bản)")
+    return merged, dropped_absent, core_overrides
 
-    changes = []
-    doc_entries = [m for m in merged if m["origin"] == "doc"]
-    if review and doc_entries:
-        ref_lines = "\n".join(f"- {s} → {t}" for s, t in core.values()) or "(không có)"
-        batches = [doc_entries[i : i + REVIEW_BATCH] for i in range(0, len(doc_entries), REVIEW_BATCH)]
 
-        def review_batch(batch: list[dict]) -> list:
-            entries_json = json.dumps([{"src": m["src"], "tgt": m["tgt"]} for m in batch], ensure_ascii=False)
-            return parse_json_array(llm.ask(REVIEW_PROMPTS[source_lang].format(domain=domain, summary=summary, reference=ref_lines, entries=entries_json))) or []
+def _apply_review(batch: list[dict], result: list, changes: list[dict]) -> None:
+    """Áp kết quả soát của một đợt lên các mục của đợt đó, nối thay đổi vào `changes`."""
+    by_src = {norm(str(r.get("src", ""))): r for r in result if isinstance(r, dict)}
+    for m in batch:
+        r = by_src.get(norm(m["src"]))
+        if not r:
+            continue
+        action = r.get("action", "keep")
+        if action == "drop":
+            m["dropped"] = True
+            changes.append({"src": m["src"], "from": m["tgt"], "action": "drop", "note": r.get("note", "")})
+        elif action == "fix" and r.get("tgt") and norm(str(r["tgt"])) != norm(m["tgt"]):
+            new_tgt = str(r["tgt"]).strip()
+            if suspicious_fix(m["src"], m["tgt"], new_tgt):
+                changes.append({"src": m["src"], "from": m["tgt"], "to": new_tgt, "action": "rejected-fix", "note": r.get("note", "")})
+                continue
+            changes.append({"src": m["src"], "from": m["tgt"], "to": new_tgt, "action": "fix", "note": r.get("note", "")})
+            m["tgt"] = new_tgt
 
-        with ThreadPoolExecutor(max_workers=workers) as review_pool:  # các đợt độc lập nhau; áp kết quả theo thứ tự để ổn định
-            reviews = list(review_pool.map(review_batch, batches))
-        for batch, result in zip(batches, reviews):
-            by_src = {norm(str(r.get("src", ""))): r for r in result if isinstance(r, dict)}
-            for m in batch:
-                r = by_src.get(norm(m["src"]))
-                if not r:
-                    continue
-                action = r.get("action", "keep")
-                if action == "drop":
-                    m["dropped"] = True
-                    changes.append({"src": m["src"], "from": m["tgt"], "action": "drop", "note": r.get("note", "")})
-                elif action == "fix" and r.get("tgt") and norm(str(r["tgt"])) != norm(m["tgt"]):
-                    new_tgt = str(r["tgt"]).strip()
-                    if suspicious_fix(m["src"], m["tgt"], new_tgt):
-                        changes.append({"src": m["src"], "from": m["tgt"], "to": new_tgt, "action": "rejected-fix", "note": r.get("note", "")})
-                        continue
-                    changes.append({"src": m["src"], "from": m["tgt"], "to": new_tgt, "action": "fix", "note": r.get("note", "")})
-                    m["tgt"] = new_tgt
-        counts = {a: sum(1 for c in changes if c["action"] == a) for a in ("fix", "drop", "rejected-fix")}
-        log(f"soát: {counts['fix']} sửa, {counts['drop']} bỏ, {counts['rejected-fix']} sửa bị từ chối (đổi tiếng Việt thành tiếng Anh)")
 
-    final = [m for m in merged if not m.get("dropped")]
-    rows = write_glossary_csv(out_csv, core, final)
-    report = {
-        "pdf": str(pdf), "model": llm.model, "domain": domain, "summary": summary,
-        "chunks": len(chunks), "raw_pairs": len(raw), "merged": len(merged), "dropped_absent": dropped_absent,
-        "core_overrides": core_overrides, "review_changes": changes, "entries": final, "usage": llm.usage_report(),
-        "references_removed_chars": removed_chars, "chunk_tokens": chunk_tokens, "failed_calls": llm.failed_calls,
-        "fingerprint": fingerprint(identity or pdf, pages_spec, core_csv, llm.model, review, chunk_tokens, source_lang),
-    }
-    report_path = out_csv.with_suffix(".report.json")
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    log(f"ghi {out_csv} ({rows} dòng) và {report_path} | tokens vào={llm.usage['prompt_tokens']} ra={llm.usage['completion_tokens']} gọi={llm.usage['calls']}{cost_text(llm)}")
-    return report
+def extract_glossary(  # noqa: PLR0913 - keeps the keyword interface the pipeline, CLI and tests call; new code builds a GlossaryJob
+    pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print, progress=None,
+    pages: list[int] | None = None, pages_spec: str | None = None, chunk_tokens: int = CHUNK_TOKENS, identity: Path | None = None, resume=None,
+    source_lang: str = "en",
+) -> dict:
+    """Chạy lượt 0 (xem `GlossaryJob.run`)."""
+    return GlossaryJob(pdf, out_csv, llm, core_csv, workers, review, log, progress, pages, pages_spec, chunk_tokens, identity, resume, source_lang).run()

@@ -153,7 +153,9 @@ def _strip_tags(text: str) -> str:
 class PageTranslator:
     """Dịch khối của từng trang ảnh qua `ProxyState` (nháp, soát, chốt chặn) với bộ nhớ đệm trên đĩa."""
 
-    def __init__(self, state: ProxyState, glossary: Path | None, cache_path: Path | None = None, ignore_cache: bool = False, parallel: int = 4, log: Callable = print, source_lang: str = "en"):
+    def __init__(  # noqa: PLR0913 - keyword interface that the pipeline and the tests call
+            self, state: ProxyState, glossary: Path | None, cache_path: Path | None = None, ignore_cache: bool = False, parallel: int = 4,
+            log: Callable = print, source_lang: str = "en"):
         self.state = state
         self.source_lang = source_lang
         self.entries = load_glossary(glossary)

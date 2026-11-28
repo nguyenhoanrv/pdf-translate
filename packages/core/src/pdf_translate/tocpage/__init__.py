@@ -56,8 +56,9 @@ def paragraph_rows(toc: TocPage) -> list[dict]:
     return rows
 
 
-def retouch_contents(source: Path, outputs: list[Path], pages: list[int] | None, state: ProxyState, glossary: Path | None, system_prompt: str, progress_log=print, ocr: Path | None = None,
-                     workers: int = 1) -> dict:
+def retouch_contents(  # noqa: PLR0913 - positional interface that the pipeline and the tests call
+        source: Path, outputs: list[Path], pages: list[int] | None, state: ProxyState, glossary: Path | None, system_prompt: str, progress_log=print,
+        ocr: Path | None = None, workers: int = 1) -> dict:
     """Thay các trang mục lục trong `outputs` (PDF mono hoặc song ngữ của BabelDOC) bằng bản vẽ lại. Trả về báo cáo cho result.json.
     `ocr`: PDF scan đã OCR; vị trí chữ lấy từ lớp chữ OCR, còn chữ gốc trên ảnh `source` được tô nền rồi vẽ lại.
     `workers`: số trang mục lục được dịch cùng lúc (mỗi trang một request nháp và soát)."""
@@ -72,6 +73,14 @@ def retouch_contents(source: Path, outputs: list[Path], pages: list[int] | None,
             progress_log(f"   trang {toc.index + 1}: không dịch được tên mục, giữ bản BabelDOC")
     if not translated:
         return report
+    _replace_pages(source, outputs, translated, progress_log, ocr)
+    report["pages"] = [t.index + 1 for t in translated]
+    report["rows"] = [row for t in translated for row in paragraph_rows(t)]
+    return report
+
+
+def _replace_pages(source: Path, outputs: list[Path], translated: list[TocPage], progress_log, ocr: Path | None) -> None:
+    """Vẽ lại các trang mục lục đã dịch rồi thay vào từng PDF trong `outputs`."""
     with pymupdf.open(str(source)) as src, pymupdf.open(str(ocr or source)) as text_doc:
         work = build_pages(src, translated, raster=ocr is not None)
         for path in outputs:
@@ -83,6 +92,3 @@ def retouch_contents(source: Path, outputs: list[Path], pages: list[int] | None,
                 apply_to_dual(path, src, work, translated, text_doc)
             else:
                 apply_to_mono(path, work, translated)
-    report["pages"] = [t.index + 1 for t in translated]
-    report["rows"] = [row for t in translated for row in paragraph_rows(t)]
-    return report

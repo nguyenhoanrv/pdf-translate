@@ -137,7 +137,7 @@ def _cmd_translate(args):
 
 
 def cmd_glossary(args):
-    from .glossary import core_table, extract_glossary
+    from .glossary import GlossaryJob, core_table
     from .llm import LLM
 
     from .glossary import page_texts
@@ -147,7 +147,7 @@ def cmd_glossary(args):
     indexes = parse_pages(args.pages, len(page_texts(args.pdf))) if args.pages else None
     lang, how = source_lang.resolve(args.source_lang, args.pdf, args.pages)
     print(f"== Ngôn ngữ nguồn: {source_lang.NAMES[lang]} ({how})")
-    extract_glossary(args.pdf, args.out, LLM(s.glossary_model, qps=s.qps, api_base=s.api_base), core_csv=args.core or core_table(lang), workers=s.workers, review=not args.no_review, pages=indexes, pages_spec=args.pages, source_lang=lang)
+    GlossaryJob(args.pdf, args.out, LLM(s.glossary_model, qps=s.qps, api_base=s.api_base), core_csv=args.core or core_table(lang), workers=s.workers, review=not args.no_review, pages=indexes, pages_spec=args.pages, source_lang=lang).run()
 
 
 def cmd_ocr(args):
@@ -159,11 +159,11 @@ def cmd_ocr(args):
 
 def cmd_proxy(args):
     from .llm import LLM
-    from .review import Proxy, ProxyState
+    from .review import Proxy, ProxyConfig, ProxyState
 
     s = settings_of(args)
     # pdf2zh_next tự giới hạn --qps ở phía nó; proxy không giới hạn thêm
-    state = ProxyState(LLM(s.model, qps=0, api_base=s.api_base), LLM(s.review_model, qps=0, api_base=s.api_base), review=not args.no_review, log_path=args.log, dump_path=args.dump)
+    state = ProxyState.from_config(ProxyConfig(LLM(s.model, qps=0, api_base=s.api_base), LLM(s.review_model, qps=0, api_base=s.api_base), review=not args.no_review, log_path=args.log, dump_path=args.dump))
     with Proxy(state, port=args.port) as proxy:
         print(f"proxy chạy tại {proxy.base_url} | model={s.model} | soát={'bật' if state.review else 'tắt'} ({s.review_model})", flush=True)
         try:
@@ -220,11 +220,7 @@ def cmd_assist(args):
     sys.exit(run(args))
 
 
-def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="pdf-translate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--version", action="version", version=f"pdf-translate {__version__}")
-    sub = ap.add_subparsers(dest="command", required=True)
-
+def _add_translate(sub) -> None:
     t = sub.add_parser("translate", help="dịch một PDF Anh→Việt, ra PDF chỉ tiếng Việt và PDF song ngữ")
     t.add_argument("pdf", type=Path)
     t.add_argument("--out", type=Path, help="thư mục đầu ra (mặc định <tên>-vi/ cạnh file gốc)")
@@ -251,6 +247,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_llm_args(t)
     t.set_defaults(func=cmd_translate)
 
+
+def _add_glossary(sub) -> None:
     g = sub.add_parser("glossary", help="chỉ chạy lượt 0: rút và soát bảng thuật ngữ")
     g.add_argument("pdf", type=Path)
     g.add_argument("--out", type=Path, required=True)
@@ -261,12 +259,16 @@ def build_parser() -> argparse.ArgumentParser:
     add_llm_args(g)
     g.set_defaults(func=cmd_glossary)
 
+
+def _add_ocr(sub) -> None:
     o = sub.add_parser("ocr", help="OCR một PDF scan thành PDF có lớp chữ nằm trên ảnh")
     o.add_argument("pdf", type=Path)
     o.add_argument("out", type=Path)
     o.add_argument("--lang", default="eng", type=_ocr_lang, help="eng (tiếng Anh) hoặc jpn (tiếng Nhật)")
     o.set_defaults(func=cmd_ocr)
 
+
+def _add_proxy(sub) -> None:
     p = sub.add_parser("proxy", help="chạy proxy soát độc lập (cho bộ chấm hoặc gỡ lỗi)")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--log", type=Path, help="JSONL các đoạn bị đổi hoặc bị từ chối")
@@ -275,6 +277,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_llm_args(p)
     p.set_defaults(func=cmd_proxy)
 
+
+def _add_annotate(sub) -> None:
     n = sub.add_parser("annotate", help="xuất highlight và ghi chú (notes.json của app) ra PDF dạng annotation để mở bằng Preview")
     n.add_argument("pdf", type=Path, help="PDF để gắn annotation (bản gốc hoặc bản dịch)")
     n.add_argument("--notes", type=Path, required=True, help="notes.json của app")
@@ -283,16 +287,28 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--map", type=Path, help="paragraphs.json (mặc định nằm cạnh notes.json)")
     n.set_defaults(func=cmd_annotate)
 
+
+def _add_assist(sub) -> None:
     a = sub.add_parser("assist", help="trợ lý đọc chạy thường trực: nhận câu hỏi JSONL ở stdin, stream câu trả lời tiếng Việt ở stdout")
     a.add_argument("--stdio", action="store_true", required=True, help="giao tiếp qua stdin/stdout (cách duy nhất hiện có)")
     a.add_argument("--env-file", type=Path, default=Path(".env"), help="file biến môi trường chứa key (mặc định .env trong thư mục hiện tại)")
     a.add_argument("--api-base", help="base URL máy chủ OpenAI-compatible tự chọn")
     a.set_defaults(func=cmd_assist)
 
+
+def _add_check(sub) -> None:
     c = sub.add_parser("check", help="kiểm file cấu hình và kết nối tới model bằng một yêu cầu rẻ nhất; in một dòng JSON {ok, model, latency_s, price_known, error}")
     c.add_argument("--env-file", type=Path, required=True, help="file biến môi trường chứa key")
     c.add_argument("--model", help="model cần kiểm (mặc định PDF_TRANSLATE_MODEL trong file, rồi model mặc định)")
     c.set_defaults(func=cmd_check)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="pdf-translate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"pdf-translate {__version__}")
+    sub = ap.add_subparsers(dest="command", required=True)
+    for add in (_add_translate, _add_glossary, _add_ocr, _add_proxy, _add_annotate, _add_assist, _add_check):  # thứ tự lệnh con trong --help
+        add(sub)
     return ap
 
 
