@@ -45,8 +45,8 @@ Số liệu ở `reports/test-speed-result.md` và `reports/ci-baseline.md`.
 
 - [x] Máy dev: `uv run python tools/run-test-shards.py` (đủ `samples/`) xanh, dưới 15 phút: 635 và 655 giây với bố cục cuối, 698-749 giây với bố cục có golden (ba lần, mọi shard pytest xanh).
 - [x] Tổng lượt kiểm từng file bằng cột "Chạy riêng" của `reports/pytest-migration.md` (1 805), không ít hơn mốc ở `reports/test-baseline.md`.
-- [x] Chạy lại nhiều lần, không test nào chập chờn khi máy không bị chương trình khác chiếm. Lần chạy duy nhất có test hỏng (5 ca Apple Vision) trùng lúc một tài khoản khác đăng nhập và dùng Neural Engine; chạy lại riêng thì đạt.
-- [x] Chạy riêng từng file vẫn xanh.
+- [x] Chạy lại 5 lần lúc máy yên (sáu shard pytest giống hệt nhau), không test nào chập chờn. Lần chạy duy nhất có test hỏng (5 ca Apple Vision) trùng lúc một tài khoản khác đăng nhập và dùng Neural Engine; chạy lại riêng thì đạt.
+- [x] Chạy riêng từng file vẫn xanh: 25/29 file đã chạy, đều xanh và đủ lượt. Anh cho bỏ 4 file còn lại: `test_runs_ledger.py`, `test_source_lang.py`, `test_toc_page.py`, `tools/build-core/checks/test_ssim_shim.py`. Bốn file này xanh trong mọi lần chạy shard.
 - [x] Hợp của các shard CI bằng đúng bộ `-m "not samples and not macos"` (`--collect-only`, 96 = 96).
 - [x] Golden `compare` khớp: darwin chạy riêng (CoreML), Linux ở CI.
 - [x] CI: mọi job xanh, job lâu nhất 10 phút 19 giây (`core (edits)`).

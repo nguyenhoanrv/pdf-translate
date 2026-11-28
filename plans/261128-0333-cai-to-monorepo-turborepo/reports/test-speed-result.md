@@ -81,7 +81,9 @@ Mỗi lần: 139 đạt và 2 skip (`test_translate_live`, `test_real_pdf`, hai 
 
 ### Chạy riêng từng file
 
-KẾT_QUẢ_TỪNG_FILE
+Vòng `uv run pytest -q -rs -p no:cacheprovider <file>`, từng file một, tuần tự, sau lần 6 (máy còn có game của tài khoản kia). Nó chạy xong **25 trên 29 file, cả 25 đều xanh**, và lượt kiểm của từng file bằng cột "Chạy riêng" của `pytest-migration.md`. Ví dụ: append 116 (5 đạt, 374 giây), parmap 184 (154 giây), progress 90 (165 giây), rebuild 224 (7 đạt, 1 522 giây), deskew 22, ocr_rapid 32, cả năm file `imagepage_*` (gồm các test Vision hỏng ở lần 6), figure_labels 18. `test_private_tmpdir.py` đạt (không có `check`).
+
+**Bốn file còn lại không chạy riêng, theo quyết định của anh (bỏ phần còn lại của phase 4b):** `packages/core/tests/test_runs_ledger.py` (bị dừng giữa chừng, không có kết quả), `packages/core/tests/test_source_lang.py`, `packages/core/tests/test_toc_page.py` và `tools/build-core/checks/test_ssim_shim.py`. Cả bốn đều xanh và đủ lượt (176, 74, 202, 14) trong cả năm lần chạy shard lúc máy yên, nhưng chưa có lần chạy riêng từng file sau phase 4b.
 
 ### `uv run pytest` không qua script
 
@@ -111,7 +113,7 @@ Tổng lượt kiểm của bốn job pytest là 1 120/1 120 trên 24 file, bằ
 
 Chứng minh phân chia CI không sót test: `uv run pytest --collect-only -q -m "not samples and not macos"` cho 96 node id. Bốn lệnh của bốn shard pytest CI (ba danh sách và `rest` với `--deselect`) cộng lại cũng là 96 node id, 96 cái khác nhau, và `diff` với danh sách đầy đủ thì rỗng. Thử cố ý liệt kê `test_review_log_title.py::test_resume` (tiền tố của `test_resume_reviews`) và `test_assist.py` ở hai shard: script dừng với "missing [...test_resume_reviews], more than once [...test_assist]".
 
-LẦN_CI_THỨ_HAI
+Commit `47a38c0` bỏ `--baseline tools/golden/baseline-{platform}` khỏi lệnh golden. Golden tự chọn `baseline-linux` trên runner, nên job golden chạy cùng baseline như trước. Lần đẩy kèm commit này chưa được chờ tới khi xong; xem "Còn mở".
 
 ## Golden
 
@@ -134,3 +136,9 @@ LẦN_CI_THỨ_HAI
 ## Tiến trình
 
 Sau mọi lần chạy không còn tiến trình pytest, stub hay lõi nào của phiên này. Hai stub cũ (`stub_llm.py --port 0`, từ 18:27 và 18:50) là của agent đo. Chúng đã tự dừng trước lần chạy 2; phiên này không đụng tới.
+
+## Còn mở
+
+- Chưa chạy riêng 4 file nêu ở mục "Chạy riêng từng file". Anh đã cho bỏ.
+- Chưa chờ CI xanh cho lần đẩy kèm `47a38c0` và các commit tài liệu.
+- Phát hiện 1 (thứ tự khóa `imagepage-cache.json`) cần anh chọn cách sửa.
