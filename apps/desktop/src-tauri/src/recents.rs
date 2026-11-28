@@ -19,15 +19,12 @@ pub struct Probe {
 
 /// Trạng thái một mục thư viện. `new`: PDF đã mở hay thả vào app nhưng chưa dịch; `needs_retranslate`: `result.json` không
 /// đúng định dạng hiện tại của lõi (`result_state`), chỉ dịch lại mới đọc được.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum RecentStatus {
-    New,
-    Ok,
-    Error,
-    NeedsRetranslate,
-}
+pub use crate::contracts::recents::RecentStatus;
 
+/// Một mục của `recents.json` (schema `packages/contracts/schema/recents.schema.json`).
+///
+/// Kept hand-written instead of `contracts::recents::RecentEntry`: the file and the IPC `RecentView` carry `null` for
+/// every unknown value, while the generated type leaves `None` fields out. Tested to accept the same corpus items.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RecentEntry {
     pub pdf: String,
@@ -762,6 +759,28 @@ mod tests {
         let view = RecentView { entry: e, pdf_exists: true, outputs_exist: false };
         let expected = r#"{"pdf":"/a.pdf","out_dir":"/a.pdf-vi","date":"2026-11-20T00:00:00+07:00","total_pages":null,"model":null,"pages":null,"status":"ok","opened_at":"2026-11-20T00:00:00+07:00","last_page":null,"last_read_at":null,"title":null,"title_vi":null,"pdf_exists":true,"outputs_exist":false}"#;
         assert_eq!(serde_json::to_string(&view).unwrap(), expected);
+    }
+
+    /// `RecentEntry` stays hand-written (null kept on write); it must still read exactly what the schema's type reads.
+    #[test]
+    fn hand_written_entry_reads_the_corpus_like_the_generated_type() {
+        use crate::contracts::recents as generated;
+        let mut compared = 0;
+        for rel in ["corpus/recents", "corpus/recents/readable", "corpus-invalid/recents"] {
+            for (name, bytes) in files(rel) {
+                let Ok(items) = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes) else { continue };
+                for item in items {
+                    let mine = serde_json::from_value::<RecentEntry>(item.clone()).ok();
+                    let theirs = serde_json::from_value::<generated::RecentEntry>(item.clone()).ok().map(|g| {
+                        let generated::RecentEntry { date, last_page, last_read_at, model, opened_at, out_dir, pages, pdf, status, title, title_vi, total_pages } = g;
+                        RecentEntry { pdf, out_dir, date, total_pages, model, pages, status, opened_at, last_page, last_read_at, title, title_vi }
+                    });
+                    assert_eq!(mine, theirs, "{rel}/{name}: {item}");
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared >= 10, "{compared} items");
     }
 
     #[test]

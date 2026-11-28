@@ -2,8 +2,9 @@
 //!
 //! Webview không có quyền ghi file. Mỗi lệnh ở đây có tên file cố định (không bao giờ lấy từ webview), nhận dữ liệu
 //! dưới dạng struct có kiểu (Tauri đã từ chối JSON sai dạng trước khi vào hàm), tự serialize và ghi nguyên tử.
-//! Hợp đồng định dạng: `apps/desktop/src/translate/sidecar.ts`, `packages/core/src/pdf_translate/edits.py` (overrides, glossary-user) và
-//! `packages/core/src/pdf_translate/annotate.py` (notes).
+//! Hợp đồng định dạng: schema trong `packages/contracts/schema/` (`notes`, `chat`, `overrides`, `paragraphs`, `result`,
+//! `review`, `runs`, `translations`, `glossary-user-applied`); kiểu Rust sinh từ đó nằm ở `crate::contracts`.
+//! `glossary-user.csv` là CSV, không có schema: định dạng theo `packages/core/src/pdf_translate/edits.py`.
 //!
 //! `out_dir` chỉ được nhận khi là thư mục bản dịch ĐÃ BIẾT (`check_out_dir`):
 //!   - đường dẫn tuyệt đối, tồn tại, là thư mục (so sánh sau `canonicalize`, nên symlink và `..` không lách được);
@@ -231,97 +232,14 @@ fn write_atomic(dir: &Path, name: &str, bytes: &[u8], is_corrupt: impl Fn(&[u8])
     Ok(())
 }
 
-// ---------- Kiểu dữ liệu (khớp apps/desktop/src/translate/sidecar.ts) ----------
+// ---------- Kiểu dữ liệu ----------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Side {
-    Src,
-    Dst,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    User,
-    Assistant,
-}
-
-/// Màu highlight (`notes.json` phiên bản 2); lõi `annotate.py` vẽ annotation theo đúng màu này.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum HighlightColor {
-    Yellow,
-    Blue,
-    Red,
-    Green,
-}
-
-/// Hình chữ nhật chuẩn hóa 0..1: [x0, y0, x1, y1].
-pub type Box4 = [f64; 4];
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Highlight {
-    pub id: String,
-    pub paragraph_id: String,
-    pub side: Side,
-    /// Số trang từ 1.
-    pub page: u32,
-    pub color: HighlightColor,
-    pub rects: Vec<Box4>,
-    pub text: String,
-    /// Vị trí của `text` trong chữ của đoạn; -1 khi không biết (không có bản đồ đoạn, hay vùng chọn ngoài mọi đoạn).
-    pub offset: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-    pub created_at: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub needs_review: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NotesFile {
-    pub version: u32,
-    pub highlights: Vec<Highlight>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChatEntry {
-    pub id: String,
-    pub role: Role,
-    pub content: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub paragraph_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quote: Option<String>,
-    pub created_at: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChatFile {
-    pub version: u32,
-    pub messages: Vec<ChatEntry>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OverrideItem {
-    pub source_key: String,
-    pub src_text: String,
-    pub translation: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OverridesFile {
-    pub version: u32,
-    /// Khóa là mã đoạn. BTreeMap để file ghi ra có thứ tự ổn định.
-    pub items: BTreeMap<String, OverrideItem>,
-}
+// Hình dạng của notes.json, chat.json và overrides.json lấy từ schema (`crate::contracts`, có `deny_unknown_fields`).
+// Luật ngoài hình dạng (phiên bản, id không rỗng, trang từ 1, offset từ -1) và thứ tự khóa trên đĩa vẫn viết tay ở đây.
+use crate::contracts::chat::{ChatEntry, ChatFile, ChatRole};
+use crate::contracts::glossary_user_applied::AppliedTerm;
+use crate::contracts::notes::{Box4, Highlight, HighlightColor, NotesFile, Side};
+use crate::contracts::overrides::{OverrideItem, OverridesFile};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -331,19 +249,31 @@ pub struct UserTerm {
 }
 
 /// Một file JSON cạnh bản dịch do app ghi: tên cố định, bản rỗng khi file chưa có, luật kiểm ngoài kiểu.
-pub trait SidecarJson: Serialize + DeserializeOwned {
+pub trait SidecarJson: DeserializeOwned {
     const FILE: &'static str;
     /// Phiên bản định dạng hiện tại của file này.
     const VERSION: u32;
     fn empty() -> Self;
     fn version(&self) -> u32;
     fn check_items(&self) -> Result<(), String>;
+    /// The value with its keys in the order the app has always written them (see "Key order" below).
+    fn in_file_order(&self) -> impl Serialize;
 
     fn validate(&self) -> Result<(), String> {
         if self.version() != Self::VERSION {
             return Err(format!("{}: version phải là {} (nhận {}).", Self::FILE, Self::VERSION, self.version()));
         }
         self.check_items().map_err(|e| format!("{}: {e}", Self::FILE))
+    }
+}
+
+/// A sidecar file serialized in its on-disk key order. The load commands reply with it, so the web UI receives the same
+/// bytes as before the types were generated.
+pub struct InFileOrder<T>(pub T);
+
+impl<T: SidecarJson> Serialize for InFileOrder<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.in_file_order().serialize(serializer)
     }
 }
 
@@ -373,6 +303,10 @@ impl SidecarJson for NotesFile {
         }
         Ok(())
     }
+    fn in_file_order(&self) -> impl Serialize {
+        let NotesFile { highlights, version } = self;
+        NotesOut { version: *version, highlights: highlights.iter().map(HighlightOut::from).collect() }
+    }
 }
 
 impl SidecarJson for ChatFile {
@@ -386,6 +320,10 @@ impl SidecarJson for ChatFile {
     }
     fn check_items(&self) -> Result<(), String> {
         self.messages.iter().try_for_each(|m| non_empty(&m.id, "id của tin nhắn"))
+    }
+    fn in_file_order(&self) -> impl Serialize {
+        let ChatFile { messages, version } = self;
+        ChatOut { version: *version, messages: messages.iter().map(ChatEntryOut::from).collect() }
     }
 }
 
@@ -404,6 +342,104 @@ impl SidecarJson for OverridesFile {
             non_empty(&item.source_key, "source_key")?;
         }
         Ok(())
+    }
+    fn in_file_order(&self) -> impl Serialize {
+        let OverridesFile { items, version } = self;
+        OverridesOut { version: *version, items: items.iter().map(|(pid, item)| (pid.as_str(), OverrideItemOut::from(item))).collect() }
+    }
+}
+
+// ---------- Key order ----------
+//
+// typify emits struct fields sorted by name. The files (and the IPC replies) keep the order the app has always written,
+// which is also the `properties` order of each schema (tested against the schema files). Each view destructures the
+// generated type completely, so a field added to a schema does not compile until it gets its place here.
+
+#[derive(Serialize)]
+struct NotesOut<'a> {
+    version: u32,
+    highlights: Vec<HighlightOut<'a>>,
+}
+
+#[derive(Serialize)]
+struct HighlightOut<'a> {
+    id: &'a str,
+    paragraph_id: &'a str,
+    side: Side,
+    page: u32,
+    color: HighlightColor,
+    rects: &'a [Box4],
+    text: &'a str,
+    offset: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<&'a str>,
+    created_at: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    needs_review: Option<bool>,
+}
+
+impl<'a> From<&'a Highlight> for HighlightOut<'a> {
+    fn from(h: &'a Highlight) -> Self {
+        let Highlight { color, created_at, id, needs_review, note, offset, page, paragraph_id, rects, side, text } = h;
+        HighlightOut {
+            id,
+            paragraph_id,
+            side: *side,
+            page: *page,
+            color: *color,
+            rects,
+            text,
+            offset: *offset,
+            note: note.as_deref(),
+            created_at,
+            needs_review: *needs_review,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct ChatOut<'a> {
+    version: u32,
+    messages: Vec<ChatEntryOut<'a>>,
+}
+
+#[derive(Serialize)]
+struct ChatEntryOut<'a> {
+    id: &'a str,
+    role: ChatRole,
+    content: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    paragraph_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quote: Option<&'a str>,
+    created_at: &'a str,
+}
+
+impl<'a> From<&'a ChatEntry> for ChatEntryOut<'a> {
+    fn from(m: &'a ChatEntry) -> Self {
+        let ChatEntry { content, created_at, id, paragraph_id, quote, role } = m;
+        ChatEntryOut { id, role: *role, content, paragraph_id: paragraph_id.as_deref(), quote: quote.as_deref(), created_at }
+    }
+}
+
+#[derive(Serialize)]
+struct OverridesOut<'a> {
+    version: u32,
+    /// Sorted by paragraph id, like the `BTreeMap` of the generated type.
+    items: BTreeMap<&'a str, OverrideItemOut<'a>>,
+}
+
+#[derive(Serialize)]
+struct OverrideItemOut<'a> {
+    source_key: &'a str,
+    src_text: &'a str,
+    translation: &'a str,
+}
+
+impl<'a> From<&'a OverrideItem> for OverrideItemOut<'a> {
+    fn from(item: &'a OverrideItem) -> Self {
+        let OverrideItem { source_key, src_text, translation } = item;
+        OverrideItemOut { source_key, src_text, translation }
     }
 }
 
@@ -429,7 +465,7 @@ pub fn save_json<T: SidecarJson>(dir: &Path, value: &T) -> Result<(), String> {
     // JSON gọn, không pretty-print: pretty đặt mỗi số của hình chữ nhật trên một dòng thụt lề, file ghi chú phình gấp
     // vài lần và chạm `MAX_FILE_BYTES` sớm. Giới hạn phía giao diện (`MAX_SAVE_BYTES` của `sidecar-list.ts`) đo đúng
     // dạng gọn này.
-    let mut text = serde_json::to_string(value).map_err(|e| e.to_string())?;
+    let mut text = serde_json::to_string(&value.in_file_order()).map_err(|e| e.to_string())?;
     text.push('\n');
     write_atomic(dir, T::FILE, text.as_bytes(), |old| parse_json::<T>(old).is_err())
 }
@@ -580,16 +616,22 @@ pub struct RebuildBaseline {
     pub memory: Option<BTreeMap<String, String>>,
 }
 
+/// Item by item like the core (`edits.load_applied`): an item without both strings is dropped, not the whole file. Only
+/// objects are tried, because serde also builds a struct from an array.
 fn parse_applied(bytes: &[u8]) -> Option<Vec<UserTerm>> {
     let value: serde_json::Value = serde_json::from_slice(strip_bom(bytes)).ok()?;
     let terms = value
         .as_object()?
         .values()
-        .filter_map(|v| Some(UserTerm { source: v.get("source")?.as_str()?.to_string(), target: v.get("target")?.as_str()?.to_string() }))
+        .filter(|v| v.is_object())
+        .filter_map(|v| AppliedTerm::deserialize(v).ok())
+        .map(|AppliedTerm { source, target }| UserTerm { source, target })
         .collect();
     Some(terms)
 }
 
+/// Read with key lookups rather than `contracts::translations`: the generated `MemoryItem` also requires `src`, and this
+/// reader has only ever needed `out` (an item without `src` is kept). Same for the frame: only `version` 1 and `items`.
 fn parse_memory(bytes: &[u8]) -> Option<BTreeMap<String, String>> {
     let value: serde_json::Value = serde_json::from_slice(strip_bom(bytes)).ok()?;
     if value.get("version").and_then(|v| v.as_u64()) != Some(1) {
@@ -618,6 +660,10 @@ pub enum ReviewStatus {
 
 /// Một chỗ lượt soát đã sửa hoặc bị chốt chặn từ chối (dòng `changed`/`rejected` của `review.jsonl`). Dòng `items` (kết quả
 /// từng lô, không có `source_key`) không thuộc kiểu này và bị bỏ.
+///
+/// Kept hand-written instead of `contracts::review::ReviewEntry`: the generated type also types `src_chars`, which this
+/// reader ignores (a line with a malformed `src_chars` would be dropped), and would send `src_chars` to the web UI.
+/// The two are tested to accept the same corpus lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReviewEntry {
     pub run_id: String,
@@ -699,7 +745,11 @@ pub struct PassUsage {
     pub cost_usd: Option<f64>,
 }
 
-/// Một dòng của `runs.jsonl` (định nghĩa ở `packages/core/src/pdf_translate/runs.py`).
+/// Một dòng của `runs.jsonl` (schema `packages/contracts/schema/runs.schema.json`, ghi ở `packages/core/src/pdf_translate/runs.py`).
+///
+/// Kept hand-written instead of `contracts::runs::RunRecord`: the generated `source_lang` is an `en`/`ja` enum (this
+/// reader keeps any string and forwards it), and generated optional fields are left out when `None` where the web UI
+/// receives `null` today (`model`, `review_model`, `cost_usd`). The two are tested to accept the same corpus lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
     /// Ngôn ngữ nguồn của lần chạy; thiếu ở dòng cũ (khi đó là tiếng Anh).
@@ -824,8 +874,8 @@ async fn on_dir<T: Send + 'static>(
 }
 
 #[tauri::command]
-pub async fn load_notes(app: AppHandle, known: State<'_, KnownDirs>, out_dir: String) -> Result<NotesFile, String> {
-    on_dir(app, known, out_dir, load_json::<NotesFile>).await
+pub async fn load_notes(app: AppHandle, known: State<'_, KnownDirs>, out_dir: String) -> Result<InFileOrder<NotesFile>, String> {
+    on_dir(app, known, out_dir, |d| load_json::<NotesFile>(d).map(InFileOrder)).await
 }
 
 #[tauri::command]
@@ -834,8 +884,8 @@ pub async fn save_notes(app: AppHandle, known: State<'_, KnownDirs>, out_dir: St
 }
 
 #[tauri::command]
-pub async fn load_chat(app: AppHandle, known: State<'_, KnownDirs>, out_dir: String) -> Result<ChatFile, String> {
-    on_dir(app, known, out_dir, load_json::<ChatFile>).await
+pub async fn load_chat(app: AppHandle, known: State<'_, KnownDirs>, out_dir: String) -> Result<InFileOrder<ChatFile>, String> {
+    on_dir(app, known, out_dir, |d| load_json::<ChatFile>(d).map(InFileOrder)).await
 }
 
 #[tauri::command]
@@ -844,8 +894,8 @@ pub async fn save_chat(app: AppHandle, known: State<'_, KnownDirs>, out_dir: Str
 }
 
 #[tauri::command]
-pub async fn load_overrides(app: AppHandle, known: State<'_, KnownDirs>, out_dir: String) -> Result<OverridesFile, String> {
-    on_dir(app, known, out_dir, load_json::<OverridesFile>).await
+pub async fn load_overrides(app: AppHandle, known: State<'_, KnownDirs>, out_dir: String) -> Result<InFileOrder<OverridesFile>, String> {
+    on_dir(app, known, out_dir, |d| load_json::<OverridesFile>(d).map(InFileOrder)).await
 }
 
 #[tauri::command]
@@ -931,7 +981,7 @@ mod tests {
             side: Side::Dst,
             page: 2,
             color: HighlightColor::Yellow,
-            rects: vec![[0.1, 0.2, 0.3, 0.25], [0.1, 0.26, 0.5, 0.3]],
+            rects: vec![Box4([0.1, 0.2, 0.3, 0.25]), Box4([0.1, 0.26, 0.5, 0.3])],
             text: "tự chú ý, \"đa đầu\"\nxuống dòng".into(),
             offset: 17,
             note: Some("ghi chú có <b>HTML</b> và 😀".into()),
@@ -1089,8 +1139,8 @@ mod tests {
         let chat = ChatFile {
             version: 1,
             messages: vec![
-                ChatEntry { id: "m1".into(), role: Role::User, content: "Câu hỏi?\n```json\n{\"a\":1}\n```".into(), paragraph_id: Some("p1".into()), quote: Some("trích".into()), created_at: "t".into() },
-                ChatEntry { id: "m2".into(), role: Role::Assistant, content: "Trả lời".into(), paragraph_id: None, quote: None, created_at: "t".into() },
+                ChatEntry { id: "m1".into(), role: ChatRole::User, content: "Câu hỏi?\n```json\n{\"a\":1}\n```".into(), paragraph_id: Some("p1".into()), quote: Some("trích".into()), created_at: "t".into() },
+                ChatEntry { id: "m2".into(), role: ChatRole::Assistant, content: "Trả lời".into(), paragraph_id: None, quote: None, created_at: "t".into() },
             ],
         };
         save_json(&dir, &chat).unwrap();
@@ -1196,7 +1246,7 @@ mod tests {
     fn notes_are_written_compactly_so_many_rects_stay_small() {
         let dir = scratch("compact");
         let mut h = highlight("nhiều-hình");
-        h.rects = (0..500).map(|i| [0.123456789, 0.2 + i as f64 / 10_000.0, 0.876543211, 0.3]).collect();
+        h.rects = (0..500).map(|i| Box4([0.123456789, 0.2 + i as f64 / 10_000.0, 0.876543211, 0.3])).collect();
         let notes = NotesFile { version: 2, highlights: vec![h] };
         save_json(&dir, &notes).unwrap();
         let text = fs::read_to_string(dir.join(NOTES_FILE)).unwrap();
@@ -1208,7 +1258,7 @@ mod tests {
         assert_eq!(back.highlights.len(), 1);
         let (a, b) = (&back.highlights[0].rects, &notes.highlights[0].rects);
         assert_eq!(a.len(), 500);
-        assert!(a.iter().zip(b).all(|(x, y)| x.iter().zip(y).all(|(p, q)| (p - q).abs() < 1e-12)));
+        assert!(a.iter().zip(b).all(|(x, y)| x.iter().zip(y.iter()).all(|(p, q)| (p - q).abs() < 1e-12)));
     }
 
     #[test]
@@ -1703,5 +1753,88 @@ mod tests {
         assert_decisions("corpus/glossary-user-applied", &[("current.json", Some(2)), ("empty.json", Some(0))], applied);
         assert_decisions("corpus/glossary-user-applied/readable", &[("one-broken-item.json", Some(2))], applied);
         assert_decisions("corpus-invalid/glossary-user-applied", &[("array.json", None), ("item-string.json", Some(0))], applied);
+        // An applied item given as an array is not a term (the old key lookup never read arrays either).
+        assert_eq!(parse_applied(br#"{"a": ["Self-Attention", "t"], "b": {"source": "s", "target": "t", "x": 1}}"#), Some(vec![term("s", "t")]));
+    }
+
+    /// The web UI's payloads go through the same generated types (Tauri deserializes from a JSON value): the negative corpus
+    /// never reaches the disk.
+    #[test]
+    fn negative_corpus_payloads_are_refused_before_writing() {
+        fn refused<T: SidecarJson>(rel: &str) {
+            for (name, bytes) in files(rel) {
+                let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                let checked = serde_json::from_value::<T>(value).map_err(|e| e.to_string()).and_then(|v| v.validate());
+                assert!(checked.is_err(), "{rel}/{name}");
+                let dir = scratch("negative-save");
+                if let Ok(v) = serde_json::from_slice::<T>(&bytes) {
+                    assert!(save_json(&dir, &v).is_err() && !dir.join(T::FILE).exists(), "{rel}/{name}");
+                }
+            }
+        }
+        refused::<NotesFile>("corpus-invalid/notes");
+        refused::<NotesFile>("corpus/notes/readable");
+        refused::<ChatFile>("corpus-invalid/chat");
+        refused::<ChatFile>("corpus/chat/readable");
+        refused::<OverridesFile>("corpus-invalid/overrides");
+        refused::<OverridesFile>("corpus/overrides/readable");
+    }
+
+    #[test]
+    fn load_replies_carry_the_file_bytes() {
+        for (name, bytes) in files("corpus/notes") {
+            let reply = serde_json::to_string(&InFileOrder(parse_json::<NotesFile>(&bytes).unwrap())).unwrap() + "\n";
+            assert_eq!(reply.as_bytes(), &bytes[..], "notes/{name}");
+        }
+        for (name, bytes) in files("corpus/chat") {
+            let reply = serde_json::to_string(&InFileOrder(parse_json::<ChatFile>(&bytes).unwrap())).unwrap() + "\n";
+            assert_eq!(reply.as_bytes(), &bytes[..], "chat/{name}");
+        }
+        for (name, bytes) in files("corpus/overrides") {
+            let reply = serde_json::to_string(&InFileOrder(parse_json::<OverridesFile>(&bytes).unwrap())).unwrap() + "\n";
+            assert_eq!(reply.as_bytes(), &bytes[..], "overrides/{name}");
+        }
+    }
+
+    /// Every line of the corpus, as hand-written and as generated type: accepted by both or by neither.
+    fn same_lines_accepted<Mine: DeserializeOwned, Theirs: DeserializeOwned>(dirs: &[&str]) {
+        let mut compared = 0;
+        for rel in dirs {
+            for (name, bytes) in files(rel) {
+                for line in lines(&bytes) {
+                    let (mine, theirs) = (serde_json::from_slice::<Mine>(line).is_ok(), serde_json::from_slice::<Theirs>(line).is_ok());
+                    assert_eq!(mine, theirs, "{rel}/{name}: {}", String::from_utf8_lossy(line));
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared >= 8, "{compared} lines");
+    }
+
+    /// `RunRecord` and `ReviewEntry` stay hand-written (see their docs); they must read what the schema's types read, and
+    /// differ only where the doc says.
+    #[test]
+    fn hand_written_log_lines_read_the_corpus_like_the_generated_types() {
+        use crate::contracts::{review, runs};
+        same_lines_accepted::<RunRecord, runs::RunRecord>(&["corpus/runs", "corpus/runs/readable", "corpus-invalid/runs"]);
+        same_lines_accepted::<ReviewEntry, review::ReviewEntry>(&["corpus/review", "corpus/review/readable", "corpus-invalid/review"]);
+
+        let line = String::from_utf8(lines(&files("corpus/runs")["current.jsonl"])[1].to_vec()).unwrap();
+        // Unknown source language: kept and forwarded as written, where the generated enum refuses the line.
+        let other = line.replace(r#""source_lang": "ja""#, r#""source_lang": "fr""#);
+        assert_ne!(other, line);
+        assert_eq!(parse_runs(other.as_bytes())[0].source_lang.as_deref(), Some("fr"));
+        assert!(serde_json::from_str::<runs::RunRecord>(&other).is_err());
+        // The web UI gets null for an unknown model or cost, not a missing key.
+        let ipc = serde_json::to_value(&parse_runs(line.as_bytes())[0]).unwrap();
+        assert!(ipc["review_model"].is_null() && ipc.as_object().unwrap().contains_key("review_model"));
+        assert!(ipc["usage"]["draft"].as_object().unwrap().contains_key("cost_usd") && ipc.as_object().unwrap().contains_key("cost_usd"));
+        let generated = serde_json::to_value(serde_json::from_str::<runs::RunRecord>(&line).unwrap()).unwrap();
+        assert!(!generated.as_object().unwrap().contains_key("review_model"), "why RunRecord is not the generated type");
+
+        // `src_chars` is ignored by the review reader, whatever its value; the generated type checks it.
+        let line = r#"{"ts": 1.0, "status": "changed", "source_key": "k", "final": "x", "src_chars": "many", "run_id": "r"}"#;
+        assert_eq!(parse_review(line.as_bytes(), &HashSet::from(["r".to_string()])).len(), 1);
+        assert!(serde_json::from_str::<review::ReviewEntry>(line).is_err());
     }
 }

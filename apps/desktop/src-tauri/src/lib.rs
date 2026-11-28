@@ -3,6 +3,11 @@ mod assist;
 mod assist_integration_tests;
 #[cfg(test)]
 mod contract_corpus;
+/// Types generated from `packages/contracts/schema/` (do not edit; `npm run gen --workspace @pdf-translate/contracts`).
+/// The app uses only some of them, and the generated files cannot carry the allowances themselves: unused types, and
+/// the `done` event that holds a whole `result.json` next to small variants.
+#[allow(dead_code, clippy::large_enum_variant)]
+mod contracts;
 mod core_locator;
 mod env_check;
 mod export_notes;

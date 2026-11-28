@@ -474,7 +474,8 @@ async fn cancelling_the_running_job_lets_the_next_job_run() {
 #[ignore]
 async fn export_notes_writes_annotations_and_refuses_strange_paths() {
     use crate::export_notes::{check_export, run_export};
-    use crate::sidecar_files::{check_out_dir, Side};
+    use crate::contracts::notes::Side;
+    use crate::sidecar_files::check_out_dir;
     let root = fresh_dir("pdf-translate-rs-export");
     let pdf = root.join("bài báo.pdf");
     std::fs::copy(bert(), &pdf).unwrap();

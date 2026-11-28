@@ -4,7 +4,9 @@
 //! Cổng 9921-9927 (cộng `ASSIST_TEST_PORT_OFFSET` nếu có), mỗi test một cổng, ngoài cổng của stub dùng tay và của test dịch.
 use crate::assist::{prepare_ask, AskRequest, AssistConfig, AssistHost, AssistMode, ChatMessage, Sink, StateMsg, Status};
 use crate::core_locator::locate;
-use crate::sidecar_files::{check_out_dir, Role, Side};
+use crate::contracts::chat::ChatRole as Role;
+use crate::contracts::notes::Side;
+use crate::sidecar_files::check_out_dir;
 use crate::proc_tree;
 use crate::translate_integration_tests::{fresh_dir, repo, start_stub, write_settings, ParentEnv, CHOSEN_KEY};
 use serde_json::Value;

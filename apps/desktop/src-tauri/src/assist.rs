@@ -1,8 +1,9 @@
 //! Giữ tiến trình trợ lý `pdf-translate assist --stdio` và chuyển câu hỏi, câu trả lời giữa giao diện và lõi.
 //!
-//! Hợp đồng với giao diện: `apps/desktop/src/translate/assist.ts`. Hợp đồng với lõi: `packages/core/src/pdf_translate/assist.py` (JSONL qua
-//! stdin/stdout). Webview không bao giờ gửi chuỗi thô xuống stdin: `assist_ask` nhận `AskRequest` có kiểu, kiểm từng
-//! giới hạn, kiểm `out_dir` là thư mục bản dịch đã biết (`sidecar_files::known_out_dir`), rồi Rust tự serialize thành
+//! Hợp đồng với giao diện: `apps/desktop/src/translate/assist.ts`. Hợp đồng với lõi (JSONL qua stdin/stdout): schema
+//! `packages/contracts/schema/assist-request.schema.json` và `assist-event.schema.json`, đọc ở
+//! `packages/core/src/pdf_translate/assist.py`. Dòng stdout được chuyển nguyên văn cho giao diện.
+//! Webview không bao giờ gửi chuỗi thô xuống stdin: `assist_ask` nhận `AskRequest` có kiểu, kiểm từng giới hạn, kiểm `out_dir` là thư mục bản dịch đã biết (`sidecar_files::known_out_dir`), rồi Rust tự serialize thành
 //! đúng một dòng JSON.
 //!
 //! Vòng đời tiến trình:
@@ -17,8 +18,10 @@
 //!   - `assist_configure` đổi file env hoặc lõi thì dừng tiến trình hiện tại; lần hỏi sau chạy lại với cấu hình mới;
 //!   - app thoát (`shutdown`): giết cả process group. Lõi cũng tự thoát khi stdin đóng.
 
+use crate::contracts::chat::ChatRole as Role;
+use crate::contracts::notes::Side;
 use crate::core_locator::{self, CoreInfo};
-use crate::sidecar_files::{self, KnownDirs, Role, Side};
+use crate::sidecar_files::{self, KnownDirs};
 use crate::proc_tree;
 use crate::translate::{self, normalize_model, NO_ENV_FILE};
 use serde::{Deserialize, Serialize};
@@ -860,6 +863,27 @@ mod tests {
         let expected = r#"{"id":"q2","type":"ask","mode":"chat","out_dir":"/tmp/bài báo-vi","selection":"","messages":[]}"#;
         assert_eq!(prepare_ask("q2", &r, |_| Ok(out())).unwrap(), expected);
         assert_eq!(cancel_line("q1").unwrap(), r#"{"id":"q1","type":"cancel"}"#);
+    }
+
+    /// The stdin lines keep their hand-written key order (`CoreAsk`), and must still be what the schema describes.
+    #[test]
+    fn ask_and_cancel_lines_match_the_assist_request_schema() {
+        use crate::contracts::assist_request::{AskRequestMode, AskRequestSide, AssistRequest, ChatMessageRole};
+        let mut r = base();
+        r.messages = Some(vec![ChatMessage { role: Role::User, content: "Hỏi?".into() }, ChatMessage { role: Role::Assistant, content: "Đáp.".into() }]);
+        let line = prepare_ask("q1", &r, |_| Ok(out())).unwrap();
+        let AssistRequest::Ask { id, messages, mode, model, out_dir, paragraph_id, selection, side } = serde_json::from_str(&line).unwrap() else {
+            panic!("not an ask line: {line}");
+        };
+        assert_eq!((id.as_str(), mode, model.as_deref(), out_dir.as_str()), ("q1", AskRequestMode::Explain, Some("openai/stub"), "/tmp/bài báo-vi"));
+        assert_eq!((selection.as_str(), paragraph_id.as_deref(), side), ("connects all positions", Some("p1-01-aaaaaa"), Some(AskRequestSide::Src)));
+        let roles: Vec<_> = messages.iter().map(|m| (m.role, m.content.as_str())).collect();
+        assert_eq!(roles, [(ChatMessageRole::User, "Hỏi?"), (ChatMessageRole::Assistant, "Đáp.")]);
+        let r = req(r#"{"mode":"chat","model":"","outDir":"/x"}"#);
+        let line = prepare_ask("q2", &r, |_| Ok(out())).unwrap();
+        assert!(matches!(serde_json::from_str(&line).unwrap(), AssistRequest::Ask { mode: AskRequestMode::Chat, model: None, side: None, paragraph_id: None, .. }));
+        let line = cancel_line("q1").unwrap();
+        assert!(matches!(serde_json::from_str(&line).unwrap(), AssistRequest::Cancel { id } if id.as_str() == "q1"));
     }
 
     #[test]

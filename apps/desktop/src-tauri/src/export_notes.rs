@@ -13,8 +13,9 @@
 //! File đã xuất trong phiên được nhớ (`ExportedFiles`); `open_exported` chỉ mở (macOS: bằng Preview) đúng những file đó, nên
 //! webview không cần quyền mở đường dẫn tùy ý.
 
+use crate::contracts::notes::{NotesFile, Side};
 use crate::core_locator::{self, CoreInfo};
-use crate::sidecar_files::{self, KnownDirs, NotesFile, Side};
+use crate::sidecar_files::{self, KnownDirs};
 use crate::translate::prepare_core_child;
 use serde::{Deserialize, Serialize};
 use std::fs;
