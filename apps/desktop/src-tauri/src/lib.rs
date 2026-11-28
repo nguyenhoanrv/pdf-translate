@@ -1,6 +1,8 @@
 mod assist;
 #[cfg(all(test, unix))] // lõi giả là shell script, dừng tiến trình bằng tín hiệu Unix
 mod assist_integration_tests;
+#[cfg(test)]
+mod contract_corpus;
 mod core_locator;
 mod env_check;
 mod export_notes;

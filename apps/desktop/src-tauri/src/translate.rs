@@ -977,4 +977,23 @@ mod tests {
         let o: TranslateOptions = serde_json::from_str(r#"{"envFile":"/e","model":"openai/x","pages":"1","out":null,"corePath":null}"#).unwrap();
         assert_eq!(o.model.as_deref(), Some("openai/x"));
     }
+
+    /// Every JSON line of `--progress-json` reaches the web UI verbatim, whatever its shape: the stream is checked by the
+    /// golden runs, not filtered here.
+    #[tokio::test]
+    async fn progress_lines_are_forwarded_verbatim_whatever_their_shape() {
+        use crate::contract_corpus::{files, lines};
+        for rel in ["corpus/progress-event", "corpus-invalid/progress-event"] {
+            for (name, bytes) in files(rel) {
+                let sink = test_sink::Collect::default();
+                forward_lines(sink.clone(), "j1".into(), &bytes[..], true).await;
+                let expected: Vec<serde_json::Value> = lines(&bytes).iter().map(|l| json!({"job_id": "j1", "event": serde_json::from_slice::<serde_json::Value>(l).unwrap()})).collect();
+                let sent: Vec<serde_json::Value> = sink.all().into_iter().map(|(c, p)| {
+                    assert_eq!(c, EVENT_CHANNEL, "{rel}/{name}");
+                    p
+                }).collect();
+                assert_eq!(sent, expected, "{rel}/{name}");
+            }
+        }
+    }
 }

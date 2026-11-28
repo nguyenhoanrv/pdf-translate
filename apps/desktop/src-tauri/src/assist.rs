@@ -849,6 +849,19 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&cancel_line("q1").unwrap()).unwrap(), json!({"id": "q1", "type": "cancel"}));
     }
 
+    /// The exact stdin bytes the core receives: key order and absent keys included.
+    #[test]
+    fn ask_and_cancel_lines_have_fixed_bytes() {
+        let mut r = base();
+        r.messages = Some(vec![ChatMessage { role: Role::User, content: "Hỏi \"gì\"?".into() }]);
+        let expected = r#"{"id":"q1","type":"ask","mode":"explain","model":"openai/stub","out_dir":"/tmp/bài báo-vi","selection":"connects all positions","paragraph_id":"p1-01-aaaaaa","side":"src","messages":[{"role":"user","content":"Hỏi \"gì\"?"}]}"#;
+        assert_eq!(prepare_ask("q1", &r, |_| Ok(out())).unwrap(), expected);
+        let r = req(r#"{"mode":"chat","model":"","outDir":"/x"}"#);
+        let expected = r#"{"id":"q2","type":"ask","mode":"chat","out_dir":"/tmp/bài báo-vi","selection":"","messages":[]}"#;
+        assert_eq!(prepare_ask("q2", &r, |_| Ok(out())).unwrap(), expected);
+        assert_eq!(cancel_line("q1").unwrap(), r#"{"id":"q1","type":"cancel"}"#);
+    }
+
     #[test]
     fn content_with_newlines_controls_and_nested_json_stays_one_line() {
         let nasty = "dòng 1\ndòng 2\r\n\t\u{0}\u{1b}[31m\u{2028}\u{2029} \"}\n{\"id\":\"x\",\"type\":\"cancel\"}\n";

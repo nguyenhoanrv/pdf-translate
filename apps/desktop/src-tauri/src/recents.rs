@@ -717,4 +717,85 @@ mod tests {
         let gone = view_of(entry("/khong/co/file.pdf"));
         assert!(!gone.pdf_exists && !gone.outputs_exist);
     }
+
+    // ----- packages/contracts corpus -----
+
+    use crate::contract_corpus::{assert_decisions, files};
+
+    /// (readable entries, entries kept verbatim, whole file damaged) as `read_stored` sees `bytes`.
+    fn stored_of(bytes: &[u8], scratch_name: &str) -> (usize, usize, bool) {
+        let path = scratch(scratch_name).join("recents.json");
+        fs::write(&path, bytes).unwrap();
+        let s = read_stored(&path).unwrap();
+        (s.entries.len(), s.unreadable.len(), s.damaged)
+    }
+
+    #[test]
+    fn library_corpus_is_read_item_by_item_like_before() {
+        let decide = |b: &[u8]| stored_of(b, "corpus-recents");
+        let decided = [("current.json", (4, 0, false)), ("empty.json", (0, 0, false)), ("older.json", (2, 0, false)), ("unknown-key.json", (1, 0, false))];
+        assert_decisions("corpus/recents", &decided, decide);
+        assert_decisions("corpus/recents/readable", &[("one-unknown-status.json", (1, 1, false))], decide);
+        let decided = [("missing-pdf.json", (0, 1, false)), ("negative-total-pages.json", (0, 1, false)), ("not-an-array.json", (0, 0, true))];
+        assert_decisions("corpus-invalid/recents", &decided, decide);
+    }
+
+    #[test]
+    fn library_file_and_ipc_view_keep_their_bytes() {
+        // Read and written back: same bytes (sorted keys, null kept for every unknown value).
+        for name in ["current.json", "empty.json"] {
+            let bytes = files("corpus/recents")[name].clone();
+            let path = scratch("bytes-recents").join("recents.json");
+            fs::write(&path, &bytes).unwrap();
+            let s = read_stored(&path).unwrap();
+            write_stored(&path, &s.entries, s.unreadable).unwrap();
+            assert_eq!(String::from_utf8(fs::read(&path).unwrap()).unwrap(), String::from_utf8(bytes).unwrap(), "recents/{name}");
+        }
+        let mut e = entry("/a.pdf");
+        e.total_pages = None;
+        e.model = None;
+        let path = scratch("bytes-recents-null").join("recents.json");
+        write_stored(&path, &[e.clone()], vec![]).unwrap();
+        let expected = "[\n  {\n    \"date\": \"2026-11-20T00:00:00+07:00\",\n    \"last_page\": null,\n    \"last_read_at\": null,\n    \"model\": null,\n    \"opened_at\": \"2026-11-20T00:00:00+07:00\",\n    \"out_dir\": \"/a.pdf-vi\",\n    \"pages\": null,\n    \"pdf\": \"/a.pdf\",\n    \"status\": \"ok\",\n    \"title\": null,\n    \"title_vi\": null,\n    \"total_pages\": null\n  }\n]";
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+        // What the web UI receives: struct order, null for every unknown value, then the two flags.
+        let view = RecentView { entry: e, pdf_exists: true, outputs_exist: false };
+        let expected = r#"{"pdf":"/a.pdf","out_dir":"/a.pdf-vi","date":"2026-11-20T00:00:00+07:00","total_pages":null,"model":null,"pages":null,"status":"ok","opened_at":"2026-11-20T00:00:00+07:00","last_page":null,"last_read_at":null,"title":null,"title_vi":null,"pdf_exists":true,"outputs_exist":false}"#;
+        assert_eq!(serde_json::to_string(&view).unwrap(), expected);
+    }
+
+    #[test]
+    fn result_corpus_is_classified_like_before() {
+        let dir = scratch("corpus-state");
+        let state = |with_map: bool| {
+            let dir = dir.clone();
+            move |b: &[u8]| {
+                let _ = fs::remove_file(dir.join(sidecar_files::PARAGRAPHS_FILE));
+                if with_map {
+                    fs::write(dir.join(sidecar_files::PARAGRAPHS_FILE), "{}").unwrap();
+                }
+                serde_json::from_slice::<serde_json::Value>(b).ok().map(|v| result_state(&dir, &v))
+            }
+        };
+        use ResultState::{Current, Failed, Outdated};
+        let with_map = [
+            ("append.json", Some(Current)),
+            ("cancelled.json", Some(Failed)),
+            ("error.json", Some(Failed)),
+            ("image-pages.json", Some(Current)),
+            ("ok.json", Some(Current)),
+            ("older-no-segments-source-lang-run-ids.json", Some(Current)),
+            ("rebuild-nothing.json", Some(Current)),
+            ("rebuild.json", Some(Current)),
+            ("scan-figures.json", Some(Current)),
+            ("step-errors.json", Some(Current)),
+        ];
+        assert_decisions("corpus/result", &with_map, state(true));
+        assert_decisions("corpus/result/readable", &[("no-status.json", Some(Outdated))], state(true));
+        let decided = [("pages-number.json", Some(Current)), ("run-ids-string.json", Some(Current)), ("three-number-figure-box.json", Some(Current)), ("unknown-status.json", Some(Outdated))];
+        assert_decisions("corpus-invalid/result", &decided, state(true));
+        // Without paragraphs.json only a recorded map error (`step-errors.json`) keeps an ok translation current.
+        let without_map = with_map.map(|(n, s)| (n, if s == Some(Current) && n != "step-errors.json" { Some(Outdated) } else { s }));
+        assert_decisions("corpus/result", &without_map, state(false));
+    }
 }

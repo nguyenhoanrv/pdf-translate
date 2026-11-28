@@ -1542,4 +1542,166 @@ mod tests {
         writeln!(f, "{line}").unwrap();
         assert_eq!(collect_run_stats(&entries, &cache).runs.len(), 3);
     }
+
+    // ----- packages/contracts corpus: same decisions and same bytes as the hand-written types had -----
+
+    use crate::contract_corpus::{assert_decisions, assert_in_order, files, lines, schema_order, Keys};
+
+    /// Bytes `save_json` writes for `bytes` once parsed (the corpus files are formatted like the app writes them).
+    fn rewritten<T: SidecarJson>(bytes: &[u8], scratch_name: &str) -> Vec<u8> {
+        let dir = scratch(scratch_name);
+        save_json(&dir, &parse_json::<T>(bytes).unwrap()).unwrap();
+        fs::read(dir.join(T::FILE)).unwrap()
+    }
+
+    #[test]
+    fn app_written_corpus_files_are_rewritten_byte_for_byte() {
+        for (name, bytes) in files("corpus/notes") {
+            assert_eq!(String::from_utf8(rewritten::<NotesFile>(&bytes, "bytes-notes")).unwrap(), String::from_utf8(bytes).unwrap(), "notes/{name}");
+        }
+        for (name, bytes) in files("corpus/chat") {
+            assert_eq!(String::from_utf8(rewritten::<ChatFile>(&bytes, "bytes-chat")).unwrap(), String::from_utf8(bytes).unwrap(), "chat/{name}");
+        }
+        for (name, bytes) in files("corpus/overrides") {
+            assert_eq!(String::from_utf8(rewritten::<OverridesFile>(&bytes, "bytes-overrides")).unwrap(), String::from_utf8(bytes).unwrap(), "overrides/{name}");
+        }
+    }
+
+    /// What the web UI sends, keys in any order: the file always gets the same bytes.
+    #[test]
+    fn saved_notes_chat_and_overrides_have_fixed_bytes() {
+        let notes = r#"{"highlights":[{"created_at":"2026-11-21T10:00:00+07:00","note":"ghi chú có <b>HTML</b> và 😀","offset":17,"text":"tự chú ý, \"đa đầu\"\nxuống dòng","rects":[[0.1,0.2,0.3,0.25],[0.1,0.26,0.5,0.3]],"color":"yellow","page":2,"side":"dst","paragraph_id":"p1-01-aaaaaa","id":"h1"},{"needs_review":true,"id":"h2","paragraph_id":"","side":"src","page":1,"color":"red","rects":[[0,0,1,1]],"text":"","offset":-1,"created_at":"t"}],"version":2}"#;
+        let expected = "{\"version\":2,\"highlights\":[{\"id\":\"h1\",\"paragraph_id\":\"p1-01-aaaaaa\",\"side\":\"dst\",\"page\":2,\"color\":\"yellow\",\"rects\":[[0.1,0.2,0.3,0.25],[0.1,0.26,0.5,0.3]],\"text\":\"tự chú ý, \\\"đa đầu\\\"\\nxuống dòng\",\"offset\":17,\"note\":\"ghi chú có <b>HTML</b> và 😀\",\"created_at\":\"2026-11-21T10:00:00+07:00\"},{\"id\":\"h2\",\"paragraph_id\":\"\",\"side\":\"src\",\"page\":1,\"color\":\"red\",\"rects\":[[0.0,0.0,1.0,1.0]],\"text\":\"\",\"offset\":-1,\"created_at\":\"t\",\"needs_review\":true}]}\n";
+        assert_eq!(String::from_utf8(rewritten::<NotesFile>(notes.as_bytes(), "fixed-notes")).unwrap(), expected);
+        let chat = r#"{"messages":[{"created_at":"t","quote":"trích","paragraph_id":"p1","content":"Câu hỏi?\n```json\n{\"a\":1}\n```","role":"user","id":"m1"},{"role":"assistant","id":"m2","content":"Trả lời","created_at":"t"}],"version":1}"#;
+        let expected = "{\"version\":1,\"messages\":[{\"id\":\"m1\",\"role\":\"user\",\"content\":\"Câu hỏi?\\n```json\\n{\\\"a\\\":1}\\n```\",\"paragraph_id\":\"p1\",\"quote\":\"trích\",\"created_at\":\"t\"},{\"id\":\"m2\",\"role\":\"assistant\",\"content\":\"Trả lời\",\"created_at\":\"t\"}]}\n";
+        assert_eq!(String::from_utf8(rewritten::<ChatFile>(chat.as_bytes(), "fixed-chat")).unwrap(), expected);
+        let overrides = r#"{"items":{"p2":{"translation":"Hai","src_text":"Two","source_key":"k2"},"p1":{"translation":"Xin chào {v1} <style id='2'>x</style>","source_key":"k1","src_text":"Hello {v1}"}},"version":1}"#;
+        let expected = "{\"version\":1,\"items\":{\"p1\":{\"source_key\":\"k1\",\"src_text\":\"Hello {v1}\",\"translation\":\"Xin chào {v1} <style id='2'>x</style>\"},\"p2\":{\"source_key\":\"k2\",\"src_text\":\"Two\",\"translation\":\"Hai\"}}}\n";
+        assert_eq!(String::from_utf8(rewritten::<OverridesFile>(overrides.as_bytes(), "fixed-overrides")).unwrap(), expected);
+    }
+
+    #[test]
+    fn saved_files_follow_the_key_order_of_the_schemas() {
+        let notes = Keys::parse(&rewritten::<NotesFile>(&files("corpus/notes")["current.json"], "order-notes"));
+        assert_in_order(&notes, &schema_order("notes", None), "notes.json");
+        let item_order = schema_order("notes", Some("Highlight"));
+        notes.get("highlights").items().iter().for_each(|h| assert_in_order(h, &item_order, "a highlight"));
+        let chat = Keys::parse(&rewritten::<ChatFile>(&files("corpus/chat")["current.json"], "order-chat"));
+        assert_in_order(&chat, &schema_order("chat", None), "chat.json");
+        let item_order = schema_order("chat", Some("ChatEntry"));
+        chat.get("messages").items().iter().for_each(|m| assert_in_order(m, &item_order, "a chat message"));
+        let overrides = Keys::parse(&rewritten::<OverridesFile>(&files("corpus/overrides")["current.json"], "order-overrides"));
+        assert_in_order(&overrides, &schema_order("overrides", None), "overrides.json");
+        let item_order = schema_order("overrides", Some("OverrideItem"));
+        match overrides.get("items") {
+            Keys::Object(items) => items.iter().for_each(|(_, item)| assert_in_order(item, &item_order, "an override")),
+            other => panic!("items: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn app_file_parsers_accept_and_refuse_the_corpus_like_before() {
+        let ok = |b: &[u8]| parse_json::<NotesFile>(b).is_ok();
+        assert_decisions("corpus/notes", &[("current.json", true), ("empty.json", true)], ok);
+        assert_decisions("corpus/notes/readable", &[("one-broken-item.json", false), ("v1.json", false)], ok);
+        let refused = [
+            "fractional-page.json",
+            "missing-created-at.json",
+            "negative-page.json",
+            "offset-below-minus-one.json",
+            "three-number-box.json",
+            "unknown-color.json",
+            "unknown-key.json",
+            "unknown-side.json",
+            "unknown-top-key.json",
+            "version-string.json",
+        ];
+        assert_decisions("corpus-invalid/notes", &refused.map(|n| (n, false)), ok);
+        // `offset` below -1 has the shape of an `i64`: only the hand-written rule refuses it.
+        let below = &files("corpus-invalid/notes")["offset-below-minus-one.json"];
+        assert!(serde_json::from_slice::<NotesFile>(below).is_ok() && parse_json::<NotesFile>(below).unwrap_err().contains("offset"));
+
+        let ok = |b: &[u8]| parse_json::<ChatFile>(b).is_ok();
+        assert_decisions("corpus/chat", &[("current.json", true), ("empty.json", true)], ok);
+        assert_decisions("corpus/chat/readable", &[("one-broken-item.json", false)], ok);
+        let refused = ["missing-content.json", "negative-version.json", "unknown-key.json", "unknown-role.json"];
+        assert_decisions("corpus-invalid/chat", &refused.map(|n| (n, false)), ok);
+
+        let ok = |b: &[u8]| parse_json::<OverridesFile>(b).is_ok();
+        assert_decisions("corpus/overrides", &[("current.json", true), ("empty.json", true)], ok);
+        assert_decisions("corpus/overrides/readable", &[("one-broken-item.json", false)], ok);
+        let refused = ["items-array.json", "missing-src-text.json", "unknown-key.json", "version-string.json"];
+        assert_decisions("corpus-invalid/overrides", &refused.map(|n| (n, false)), ok);
+    }
+
+    /// Files of `rel` copied, one at a time, into a translation directory as `name`; `decide` sees the directory.
+    fn in_dir<T>(name: &str, scratch_name: &str, decide: impl Fn(&Path) -> T) -> impl Fn(&[u8]) -> T {
+        let dir = scratch(scratch_name);
+        let name = name.to_string();
+        move |bytes| {
+            fs::write(dir.join(&name), bytes).unwrap();
+            decide(&dir)
+        }
+    }
+
+    #[test]
+    fn core_written_files_are_read_leniently_like_before() {
+        // paragraphs.json: passed through after checking `version` 1 and the `paragraphs` array only.
+        let map = || in_dir(PARAGRAPHS_FILE, "corpus-map", |d| load_map_file(d).map(|v| v.is_some()).unwrap_or(false));
+        assert_decisions("corpus/paragraphs", &[("current.json", true), ("older-no-layout-label-book-rev.json", true)], map());
+        assert_decisions("corpus/paragraphs/readable", &[("one-broken-record.json", true)], map());
+        let decided = [("page-zero.json", true), ("paragraphs-object.json", false), ("unknown-kind.json", true), ("version-string.json", false)];
+        assert_decisions("corpus-invalid/paragraphs", &decided, map());
+
+        // result.json: only `status` decides whether the directory is usable; `run_ids` only feeds the review filter.
+        let usable = || in_dir(RESULT_FILE, "corpus-result", |d| (check_result_ok(d).is_ok(), current_run_ids(d).map(|ids| ids.len()).ok()));
+        let decided = [
+            ("append.json", (true, Some(2))),
+            ("cancelled.json", (false, Some(1))),
+            ("error.json", (false, Some(1))),
+            ("image-pages.json", (true, Some(1))),
+            ("ok.json", (true, Some(1))),
+            ("older-no-segments-source-lang-run-ids.json", (true, Some(0))),
+            ("rebuild-nothing.json", (true, Some(2))),
+            ("rebuild.json", (true, Some(2))),
+            ("scan-figures.json", (true, Some(1))),
+            ("step-errors.json", (true, Some(1))),
+        ];
+        assert_decisions("corpus/result", &decided, usable());
+        assert_decisions("corpus/result/readable", &[("no-status.json", (false, Some(0)))], usable());
+        let decided = [
+            ("pages-number.json", (true, Some(1))),
+            ("run-ids-string.json", (true, Some(0))),
+            ("three-number-figure-box.json", (true, Some(1))),
+            ("unknown-status.json", (false, Some(1))),
+        ];
+        assert_decisions("corpus-invalid/result", &decided, usable());
+
+        // runs.jsonl: lines kept out of all lines.
+        let kept = |b: &[u8]| (parse_runs(b).len(), lines(b).len());
+        assert_decisions("corpus/runs", &[("current.jsonl", (3, 3)), ("older-no-source-lang.jsonl", (1, 1))], kept);
+        assert_decisions("corpus/runs/readable", &[("one-broken-line.jsonl", (2, 4))], kept);
+        let refused = ["missing-usage.jsonl", "negative-page-count.jsonl", "null-chars.jsonl", "unknown-kind.jsonl"];
+        assert_decisions("corpus-invalid/runs", &refused.map(|n| (n, (0, 1))), kept);
+
+        // review.jsonl: lines kept one at a time, every run counted as current.
+        let kept = |b: &[u8]| {
+            let ids: HashSet<String> = lines(b).iter().filter_map(|l| serde_json::from_slice::<serde_json::Value>(l).ok()?.get("run_id")?.as_str().map(String::from)).collect();
+            lines(b).iter().map(|l| parse_review(l, &ids).len()).collect::<Vec<_>>()
+        };
+        assert_decisions("corpus/review", &[("current.jsonl", vec![0, 1, 1, 1])], kept);
+        assert_decisions("corpus/review/readable", &[("older-and-broken.jsonl", vec![0, 0, 0, 1])], kept);
+        assert_decisions("corpus-invalid/review", &[("missing-source-key.jsonl", vec![0]), ("unknown-status.jsonl", vec![0])], kept);
+
+        // translations.json and glossary-user.applied.json: whole file or nothing for the frame, item by item inside.
+        let memory = |b: &[u8]| parse_memory(b).map(|m| m.len());
+        assert_decisions("corpus/translations", &[("current.json", Some(2)), ("older-no-source-lang.json", Some(2))], memory);
+        assert_decisions("corpus/translations/readable", &[("one-broken-item.json", Some(2))], memory);
+        assert_decisions("corpus-invalid/translations", &[("items-array.json", None), ("version-string.json", None)], memory);
+        let applied = |b: &[u8]| parse_applied(b).map(|t| t.len());
+        assert_decisions("corpus/glossary-user-applied", &[("current.json", Some(2)), ("empty.json", Some(0))], applied);
+        assert_decisions("corpus/glossary-user-applied/readable", &[("one-broken-item.json", Some(2))], applied);
+        assert_decisions("corpus-invalid/glossary-user-applied", &[("array.json", None), ("item-string.json", Some(0))], applied);
+    }
 }
