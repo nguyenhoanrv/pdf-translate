@@ -72,7 +72,7 @@ def read_lines(pdf: Path, pages: list[int], progress: Callable[[int, int], None]
     return out, dense
 
 
-def translate_and_render(
+def translate_and_render(  # noqa: PLR0913 - interface that the pipeline calls (positional and keyword)
     pdf: Path, pages: list[int], lines: dict[int, list[Line]], translator: PageTranslator, writer: OverlayWriter,
     total_pages: int, parallel: int = 4, out_dir: Path | None = None, progress: Callable[[int, int], None] | None = None,
 ) -> dict:
@@ -105,15 +105,7 @@ def translate_and_render(
                 t = time.monotonic()
                 page_report = writer.render(scan, layout, result.outputs)
                 report["render_s"] += time.monotonic() - t
-                report["warnings"] += page_report.warnings
-                blocks = {b.id: b for b in layout.blocks}
-                report["untranslated"] += [{"page": index + 1, "text": blocks[k].text} for k in result.missing]
-                report["unchanged"] += [{"page": index + 1, "text": blocks[k].text} for k in result.unchanged]
-                report["blocks"] += [  # cho bản đồ đoạn: khối đã dịch, chữ nguồn đúng như proxy nhận (`marked`)
-                    {"page": index, "box": list(b.bbox_pt), "page_w": scan.page_w, "page_h": scan.page_h, "src": b.text, "dst": result.outputs[b.id], "source_key": source_key(b.marked), "src_raw": b.marked, "dst_raw": result.outputs[b.id]}
-                    for b in layout.blocks if b.translate and b.id in result.outputs and b.id not in result.missing
-                ]
-                report["pages"][index + 1] = {"blocks": len(layout.blocks), "drawn": len(page_report.drawn), "min_scale": round(min((d.scale for d in page_report.drawn), default=1.0), 2), "cached": result.cached}
+                _add_page(report, index, scan, layout, result, page_report)
                 done += 1
                 if progress:
                     progress(done, len(pages))
@@ -121,3 +113,16 @@ def translate_and_render(
         pool.shutdown(wait=False, cancel_futures=True)
     report["render_s"] = round(report["render_s"], 1)
     return report
+
+
+def _add_page(report: dict, index: int, scan, layout, result, page_report) -> None:
+    """Cộng phần của một trang đã vẽ (cảnh báo, khối sót hay không đổi, khối cho bản đồ đoạn, số liệu trang) vào `report`."""
+    report["warnings"] += page_report.warnings
+    blocks = {b.id: b for b in layout.blocks}
+    report["untranslated"] += [{"page": index + 1, "text": blocks[k].text} for k in result.missing]
+    report["unchanged"] += [{"page": index + 1, "text": blocks[k].text} for k in result.unchanged]
+    report["blocks"] += [  # cho bản đồ đoạn: khối đã dịch, chữ nguồn đúng như proxy nhận (`marked`)
+        {"page": index, "box": list(b.bbox_pt), "page_w": scan.page_w, "page_h": scan.page_h, "src": b.text, "dst": result.outputs[b.id], "source_key": source_key(b.marked), "src_raw": b.marked, "dst_raw": result.outputs[b.id]}
+        for b in layout.blocks if b.translate and b.id in result.outputs and b.id not in result.missing
+    ]
+    report["pages"][index + 1] = {"blocks": len(layout.blocks), "drawn": len(page_report.drawn), "min_scale": round(min((d.scale for d in page_report.drawn), default=1.0), 2), "cached": result.cached}
