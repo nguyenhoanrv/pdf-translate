@@ -39,7 +39,7 @@ def load(layout: str) -> tuple[list[str], dict[str, list[str]]]:
     shards: dict[str, list[str]] = {}
     for shard in config.get("shards", []):
         if "command" in shard:
-            shards[shard["name"]] = [arg.replace("{platform}", sys.platform) for arg in shard["command"]]
+            shards[shard["name"]] = list(shard["command"])
         else:
             shards[shard["name"]] = [*base, *shard["tests"]]
     listed = [test for shard in config.get("shards", []) for test in shard.get("tests", [])]

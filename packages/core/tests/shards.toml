@@ -2,7 +2,7 @@
 # .github/workflows/ci.yml (one CI job per shard). Node ids are relative to the repository root.
 #
 # A shard either lists node ids (`tests`, the slow scenarios, which each call the CLI 10-25 times in a row and cannot
-# be split without changing what they check) or runs a `command` with the core's Python ({platform} is sys.platform).
+# be split without changing what they check) or runs a `command` with the core's Python.
 # Every layout also gets a last shard, `rest`: the whole suite with `--deselect` of every node id listed here, so a
 # new test always runs somewhere. Before `rest` runs, the script collects the full suite and every shard and fails if
 # a test is missing or would run twice (--deselect matches by prefix).
@@ -10,7 +10,9 @@
 # Balance shards on measured durations (plans/261128-0333-cai-to-monorepo-turborepo/reports/test-speed.md); a test
 # left out of the lists only makes `rest` longer, it is never skipped.
 
-# Dev machine: everything, including the `samples` (bert) variants and the macOS (Apple Vision) tests.
+# Dev machine: everything, including the `samples` (bert) variants and the macOS (Apple Vision) tests. Golden is not a
+# dev shard: under the load of the other shards the image pages of `slides` finish in a different order and the keys of
+# imagepage-cache.json come out reordered, which golden reports as a difference. Run it alone (golden.py compare).
 [dev]
 pytest-args = []
 
@@ -50,10 +52,6 @@ tests = [
     "packages/core/tests/test_progress_json.py::test_image_runs",
 ]
 
-[[dev.shards]]
-name = "golden"
-command = ["tools/golden/golden.py", "compare", "--baseline", "tools/golden/baseline-{platform}"]
-
 # CI (ubuntu-latest, 2 vCPU): what runs without samples/ and Apple Vision, one shard per job.
 [ci]
 pytest-args = ["-m", "not samples and not macos"]
@@ -80,4 +78,4 @@ tests = [
 
 [[ci.shards]]
 name = "golden"
-command = ["tools/golden/golden.py", "compare", "--baseline", "tools/golden/baseline-{platform}"]
+command = ["tools/golden/golden.py", "compare"]  # tools/golden/baseline-linux on the runner

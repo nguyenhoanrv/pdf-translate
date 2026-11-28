@@ -190,14 +190,14 @@ OPENAI_API_KEY=stub uv run pdf-translate translate samples/scan/attention-scanne
 Bộ test pytest (không tốn API, tự bật stub ở cổng trống khi cần; test pipeline chạy trên PDF tổng hợp trong `tools/golden/fixtures/`, ca cần `samples/` hay macOS tự bỏ qua kèm lý do):
 
 ```bash
-uv run python tools/run-test-shards.py            # cả bộ và golden, chia shard chạy cùng lúc (khoảng 10 phút thay vì 50)
-uv run python tools/run-test-shards.py ci         # như CI: bỏ ca samples/ và macOS, golden Linux
+uv run python tools/run-test-shards.py            # cả bộ, chia shard chạy cùng lúc (khoảng 11-12 phút thay vì 50)
 uv run pytest -q                                  # cả bộ, tuần tự trong một tiến trình
 uv run pytest -q -m "not samples and not macos"   # như CI, tuần tự
 uv run pytest -q packages/core/tests/test_progress_json.py      # --progress-json: chạy trọn vẹn và hủy giữa chừng
+uv run python tools/golden/golden.py compare      # golden của nền này, chạy riêng (xem tools/golden/README.md)
 ```
 
-Các shard khai báo ở `packages/core/tests/shards.toml`; mỗi job CI chạy một shard (`--shard <tên>`). Shard cuối `rest` là mọi test không được liệt kê, nên test mới luôn được chạy; script kiểm bằng `--collect-only` rằng mỗi test nằm đúng một shard. Script in kết quả từng shard và tổng lượt kiểm theo file của mọi shard. Trên macOS, tiến trình CLI mà test sinh ra chạy mô hình bố cục bằng CPU provider của onnxruntime như Linux (nhanh hơn khoảng 7 giây mỗi lần gọi); `PDF_TRANSLATE_TEST_COREML=1` giữ CoreML. Golden darwin luôn chạy CoreML.
+Các shard khai báo ở `packages/core/tests/shards.toml`; mỗi job CI chạy một shard của bố cục `ci` (`run-test-shards.py ci --shard <tên>`), kể cả golden Linux. Shard cuối `rest` là mọi test không được liệt kê, nên test mới luôn được chạy; script kiểm bằng `--collect-only` rằng mỗi test nằm đúng một shard. Script in kết quả từng shard và tổng lượt kiểm theo file của mọi shard. Trên macOS, tiến trình CLI mà test sinh ra chạy mô hình bố cục bằng CPU provider của onnxruntime như Linux (nhanh hơn khoảng 7 giây mỗi lần gọi); `PDF_TRANSLATE_TEST_COREML=1` giữ CoreML. Golden darwin luôn chạy CoreML, và nên chạy riêng: khi máy bận, các trang ảnh của `slides` xong theo thứ tự khác nên khóa trong `imagepage-cache.json` đổi thứ tự và golden báo khác.
 
 Trong đó: `packages/core/tests/test_parmap.py` (bản đồ đoạn, bộ nhớ dịch, tra cứu của proxy), `packages/core/tests/test_rebuild.py` (dựng lại, sửa đoạn, sửa thuật ngữ, hủy và hỏng giữa chừng), `packages/core/tests/test_redact.py` (che key, cấu hình chỉ từ `--env-file`), `packages/core/tests/test_runs_ledger.py` (sổ lần chạy, chi phí trong sự kiện, nhật ký soát theo lần chạy, dịch tiếp sau hủy), `packages/core/tests/test_append.py` (dịch thêm), `packages/core/tests/test_check_command.py` (lệnh `check`).
 
