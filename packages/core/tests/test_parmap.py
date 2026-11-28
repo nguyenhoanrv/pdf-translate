@@ -18,6 +18,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 import pytest
@@ -463,12 +464,6 @@ def work_dirs() -> set[str]:
     return set(p.name for p in WORK_CACHE.iterdir()) if WORK_CACHE.is_dir() else set()
 
 
-@pytest.fixture(scope="module")
-def work_cache_before() -> set[str]:
-    """Thư mục làm việc của BabelDOC trước lần chạy pipeline đầu tiên của file này."""
-    return work_dirs()
-
-
 def translate_cli(api_base: str, pdf: Path, out: Path, *extra: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "OPENAI_API_KEY": "stub"}
     return subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--model", "openai/stub", "--api-base", api_base,
@@ -477,7 +472,7 @@ def translate_cli(api_base: str, pdf: Path, out: Path, *extra: str) -> subproces
 
 @pytest.mark.slow
 @pytest.mark.parametrize(("label", "extra"), [("có cache BabelDOC", []), ("--ignore-cache", ["--ignore-cache"])], ids=["cache", "ignore-cache"])
-def test_pipeline_map(check, stub_llm, book, tmp_path, work_cache_before, label, extra):
+def test_pipeline_map(check, stub_llm, book, tmp_path, label, extra):
     import pymupdf
 
     out = tmp_path / f"{book.stem}-vi"
@@ -518,12 +513,15 @@ def test_pipeline_map(check, stub_llm, book, tmp_path, work_cache_before, label,
 
 
 @pytest.mark.slow
-def test_pages_from_three(check, stub_llm, book, tmp_path, work_cache_before):
+def test_pages_from_three(check, stub_llm, book, tmp_path):
     """Dịch từ trang 3: IL chỉ chứa trang được chọn, số trang phải là 3 chứ không phải 1."""
     import pymupdf
 
     out = tmp_path / f"{book.stem}-vi"
-    pdf = book.pdf
+    # A file name of its own: the map pass names its BabelDOC working dir `<stem>.map-<id>` in the machine-wide
+    # ~/.cache/babeldoc/working, so the last check can tell this run's dir from those of runs going on at the same time.
+    pdf = tmp_path / f"pages-from-three-{uuid.uuid4().hex[:8]}.pdf"
+    shutil.copyfile(book.pdf, pdf)
     proc = translate_cli(stub_llm().url, pdf, out, "--pages", "3", "--no-review", "--no-toc", "--ignore-cache")
     recs = (parmap.read_map(out) or {"paragraphs": []})["paragraphs"]
     check(proc.returncode == 0 and len(recs) > book.min_items_p3 and {r["page"] for r in recs} == {3} and all(r["id"].startswith("p3-") for r in recs), f"--pages 3: mọi đoạn ở trang 3 ({sorted({r['page'] for r in recs})})")
@@ -538,7 +536,7 @@ def test_pages_from_three(check, stub_llm, book, tmp_path, work_cache_before):
             if want and not (have & want):
                 bad += 1
     check(bad <= max(1, len(recs) // 20), f"--pages 3: chữ gốc khớp chữ trang 3 trong khung ({len(recs) - bad}/{len(recs)})")
-    check(not any(".map-" in n for n in work_dirs() - work_cache_before), "không còn thư mục làm việc của lượt lấy bản đồ trong ~/.cache/babeldoc/working")
+    check(not any(n.startswith(f"{pdf.stem}.map-") for n in work_dirs()), "không còn thư mục làm việc của lượt lấy bản đồ trong ~/.cache/babeldoc/working")
 
 
 @pytest.mark.slow

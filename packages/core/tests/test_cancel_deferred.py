@@ -19,9 +19,14 @@ from pdf_translate import events
 
 @pytest.fixture(autouse=True)
 def _reset_cancel():
+    # `request_cancel` interrupts the main thread through SIGINT, which does nothing while SIGINT is ignored, and a process
+    # started in the background by a non-interactive shell (`cmd &`) inherits it ignored. Install Python's own handler,
+    # the one an interactive run has, so the result does not depend on how pytest was launched.
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
     events.cancel_requested.clear()
     yield
     events.cancel_requested.clear()
+    signal.signal(signal.SIGINT, previous)
 
 
 def interrupted_during(block_work, from_thread) -> tuple[bool, bool]:
