@@ -5,6 +5,7 @@ LiteLLM hỗ trợ, vừa là chỗ đặt lượt soát của lớp tiếng Vi�
 dịch, rồi cho một "biên tập viên" soát lỗi nghĩa, số, thuật ngữ và câu thiếu/thừa. Chốt chặn so bản soát với ĐOẠN
 NGUỒN (placeholder, số, tỷ lệ độ dài); hỏng thì trả lại nháp. Mục tham khảo được trả nguyên văn, không gọi LLM.
 """
+
 import json
 import re
 from collections import Counter
@@ -123,7 +124,9 @@ SEPARATOR_RE = re.compile(r"(?<=\d)[.,](?=\d)")
 TAG_RE = re.compile(r"</?style[^>]*>|\{v\d+\}|^\s*\[\d+\]\s*")
 NAME = r"[A-ZÀ-Ý][\w\-'’.]*(?:\s+[A-ZÀ-Ý][\w\-'’.]*){0,4}"
 AUTHORS_RE = re.compile(rf"^\s*{NAME}(?:,\s*{NAME})*(?:,?\s+and\s+{NAME})?\.\s+(?:(?:19|20)\d\d[a-z]?\.\s+)?[A-Z]")
-VENUE_RE = re.compile(r"arXiv|CoRR|\bIn\s+(?:Proceedings|Proc\.|Advances|International|Conference|Workshop|Association|ICLR|ICML|NIPS|NeurIPS|ACL|EMNLP|NAACL|CVPR)|\bpages?\s+\d+\s*[–-]\s*\d+|\b\d+\(\d+\):\d+")
+VENUE_RE = re.compile(
+    r"arXiv|CoRR|\bIn\s+(?:Proceedings|Proc\.|Advances|International|Conference|Workshop|Association|ICLR|ICML|NIPS|NeurIPS|ACL|EMNLP|NAACL|CVPR)|\bpages?\s+\d+\s*[–-]\s*\d+|\b\d+\(\d+\):\d+"
+)
 YEAR_RE = re.compile(r"\b(?:19|20)\d\d\b")
 BODY_RE = re.compile(r"\b(?:we|our|this paper|this work|these|which|that|can|is|are)\b", re.I)
 
@@ -131,10 +134,16 @@ BODY_RE = re.compile(r"\b(?:we|our|this paper|this work|these|which|that|can|is|
 JA_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)")
 JA_VOLPAGE_RE = re.compile(r"[\d０-９]+\s*[巻号頁]|第\s*[\d０-９]+\s*[巻号]|(?<![A-Za-z])(?:pp?|vol|no)\.\s*\d", re.I)
 JA_LATIN_VOLPAGE_RE = re.compile(r"(?<![A-Za-z])(pp?|vol|no)\.\s*\d", re.I)
-JA_AUTHORS_RE = regex.compile(r"^\s*(?:[\p{Han}\p{Hiragana}\p{Katakana}・ー]{2,10}\s*[、,，・]\s*){0,6}[\p{Han}\p{Hiragana}\p{Katakana}・ー]{2,10}\s*[（(]\s*(?:19|20)\d\d")
-LATIN_AUTHOR_YEAR_RE = re.compile(r"^\s*[A-Z][\w'’\-]+,\s+[A-Z][\w'’.\-]*(?:\s+[A-Z][\w'’.\-]*){0,2}(?:,|\s+and\b|\s+et al\.?)[^()]{0,250}\((?:19|20)\d\d[a-z]?\)")  # "Abadi, Martin, ... and Li Zhang (2016)"
+JA_AUTHORS_RE = regex.compile(
+    r"^\s*(?:[\p{Han}\p{Hiragana}\p{Katakana}・ー]{2,10}\s*[、,，・]\s*){0,6}[\p{Han}\p{Hiragana}\p{Katakana}・ー]{2,10}\s*[（(]\s*(?:19|20)\d\d"
+)
+LATIN_AUTHOR_YEAR_RE = re.compile(
+    r"^\s*[A-Z][\w'’\-]+,\s+[A-Z][\w'’.\-]*(?:\s+[A-Z][\w'’.\-]*){0,2}(?:,|\s+and\b|\s+et al\.?)[^()]{0,250}\((?:19|20)\d\d[a-z]?\)"
+)  # "Abadi, Martin, ... and Li Zhang (2016)"
 JA_BODY_RE = re.compile(r"本研究|本稿|本論文|我々|私たち|である|であり|します|している|された|ことが|示した|提案")
-JA_ENTRY_NUMBER_RE = re.compile(r"^\s*(?:\{v\d+\}|[\[［]\s*[\d０-９]+\s*[\]］])")  # "[12]" ở đầu mục (BabelDOC gửi số này thành placeholder {vN})
+JA_ENTRY_NUMBER_RE = re.compile(
+    r"^\s*(?:\{v\d+\}|[\[［]\s*[\d０-９]+\s*[\]］])"
+)  # "[12]" ở đầu mục (BabelDOC gửi số này thành placeholder {vN})
 REGION_MIN_CHARS = 20  # đoạn ngắn hơn không đủ chắc để coi là nằm trong phần tham khảo
 
 
@@ -151,7 +160,14 @@ def is_ja_reference_entry(text: str, plain: str, region: str | None) -> bool:
         return True  # chú thích cuối trang đứng sau tiêu đề trong chuỗi chữ không có năm hay số thứ tự nên không bị coi là mục tham khảo
     if not JA_YEAR_RE.search(plain) or len(JA_BODY_RE.findall(plain)) >= 2:
         return False
-    signals = sum(bool(x) for x in (JA_AUTHORS_RE.match(plain) or LATIN_AUTHOR_YEAR_RE.match(plain) or AUTHORS_RE.match(plain), JA_VOLPAGE_RE.search(plain), VENUE_RE.search(plain)))
+    signals = sum(
+        bool(x)
+        for x in (
+            JA_AUTHORS_RE.match(plain) or LATIN_AUTHOR_YEAR_RE.match(plain) or AUTHORS_RE.match(plain),
+            JA_VOLPAGE_RE.search(plain),
+            VENUE_RE.search(plain),
+        )
+    )
     # kiểu IEICE "著者, “tên bài,” tên tạp chí, vol.30, no.2, pp.273–274, 2023.": hai trong ba dấu vol./no./pp. là tín hiệu thứ hai
     signals += len({m.group(1).lower() for m in JA_LATIN_VOLPAGE_RE.finditer(plain)}) >= 2
     return signals >= 2
@@ -282,8 +298,10 @@ def _with_batch_items(messages: list[dict], items: list[dict]) -> list[dict]:
 
 GLOSSARY_HEADER = "| Source Term | Target Term |\n|-------------|-------------|\n"
 GLOSSARY_ROW_RE = re.compile(r"^\|\s*(.+?)\s*\|\s*.+?\s*\|\s*$", re.M)
-GLOSSARY_RULE = ("## Glossary\n\nAlways use the glossary's **Target Term** for any occurrence of its **Source Term** (including variants, inside tags, "
-                 "or broken across lines).\n\nUnlisted terms are translated naturally.\n\n")
+GLOSSARY_RULE = (
+    "## Glossary\n\nAlways use the glossary's **Target Term** for any occurrence of its **Source Term** (including variants, inside tags, "
+    "or broken across lines).\n\nUnlisted terms are translated naturally.\n\n"
+)
 
 
 def _inject_terms(content: str, terms: dict[str, str], source_text: str) -> str:
@@ -346,20 +364,33 @@ class ProxyConfig:
 class ProxyState:
     """Trạng thái của proxy: model, bộ nhớ dịch, chỗ người dùng sửa và các bộ đếm.
 
-    `lookup(key)` là chỗ tra duy nhất cho mọi đường (BabelDOC, trang ảnh, trang mục lục): chỗ người dùng sửa
-    (`overrides`) luôn thắng; bộ nhớ dịch chỉ được dùng khi `replay` bật (dựng lại và lượt lấy bản đồ đoạn); còn
-    lại mới gọi LLM. `token` khác None thì mọi request phải mang `Authorization: Bearer <token>`.
+        `lookup(key)` là chỗ tra duy nhất cho mọi đường (BabelDOC, trang ảnh, trang mục lục): chỗ người dùng sửa
+        (`overrides`) luôn thắng; bộ nhớ dịch chỉ được dùng khi `replay` bật (dựng lại và lượt lấy bản đồ đoạn); còn
+        lại mới gọi LLM. `token` khác None thì mọi request phải mang `Authorization: Bearer <token>`.
 
-    `resume` (ResumeStore) là phần dở dang của lần chạy trước bị lỗi hay hủy cùng dấu vân tay: được tra sau chỗ sửa và bộ nhớ dịch, kể cả
-    khi không `replay`, và mọi bản dịch mới được ghi thêm vào đó cùng các dòng changed/rejected của đoạn. Đoạn lấy từ phần dở dang thì các
-dòng soát đã lưu được ghi lại vào `review.jsonl` dưới `run_id` của lần này (mỗi đoạn một lần), nên Báo cáo không mất phần soát của
-lần bị ngắt; các bộ đếm (reviewed_items, changed_items, dòng `items`) chỉ tính phần lần này thật sự soát. `run_id` được ghi vào mọi dòng
-của `review.jsonl`."""
+        `resume` (ResumeStore) là phần dở dang của lần chạy trước bị lỗi hay hủy cùng dấu vân tay: được tra sau chỗ sửa và bộ nhớ dịch, kể cả
+        khi không `replay`, và mọi bản dịch mới được ghi thêm vào đó cùng các dòng changed/rejected của đoạn. Đoạn lấy từ phần dở dang thì các
+    dòng soát đã lưu được ghi lại vào `review.jsonl` dưới `run_id` của lần này (mỗi đoạn một lần), nên Báo cáo không mất phần soát của
+    lần bị ngắt; các bộ đếm (reviewed_items, changed_items, dòng `items`) chỉ tính phần lần này thật sự soát. `run_id` được ghi vào mọi dòng
+    của `review.jsonl`."""
 
     def __init__(  # noqa: PLR0913 - keeps the keyword interface that the tests and the pipeline call; new code uses from_config
-            self, llm: LLM, review_llm: LLM | None = None, review: bool = True, log_path=None, dump_path=None,
-            memory: TranslationMemory | None = None, overrides: dict[str, str] | None = None, replay: bool = False, token: str | None = None,
-            resume=None, run_id: str | None = None, source_lang: str = "en", glossary_terms: dict[str, str] | None = None, reference_region: str | None = None):
+        self,
+        llm: LLM,
+        review_llm: LLM | None = None,
+        review: bool = True,
+        log_path=None,
+        dump_path=None,
+        memory: TranslationMemory | None = None,
+        overrides: dict[str, str] | None = None,
+        replay: bool = False,
+        token: str | None = None,
+        resume=None,
+        run_id: str | None = None,
+        source_lang: str = "en",
+        glossary_terms: dict[str, str] | None = None,
+        reference_region: str | None = None,
+    ):
         self.llm = llm
         self.source_lang = source_lang
         self.glossary_terms = glossary_terms or {}  # nguồn Nhật: thuật ngữ CJK của bảng thuật ngữ để chèn vào request khi BabelDOC bỏ sót
@@ -379,8 +410,20 @@ của `review.jsonl`."""
         self._pending_reviews: dict[str, list[dict]] = {}  # source_key -> dòng soát chưa gắn vào phần dở dang (chờ remember)
         self._replayed: set[str] = set()  # source_key đã ghi lại dòng soát từ phần dở dang trong lần này
         # reviewed, rejected: đếm theo request (lô); changed, reviewed_items, changed_items: đếm theo đoạn
-        self.stats = {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "resume": 0, "llm_items": 0,
-                      "reviewed_items": 0, "changed_items": 0}
+        self.stats = {
+            "requests": 0,
+            "reviewed": 0,
+            "changed": 0,
+            "rejected": 0,
+            "passthrough": 0,
+            "errors": 0,
+            "override": 0,
+            "memory": 0,
+            "resume": 0,
+            "llm_items": 0,
+            "reviewed_items": 0,
+            "changed_items": 0,
+        }
 
     @classmethod
     def from_config(cls, config: "ProxyConfig") -> "ProxyState":
@@ -445,7 +488,9 @@ của `review.jsonl`."""
 
     def bump(self, key: str, n: int = 1):
         with self.lock:
-            self.stats[key] = self.stats.get(key, 0) + n  # khóa mới (placeholder_retries) chỉ xuất hiện khi dùng, nên số liệu của nguồn en không đổi
+            self.stats[key] = (
+                self.stats.get(key, 0) + n
+            )  # khóa mới (placeholder_retries) chỉ xuất hiện khi dùng, nên số liệu của nguồn en không đổi
 
     def review_batch(self, request_text: str, draft: str, llm_request: str | None = None) -> tuple[str, str]:
         """Soát mảng JSON nhiều đoạn. Trả về (JSON cuối, trạng thái): kept | changed:N | rejected.
@@ -454,7 +499,9 @@ của `review.jsonl`."""
         draft_items = parse_json_array(draft)
         if not draft_items or not all(isinstance(it, dict) and "id" in it and "output" in it for it in draft_items):
             return draft, "rejected"
-        prompt = REVIEW_PROMPTS[self.source_lang][1].format(request=llm_request or request_text, draft=json.dumps(draft_items, ensure_ascii=False, indent=1))
+        prompt = REVIEW_PROMPTS[self.source_lang][1].format(
+            request=llm_request or request_text, draft=json.dumps(draft_items, ensure_ascii=False, indent=1)
+        )
         edited_items = parse_json_array(self.review_llm.complete([{"role": "user", "content": prompt}])[0])
         if not edited_items:
             return draft, "rejected"
@@ -467,7 +514,16 @@ của `review.jsonl`."""
             src = sources.get(str(it["id"]), "")
             if src and is_reference_entry(src, self.source_lang, self.reference_region):
                 if d.strip() != src.strip():
-                    self.log({"ts": time.time(), "status": "changed", "reason": "reference kept verbatim", "source_key": source_key(src), "draft": d, "final": src})
+                    self.log(
+                        {
+                            "ts": time.time(),
+                            "status": "changed",
+                            "reason": "reference kept verbatim",
+                            "source_key": source_key(src),
+                            "draft": d,
+                            "final": src,
+                        }
+                    )
                     changed += 1
                 final_items.append({"id": it["id"], "output": src})
                 continue
@@ -480,11 +536,24 @@ của `review.jsonl`."""
                     final_items.append({"id": it["id"], "output": e})
                     changed += 1
                     outcome["changed"] = True
-                    self.log({"ts": time.time(), "status": "changed", "source_key": source_key(src), "draft": d, "final": e, "src_chars": len(src)})
+                    self.log(
+                        {
+                            "ts": time.time(),
+                            "status": "changed",
+                            "source_key": source_key(src),
+                            "draft": d,
+                            "final": e,
+                            "src_chars": len(src),
+                        }
+                    )
                     continue
-                self.log({"ts": time.time(), "status": "rejected", "reason": reason, "source_key": source_key(src), "draft": d, "edited": e})
+                self.log(
+                    {"ts": time.time(), "status": "rejected", "reason": reason, "source_key": source_key(src), "draft": d, "edited": e}
+                )
             final_items.append({"id": it["id"], "output": d})
-        self.log({"ts": time.time(), "status": "items", "items": outcomes})  # mọi đoạn đã soát, kể cả đoạn không đổi: dữ liệu để chọn luật soát chọn lọc
+        self.log(
+            {"ts": time.time(), "status": "items", "items": outcomes}
+        )  # mọi đoạn đã soát, kể cả đoạn không đổi: dữ liệu để chọn luật soát chọn lọc
         self.bump("changed_items", changed)
         if changed == 0:
             return draft, "kept"
@@ -498,18 +567,33 @@ của `review.jsonl`."""
             if draft.strip() == src.strip():
                 return draft, "kept"
             self.bump("changed_items")
-            self.log({"ts": time.time(), "status": "changed", "reason": "reference kept verbatim", "source_key": source_key(src), "draft": draft, "final": src})
+            self.log(
+                {
+                    "ts": time.time(),
+                    "status": "changed",
+                    "reason": "reference kept verbatim",
+                    "source_key": source_key(src),
+                    "draft": draft,
+                    "final": src,
+                }
+            )
             return src, "changed"
-        edited = self.review_llm.complete([{"role": "user", "content": REVIEW_PROMPTS[self.source_lang][0].format(request=llm_request or request_text, draft=draft)}])[0].strip()
+        edited = self.review_llm.complete(
+            [{"role": "user", "content": REVIEW_PROMPTS[self.source_lang][0].format(request=llm_request or request_text, draft=draft)}]
+        )[0].strip()
         self.bump("reviewed_items")
         if not edited or edited == draft.strip():
             return draft, "kept"
         reason = acceptable(src, draft, edited, self.source_lang)
         if reason:
-            self.log({"ts": time.time(), "status": "rejected", "reason": reason, "source_key": source_key(src), "draft": draft, "edited": edited})
+            self.log(
+                {"ts": time.time(), "status": "rejected", "reason": reason, "source_key": source_key(src), "draft": draft, "edited": edited}
+            )
             return draft, "rejected"
         self.bump("changed_items")
-        self.log({"ts": time.time(), "status": "changed", "source_key": source_key(src), "draft": draft, "final": edited, "src_chars": len(src)})
+        self.log(
+            {"ts": time.time(), "status": "changed", "source_key": source_key(src), "draft": draft, "final": edited, "src_chars": len(src)}
+        )
         return edited, "changed"
 
     def _draft_and_review(self, messages: list[dict], req: dict, request_text: str, kind: str | None) -> tuple[str, str, dict]:
@@ -518,13 +602,19 @@ của `review.jsonl`."""
         if self.source_lang == "ja" and kind:  # chỉ chữ gửi LLM được chuẩn hóa; mọi khóa và chốt chặn dưới đây vẫn theo `request_text`
             llm_messages = [{**m, "content": cjk_message(str(m.get("content", "")), self.glossary_terms)} for m in messages]
             llm_request = "\n\n".join(str(m.get("content", "")) for m in llm_messages)
-        draft, usage = self.llm.complete(llm_messages, temperature=req.get("temperature") or 0.0, max_tokens=req.get("max_tokens"), top_p=req.get("top_p"))
+        draft, usage = self.llm.complete(
+            llm_messages, temperature=req.get("temperature") or 0.0, max_tokens=req.get("max_tokens"), top_p=req.get("top_p")
+        )
         if self.source_lang == "ja" and kind and draft.strip():
             draft, usage = self._restore_placeholders(llm_messages, req, kind, llm_request or request_text, draft, usage)
         final, status = draft, "passthrough"
         if self.review and draft.strip() and kind:
             try:
-                final, status = self.review_batch(request_text, draft, llm_request) if kind == "batch" else self.review_single(request_text, draft, llm_request)
+                final, status = (
+                    self.review_batch(request_text, draft, llm_request)
+                    if kind == "batch"
+                    else self.review_single(request_text, draft, llm_request)
+                )
             except Exception as e:  # noqa: BLE001 - lỗi lượt soát không được làm hỏng bản dịch
                 final, status = draft, f"review_error: {e}"
             self.bump("reviewed")
@@ -539,23 +629,40 @@ của `review.jsonl`."""
         if self.dump is not None:
             sources = sources_of_batch(request_text) if kind == "batch" else source_of_single(request_text)
             with self.lock:
-                self.dump.write(json.dumps({"ts": time.time(), "kind": kind, "status": status, "sources": sources, "draft": draft, "final": final}, ensure_ascii=False) + "\n")
+                self.dump.write(
+                    json.dumps(
+                        {"ts": time.time(), "kind": kind, "status": status, "sources": sources, "draft": draft, "final": final},
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
                 self.dump.flush()
         return final, status, usage
 
     def _restore_placeholders(self, messages: list[dict], req: dict, kind: str, llm_text: str, draft: str, usage: dict) -> tuple[str, dict]:
         """Model đôi khi bỏ mất placeholder {vN} (số mũ, công thức, dấu chú thích, cả chữ số của "2.1"), và chữ sau đó mất hẳn khỏi bản dịch.
         Gặp vậy thì dịch lại riêng các đoạn đó một lần, nhắc giữ placeholder; chỉ nhận bản mới khi nó đủ placeholder."""
+
         def lost_of(src: str, out: str) -> list[str]:
             return sorted((Counter(PLACEHOLDER_RE.findall(src)) - Counter(PLACEHOLDER_RE.findall(out))).elements())
 
         def ask(msgs: list[dict], lost: list[str]) -> tuple[str, dict]:
-            note = "\n\nLƯU Ý: lần dịch trước làm mất placeholder " + ", ".join(sorted(set(lost))) + ". Giữ nguyên MỌI placeholder dạng {vN} và thẻ <style> của nguồn, đúng chỗ tương ứng trong câu dịch."
+            note = (
+                "\n\nLƯU Ý: lần dịch trước làm mất placeholder "
+                + ", ".join(sorted(set(lost)))
+                + ". Giữ nguyên MỌI placeholder dạng {vN} và thẻ <style> của nguồn, đúng chỗ tương ứng trong câu dịch."
+            )
             msgs = [*msgs[:-1], {**msgs[-1], "content": str(msgs[-1].get("content", "")) + note}]
-            return self.llm.complete(msgs, temperature=req.get("temperature") or 0.0, max_tokens=req.get("max_tokens"), top_p=req.get("top_p"))
+            return self.llm.complete(
+                msgs, temperature=req.get("temperature") or 0.0, max_tokens=req.get("max_tokens"), top_p=req.get("top_p")
+            )
 
         def total(a: dict, b: dict) -> dict:
-            return {**a, "prompt_tokens": a["prompt_tokens"] + b["prompt_tokens"], "completion_tokens": a["completion_tokens"] + b["completion_tokens"]}
+            return {
+                **a,
+                "prompt_tokens": a["prompt_tokens"] + b["prompt_tokens"],
+                "completion_tokens": a["completion_tokens"] + b["completion_tokens"],
+            }
 
         try:
             if kind == "single":
@@ -577,20 +684,40 @@ của `review.jsonl`."""
             self.bump("placeholder_retries", len(lost_by_id))
             retry_items = [it for it in parts[1] if str(it["id"]) in lost_by_id]
             retry, u2 = ask(_with_batch_items(messages, retry_items), [p for v in lost_by_id.values() for p in v])
-            fixed = {str(it["id"]): str(it["output"]) for it in (parse_json_array(retry) or []) if isinstance(it, dict) and "id" in it and "output" in it}
-            merged = [{**it, "output": fixed[str(it["id"])]} if str(it["id"]) in fixed and not lost_of(sources.get(str(it["id"]), ""), fixed[str(it["id"])]) else it for it in items]
+            fixed = {
+                str(it["id"]): str(it["output"])
+                for it in (parse_json_array(retry) or [])
+                if isinstance(it, dict) and "id" in it and "output" in it
+            }
+            merged = [
+                {**it, "output": fixed[str(it["id"])]}
+                if str(it["id"]) in fixed and not lost_of(sources.get(str(it["id"]), ""), fixed[str(it["id"])])
+                else it
+                for it in items
+            ]
             return json.dumps(merged, ensure_ascii=False), total(usage, u2)
         except LLMError:
             return draft, usage  # lượt nhắc lỗi thì giữ bản nháp đầu
 
     def _polish(self, request_text: str, final: str, kind: str) -> str:
         """Sửa lỗi lặp lại của bản dịch từ nguồn Nhật (số thập phân bị đổi, thiếu dấu cách quanh số), ghi mỗi chỗ sửa vào sổ soát."""
+
         def fix(src: str, out: str) -> str:
             if not src or out.strip() == src.strip():  # mục tham khảo giữ nguyên văn
                 return out
             fixed, reasons = repair_ja_output(src, out)
             if reasons:
-                self.log({"ts": time.time(), "status": "changed", "reason": "; ".join(reasons), "source_key": source_key(src), "draft": out, "final": fixed, "src_chars": len(src)})
+                self.log(
+                    {
+                        "ts": time.time(),
+                        "status": "changed",
+                        "reason": "; ".join(reasons),
+                        "source_key": source_key(src),
+                        "draft": out,
+                        "final": fixed,
+                        "src_chars": len(src),
+                    }
+                )
             return fixed
 
         if kind != "batch":
@@ -642,7 +769,9 @@ của `review.jsonl`."""
                 self.bump(hit[1])
         missing = [it for it in items if str(it["id"]) not in resolved]
         if not missing:
-            return self._answer(json.dumps([{"id": it["id"], "output": resolved[str(it["id"])]} for it in items], ensure_ascii=False), "memory", zero)
+            return self._answer(
+                json.dumps([{"id": it["id"], "output": resolved[str(it["id"])]} for it in items], ensure_ascii=False), "memory", zero
+            )
         self.bump("llm_items", len(missing))
         sub_text, sub_messages = request_text, messages
         if resolved:  # thay mảng đầu vào bằng các mục còn thiếu, giữ nguyên id để ghép lại
@@ -674,7 +803,9 @@ của `review.jsonl`."""
                 code, payload = self._handle_single(messages, req, request_text)
             elif kind == "batch":
                 code, payload = self._handle_batch(messages, req, request_text)
-            elif self.replay and is_connectivity_probe(request_text):  # dựng lại không được tốn tiền, kể cả lời gọi thử "Hello" mà pdf2zh_next gửi mỗi lần khởi động
+            elif self.replay and is_connectivity_probe(
+                request_text
+            ):  # dựng lại không được tốn tiền, kể cả lời gọi thử "Hello" mà pdf2zh_next gửi mỗi lần khởi động
                 code, payload = self._answer("Xin chào", "probe", {"prompt_tokens": 0, "completion_tokens": 0})
             else:
                 final, status, usage = self._draft_and_review(messages, req, request_text, None)

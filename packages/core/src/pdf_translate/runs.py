@@ -11,6 +11,7 @@ dịch thêm trang đã dịch) không ghi. Mỗi dòng:
 Hình dạng một dòng: packages/contracts/schema/runs.schema.json (model `contracts.runs.RunRecord`). Dòng được dựng tay, không qua
 `contracts_io.dump`: `cost_usd` là số nguyên `0` khi chưa có lượt nào gọi LLM, model sẽ ghi thành `0.0`.
 """
+
 import json
 import os
 import secrets
@@ -49,6 +50,7 @@ def usage_of(llms: dict[str, Any]) -> tuple[dict[str, dict], float | None]:
 class Run:
     """Một lần chạy của lệnh `translate`, từ lúc bắt đầu tới dòng trong sổ. `home` là thư mục kết quả thật (lần dịch thêm hay dựng lại
     chạy bên trong một thư mục tạm, nhưng sổ, phần dở dang và `result.json` thuộc về `home`)."""
+
     kind: str
     home: Path | None
     model: str | None = None
@@ -76,10 +78,22 @@ class Run:
             timing.setdefault(key, None)
         stats = result.get("proxy_stats") or {}
         return {
-            "run_id": self.run_id, "kind": self.kind, "status": status, "source_lang": result.get("source_lang") or "en", "started_at": self.started_at, "finished_at": now_iso(),
-            "model": self.model, "review_model": self.review_model, "pages": self.pages, "page_count": self.page_count, "chars": self.chars,
-            "usage": {name: usage.get(name, dict(zero)) for name in PASSES}, "cost_usd": cost, "timing": timing,
-            "reviewed_items": int(stats.get("reviewed_items", 0)), "changed_items": int(stats.get("changed_items", 0)),
+            "run_id": self.run_id,
+            "kind": self.kind,
+            "status": status,
+            "source_lang": result.get("source_lang") or "en",
+            "started_at": self.started_at,
+            "finished_at": now_iso(),
+            "model": self.model,
+            "review_model": self.review_model,
+            "pages": self.pages,
+            "page_count": self.page_count,
+            "chars": self.chars,
+            "usage": {name: usage.get(name, dict(zero)) for name in PASSES},
+            "cost_usd": cost,
+            "timing": timing,
+            "reviewed_items": int(stats.get("reviewed_items", 0)),
+            "changed_items": int(stats.get("changed_items", 0)),
         }
 
     def write(self, status: str) -> dict | None:
@@ -94,4 +108,3 @@ class Run:
         finally:
             os.close(fd)
         return record
-

@@ -1,4 +1,5 @@
 """Bước đầu của lần dịch: đếm trang, mở phần dở dang, tìm trang chỉ có ảnh và đọc chữ của chúng, OCR PDF scan, chọn PDF nguồn (`ctx.source`)."""
+
 import time
 from pathlib import Path
 
@@ -16,12 +17,20 @@ def _resume_fingerprint(pdf: Path, out_dir: Path, settings: Settings, opts: Tran
     """Mọi thứ làm đổi bản dịch của một đoạn hay một khối thuật ngữ: chỉ phần dở dang cùng dấu vân tay mới được dùng lại."""
     selected = parse_pages(opts.pages, total_pages)
     return {
-        "pdf_sha256": sha256_of(pdf), "pages": None if selected is None else to_spec(selected),
-        "core_sha256": sha256_of(opts.core or core_table(opts.source_lang)), "glossary_sha256": sha256_of(opts.glossary),
-        "book_glossary_sha256": sha256_of(opts.book_glossary), "user_glossary_sha256": sha256_of(out_dir / edits.USER_GLOSSARY_FILE),
-        "model": settings.model, "review_model": settings.review_model if opts.review else None, "glossary_model": settings.glossary_model,
-        "review": opts.review, "version": __version__,
-        **({"source_lang": opts.source_lang} if opts.source_lang != _lang.DEFAULT else {}),  # không có khóa = tiếng Anh: phần dở dang cũ vẫn dùng được
+        "pdf_sha256": sha256_of(pdf),
+        "pages": None if selected is None else to_spec(selected),
+        "core_sha256": sha256_of(opts.core or core_table(opts.source_lang)),
+        "glossary_sha256": sha256_of(opts.glossary),
+        "book_glossary_sha256": sha256_of(opts.book_glossary),
+        "user_glossary_sha256": sha256_of(out_dir / edits.USER_GLOSSARY_FILE),
+        "model": settings.model,
+        "review_model": settings.review_model if opts.review else None,
+        "glossary_model": settings.glossary_model,
+        "review": opts.review,
+        "version": __version__,
+        **(
+            {"source_lang": opts.source_lang} if opts.source_lang != _lang.DEFAULT else {}
+        ),  # không có khóa = tiếng Anh: phần dở dang cũ vẫn dùng được
     }
 
 
@@ -76,7 +85,9 @@ def read_image_pages(ctx: RunContext) -> bool:
     ctx.timing["vision_s"] = round(time.monotonic() - vision_start, 1)
     if opts.image_mode == "auto" and len(dense) * 2 >= len(image_pages):
         # scan sách hoặc bài báo (chữ nhỏ dày đặc, công thức): đường BabelDOC bố cục tốt hơn đường vẽ lại, xem plans/reports/eval-261120-trang-anh-ve-lai-chu.md
-        log(f"== {len(dense)}/{len(image_pages)} trang ảnh là trang tài liệu dày chữ: dùng đường OCR + BabelDOC (ép vẽ lại bằng --image-mode overlay)")
+        log(
+            f"== {len(dense)}/{len(image_pages)} trang ảnh là trang tài liệu dày chữ: dùng đường OCR + BabelDOC (ép vẽ lại bằng --image-mode overlay)"
+        )
         ctx.image_pages, ctx.lines = [], {}
         force_ocr = True  # trang ảnh không có lớp chữ: BabelDOC cần OCR dù tài liệu chưa đủ 80% trang ảnh để được coi là scan
         result.discard("image_pages")

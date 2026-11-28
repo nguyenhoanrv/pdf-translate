@@ -1,4 +1,5 @@
 """Lượt 0: bảng thuật ngữ của lần chạy."""
+
 import time
 
 from ...glossary import core_table, extract_glossary, fingerprint, merge_book_glossary, reusable_glossary
@@ -23,8 +24,21 @@ def run(ctx: RunContext) -> None:
             progress.stage("glossary", "Rút và soát bảng thuật ngữ")
             log(f"== Lượt 0: rút và soát bảng thuật ngữ (model: {settings.glossary_model}) -> {glossary}")
             page_indexes = parse_pages(opts.pages, ctx.total_pages)
-            report = extract_glossary(ctx.source, glossary, ctx.run.llms["glossary"], core_csv=core_csv, workers=settings.workers, review=opts.review, log=log, progress=progress.callback("glossary"),
-                                      pages=page_indexes, pages_spec=opts.pages, identity=ctx.pdf, resume=ctx.run.resume, source_lang=opts.source_lang)
+            report = extract_glossary(
+                ctx.source,
+                glossary,
+                ctx.run.llms["glossary"],
+                core_csv=core_csv,
+                workers=settings.workers,
+                review=opts.review,
+                log=log,
+                progress=progress.callback("glossary"),
+                pages=page_indexes,
+                pages_spec=opts.pages,
+                identity=ctx.pdf,
+                resume=ctx.run.resume,
+                source_lang=opts.source_lang,
+            )
             result.glossary_usage = report["usage"]
             if opts.appending:  # bảng của cuốn: hàng đã có giữ nguyên bản dịch, hàng mới được thêm
                 merge_book_glossary(opts.book_glossary, glossary, glossary)

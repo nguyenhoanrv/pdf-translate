@@ -8,6 +8,7 @@
 Chế độ live chạy lượt 0 trên lớp chữ ẩn của Vision (như pipeline) rồi dịch 3 slide mẫu; chi phí phải ≤ 0,018 USD.
 Cần samples/slides/opus-effort-levels.pdf và Apple Vision.
 """
+
 import json
 import os
 import threading
@@ -74,7 +75,10 @@ def translate_and_check(check, settings: Settings, glossary: Path, indexes, scan
             for b in blocks:
                 print(f"  [{b.label:10s}] {b.marked!r}\n             -> {r.outputs[b.id]!r}")
             if r.unchanged:
-                print("  còn nguyên tiếng Anh (xem có phải tên riêng không):", [next(b.text for b in blocks if b.id == k) for k in r.unchanged])
+                print(
+                    "  còn nguyên tiếng Anh (xem có phải tên riêng không):",
+                    [next(b.text for b in blocks if b.id == k) for k in r.unchanged],
+                )
 
     # bộ nhớ đệm: dịch lại không gọi LLM; --ignore-cache bỏ qua nó
     again = PageTranslator(state, glossary, cache_path=cache, parallel=3)
@@ -119,7 +123,14 @@ def test_translate_live(check, sample, tmp_path, monkeypatch):
         layer = tmp_path / "layer.pdf"
         write_text_layer_pdf(pdf, {i: sc.lines for i, sc in scans.items()}, layer)
         glossary = tmp_path / "glossary.csv"
-        extract_glossary(layer, glossary, LLM(settings.glossary_model, qps=settings.qps, api_base=settings.api_base), core_csv=resource_path("data", "ai-vi.csv"), workers=settings.workers, log=lambda *_: None)
+        extract_glossary(
+            layer,
+            glossary,
+            LLM(settings.glossary_model, qps=settings.qps, api_base=settings.api_base),
+            core_csv=resource_path("data", "ai-vi.csv"),
+            workers=settings.workers,
+            log=lambda *_: None,
+        )
     results, draft, review = translate_and_check(check, settings, glossary, indexes, scans, pages, tmp_path, live=True)
     cost = sum(u["cost_usd"] or 0.0 for u in (draft.usage_report(), review.usage_report()))
     print(f"chi phí dịch 3 slide ≈ {cost:.4f} USD (trần {COST_LIMIT_USD})")

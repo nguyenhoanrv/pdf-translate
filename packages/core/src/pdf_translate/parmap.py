@@ -9,6 +9,7 @@ plans/reports/spike-261121-ban-do-doan-va-dung-lai.md.
 
 Tọa độ được chuẩn hóa về 0..1 theo CropBox của trang, gốc ở góc trên trái.
 """
+
 import collections
 import hashlib
 import json
@@ -78,8 +79,12 @@ def typeset_box(paragraph: dict) -> dict:
     _char_boxes(paragraph.get("pdf_paragraph_composition"), chars)
     if not chars:
         return box
-    return {"x": min([box["x"], *(c["x"] for c in chars)]), "y": min([box["y"], *(c["y"] for c in chars)]),
-            "x2": max([box["x2"], *(c["x2"] for c in chars)]), "y2": max([box["y2"], *(c["y2"] for c in chars)])}
+    return {
+        "x": min([box["x"], *(c["x"] for c in chars)]),
+        "y": min([box["y"], *(c["y"] for c in chars)]),
+        "x2": max([box["x2"], *(c["x2"] for c in chars)]),
+        "y2": max([box["y2"], *(c["y2"] for c in chars)]),
+    }
 
 
 def _load(work_dir: Path, name: str, started_at: float) -> dict:
@@ -99,7 +104,12 @@ def tracking_pairs(work_dir: Path, started_at: float = 0.0) -> list[tuple[str, s
     bản dịch đến từ cache của BabelDOC (cache trúng thì proxy không thấy request nên không ghi nhớ được)."""
     tracking = _load(work_dir, "translate_tracking.json", started_at)
     try:
-        return [(str(p["input"]), str(p["output"])) for kind in ("page", "cross_page", "cross_column") for pg in tracking.get(kind, []) for p in pg["paragraph"]]
+        return [
+            (str(p["input"]), str(p["output"]))
+            for kind in ("page", "cross_page", "cross_column")
+            for pg in tracking.get(kind, [])
+            for p in pg["paragraph"]
+        ]
     except (KeyError, TypeError) as e:
         raise ILError(f"cấu trúc translate_tracking.json đã đổi ({type(e).__name__}: {e})") from e
 
@@ -113,11 +123,18 @@ def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
     except ILError:
         typeset = {"page": []}  # thiếu khung xếp chữ: dùng khung gốc cho cả hai bên
     try:
-        items = [(kind, pi, p) for kind in ("page", "cross_page", "cross_column") for pi, pg in enumerate(tracking.get(kind, [])) for p in pg["paragraph"]]
+        items = [
+            (kind, pi, p)
+            for kind in ("page", "cross_page", "cross_column")
+            for pi, pg in enumerate(tracking.get(kind, []))
+            for p in pg["paragraph"]
+        ]
         by_output: dict[str, list[list]] = collections.defaultdict(list)
         for kind, pi, p in items:
             by_output[p["output"]].append([pi, p, False])  # False: chưa dùng
-        dst_boxes = {(pi, p["debug_id"]): typeset_box(p) for pi, pg in enumerate(typeset["page"]) for p in pg["pdf_paragraph"] if p.get("debug_id")}
+        dst_boxes = {
+            (pi, p["debug_id"]): typeset_box(p) for pi, pg in enumerate(typeset["page"]) for p in pg["pdf_paragraph"] if p.get("debug_id")
+        }
         records: list[dict] = []
         for pi, pg in enumerate(il["page"]):
             crop = pg["cropbox"]["box"]
@@ -133,20 +150,28 @@ def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
                 chosen[2] = True
                 item = chosen[1]
                 index += 1
-                src_text = strip_cjk_spaces(" ".join(str(item.get("pdf_unicode", "")).split()))  # chữ Nhật: dấu cách ở chỗ xuống dòng không thuộc văn bản
-                records.append({
-                    "id": paragraph_id(page_no, index, src_text),
-                    "page": page_no,
-                    "kind": "body",
-                    "layout_label": p.get("layout_label"),  # nhãn bố cục của BabelDOC: "title" (tên bài, tiêu đề mục), "text", "caption"...
-                    "src_box": normalize_box(p["box"], crop),
-                    "dst_boxes": [normalize_box(dst_boxes.get((pi, p["debug_id"]), p["box"]), crop)],
-                    "src_text": src_text,
-                    "dst_text": clean_translation(p["unicode"], item.get("placeholders") or []),
-                    "source_key": source_key(str(item.get("input", ""))),
-                    "src_raw": str(item.get("input", "")).strip(),  # chữ nguồn đúng như proxy nhận (có placeholder), để sửa tay và kiểm chốt chặn
-                    "dst_raw": str(p["unicode"]).strip(),  # bản dịch có placeholder: chữ mà ô sửa của app hiện ra
-                })
+                src_text = strip_cjk_spaces(
+                    " ".join(str(item.get("pdf_unicode", "")).split())
+                )  # chữ Nhật: dấu cách ở chỗ xuống dòng không thuộc văn bản
+                records.append(
+                    {
+                        "id": paragraph_id(page_no, index, src_text),
+                        "page": page_no,
+                        "kind": "body",
+                        "layout_label": p.get(
+                            "layout_label"
+                        ),  # nhãn bố cục của BabelDOC: "title" (tên bài, tiêu đề mục), "text", "caption"...
+                        "src_box": normalize_box(p["box"], crop),
+                        "dst_boxes": [normalize_box(dst_boxes.get((pi, p["debug_id"]), p["box"]), crop)],
+                        "src_text": src_text,
+                        "dst_text": clean_translation(p["unicode"], item.get("placeholders") or []),
+                        "source_key": source_key(str(item.get("input", ""))),
+                        "src_raw": str(
+                            item.get("input", "")
+                        ).strip(),  # chữ nguồn đúng như proxy nhận (có placeholder), để sửa tay và kiểm chốt chặn
+                        "dst_raw": str(p["unicode"]).strip(),  # bản dịch có placeholder: chữ mà ô sửa của app hiện ra
+                    }
+                )
     except (KeyError, TypeError, IndexError) as e:
         raise ILError(f"cấu trúc IL của BabelDOC đã đổi ({type(e).__name__}: {e})") from e
     return records
@@ -211,7 +236,9 @@ def unrotate_src_boxes(records: list[dict], angles: dict[int, float], pdf: Path)
         for page in todo:
             if 1 <= page <= len(doc) and not doc[page - 1].rotation:
                 sizes[page] = (doc[page - 1].rect.width, doc[page - 1].rect.height)
-    return [{**r, "src_box": unrotate_box(r["src_box"], angles[r["page"]], *sizes[r["page"]])} if r["page"] in sizes else r for r in records]
+    return [
+        {**r, "src_box": unrotate_box(r["src_box"], angles[r["page"]], *sizes[r["page"]])} if r["page"] in sizes else r for r in records
+    ]
 
 
 def records_from_rows(kind: str, rows: list[dict], after: list[dict] | None = None) -> list[dict]:
@@ -234,11 +261,21 @@ def records_from_rows(kind: str, rows: list[dict], after: list[dict] | None = No
         box = [clamp(x0 / w), clamp(y0 / h), clamp(x1 / w), clamp(y1 / h)]
         src = " ".join(str(row["src"]).split())
         counters[row["page"]] += 1
-        records.append({
-            "id": paragraph_id(row["page"] + 1, counters[row["page"]], src), "page": row["page"] + 1, "kind": kind, "layout_label": None,
-            "src_box": box, "dst_boxes": [box], "src_text": src, "dst_text": " ".join(re.sub(r"</?b>", "", str(row["dst"])).split()),
-            "source_key": row["source_key"], "src_raw": str(row.get("src_raw", row["src"])).strip(), "dst_raw": str(row.get("dst_raw", row["dst"])).strip(),
-        })
+        records.append(
+            {
+                "id": paragraph_id(row["page"] + 1, counters[row["page"]], src),
+                "page": row["page"] + 1,
+                "kind": kind,
+                "layout_label": None,
+                "src_box": box,
+                "dst_boxes": [box],
+                "src_text": src,
+                "dst_text": " ".join(re.sub(r"</?b>", "", str(row["dst"])).split()),
+                "source_key": row["source_key"],
+                "src_raw": str(row.get("src_raw", row["src"])).strip(),
+                "dst_raw": str(row.get("dst_raw", row["dst"])).strip(),
+            }
+        )
     return records
 
 

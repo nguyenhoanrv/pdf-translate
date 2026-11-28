@@ -11,6 +11,7 @@ Biến môi trường (thay cho tham số dòng lệnh của script cũ), ví d�
   IMAGEPAGE_VISION_MIN=0.98 (tỉ lệ từ đúng tối thiểu), IMAGEPAGE_VISION_KEEP=DIR (giữ PDF lớp chữ ẩn).
 Phần phát hiện trang chỉ có ảnh trên BERT và bản scan Attention không cần Vision.
 """
+
 import os
 import re
 from collections import Counter
@@ -85,7 +86,9 @@ def test_word_accuracy_and_text_layer(check, sample, tmp_path):
     layer = page_texts(out)
     for i in pages:
         vision_text = " ".join(l.text for l in scans[i].lines)
-        lacking = tokens(layer[i]) and sum((tokens(vision_text) - tokens(layer[i])).values()) > MAX_LAYER_MISSING * sum(tokens(vision_text).values())
+        lacking = tokens(layer[i]) and sum((tokens(vision_text) - tokens(layer[i])).values()) > MAX_LAYER_MISSING * sum(
+            tokens(vision_text).values()
+        )
         check(not lacking, f"lớp chữ ẩn trang {i + 1} không thiếu chữ so với Vision (≤ 5%)")
     print(f"lớp chữ ẩn: {sum(len(t) for t in layer)} ký tự; mẫu: {layer[0][:90]!r}")
 

@@ -12,6 +12,7 @@ Log cho người đọc đi stderr. Tiến trình thoát khi stdin đóng hoặc
 
 Chữ lấy từ tài liệu (đoạn, vùng chọn, tóm tắt, thuật ngữ) được bọc trong dấu phân cách có mã ngẫu nhiên và prompt nói rõ đó là dữ liệu, không phải lệnh.
 """
+
 import asyncio
 import csv
 import json
@@ -116,16 +117,22 @@ def build_context(out_dir: Path, paragraph_id: str | None, selection: str, nonce
     """Khối ngữ cảnh gửi kèm câu hỏi: tên tài liệu, tóm tắt và ngành, đoạn gốc và bản dịch, thuật ngữ trong đoạn. Không gửi toàn văn."""
     data = cached_map(out_dir)
     paragraph = next((p for p in (data or {}).get("paragraphs", []) if p.get("id") == paragraph_id), None) if paragraph_id else None
-    text_for_terms = " ".join(filter(None, [selection, paragraph and paragraph.get("src_text", ""), paragraph and paragraph.get("dst_text", "")]))
+    text_for_terms = " ".join(
+        filter(None, [selection, paragraph and paragraph.get("src_text", ""), paragraph and paragraph.get("dst_text", "")])
+    )
     terms, report = glossary_terms(out_dir, text_for_terms)
     parts = []
     name = (data or {}).get("source_pdf")
     if name:
         parts.append(f"Tên tài liệu:\n{fence(str(name), nonce)}")
     if report.get("domain") or report.get("summary"):
-        parts.append(f"Ngành và tóm tắt tài liệu:\n{fence(clip(' — '.join(filter(None, [str(report.get('domain') or ''), str(report.get('summary') or '')])), 1500), nonce)}")
+        parts.append(
+            f"Ngành và tóm tắt tài liệu:\n{fence(clip(' — '.join(filter(None, [str(report.get('domain') or ''), str(report.get('summary') or '')])), 1500), nonce)}"
+        )
     if paragraph:
-        parts.append(f"Đoạn đang xem, bản gốc {SOURCE_NAMES[source_lang_of(out_dir)]}:\n{fence(clip(str(paragraph.get('src_text', '')), MAX_PARAGRAPH), nonce)}")
+        parts.append(
+            f"Đoạn đang xem, bản gốc {SOURCE_NAMES[source_lang_of(out_dir)]}:\n{fence(clip(str(paragraph.get('src_text', '')), MAX_PARAGRAPH), nonce)}"
+        )
         parts.append(f"Đoạn đang xem, bản dịch tiếng Việt:\n{fence(clip(str(paragraph.get('dst_text', '')), MAX_PARAGRAPH), nonce)}")
     if terms:
         parts.append("Thuật ngữ trong đoạn (gốc → dịch):\n" + fence("\n".join(f"{s} → {t}" for s, t in terms), nonce))
@@ -274,8 +281,8 @@ def read_stdin_lines(loop: asyncio.AbstractEventLoop, lines: asyncio.Queue) -> N
         while chunk := os.read(sys.stdin.fileno(), 1 << 16):
             buf += chunk
             while (end := buf.find(b"\n")) >= 0:
-                line = bytes(buf[:end + 1])
-                del buf[:end + 1]
+                line = bytes(buf[: end + 1])
+                del buf[: end + 1]
                 if skipping:
                     skipping = False
                 else:
@@ -301,7 +308,9 @@ async def serve(args) -> int:
     write_lock = asyncio.Lock()
 
     async def emit(event: dict) -> None:
-        line = redact(json.dumps(event, ensure_ascii=False), patterns=False)  # lời lỗi đã được che đủ ở chỗ tạo; câu trả lời hợp lệ không bị biến `sk-...` thành `***`
+        line = redact(
+            json.dumps(event, ensure_ascii=False), patterns=False
+        )  # lời lỗi đã được che đủ ở chỗ tạo; câu trả lời hợp lệ không bị biến `sk-...` thành `***`
         async with write_lock:
             try:
                 out.write(line + "\n")

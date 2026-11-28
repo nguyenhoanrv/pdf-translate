@@ -6,6 +6,7 @@ Dùng lại nguyên đường trang ảnh: `PageScan` của vùng ảnh có `ori
 nên `layout.analyze`, `PageTranslator` và `render_page` không cần biết đó là một phần trang. Ngưỡng đo trên Attention, BERT và
 bài PLOS screen-time (plans/261127-1408-luat-dich-van-khoa-hoc/reports/spike-chu-trong-hinh.md).
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -30,9 +31,11 @@ CODE_SYMBOLS = set('{}[]=;"<>')
 CODE_LINE_SYMBOLS = 2  # dòng có từ ngần này ký hiệu mã trở lên là dòng mã
 CODE_SHARE = 0.5  # hình có từ tỉ lệ này dòng mã trở lên là đoạn mã chụp thành ảnh (mã giữ nguyên, không dịch)
 DPI = 300
-HINT = ("Each item is one text label inside a figure (diagram, chart axis, legend, or a table drawn as an image) on page {page} of {total} "
-        "of a technical document. Translate it as a short label; keep symbols, units, variable names and proper names unchanged. "
-        "Use ASCII punctuation. If an item is source code, a command or a data listing, return it unchanged.")
+HINT = (
+    "Each item is one text label inside a figure (diagram, chart axis, legend, or a table drawn as an image) on page {page} of {total} "
+    "of a technical document. Translate it as a short label; keep symbols, units, variable names and proper names unchanged. "
+    "Use ASCII punctuation. If an item is source code, a command or a data listing, return it unchanged."
+)
 
 
 @dataclass
@@ -76,7 +79,14 @@ def figure_scan(pdf: Path, fig: Figure, languages: tuple[str, ...] = ("en-US",))
         box = pymupdf.Rect(fig.box)
         pix = page.get_pixmap(clip=box, dpi=DPI, alpha=False)
         rgb = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3]
-        scan = PageScan(fig.page, np.ascontiguousarray(rgb[:, :, ::-1]), page.rect.width, page.rect.height, (box.x0, box.y0), (box.width / pix.w, box.height / pix.h))
+        scan = PageScan(
+            fig.page,
+            np.ascontiguousarray(rgb[:, :, ::-1]),
+            page.rect.width,
+            page.rect.height,
+            (box.x0, box.y0),
+            (box.width / pix.w, box.height / pix.h),
+        )
     for text, conf, b, words in recognize(scan.image, languages):
         if (b[3] - b[1]) > VERTICAL_RATIO * (b[2] - b[0]) and len(text.strip()) > 1:
             continue
@@ -135,8 +145,14 @@ def _save(doc, path: Path) -> None:
 
 
 def translate_figures(  # noqa: PLR0913 - positional interface that the pipeline and the tests call
-        pdf: Path, outputs: list[Path], figures: list[Figure], translator: PageTranslator, total_pages: int,
-        languages: tuple[str, ...] = ("en-US",), log: Callable[[str], None] = print) -> dict:
+    pdf: Path,
+    outputs: list[Path],
+    figures: list[Figure],
+    translator: PageTranslator,
+    total_pages: int,
+    languages: tuple[str, ...] = ("en-US",),
+    log: Callable[[str], None] = print,
+) -> dict:
     """OCR, dịch rồi vẽ lại từng hình vào mọi PDF trong `outputs` (mono, song ngữ hai nửa hoặc xen trang), hình này xong mới tới hình sau
     để chỉ giữ một ảnh 300 dpi trong bộ nhớ. Mọi lời gọi PyMuPDF, pdfium và OCR ở luồng gọi.
 
@@ -147,7 +163,15 @@ def translate_figures(  # noqa: PLR0913 - positional interface that the pipeline
 
     import pymupdf
 
-    report: dict = {"found": len(figures), "drawn": [], "failed": [], "skipped_outputs": [], "warnings": [], "untranslated": [], "blocks": []}
+    report: dict = {
+        "found": len(figures),
+        "drawn": [],
+        "failed": [],
+        "skipped_outputs": [],
+        "warnings": [],
+        "untranslated": [],
+        "blocks": [],
+    }
     if not figures or not outputs:
         return report
     with pymupdf.open(str(pdf)) as src:
@@ -176,7 +200,9 @@ def translate_figures(  # noqa: PLR0913 - positional interface that the pipeline
                 if not any(b.translate for b in layout.blocks):
                     continue
                 try:
-                    result = translator.translate_page(fig.page, total_pages, layout.blocks, hint=HINT.format(page=fig.page + 1, total=total_pages))
+                    result = translator.translate_page(
+                        fig.page, total_pages, layout.blocks, hint=HINT.format(page=fig.page + 1, total=total_pages)
+                    )
                 except RuntimeError as e:  # một hình lỗi không làm mất các hình đã dịch (đã trả tiền)
                     report["failed"].append({"page": fig.page + 1, "error": str(e)})
                     log(f"   bỏ qua một hình ở trang {fig.page + 1}: {e}")
@@ -192,9 +218,19 @@ def translate_figures(  # noqa: PLR0913 - positional interface that the pipeline
                 blocks = {b.id: b for b in layout.blocks}
                 report["untranslated"] += [{"page": fig.page + 1, "text": blocks[k].text} for k in result.missing]
                 report["blocks"] += [
-                    {"page": fig.page, "box": list(b.bbox_pt), "page_w": scan.page_w, "page_h": scan.page_h, "src": b.text, "dst": result.outputs[b.id],
-                     "source_key": source_key(b.marked), "src_raw": b.marked, "dst_raw": result.outputs[b.id]}
-                    for b in layout.blocks if b.translate and b.id in result.outputs and b.id not in result.missing
+                    {
+                        "page": fig.page,
+                        "box": list(b.bbox_pt),
+                        "page_w": scan.page_w,
+                        "page_h": scan.page_h,
+                        "src": b.text,
+                        "dst": result.outputs[b.id],
+                        "source_key": source_key(b.marked),
+                        "src_raw": b.marked,
+                        "dst_raw": result.outputs[b.id],
+                    }
+                    for b in layout.blocks
+                    if b.translate and b.id in result.outputs and b.id not in result.missing
                 ]
             if report["drawn"]:
                 for path, doc, _fonts in docs:

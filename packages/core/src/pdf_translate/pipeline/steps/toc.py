@@ -1,4 +1,5 @@
 """Bước mục lục: dựng lại trang mục lục theo cột của trang gốc trên PDF kết quả của BabelDOC."""
+
 import time
 from pathlib import Path
 
@@ -17,7 +18,9 @@ def run(ctx: RunContext, pdf: Path, outputs: list[Path], page_indexes: list[int]
         try:  # không phát sự kiện stage riêng: hợp đồng giai đoạn của app là ocr, glossary, translate
             from ...tocpage import retouch_contents
 
-            result.toc = report = retouch_contents(pdf, outputs, page_indexes, state, ctx.glossary, _lang.system_prompt(state.source_lang), log, ocr, ctx.settings.workers)
+            result.toc = report = retouch_contents(
+                pdf, outputs, page_indexes, state, ctx.glossary, _lang.system_prompt(state.source_lang), log, ocr, ctx.settings.workers
+            )
             ctx.map_rows["toc"] = report.pop("rows", [])  # hàng cho bản đồ đoạn, không ghi vào result.json
             if report["pages"]:
                 log(f"== Mục lục: đã dựng lại trang {', '.join(map(str, report['pages']))}")

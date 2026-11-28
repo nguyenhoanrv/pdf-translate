@@ -1,4 +1,5 @@
 """Bước dịch: pdf2zh_next (BabelDOC) qua proxy soát cho trang có chữ, vẽ lại cho trang ảnh."""
+
 import asyncio
 import logging
 import secrets
@@ -76,6 +77,7 @@ async def run_pdf2zh(settings, source: Path, progress: Progress, log, base: floa
 @dataclass
 class BabeldocPass:
     """Một lượt pdf2zh_next: PDF vào, thư mục ra và phần thanh tiến độ của lượt; `settings`, `opts` và `progress` truyền riêng."""
+
     source: Path
     out_dir: Path
     flags: list[str]
@@ -86,7 +88,9 @@ class BabeldocPass:
     span: float = 100.0
 
 
-def babeldoc_run(job: BabeldocPass, settings: Settings, opts: TranslateOptions, glossary: Path, state: ProxyState, progress: Progress) -> None:
+def babeldoc_run(
+    job: BabeldocPass, settings: Settings, opts: TranslateOptions, glossary: Path, state: ProxyState, progress: Progress
+) -> None:
     """Dịch `job.source` bằng pdf2zh_next qua proxy soát; kết quả nằm trong `job.out_dir` theo tên `<source>.vi.mono.pdf` và `.dual.pdf`."""
     log = progress.log
     with Proxy(state, port=opts.port) as proxy:
@@ -95,17 +99,42 @@ def babeldoc_run(job: BabeldocPass, settings: Settings, opts: TranslateOptions, 
         progress.stage("translate", "Dịch và dựng lại PDF")
         log(f"== Dịch bằng pdf2zh_next qua proxy {proxy.base_url} (soát: {'bật' if opts.review else 'tắt'}, model: {settings.model})")
         args = [
-            "--openaicompatible", "--term-openaicompatible", "--lang-in", opts.source_lang, "--lang-out", "vi",
-            "--output", str(job.out_dir), "--qps", str(int(settings.qps)),
-            "--openai-compatible-base-url", proxy.base_url, "--openai-compatible-api-key", state.token or "proxy", "--openai-compatible-model", settings.model,
-            "--openai-compatible-timeout", str(opts.timeout),
-            "--term-openai-compatible-base-url", proxy.base_url, "--term-openai-compatible-api-key", state.token or "proxy", "--term-openai-compatible-model", settings.model,
-            "--no-auto-extract-glossary", "--glossaries", str(glossary),
-            "--custom-system-prompt", _lang.system_prompt(opts.source_lang),
+            "--openaicompatible",
+            "--term-openaicompatible",
+            "--lang-in",
+            opts.source_lang,
+            "--lang-out",
+            "vi",
+            "--output",
+            str(job.out_dir),
+            "--qps",
+            str(int(settings.qps)),
+            "--openai-compatible-base-url",
+            proxy.base_url,
+            "--openai-compatible-api-key",
+            state.token or "proxy",
+            "--openai-compatible-model",
+            settings.model,
+            "--openai-compatible-timeout",
+            str(opts.timeout),
+            "--term-openai-compatible-base-url",
+            proxy.base_url,
+            "--term-openai-compatible-api-key",
+            state.token or "proxy",
+            "--term-openai-compatible-model",
+            settings.model,
+            "--no-auto-extract-glossary",
+            "--glossaries",
+            str(glossary),
+            "--custom-system-prompt",
+            _lang.system_prompt(opts.source_lang),
             *job.flags,
         ]
         if opts.source_lang == "ja":
-            args += ["--min-text-length", "1"]  # mặc định 5 ký tự bỏ qua tiêu đề ngắn của tiếng Nhật (概要, はじめに); spike: bản dịch tiêu đề 2 chữ vẫn ổn
+            args += [
+                "--min-text-length",
+                "1",
+            ]  # mặc định 5 ký tự bỏ qua tiêu đề ngắn của tiếng Nhật (概要, はじめに); spike: bản dịch tiêu đề 2 chữ vẫn ổn
         if job.pages:
             args += ["--pages", job.pages]
         if not job.dual:
@@ -133,9 +162,18 @@ def _overlay_base(ctx: RunContext, share: float) -> Path | None:
     assert ctx.glossary is not None and ctx.state is not None
     log = ctx.progress.log
     mono_path = ctx.out_dir / f"{ctx.name}.vi.mono.pdf"
-    log(f"== {len(ctx.text_pages)} trang có chữ đi đường BabelDOC (trang {pages_spec(ctx.text_pages)}), {len(ctx.image_pages)} trang ảnh vẽ lại sau")
+    log(
+        f"== {len(ctx.text_pages)} trang có chữ đi đường BabelDOC (trang {pages_spec(ctx.text_pages)}), {len(ctx.image_pages)} trang ảnh vẽ lại sau"
+    )
     # BabelDOC làm nền (cả mono, bỏ bản song ngữ của nó: bản song ngữ dựng lại từ PDF gốc và kết quả cuối)
-    babeldoc_run(BabeldocPass(ctx.pdf, ctx.out_dir, [], pages_spec(ctx.text_pages), dual=False, mono=True, base=0.0, span=100.0 * share), ctx.settings, ctx.opts, ctx.glossary, ctx.state, ctx.progress)
+    babeldoc_run(
+        BabeldocPass(ctx.pdf, ctx.out_dir, [], pages_spec(ctx.text_pages), dual=False, mono=True, base=0.0, span=100.0 * share),
+        ctx.settings,
+        ctx.opts,
+        ctx.glossary,
+        ctx.state,
+        ctx.progress,
+    )
     base_pdf = ctx.out_dir / f"{ctx.name}.babeldoc-base.pdf"
     shutil.move(str(mono_path), str(base_pdf))
     try:
@@ -167,12 +205,31 @@ def overlay(ctx: RunContext) -> None:
     for llm in (state.llm, state.review_llm):
         llm.min_interval = 1.0 / settings.qps if settings.qps > 0 else 0.0
     parallel = max(1, min(int(settings.qps), 4))
-    translator = PageTranslator(state, ctx.glossary, cache_path=out_dir / "imagepage-cache.json", ignore_cache=opts.ignore_cache or opts.bypass_cache, parallel=parallel, log=log, source_lang=opts.source_lang)
+    translator = PageTranslator(
+        state,
+        ctx.glossary,
+        cache_path=out_dir / "imagepage-cache.json",
+        ignore_cache=opts.ignore_cache or opts.bypass_cache,
+        parallel=parallel,
+        log=log,
+        source_lang=opts.source_lang,
+    )
     writer = OverlayWriter(ctx.pdf, base_pdf)
     ok = False
     try:
-        report = translate_and_render(ctx.pdf, ctx.image_pages, ctx.lines, translator, writer, ctx.total_pages, parallel=parallel, out_dir=out_dir,
-                                      progress=lambda done, total: ctx.progress.progress("translate", 100.0 * share + (100.0 - 100.0 * share) * done / total, done, total))
+        report = translate_and_render(
+            ctx.pdf,
+            ctx.image_pages,
+            ctx.lines,
+            translator,
+            writer,
+            ctx.total_pages,
+            parallel=parallel,
+            out_dir=out_dir,
+            progress=lambda done, total: ctx.progress.progress(
+                "translate", 100.0 * share + (100.0 - 100.0 * share) * done / total, done, total
+            ),
+        )
         writer.save(mono_path if opts.mono else None, dual_path if opts.dual else None)
         ok = True
     finally:
@@ -200,20 +257,41 @@ def run(ctx: RunContext, overrides: dict[str, str]) -> None:
     opts, out_dir, result, run_ = ctx.opts, ctx.out_dir, ctx.result, ctx.run
     translate_start = time.monotonic()
     ja = opts.source_lang == "ja"
-    state = ProxyState(run_.llms["draft"], run_.llms["review"], review=opts.review, log_path=out_dir / REVIEW_FILE, memory=ctx.memory, overrides=overrides, replay=ctx.use_memory,
-                       token=secrets.token_hex(16), resume=run_.resume, run_id=run_.run_id, source_lang=opts.source_lang, glossary_terms=glossary_terms(ctx.glossary) if ja else None,
-                       reference_region=reference_region(ctx.source) if ja else None)
+    state = ProxyState(
+        run_.llms["draft"],
+        run_.llms["review"],
+        review=opts.review,
+        log_path=out_dir / REVIEW_FILE,
+        memory=ctx.memory,
+        overrides=overrides,
+        replay=ctx.use_memory,
+        token=secrets.token_hex(16),
+        resume=run_.resume,
+        run_id=run_.run_id,
+        source_lang=opts.source_lang,
+        glossary_terms=glossary_terms(ctx.glossary) if ja else None,
+        reference_region=reference_region(ctx.source) if ja else None,
+    )
     ctx.state = state
     try:
         if ctx.image_pages:
             overlay(ctx)
         else:
-            babeldoc_run(BabeldocPass(ctx.source, out_dir, ctx.flags, opts.pages, opts.dual, opts.mono), ctx.settings, opts, ctx.glossary, state, ctx.progress)
+            babeldoc_run(
+                BabeldocPass(ctx.source, out_dir, ctx.flags, opts.pages, opts.dual, opts.mono),
+                ctx.settings,
+                opts,
+                ctx.glossary,
+                state,
+                ctx.progress,
+            )
     finally:
         result.proxy_stats = dict(state.stats)
         if state.rejected:  # chốt chặn của proxy từ chối bản sửa: ghi kèm lý do, đoạn đó dùng bản dịch của máy
             known = {r["id"] for r in result.override_rejected or []}
             ids = edits.ids_by_key(out_dir)
-            result.override_rejected = (result.override_rejected or []) + [{"id": ids.get(k, k), "reason": v} for k, v in state.rejected.items() if ids.get(k, k) not in known]
+            result.override_rejected = (result.override_rejected or []) + [
+                {"id": ids.get(k, k), "reason": v} for k, v in state.rejected.items() if ids.get(k, k) not in known
+            ]
         ctx.timing["translate_s"] = round(time.monotonic() - translate_start, 1)
         state.close()

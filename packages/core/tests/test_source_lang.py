@@ -5,6 +5,7 @@
 Phần cuối chạy một lần dịch thật qua máy chủ LLM giả (không tốn API) trên tools/golden/fixtures/ja.pdf, và trên samples/ja/jxiv-932.pdf
 khi có mẫu đúng sha256. PDF tiếng Anh là tools/golden/fixtures/text.pdf; bert.pdf chỉ còn ở ca nhận diện có marker `samples`.
 """
+
 import json
 import os
 import subprocess
@@ -40,11 +41,17 @@ def raises(fn, exc=Exception) -> str | None:
 def test_cjk(check):
     check(cjk.strip_cjk_spaces("API の 設計") == "API の設計", "giữa kana và kanji xóa, giáp chữ Latin giữ")
     check(cjk.strip_cjk_spaces("我 々") == "我々", "々 là chữ CJK")
-    check(cjk.strip_cjk_spaces("機械 翻訳 は GPT-4 を 使う。 次 に") == "機械翻訳は GPT-4 を使う。次に", "chuỗi hỗn hợp Latin, số, dấu câu toàn chiều rộng")
+    check(
+        cjk.strip_cjk_spaces("機械 翻訳 は GPT-4 を 使う。 次 に") == "機械翻訳は GPT-4 を使う。次に",
+        "chuỗi hỗn hợp Latin, số, dấu câu toàn chiều rộng",
+    )
     check(cjk.strip_cjk_spaces("第 １ 章") == "第１章", "chữ số toàn chiều rộng")
     check(cjk.strip_cjk_spaces("hello  world 123") == "hello  world 123", "văn bản Latin không đổi")
     check(cjk.strip_cjk_spaces("機械\n翻訳") == "機械\n翻訳", "xuống dòng thật không bị nối")
-    check(all(cjk.is_cjk(c) for c in "漢ひカー々〆。．，、！？「」『』（）・﨑𠀋"), "phủ kanji, kana, ー, 々, 〆, dấu câu, kanji tương thích (﨑) và Ext B")
+    check(
+        all(cjk.is_cjk(c) for c in "漢ひカー々〆。．，、！？「」『』（）・﨑𠀋"),
+        "phủ kanji, kana, ー, 々, 〆, dấu câu, kanji tương thích (﨑) và Ext B",
+    )
     check(not any(cjk.is_cjk(c) for c in "aZ5 .,-é"), "Latin, số, dấu câu thường không phải CJK")
     check(cjk.join_cjk(["機械", "翻訳"]) == "機械翻訳", "nối hai mảnh CJK không dấu cách")
     check(cjk.join_cjk(["machine", "translation", "2024"]) == "machine translation 2024", "nối mảnh Latin bằng một dấu cách")
@@ -62,8 +69,16 @@ def test_detection(check):
     check(found.lang == "en", f"detect_pdf(text.pdf) = en ({found.lang})")
     found = source_lang.detect_pdf(FIXTURES / "ja.pdf")
     check(found.lang == "ja", f"detect_pdf(ja.pdf) = ja ({found.lang}, {found.letters} chữ)")
-    check(source_lang.ocr_code("ja") == "jpn" and source_lang.vision_languages("ja") == ("ja-JP", "en-US") and source_lang.ocr_code("en") == "eng", "bảng mã OCR và Vision")
-    check(source_lang.from_ocr_code("jpn") == "ja" and raises(lambda: source_lang.from_ocr_code("vie"), ValueError) is not None, "from_ocr_code")
+    check(
+        source_lang.ocr_code("ja") == "jpn"
+        and source_lang.vision_languages("ja") == ("ja-JP", "en-US")
+        and source_lang.ocr_code("en") == "eng",
+        "bảng mã OCR và Vision",
+    )
+    check(
+        source_lang.from_ocr_code("jpn") == "ja" and raises(lambda: source_lang.from_ocr_code("vie"), ValueError) is not None,
+        "from_ocr_code",
+    )
 
 
 @pytest.mark.samples
@@ -95,7 +110,10 @@ def test_resolve(check, tmp_path):
     check(source_lang.resolve("ja", EN_PDF, log=logs.append) == ("ja", "chọn tay"), "chọn tay không đọc PDF")
     short = tmp / "short.pdf"
     make_pdf(short, "A short English line that is well under two hundred letters but over fifty characters long.")
-    check(source_lang.resolve("auto", short, log=logs.append) == ("en", "mặc định") and any("quá ít chữ" in m.lower() for m in logs), "PDF có chữ mà quá ít: en và ghi log")
+    check(
+        source_lang.resolve("auto", short, log=logs.append) == ("en", "mặc định") and any("quá ít chữ" in m.lower() for m in logs),
+        "PDF có chữ mà quá ít: en và ghi log",
+    )
     blank = tmp / "blank.pdf"
     make_pdf(blank, None)
     msg = raises(lambda: source_lang.resolve("auto", blank, ocr="skip", log=logs.append), source_lang.SourceLangError)
@@ -127,7 +145,10 @@ def test_inherit(check, tmp_path):
     opts = lambda **kw: pipeline.TranslateOptions(**kw)  # noqa: E731
     resolve = lambda home, **kw: pipeline._resolve_source_lang(pdf, home, opts(**kw), progress)  # noqa: E731
     check(resolve(ja_home, rebuild=True) == "ja", "rebuild với auto lấy ja của bản cũ (không dò lại)")
-    check(resolve(ja_home, append=True, out_dir=ja_home, pages="5") == "ja", "append với auto lấy ja dù PDF là tiếng Anh (trang mới toàn chữ Latin)")
+    check(
+        resolve(ja_home, append=True, out_dir=ja_home, pages="5") == "ja",
+        "append với auto lấy ja dù PDF là tiếng Anh (trang mới toàn chữ Latin)",
+    )
     check(resolve(old_home, rebuild=True) == "en", "result.json cũ không có khóa chạy như en")
     check(resolve(ja_home, rebuild=True, source_lang="ja") == "ja", "cờ truyền rõ trùng bản cũ thì qua")
     msg = raises(lambda: resolve(ja_home, append=True, source_lang="en"), RuntimeError)
@@ -150,7 +171,10 @@ def test_cache_keys(check, tmp_path):
     check(TranslationMemory(legacy).load(), "file cũ không có khóa nạp được như en")
     check(not TranslationMemory(legacy, source_lang="ja").load(), "file cũ không có khóa không nạp được cho ja")
     en_fp = fingerprint(EN_PDF, None, None, "m", True)
-    check(fingerprint(EN_PDF, None, None, "m", True, source_lang="en") == en_fp and "source_lang" not in en_fp, "dấu vân tay thuật ngữ en không đổi so với trước")
+    check(
+        fingerprint(EN_PDF, None, None, "m", True, source_lang="en") == en_fp and "source_lang" not in en_fp,
+        "dấu vân tay thuật ngữ en không đổi so với trước",
+    )
     check(fingerprint(EN_PDF, None, None, "m", True, source_lang="ja") != en_fp, "dấu vân tay thuật ngữ ja khác en")
     from pdf_translate.config import Settings
 
@@ -174,16 +198,23 @@ def test_cli(check):
     parser = cli.build_parser()
     args = parser.parse_args(["translate", "x.pdf", "--ocr-lang", "jpn"])
     check(cli._source_lang_arg(args) == "ja", "--ocr-lang jpn tương đương --source-lang ja")
-    check(cli._source_lang_arg(parser.parse_args(["translate", "x.pdf", "--ocr-lang", "eng", "--source-lang", "en"])) == "en", "--ocr-lang eng cùng --source-lang en")
+    check(
+        cli._source_lang_arg(parser.parse_args(["translate", "x.pdf", "--ocr-lang", "eng", "--source-lang", "en"])) == "en",
+        "--ocr-lang eng cùng --source-lang en",
+    )
     check(cli._source_lang_arg(parser.parse_args(["translate", "x.pdf"])) == "auto", "mặc định auto")
     try:
         cli._source_lang_arg(parser.parse_args(["translate", "x.pdf", "--ocr-lang", "jpn", "--source-lang", "en"]))
         check(False, "hai cờ khác nhau bị từ chối")
     except SystemExit as e:
         check("khác" in str(e), "hai cờ khác nhau bị từ chối")
-    run = subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(EN_PDF), "--source-lang", "fr"], capture_output=True, text=True)
+    run = subprocess.run(
+        [sys.executable, "-m", "pdf_translate.cli", "translate", str(EN_PDF), "--source-lang", "fr"], capture_output=True, text=True
+    )
     check(run.returncode == 2 and "auto" in run.stderr, "--source-lang ngoài danh sách bị từ chối")
-    run = subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(EN_PDF), "--ocr-lang", "vie"], capture_output=True, text=True)
+    run = subprocess.run(
+        [sys.executable, "-m", "pdf_translate.cli", "translate", str(EN_PDF), "--ocr-lang", "vie"], capture_output=True, text=True
+    )
     check(run.returncode == 2 and "chỉ hỗ trợ eng hoặc jpn" in run.stderr, "--ocr-lang ngoài eng/jpn bị từ chối")
 
 
@@ -203,12 +234,37 @@ def test_end_to_end(check, stub_llm, tmp_path, ja_pdf):
     out = tmp_path / "ja-vi"
 
     def run(*extra: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--progress-json", "--model", "openai/stub", "--api-base", stub.url,
-                               "--env-file", os.devnull, *extra], capture_output=True, text=True, env=env, cwd=CORE, timeout=900)
+        return subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pdf_translate.cli",
+                "translate",
+                str(pdf),
+                "--out",
+                str(out),
+                "--progress-json",
+                "--model",
+                "openai/stub",
+                "--api-base",
+                stub.url,
+                "--env-file",
+                os.devnull,
+                *extra,
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=CORE,
+            timeout=900,
+        )
 
     first = run()
     result = json.loads((out / "result.json").read_text(encoding="utf-8")) if (out / "result.json").is_file() else {}
-    check(first.returncode == 0 and result.get("source_lang") == "ja", f"auto trên PDF Nhật: result.json có source_lang=ja (rc {first.returncode}) {first.stderr[-300:] if first.returncode else ''}")
+    check(
+        first.returncode == 0 and result.get("source_lang") == "ja",
+        f"auto trên PDF Nhật: result.json có source_lang=ja (rc {first.returncode}) {first.stderr[-300:] if first.returncode else ''}",
+    )
     done = [json.loads(line) for line in first.stdout.splitlines() if line.strip()][-1]
     check(done["type"] == "done" and done["result"]["source_lang"] == "ja", "sự kiện done mang source_lang")
     check("Ngôn ngữ nguồn: tiếng Nhật (tự nhận)" in first.stderr, "log ghi ngôn ngữ nguồn")

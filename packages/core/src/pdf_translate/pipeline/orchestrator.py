@@ -1,4 +1,5 @@
 """Một lần chạy đầy đủ (`_run`): mở log, tạo `result`, gọi các bước theo thứ tự (`translate_steps`), ghi `result.json` và dọn."""
+
 import dataclasses
 import json
 import logging
@@ -73,8 +74,16 @@ def translate_steps(ctx: RunContext) -> None:
     translate.run(ctx, overrides)
     if ctx.opts.toc and not ctx.image_pages:
         # scan: dựng trang từ PDF đã OCR, nơi có ảnh đã xoay thẳng (--deskew) khớp với lớp chữ và với bản dịch của BabelDOC
-        toc.run(ctx, ctx.source, sorted(ctx.out_dir.glob(f"{ctx.source.stem}.vi.*.pdf")), ctx.selected, ocr=ctx.source if ctx.source != ctx.pdf else None)  # trước khi bỏ đuôi .ocr khỏi tên kết quả
-    if ctx.opts.figure_labels and not ctx.image_pages and ctx.source == ctx.pdf:  # PDF scan: trang là ảnh có lớp chữ OCR, không có hình riêng để đọc
+        toc.run(
+            ctx,
+            ctx.source,
+            sorted(ctx.out_dir.glob(f"{ctx.source.stem}.vi.*.pdf")),
+            ctx.selected,
+            ocr=ctx.source if ctx.source != ctx.pdf else None,
+        )  # trước khi bỏ đuôi .ocr khỏi tên kết quả
+    if (
+        ctx.opts.figure_labels and not ctx.image_pages and ctx.source == ctx.pdf
+    ):  # PDF scan: trang là ảnh có lớp chữ OCR, không có hình riêng để đọc
         figures.run(ctx, sorted(ctx.out_dir.glob(f"{ctx.name}.vi.*.pdf")), ctx.selected)
     finalize.collect_outputs(ctx)
     records = paragraph_map.run(ctx)
@@ -82,13 +91,22 @@ def translate_steps(ctx: RunContext) -> None:
 
 
 def _new_result(pdf: Path, out_dir: Path, settings: Settings, opts: TranslateOptions, run: Run) -> RunResult:
-    return RunResult.from_data({
-        "version": __version__, "status": "error", "input": str(pdf), "out_dir": str(out_dir), "pages": opts.pages,
-        "model": settings.model, "review_model": settings.review_model if opts.review else None,
-        "qps": settings.qps, "workers": settings.workers,
-        "source_lang": opts.source_lang,
-        "run_id": run.run_id, "run_ids": [run.run_id],  # dịch thêm và dựng lại nối run_ids của bản cũ lúc commit (book._commit, _rebuild)
-    })
+    return RunResult.from_data(
+        {
+            "version": __version__,
+            "status": "error",
+            "input": str(pdf),
+            "out_dir": str(out_dir),
+            "pages": opts.pages,
+            "model": settings.model,
+            "review_model": settings.review_model if opts.review else None,
+            "qps": settings.qps,
+            "workers": settings.workers,
+            "source_lang": opts.source_lang,
+            "run_id": run.run_id,
+            "run_ids": [run.run_id],  # dịch thêm và dựng lại nối run_ids của bản cũ lúc commit (book._commit, _rebuild)
+        }
+    )
 
 
 def _write_result(result: RunResult, out_dir: Path, start: float) -> None:
@@ -133,7 +151,9 @@ def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progre
     out_dir.mkdir(parents=True, exist_ok=True)
     run_log = out_dir / "run.log"
     if opts.run is None:
-        opts = dataclasses.replace(opts, run=Run(kind="translate", home=out_dir, model=settings.model, review_model=settings.review_model if opts.review else None))
+        opts = dataclasses.replace(
+            opts, run=Run(kind="translate", home=out_dir, model=settings.model, review_model=settings.review_model if opts.review else None)
+        )
     run = opts.run
     assert run is not None
     run.started = True
@@ -141,7 +161,18 @@ def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progre
     run.result = result
     file_handler, saved_level = open_run_log(run_log)
     (out_dir / MEMORY_TMP).unlink(missing_ok=True)
-    ctx = RunContext(run=run, pdf=pdf, name=name, out_dir=out_dir, run_log=run_log, settings=settings, opts=opts, progress=progress, source=pdf, start=start)
+    ctx = RunContext(
+        run=run,
+        pdf=pdf,
+        name=name,
+        out_dir=out_dir,
+        run_log=run_log,
+        settings=settings,
+        opts=opts,
+        progress=progress,
+        source=pdf,
+        start=start,
+    )
     try:
         translate_steps(ctx)
         result.status = "ok"

@@ -4,6 +4,7 @@
 - `hide_tesseract(monkeypatch)` drops every PATH directory holding `tesseract` for the rest of the test (subprocesses too).
 - `tilt_scan(src, tmp, degrees)` builds a one-page scanned PDF from page 2 of `src` (150 dpi, rotated with Pillow, JPEG).
 """
+
 from __future__ import annotations
 
 import os

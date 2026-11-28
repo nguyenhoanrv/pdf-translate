@@ -6,6 +6,7 @@
 - lỗi khác vẫn thử 3 lần (chờ 2, 4 s) như trước; lỗi xác thực không thử lại; LLM tạo với retries=1 (lệnh check) không thử lại;
 - lời gọi litellm được thay bằng hàm giả ném đúng lớp lỗi của litellm, thời gian chờ đo bằng đồng hồ giả.
 """
+
 import time
 from types import SimpleNamespace
 
@@ -33,7 +34,10 @@ def ask(waits: list[float], errors: list[Exception], retries: int = 3) -> tuple[
         calls["n"] += 1
         if calls["n"] <= len(errors):
             raise errors[calls["n"] - 1]
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="xin chào"))], usage=SimpleNamespace(prompt_tokens=3, completion_tokens=2, cost=0.0))
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="xin chào"))],
+            usage=SimpleNamespace(prompt_tokens=3, completion_tokens=2, cost=0.0),
+        )
 
     llm = LLM("openai/stub", qps=0, api_base="http://127.0.0.1:1/v1", retries=retries)
     llm._litellm = SimpleNamespace(completion=completion)

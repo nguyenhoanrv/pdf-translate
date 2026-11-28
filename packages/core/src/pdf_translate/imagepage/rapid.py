@@ -8,6 +8,7 @@ plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md (qua chốt chặn
     không thu chiều ngang vì chữ mờ gần màu nền không thành mực và thu ngang cắt mất từ);
   - khung từ của PP-OCR hụt ở mép trái nên nới 0,16 chiều cao dòng về hai phía, không lấn từ kế bên hay ra ngoài khung dòng.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -52,6 +53,15 @@ def _pad_words(line: Box, words: list[tuple[str, Box]]) -> list[tuple[str, Box]]
     for i, (text, b) in enumerate(words):
         left = words[i - 1][1][2] if i else line[0]
         right = words[i + 1][1][0] if i + 1 < len(words) else line[2]
-        padded.append((text, (min(b[0], max(b[0] - WORD_PAD * height, left)), min(b[1], line[1]),
-                              max(b[2], min(b[2] + WORD_PAD * height, right)), max(b[3], line[3]))))
+        padded.append(
+            (
+                text,
+                (
+                    min(b[0], max(b[0] - WORD_PAD * height, left)),
+                    min(b[1], line[1]),
+                    max(b[2], min(b[2] + WORD_PAD * height, right)),
+                    max(b[3], line[3]),
+                ),
+            )
+        )
     return padded

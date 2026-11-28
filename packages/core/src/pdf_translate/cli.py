@@ -10,6 +10,7 @@
 
 Key và model đọc từ biến môi trường hoặc file .env trong thư mục hiện tại (xem .env.example).
 """
+
 import argparse
 import json
 import os
@@ -37,7 +38,15 @@ def add_llm_args(p: argparse.ArgumentParser):
 
 
 def settings_of(args) -> Settings:
-    return Settings.from_env(args.env_file, model=args.model, review_model=args.review_model, glossary_model=args.glossary_model, api_base=args.api_base, qps=args.qps, workers=args.workers)
+    return Settings.from_env(
+        args.env_file,
+        model=args.model,
+        review_model=args.review_model,
+        glossary_model=args.glossary_model,
+        api_base=args.api_base,
+        qps=args.qps,
+        workers=args.workers,
+    )
 
 
 def isolate_stdout():
@@ -116,9 +125,24 @@ def _cmd_translate(args):
     if args.cancel_on_stdin_eof:  # Windows: app hủy bằng cách đóng stdin
         cancel_on_stdin_eof()
     opts = TranslateOptions(
-        out_dir=args.out, glossary=args.glossary, core=args.core, review=not args.no_review, ocr=args.ocr, source_lang=_source_lang_arg(args), image_mode=args.image_mode,
-        pages=args.pages, dual=not args.no_dual, mono=not args.no_mono, ignore_cache=args.ignore_cache, toc=not args.no_toc, figure_labels=not args.no_figure_labels, rebuild=args.rebuild, append=args.append, port=args.port,
-        timeout=args.timeout, extra_args=args.pdf2zh_args,
+        out_dir=args.out,
+        glossary=args.glossary,
+        core=args.core,
+        review=not args.no_review,
+        ocr=args.ocr,
+        source_lang=_source_lang_arg(args),
+        image_mode=args.image_mode,
+        pages=args.pages,
+        dual=not args.no_dual,
+        mono=not args.no_mono,
+        ignore_cache=args.ignore_cache,
+        toc=not args.no_toc,
+        figure_labels=not args.no_figure_labels,
+        rebuild=args.rebuild,
+        append=args.append,
+        port=args.port,
+        timeout=args.timeout,
+        extra_args=args.pdf2zh_args,
     )
     try:
         translate(args.pdf, settings_of(args), opts, progress)
@@ -147,7 +171,17 @@ def cmd_glossary(args):
     indexes = parse_pages(args.pages, len(page_texts(args.pdf))) if args.pages else None
     lang, how = source_lang.resolve(args.source_lang, args.pdf, args.pages)
     print(f"== Ngôn ngữ nguồn: {source_lang.NAMES[lang]} ({how})")
-    GlossaryJob(args.pdf, args.out, LLM(s.glossary_model, qps=s.qps, api_base=s.api_base), core_csv=args.core or core_table(lang), workers=s.workers, review=not args.no_review, pages=indexes, pages_spec=args.pages, source_lang=lang).run()
+    GlossaryJob(
+        args.pdf,
+        args.out,
+        LLM(s.glossary_model, qps=s.qps, api_base=s.api_base),
+        core_csv=args.core or core_table(lang),
+        workers=s.workers,
+        review=not args.no_review,
+        pages=indexes,
+        pages_spec=args.pages,
+        source_lang=lang,
+    ).run()
 
 
 def cmd_ocr(args):
@@ -163,7 +197,15 @@ def cmd_proxy(args):
 
     s = settings_of(args)
     # pdf2zh_next tự giới hạn --qps ở phía nó; proxy không giới hạn thêm
-    state = ProxyState.from_config(ProxyConfig(LLM(s.model, qps=0, api_base=s.api_base), LLM(s.review_model, qps=0, api_base=s.api_base), review=not args.no_review, log_path=args.log, dump_path=args.dump))
+    state = ProxyState.from_config(
+        ProxyConfig(
+            LLM(s.model, qps=0, api_base=s.api_base),
+            LLM(s.review_model, qps=0, api_base=s.api_base),
+            review=not args.no_review,
+            log_path=args.log,
+            dump_path=args.dump,
+        )
+    )
     with Proxy(state, port=args.port) as proxy:
         print(f"proxy chạy tại {proxy.base_url} | model={s.model} | soát={'bật' if state.review else 'tắt'} ({s.review_model})", flush=True)
         try:
@@ -228,21 +270,53 @@ def _add_translate(sub) -> None:
     t.add_argument("--core", type=Path, help="CSV bảng ngành làm tham chiếu cho lượt 0 (mặc định bảng AI/NLP đi kèm)")
     t.add_argument("--no-review", action="store_true", help="tắt lượt soát (nhanh hơn, rẻ hơn)")
     t.add_argument("--ocr", choices=["auto", "force", "skip"], default="auto", help="OCR cho PDF scan (mặc định tự phát hiện)")
-    t.add_argument("--source-lang", choices=source_lang.CHOICES, default="auto", help="ngôn ngữ của tài liệu: auto = tự nhận từ chữ của PDF (bản scan: OCR nhanh vài trang đầu), en tiếng Anh, ja tiếng Nhật (chữ ngang). Dựng lại và dịch thêm dùng ngôn ngữ của bản dịch đã có")
+    t.add_argument(
+        "--source-lang",
+        choices=source_lang.CHOICES,
+        default="auto",
+        help="ngôn ngữ của tài liệu: auto = tự nhận từ chữ của PDF (bản scan: OCR nhanh vài trang đầu), en tiếng Anh, ja tiếng Nhật (chữ ngang). Dựng lại và dịch thêm dùng ngôn ngữ của bản dịch đã có",
+    )
     t.add_argument("--ocr-lang", default=None, type=_ocr_lang, help=argparse.SUPPRESS)  # bí danh cũ của --source-lang: eng là en, jpn là ja
-    t.add_argument("--image-mode", choices=["auto", "overlay", "babeldoc"], default="auto", help="trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan): auto = Apple Vision (macOS) hoặc RapidOCR (nơi khác, hay ép bằng PDF_TRANSLATE_IMAGE_OCR=rapid) đọc chữ rồi vẽ lại chữ dịch với màu, font, cỡ lấy từ ảnh; overlay = luôn vẽ lại (lỗi nếu không có engine nào); babeldoc = luôn OCR RapidOCR rồi BabelDOC (ô trắng chữ đen)")
+    t.add_argument(
+        "--image-mode",
+        choices=["auto", "overlay", "babeldoc"],
+        default="auto",
+        help="trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan): auto = Apple Vision (macOS) hoặc RapidOCR (nơi khác, hay ép bằng PDF_TRANSLATE_IMAGE_OCR=rapid) đọc chữ rồi vẽ lại chữ dịch với màu, font, cỡ lấy từ ảnh; overlay = luôn vẽ lại (lỗi nếu không có engine nào); babeldoc = luôn OCR RapidOCR rồi BabelDOC (ô trắng chữ đen)",
+    )
     t.add_argument("--pages", help="trang cần dịch, cú pháp pdf2zh_next: 1,2,5-8")
     t.add_argument("--no-dual", action="store_true", help="không xuất PDF song ngữ")
     t.add_argument("--no-mono", action="store_true", help="không xuất PDF chỉ tiếng Việt")
     t.add_argument("--ignore-cache", action="store_true", help="dịch lại dù BabelDOC đã có cache")
-    t.add_argument("--rebuild", action="store_true", help="dựng lại bản dịch đã có trong --out từ bộ nhớ dịch (translations.json) cộng chỗ sửa tay (overrides.json, glossary-user.csv); chỉ các đoạn thiếu hoặc bị sửa thuật ngữ mới gọi LLM; hỏng thì bản cũ còn nguyên")
-    t.add_argument("--append", action="store_true", help="dịch thêm các trang của --pages chưa dịch vào bản dịch của cuốn sách đã có trong --out (cần --out và --pages): chỉ trang mới gọi LLM, bản dịch, highlight, ghi chú và chỗ sửa cũ giữ nguyên; hỏng thì bản cũ còn nguyên")
-    t.add_argument("--no-toc", action="store_true", help="không dựng lại trang mục lục theo cột của trang gốc (giữ nguyên kết quả BabelDOC)")
-    t.add_argument("--no-figure-labels", action="store_true", help="không dịch chữ trong hình dạng ảnh của trang có chữ (sơ đồ, nhãn trục, bảng chụp); mặc định đọc bằng OCR rồi vẽ lại nhãn dịch lên hình")
+    t.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="dựng lại bản dịch đã có trong --out từ bộ nhớ dịch (translations.json) cộng chỗ sửa tay (overrides.json, glossary-user.csv); chỉ các đoạn thiếu hoặc bị sửa thuật ngữ mới gọi LLM; hỏng thì bản cũ còn nguyên",
+    )
+    t.add_argument(
+        "--append",
+        action="store_true",
+        help="dịch thêm các trang của --pages chưa dịch vào bản dịch của cuốn sách đã có trong --out (cần --out và --pages): chỉ trang mới gọi LLM, bản dịch, highlight, ghi chú và chỗ sửa cũ giữ nguyên; hỏng thì bản cũ còn nguyên",
+    )
+    t.add_argument(
+        "--no-toc", action="store_true", help="không dựng lại trang mục lục theo cột của trang gốc (giữ nguyên kết quả BabelDOC)"
+    )
+    t.add_argument(
+        "--no-figure-labels",
+        action="store_true",
+        help="không dịch chữ trong hình dạng ảnh của trang có chữ (sơ đồ, nhãn trục, bảng chụp); mặc định đọc bằng OCR rồi vẽ lại nhãn dịch lên hình",
+    )
     t.add_argument("--port", type=int, default=8765, help="cổng proxy soát (mặc định 8765)")
     t.add_argument("--timeout", type=int, default=600, help="timeout mỗi request dịch, giây")
-    t.add_argument("--progress-json", action="store_true", help="stdout chỉ in JSON mỗi dòng một sự kiện (stage, progress, done, error); log người đọc đi stderr")
-    t.add_argument("--cancel-on-stdin-eof", action="store_true", help="hủy (dọn dẹp rồi thoát mã 130) khi stdin bị đóng; app dùng trên Windows, nơi không có SIGTERM")
+    t.add_argument(
+        "--progress-json",
+        action="store_true",
+        help="stdout chỉ in JSON mỗi dòng một sự kiện (stage, progress, done, error); log người đọc đi stderr",
+    )
+    t.add_argument(
+        "--cancel-on-stdin-eof",
+        action="store_true",
+        help="hủy (dọn dẹp rồi thoát mã 130) khi stdin bị đóng; app dùng trên Windows, nơi không có SIGTERM",
+    )
     t.add_argument("pdf2zh_args", nargs="*", help="tham số thêm cho pdf2zh_next, đặt sau `--`")
     add_llm_args(t)
     t.set_defaults(func=cmd_translate)
@@ -291,13 +365,18 @@ def _add_annotate(sub) -> None:
 def _add_assist(sub) -> None:
     a = sub.add_parser("assist", help="trợ lý đọc chạy thường trực: nhận câu hỏi JSONL ở stdin, stream câu trả lời tiếng Việt ở stdout")
     a.add_argument("--stdio", action="store_true", required=True, help="giao tiếp qua stdin/stdout (cách duy nhất hiện có)")
-    a.add_argument("--env-file", type=Path, default=Path(".env"), help="file biến môi trường chứa key (mặc định .env trong thư mục hiện tại)")
+    a.add_argument(
+        "--env-file", type=Path, default=Path(".env"), help="file biến môi trường chứa key (mặc định .env trong thư mục hiện tại)"
+    )
     a.add_argument("--api-base", help="base URL máy chủ OpenAI-compatible tự chọn")
     a.set_defaults(func=cmd_assist)
 
 
 def _add_check(sub) -> None:
-    c = sub.add_parser("check", help="kiểm file cấu hình và kết nối tới model bằng một yêu cầu rẻ nhất; in một dòng JSON {ok, model, latency_s, price_known, error}")
+    c = sub.add_parser(
+        "check",
+        help="kiểm file cấu hình và kết nối tới model bằng một yêu cầu rẻ nhất; in một dòng JSON {ok, model, latency_s, price_known, error}",
+    )
     c.add_argument("--env-file", type=Path, required=True, help="file biến môi trường chứa key")
     c.add_argument("--model", help="model cần kiểm (mặc định PDF_TRANSLATE_MODEL trong file, rồi model mặc định)")
     c.set_defaults(func=cmd_check)
@@ -307,13 +386,23 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="pdf-translate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"pdf-translate {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
-    for add in (_add_translate, _add_glossary, _add_ocr, _add_proxy, _add_annotate, _add_assist, _add_check):  # thứ tự lệnh con trong --help
+    for add in (
+        _add_translate,
+        _add_glossary,
+        _add_ocr,
+        _add_proxy,
+        _add_annotate,
+        _add_assist,
+        _add_check,
+    ):  # thứ tự lệnh con trong --help
         add(sub)
     return ap
 
 
 def main(argv: list[str] | None = None):
-    os.environ["LITELLM_MODE"] = "PRODUCTION"  # ở chế độ DEV, litellm tự nạp file .env của thư mục hiện tại: cấu hình chỉ được đến từ --env-file
+    os.environ["LITELLM_MODE"] = (
+        "PRODUCTION"  # ở chế độ DEV, litellm tự nạp file .env của thư mục hiện tại: cấu hình chỉ được đến từ --env-file
+    )
     install_redaction()
     args = build_parser().parse_args(argv)
     try:

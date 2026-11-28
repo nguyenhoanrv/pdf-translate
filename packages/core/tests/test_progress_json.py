@@ -16,6 +16,7 @@ cần samples/ và macOS có Apple Vision):
 `test_scan_full_run` dùng bản scan mẫu (OCR bằng RapidOCR, lần đầu cần mạng để tải model) và kiểm tra thêm sự kiện giai đoạn ocr.
 Các kiểm dừng ở lỗi đầu tiên (`check.require`), như script cũ.
 """
+
 import json
 import os
 import signal
@@ -54,8 +55,22 @@ def alive(pid: int) -> bool:
 
 
 def spawn(api_base: str, pdf: Path, out: Path, extra: list[str], pages: str | None = "1-2") -> subprocess.Popen:
-    cmd = [*CLI, str(pdf), *(["--pages", pages] if pages else []), "--out", str(out), "--progress-json", "--model", "openai/stub", "--api-base", api_base, *extra]
-    return subprocess.Popen(cmd, cwd=CORE, env={**os.environ, "OPENAI_API_KEY": "stub"}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    cmd = [
+        *CLI,
+        str(pdf),
+        *(["--pages", pages] if pages else []),
+        "--out",
+        str(out),
+        "--progress-json",
+        "--model",
+        "openai/stub",
+        "--api-base",
+        api_base,
+        *extra,
+    ]
+    return subprocess.Popen(
+        cmd, cwd=CORE, env={**os.environ, "OPENAI_API_KEY": "stub"}, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+    )
 
 
 def read_events(proc: subprocess.Popen):
@@ -80,21 +95,51 @@ def full_run(check, api_base: str, pdf: Path, out: Path, scan: bool) -> None:
     order = [s for i, s in enumerate(stages) if i == 0 or s != stages[i - 1]]
     check.require(order == (["ocr"] if scan else []) + ["glossary", "translate"], f"thứ tự giai đoạn {stages}")
     translate = [e["percent"] for e in events if e["type"] == "progress" and e["stage"] == "translate"]
-    check.require(len(translate) >= 2 and translate == sorted(translate) and translate[-1] == 100.0, f"percent của translate không giảm ({len(translate)} mẫu, cuối {translate[-1]})")
+    check.require(
+        len(translate) >= 2 and translate == sorted(translate) and translate[-1] == 100.0,
+        f"percent của translate không giảm ({len(translate)} mẫu, cuối {translate[-1]})",
+    )
     result = events[-1]["result"]
     check.require(bool(result["outputs"]) and all(Path(p).exists() for p in result["outputs"]), "outputs tồn tại")
     on_disk = json.loads((out / "result.json").read_text(encoding="utf-8"))
-    check.require(on_disk["status"] == "ok" and on_disk["pages"] == "1-2" and on_disk["version"], "result.json có status ok, pages, version")
-    check.require(on_disk["model"] == "openai/stub" and on_disk["total_pages"] > 2 and on_disk["finished_at"], "result.json có model, total_pages, finished_at")
+    check.require(
+        on_disk["status"] == "ok" and on_disk["pages"] == "1-2" and on_disk["version"], "result.json có status ok, pages, version"
+    )
+    check.require(
+        on_disk["model"] == "openai/stub" and on_disk["total_pages"] > 2 and on_disk["finished_at"],
+        "result.json có model, total_pages, finished_at",
+    )
     ticks = [e for e in events if e["type"] in ("stage", "progress")]
     costs = [e.get("cost_usd", "thiếu") for e in ticks]
-    check.require(all(isinstance(c, (int, float)) for c in costs) and costs == sorted(costs), f"mọi stage và progress có cost_usd không giảm ({len(costs)} sự kiện)")
-    check.require(costs[-1] == result["cost_usd"] == on_disk["cost_usd"], f"cost_usd của sự kiện cuối trước done bằng result.cost_usd ({costs[-1]} / {on_disk['cost_usd']})")
+    check.require(
+        all(isinstance(c, (int, float)) for c in costs) and costs == sorted(costs),
+        f"mọi stage và progress có cost_usd không giảm ({len(costs)} sự kiện)",
+    )
+    check.require(
+        costs[-1] == result["cost_usd"] == on_disk["cost_usd"],
+        f"cost_usd của sự kiện cuối trước done bằng result.cost_usd ({costs[-1]} / {on_disk['cost_usd']})",
+    )
     runs = [json.loads(line) for line in (out / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
-    check.require(len(runs) == 1 and runs[0]["status"] == "ok" and runs[0]["run_id"] == on_disk["run_id"] and runs[0]["cost_usd"] == on_disk["cost_usd"], "runs.jsonl có một dòng ok cùng run_id và tiền với result.json")
+    check.require(
+        len(runs) == 1
+        and runs[0]["status"] == "ok"
+        and runs[0]["run_id"] == on_disk["run_id"]
+        and runs[0]["cost_usd"] == on_disk["cost_usd"],
+        "runs.jsonl có một dòng ok cùng run_id và tiền với result.json",
+    )
 
 
-def cancel_run(check, api_base: str, pdf: Path, out: Path, stage: str, extra: list[str], result_file: str = "result.json", pages: str | None = "1-2", delay: float | None = None) -> None:
+def cancel_run(
+    check,
+    api_base: str,
+    pdf: Path,
+    out: Path,
+    stage: str,
+    extra: list[str],
+    result_file: str = "result.json",
+    pages: str | None = "1-2",
+    delay: float | None = None,
+) -> None:
     print(f"cancel giữa giai đoạn {stage}")
     proc = spawn(api_base, pdf, out, extra, pages)
     tree: set[int] = set()
@@ -129,9 +174,19 @@ def test_text_runs(check, stub_llm, book, tmp_path):
     tmp_dir = tmp_path
     full_run(check, api_base, pdf, tmp_dir / "full", scan=False)
     print("5c. PDF có lớp chữ không gọi Vision")
-    check.require("image_pages" not in json.loads((tmp_dir / "full" / "result.json").read_text(encoding="utf-8")), f"result.json của {book.name} không có image_pages")
+    check.require(
+        "image_pages" not in json.loads((tmp_dir / "full" / "result.json").read_text(encoding="utf-8")),
+        f"result.json của {book.name} không có image_pages",
+    )
     cancel_run(check, api_base, pdf, tmp_dir / "cancel-glossary", "glossary", ["--ignore-cache"])
-    cancel_run(check, api_base, pdf, tmp_dir / "cancel-translate", "translate", ["--ignore-cache", "--glossary", str(tmp_dir / "full" / book.out_name("glossary.csv"))])
+    cancel_run(
+        check,
+        api_base,
+        pdf,
+        tmp_dir / "cancel-translate",
+        "translate",
+        ["--ignore-cache", "--glossary", str(tmp_dir / "full" / book.out_name("glossary.csv"))],
+    )
     print("dịch lại vào thư mục đã có bản dịch tốt rồi hủy")
     cancel_run(check, api_base, pdf, tmp_dir / "full", "glossary", ["--ignore-cache"], result_file="last-run.json")
     kept = json.loads((tmp_dir / "full" / "result.json").read_text(encoding="utf-8"))["status"]
@@ -163,14 +218,29 @@ def test_image_runs(check, stub_llm, sample, tmp_path):
     check.require(stages == ["ocr", "glossary", "translate"], f"thứ tự giai đoạn {stages}")
     for stage in ("ocr", "glossary", "translate"):
         pct = [e["percent"] for e in events if e["type"] == "progress" and e["stage"] == stage]
-        check.require(bool(pct) and pct == sorted(pct) and pct[-1] == 100.0, f"percent của {stage} không giảm, kết thúc ở 100 ({len(pct)} mẫu)")
+        check.require(
+            bool(pct) and pct == sorted(pct) and pct[-1] == 100.0, f"percent của {stage} không giảm, kết thúc ở 100 ({len(pct)} mẫu)"
+        )
     result = events[-1]["result"]
     on_disk = json.loads((out / "result.json").read_text(encoding="utf-8"))
-    check.require(on_disk["status"] == "ok" and on_disk["image_pages"] == [1, 2, 3] and on_disk["image_mode"] == "auto", "result.json có status ok, image_pages [1, 2, 3], image_mode auto")
-    check.require("layout_warnings" in on_disk and "vision_s" in on_disk["timing"] and "render_s" in on_disk["timing"], "result.json có layout_warnings, vision_s, render_s")
+    check.require(
+        on_disk["status"] == "ok" and on_disk["image_pages"] == [1, 2, 3] and on_disk["image_mode"] == "auto",
+        "result.json có status ok, image_pages [1, 2, 3], image_mode auto",
+    )
+    check.require(
+        "layout_warnings" in on_disk and "vision_s" in on_disk["timing"] and "render_s" in on_disk["timing"],
+        "result.json có layout_warnings, vision_s, render_s",
+    )
     mono, dual = [Path(p) for p in sorted(result["outputs"]) if p.endswith((".mono.pdf", ".dual.pdf"))][::-1]
     with pymupdf.open(str(slides)) as src, pymupdf.open(str(mono)) as m, pymupdf.open(str(dual)) as d:
-        check.require(len(m) == len(src) == len(d) and all(abs(m[i].rect.width - src[i].rect.width) < 0.01 and abs(d[i].rect.width - 2 * src[i].rect.width) < 0.01 for i in range(len(src))), "mono và dual cùng số trang, khổ trang như bản gốc")
+        check.require(
+            len(m) == len(src) == len(d)
+            and all(
+                abs(m[i].rect.width - src[i].rect.width) < 0.01 and abs(d[i].rect.width - 2 * src[i].rect.width) < 0.01
+                for i in range(len(src))
+            ),
+            "mono và dual cùng số trang, khổ trang như bản gốc",
+        )
         check.require("[VI]" in m[0].get_text(), "mono có lớp chữ dịch tìm kiếm được")
 
     print("5b. tài liệu trộn: 2 trang BERT rồi 1 slide")
@@ -197,6 +267,6 @@ def test_image_runs(check, stub_llm, sample, tmp_path):
 
     print("6. hủy ở đường vẽ lại")
     cancel_run(check, api_base, slides, tmp_dir / "cancel-vision", "ocr", ["--ignore-cache"], pages=None)
-    cancel_run(check, api_base, slides, tmp_dir / "cancel-image", "translate", ["--ignore-cache"], pages=None, delay=0.1)  # 3 trang ảnh dịch xong trong khoảng 1,5 s sau tiến độ đầu tiên: gửi sớm để tiến trình còn chạy
-
-
+    cancel_run(
+        check, api_base, slides, tmp_dir / "cancel-image", "translate", ["--ignore-cache"], pages=None, delay=0.1
+    )  # 3 trang ảnh dịch xong trong khoảng 1,5 s sau tiến độ đầu tiên: gửi sớm để tiến trình còn chạy

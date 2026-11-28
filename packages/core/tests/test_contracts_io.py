@@ -63,11 +63,7 @@ MODELS = {  # thư mục corpus -> model của một file (hay một dòng với
 
 def values(path: Path) -> list:
     text = path.read_text(encoding="utf-8")
-    return (
-        [json.loads(line) for line in text.splitlines() if line.strip()]
-        if path.suffix == ".jsonl"
-        else [json.loads(text)]
-    )
+    return [json.loads(line) for line in text.splitlines() if line.strip()] if path.suffix == ".jsonl" else [json.loads(text)]
 
 
 def test_dump(check) -> None:
@@ -82,23 +78,18 @@ def test_dump(check) -> None:
         "dump: khóa theo thứ tự khai báo, null giữ null, khóa vắng (source_lang) vẫn vắng, khóa lạ giữ",
     )
     check(
-        contracts_io.dump(m, indent=1)
-        == json.dumps(data, ensure_ascii=False, indent=1),
+        contracts_io.dump(m, indent=1) == json.dumps(data, ensure_ascii=False, indent=1),
         "dump: indent như json.dumps",
     )
-    swapped = translations.TranslationMemoryFile.model_validate(
-        {"items": {}, "version": 1, "model": "m"}
-    )
+    swapped = translations.TranslationMemoryFile.model_validate({"items": {}, "version": 1, "model": "m"})
     check(
         contracts_io.dump(swapped) == '{"version": 1, "model": "m", "items": {}}',
         "dump: khóa ra theo thứ tự khai báo trong schema (giới hạn đã ghi ở contracts_io)",
     )
     check(
-        contracts_io.dump(
-            runs.PassUsage.model_validate(
-                {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0}
-            )
-        ).endswith('"cost_usd": 0.0}'),
+        contracts_io.dump(runs.PassUsage.model_validate({"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0})).endswith(
+            '"cost_usd": 0.0}'
+        ),
         "dump: số nguyên ở trường số thực thành 0.0 (lý do runs.jsonl và luồng sự kiện vẫn dựng tay)",
     )
     check(
@@ -121,9 +112,7 @@ def test_dump(check) -> None:
 
 
 def test_run_result(check) -> None:
-    r = contracts_io.RunResult.from_data(
-        {"version": "v", "status": "error", "pages": None, "foo": 1}
-    )
+    r = contracts_io.RunResult.from_data({"version": "v", "status": "error", "pages": None, "foo": 1})
     timing: dict[str, float] = {}
     r.timing = timing
     r.cost_usd = 0
@@ -148,31 +137,21 @@ def test_run_result(check) -> None:
         "RunResult: khóa theo thứ tự gán như dict, gán lại giữ chỗ, discard bỏ khóa, None là null, số nguyên giữ, timing giữ cùng đối tượng",
     )
     check(
-        "review_model" in r
-        and "pages" not in r
-        and r.pages is None
-        and "foo" not in r
-        and r.figures is None,
+        "review_model" in r and "pages" not in r and r.pages is None and "foo" not in r and r.figures is None,
         "RunResult: `in` theo khóa của file, khóa đã bỏ đọc lại là mặc định",
     )
     r.pages = "1-2"
     check(
-        list(contracts_io.result_data(r))[-1] == "pages"
-        and contracts_io.result_data(r)["timing"] is timing,
+        list(contracts_io.result_data(r))[-1] == "pages" and contracts_io.result_data(r)["timing"] is timing,
         "RunResult: gán lại khóa đã bỏ thì ra cuối (như dict.pop rồi gán), result_data không chép giá trị",
     )
-    files = sorted(CORPUS.glob("result/**/*.json")) + sorted(
-        (REPO / "tools" / "golden").glob("baseline-*/*/*/out/*.json")
-    )
-    files = [
-        p for p in files if p.name in ("result.json", "last-run.json") or "result" in p.parts
-    ]
+    files = sorted(CORPUS.glob("result/**/*.json")) + sorted((REPO / "tools" / "golden").glob("baseline-*/*/*/out/*.json"))
+    files = [p for p in files if p.name in ("result.json", "last-run.json") or "result" in p.parts]
     for path in files:
         data = json.loads(path.read_text(encoding="utf-8"))
         rr = contracts_io.RunResult.from_data(data)
         check(
-            contracts_io.dump_result(rr, indent=2)
-            == json.dumps(data, ensure_ascii=False, indent=2),
+            contracts_io.dump_result(rr, indent=2) == json.dumps(data, ensure_ascii=False, indent=2),
             f"{path.relative_to(REPO)}: đọc vào RunResult rồi ghi lại đúng từng byte",
         )
     ok = json.loads((CORPUS / "result" / "ok.json").read_text(encoding="utf-8"))
@@ -180,10 +159,7 @@ def test_run_result(check) -> None:
     Progress(jsonl=True, out=by_model).done(contracts_io.RunResult.from_data(ok))
     Progress(jsonl=True, out=by_dict).done(ok)
     check(
-        by_model.getvalue() == by_dict.getvalue()
-        and contracts_io.valid(
-            progress_event.TranslateEvent, json.loads(by_model.getvalue())
-        ),
+        by_model.getvalue() == by_dict.getvalue() and contracts_io.valid(progress_event.TranslateEvent, json.loads(by_model.getvalue())),
         "sự kiện done của RunResult cùng byte với result.json, đúng hình dạng của schema",
     )
 
@@ -193,9 +169,7 @@ def test_corpus_read_without_loss(check) -> None:
         for path in sorted((CORPUS / name).glob("*.json*")):
             for i, value in enumerate(values(path)):
                 try:
-                    back = model.model_validate(value).model_dump(
-                        mode="json", exclude_unset=True
-                    )
+                    back = model.model_validate(value).model_dump(mode="json", exclude_unset=True)
                 except ValueError as e:
                     check(False, f"{name}/{path.name}[{i}] qua model Python ({e})")
                     continue
@@ -209,10 +183,7 @@ def test_core_written_bytes(check, tmp_path: Path) -> None:
     for path in sorted((CORPUS / "translations").glob("*.json")):
         text = path.read_text(encoding="utf-8")
         check(
-            contracts_io.dump(
-                translations.TranslationMemoryFile.model_validate_json(text)
-            )
-            == text,
+            contracts_io.dump(translations.TranslationMemoryFile.model_validate_json(text)) == text,
             f"translations/{path.name}: dump lại đúng từng byte",
         )
     mem_file = tmp_path / "translations.json"
@@ -221,8 +192,7 @@ def test_core_written_bytes(check, tmp_path: Path) -> None:
     check(mem.load() and len(mem) == 2, "bộ nhớ dịch của corpus nạp đủ mục")
     mem.save(force=True)
     check(
-        mem_file.read_bytes()
-        == (CORPUS / "translations" / "current.json").read_bytes(),
+        mem_file.read_bytes() == (CORPUS / "translations" / "current.json").read_bytes(),
         "TranslationMemory.save ghi lại đúng từng byte",
     )
 
@@ -255,8 +225,7 @@ def test_core_written_bytes(check, tmp_path: Path) -> None:
             "generator": data["generator"],
         }  # hai khóa này theo lần ghi
         check(
-            json.dumps(same, ensure_ascii=False, indent=1)
-            == path.read_text(encoding="utf-8"),
+            json.dumps(same, ensure_ascii=False, indent=1) == path.read_text(encoding="utf-8"),
             f"paragraphs/{path.name}: read_map rồi write_map giữ từng byte (trừ mốc chạy, phiên bản)",
         )
         check(
@@ -277,9 +246,7 @@ def test_hand_written_writers_match_schema(check, tmp_path: Path) -> None:
     )
     record = run.write("ok")
     check(
-        record is not None
-        and record["cost_usd"] == 0
-        and type(record["cost_usd"]) is int,
+        record is not None and record["cost_usd"] == 0 and type(record["cost_usd"]) is int,
         "lần chạy không gọi LLM ghi cost_usd là số nguyên 0 (như trước)",
     )
     line = (tmp_path / "runs.jsonl").read_text(encoding="utf-8").splitlines()[-1]
@@ -323,13 +290,10 @@ def test_hand_written_writers_match_schema(check, tmp_path: Path) -> None:
     )
     lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
     check(
-        len(lines) == 3
-        and all(contracts_io.valid(review.ReviewLine, x) for x in lines),
+        len(lines) == 3 and all(contracts_io.valid(review.ReviewLine, x) for x in lines),
         "dòng review.jsonl đúng hình dạng của schema",
     )
-    no_run = ProxyState(
-        None, review=False, log_path=tmp_path / "proxy.jsonl"
-    )  # lệnh `proxy`: không có run_id
+    no_run = ProxyState(None, review=False, log_path=tmp_path / "proxy.jsonl")  # lệnh `proxy`: không có run_id
     no_run.log(
         {
             "ts": time.time(),
@@ -340,8 +304,7 @@ def test_hand_written_writers_match_schema(check, tmp_path: Path) -> None:
         }
     )
     check(
-        json.loads((tmp_path / "proxy.jsonl").read_text(encoding="utf-8"))["run_id"]
-        is None,
+        json.loads((tmp_path / "proxy.jsonl").read_text(encoding="utf-8"))["run_id"] is None,
         "lệnh proxy vẫn ghi được dòng có run_id null (lý do review.jsonl dựng tay)",
     )
 
@@ -351,13 +314,10 @@ def test_hand_written_writers_match_schema(check, tmp_path: Path) -> None:
     progress.progress("translate", 100, 3, 3)
     progress.callback("glossary")(1, 2)
     progress.error("lỗi", tmp_path / "run.log")
-    progress.done(
-        json.loads((CORPUS / "result" / "ok.json").read_text(encoding="utf-8"))
-    )
+    progress.done(json.loads((CORPUS / "result" / "ok.json").read_text(encoding="utf-8")))
     events = [json.loads(x) for x in out.getvalue().splitlines()]
     check(
-        len(events) == 5
-        and all(contracts_io.valid(progress_event.TranslateEvent, e) for e in events),
+        len(events) == 5 and all(contracts_io.valid(progress_event.TranslateEvent, e) for e in events),
         "luồng --progress-json đúng hình dạng của schema",
     )
     check(
@@ -392,9 +352,7 @@ def test_overrides_one_broken_item(check, tmp_path: Path) -> None:
             "extra": True,
         },  # khóa lạ bị bỏ qua
     }
-    (tmp_path / edits.OVERRIDES_FILE).write_text(
-        json.dumps({"version": 1, "items": items}, ensure_ascii=False), encoding="utf-8"
-    )
+    (tmp_path / edits.OVERRIDES_FILE).write_text(json.dumps({"version": 1, "items": items}, ensure_ascii=False), encoding="utf-8")
     sources = {"k1": "Alpha {v1}", "k6": "Delta {v1}"}
     accepted, rejected = edits.load_overrides(tmp_path, sources)
     check(
@@ -483,8 +441,7 @@ def test_annotate_one_broken_highlight(check, tmp_path: Path) -> None:
         f"lý do bỏ như trước ({report['skipped']})",
     )
     check(
-        set(annotate.COLORS)
-        == set(get_args(notes.HighlightColor.model_fields["root"].annotation)),
+        set(annotate.COLORS) == set(get_args(notes.HighlightColor.model_fields["root"].annotation)),
         "màu của annotate đúng các màu của schema",
     )
 
@@ -513,17 +470,13 @@ def test_memory_drops_broken_items(check, tmp_path: Path) -> None:
     )
     mem.save(force=True)
     check(
-        json.loads(path.read_text(encoding="utf-8"))["items"]
-        == {"a": items["a"], "e": items["e"]},
+        json.loads(path.read_text(encoding="utf-8"))["items"] == {"a": items["a"], "e": items["e"]},
         "ghi lại chỉ còn mục đúng, khóa lạ của mục được giữ",
     )
     broken = TranslationMemory(tmp_path / "x.json")
-    broken.path.write_bytes(
-        (CORPUS / "translations" / "readable" / "one-broken-item.json").read_bytes()
-    )
+    broken.path.write_bytes((CORPUS / "translations" / "readable" / "one-broken-item.json").read_bytes())
     check(
-        broken.load()
-        and sorted(broken.sources()) == ["11aaaaaaaaaaaaaa", "12aaaaaaaaaaaaaa"],
+        broken.load() and sorted(broken.sources()) == ["11aaaaaaaaaaaaaa", "12aaaaaaaaaaaaaa"],
         "corpus readable: mục hỏng bị bỏ, hai mục kia còn",
     )
 
@@ -588,9 +541,7 @@ def test_readers_on_readable_and_invalid_corpus(check, tmp_path: Path) -> None:
         and applied_of(INVALID / "glossary-user-applied/item-string.json") == {},
         "glossary-user-applied sai dạng: rỗng",
     )
-    (tmp_path / edits.APPLIED_FILE).write_text(
-        json.dumps({"n": {"source": 7, "target": None}}), encoding="utf-8"
-    )
+    (tmp_path / edits.APPLIED_FILE).write_text(json.dumps({"n": {"source": 7, "target": None}}), encoding="utf-8")
     check(
         edits.load_applied(tmp_path) == {"n": ("7", "None")},
         "load_applied vẫn nhận giá trị không phải chuỗi (đổi bằng str), không chặt hơn trước",
@@ -660,8 +611,7 @@ def test_readers_on_readable_and_invalid_corpus(check, tmp_path: Path) -> None:
             map_path=paragraph_map,
         )
         check(
-            report
-            == {"annotations": drawn, "skipped": [*first, missing_rect, *off_doc]},
+            report == {"annotations": drawn, "skipped": [*first, missing_rect, *off_doc]},
             f"notes {name}: annotate như trước ({report})",
         )
     report = annotate.annotate(
@@ -689,13 +639,11 @@ def test_readers_on_readable_and_invalid_corpus(check, tmp_path: Path) -> None:
         return _assist_events(path.read_text(encoding="utf-8").splitlines())
 
     check(
-        assist_of(INVALID / "assist-request/id-too-long.jsonl")
-        == [{"type": "error", "message": "Request thiếu id"}],
+        assist_of(INVALID / "assist-request/id-too-long.jsonl") == [{"type": "error", "message": "Request thiếu id"}],
         "assist id quá 100 ký tự: lỗi thiếu id",
     )
     check(
-        assist_of(INVALID / "assist-request/missing-id.jsonl")
-        == [{"type": "error", "message": "Request thiếu id"}],
+        assist_of(INVALID / "assist-request/missing-id.jsonl") == [{"type": "error", "message": "Request thiếu id"}],
         "assist thiếu id: lỗi thiếu id",
     )
     check(
@@ -722,9 +670,7 @@ def test_readers_on_readable_and_invalid_corpus(check, tmp_path: Path) -> None:
 def test_assist_unknown_keys(check, tmp_path: Path) -> None:
     out = tmp_path / "doc-vi"
     out.mkdir()
-    line = json.loads(
-        (CORPUS / "assist-request/unknown-key.jsonl").read_text(encoding="utf-8")
-    )
+    line = json.loads((CORPUS / "assist-request/unknown-key.jsonl").read_text(encoding="utf-8"))
     req = {
         **line,
         "out_dir": str(out),
@@ -733,8 +679,7 @@ def test_assist_unknown_keys(check, tmp_path: Path) -> None:
     }
     messages = assist.build_messages(req)
     check(
-        [m["role"] for m in messages] == ["system", "user"]
-        and messages[1] == {"role": "user", "content": "Hỏi?"},
+        [m["role"] for m in messages] == ["system", "user"] and messages[1] == {"role": "user", "content": "Hỏi?"},
         "request và message có khóa lạ vẫn dựng được messages",
     )
     events = _assist_events(

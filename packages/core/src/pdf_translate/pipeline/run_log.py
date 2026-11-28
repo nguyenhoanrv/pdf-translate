@@ -1,4 +1,5 @@
 """Nhật ký của một lần chạy: `run.log` trong thư mục kết quả, và log của pdf2zh_next chuyển thành dòng của pipeline. Mọi dòng đều đã che key."""
+
 import logging
 from pathlib import Path
 

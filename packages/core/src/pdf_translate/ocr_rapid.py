@@ -13,6 +13,7 @@ dòng kề lấn nhau), sắp thứ tự đọc bằng XY-cut vì BabelDOC dựn
 
 Engine, model và cách đọc dòng chữ dùng chung nằm ở `rapid_engine.py`.
 """
+
 from __future__ import annotations
 
 import json
@@ -32,7 +33,9 @@ _PAGE_PREFIX = re.compile(r"^(\d+)_")
 _engine = rapid_engine.get_engine
 
 
-def read_lines(image, lang: str = "en") -> list[tuple[str, float, tuple[float, float, float, float], list[tuple[str, tuple[float, float, float, float]]]]]:
+def read_lines(
+    image, lang: str = "en"
+) -> list[tuple[str, float, tuple[float, float, float, float], list[tuple[str, tuple[float, float, float, float]]]]]:
     """(chữ, độ tin, khung dòng, [(từ, khung từ)]) theo pixel của ảnh BGR, sắp theo thứ tự đọc. `lang` "en" bỏ dòng CJK; "ja" giữ chữ Nhật (xem `raw_lines`)."""
     lines = [line[:4] for line in rapid_engine.raw_lines(image, _engine(), lang)]
     return [lines[i] for i in reading_order([line[2] for line in lines])]
@@ -47,6 +50,7 @@ def reading_order(boxes: list[tuple[float, float, float, float]]) -> list[int]:
     chọn khoảng trống rộng nhất sẽ tách cột trước. Khung dò của RapidOCR rộng hơn chữ, hai dòng liền nhau hay chạm
     nhau; thu mỗi khung 20% chiều cao theo chiều dọc khi tìm khoảng trống ngang.
     """
+
     def widest_gap(lo_hi: list[tuple[float, float]]) -> tuple[float, float]:
         """(độ rộng, điểm giữa) của khoảng trống rộng nhất giữa các đoạn [lo, hi]; (0, 0) khi không có."""
         best, end = (0.0, 0.0), None
@@ -151,7 +155,9 @@ class RapidOcrEngine(OcrEngine):
         h, w = image.shape[:2]
         page = OcrElement(ocr_class=OcrClass.PAGE, bbox=BoundingBox(0, 0, w, h), dpi=dpi, page_number=page_number)
         texts = []
-        code = "jpn" if "jpn" in (getattr(options, "languages", None) or []) else "eng"  # ngôn ngữ từ `-l` của OCRmyPDF (ocr.ocr_pdf đặt theo ngôn ngữ nguồn)
+        code = (
+            "jpn" if "jpn" in (getattr(options, "languages", None) or []) else "eng"
+        )  # ngôn ngữ từ `-l` của OCRmyPDF (ocr.ocr_pdf đặt theo ngôn ngữ nguồn)
         for text, conf, (x0, y0, x1, y1), words in read_lines(image, "ja" if code == "jpn" else "en"):
             line = OcrElement(ocr_class=OcrClass.LINE, bbox=BoundingBox(x0, y0, x1, y1), confidence=conf, language=code)
             for word, (a, b, c, d) in words:

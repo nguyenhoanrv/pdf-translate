@@ -1,4 +1,5 @@
 """Dựng lại một bản dịch đã có (`translate --rebuild`) từ bộ nhớ dịch cộng chỗ người dùng sửa."""
+
 import dataclasses
 import json
 import os
@@ -23,6 +24,7 @@ from .orchestrator import _run, previous_ok
 @dataclass
 class _Rebuild:
     """Bản dịch đang được dựng lại: PDF gốc, thư mục kết quả, result.json cũ (đọc từ đĩa, vẫn là dict), bộ nhớ dịch và bảng thuật ngữ."""
+
     pdf: Path
     out_dir: Path
     old_path: Path
@@ -97,7 +99,15 @@ def _rebuild_all(job: _Rebuild, settings: Settings, opts: TranslateOptions, prog
         shutil.copyfile(glossary, work / glossary.name)
         if glossary.with_suffix(".report.json").is_file():
             shutil.copyfile(glossary.with_suffix(".report.json"), work / glossary.with_suffix(".report.json").name)
-        rebuild_opts = dataclasses.replace(opts, out_dir=work, glossary=work / glossary.name, ignore_cache=True, rebuild=False, replay_memory=True, pages=opts.pages or job.old.get("pages"))
+        rebuild_opts = dataclasses.replace(
+            opts,
+            out_dir=work,
+            glossary=work / glossary.name,
+            ignore_cache=True,
+            rebuild=False,
+            replay_memory=True,
+            pages=opts.pages or job.old.get("pages"),
+        )
         progress.log(f"== Dựng lại từ bộ nhớ dịch ({len(job.memory)} mục) trong thư mục tạm {work}")
         result = _replay(job, settings, rebuild_opts, progress, work)
         with cancel_deferred():
@@ -163,15 +173,36 @@ def _rebuild_nothing(pdf: Path, out_dir: Path, old: dict, progress: Progress, me
     progress.log("== Không có thay đổi nào cần dựng lại: các trang giữ nguyên")
     edits.save_applied(out_dir, edits.load_user_glossary(out_dir))
     zero = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0.0}
-    result = RunResult.from_data({
-        **old, "rebuild": True, "status": "ok", "rebuilt_pages": "", "elapsed_s": round(time.monotonic() - start),
-        "finished_at": datetime.now().astimezone().isoformat(timespec="seconds"), "cost_usd": 0.0,
-        "proxy_stats": {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "resume": 0, "llm_items": 0,
-                        "reviewed_items": 0, "changed_items": 0},
-        "run_id": run.run_id, "run_ids": [*(old.get("run_ids") or []), run.run_id],
-        "usage": {"glossary": dict(zero), "draft": dict(zero), "review": dict(zero)}, "paragraph_map_llm_items": 0,
-        "segments": _book.segments_of(old, old.get("total_pages") or _book.page_count(pdf)),
-    })
+    result = RunResult.from_data(
+        {
+            **old,
+            "rebuild": True,
+            "status": "ok",
+            "rebuilt_pages": "",
+            "elapsed_s": round(time.monotonic() - start),
+            "finished_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "cost_usd": 0.0,
+            "proxy_stats": {
+                "requests": 0,
+                "reviewed": 0,
+                "changed": 0,
+                "rejected": 0,
+                "passthrough": 0,
+                "errors": 0,
+                "override": 0,
+                "memory": 0,
+                "resume": 0,
+                "llm_items": 0,
+                "reviewed_items": 0,
+                "changed_items": 0,
+            },
+            "run_id": run.run_id,
+            "run_ids": [*(old.get("run_ids") or []), run.run_id],
+            "usage": {"glossary": dict(zero), "draft": dict(zero), "review": dict(zero)},
+            "paragraph_map_llm_items": 0,
+            "segments": _book.segments_of(old, old.get("total_pages") or _book.page_count(pdf)),
+        }
+    )
     result.first_run = _book.first_run_of(old)
     result.discard("glossary_terms_changed")  # của lần chạy trước, không phải của lần không làm gì này
     _, rejected = edits.load_overrides(out_dir, memory.sources())  # bản sửa bị chốt chặn từ chối vẫn được báo dù không trang nào chạy lại

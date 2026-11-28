@@ -7,6 +7,7 @@ sự kiện JSONL và log của Progress. Phần chạy thật: `translate --pro
 stdout (sự kiện), stderr, run.log hay result.json; và một file cấu hình ở thư mục làm việc không đổi được nơi gửi key hay model.
 Phần chạy thật dịch 2 trang của tools/golden/fixtures/text.pdf (không cần samples/).
 """
+
 import io
 import json
 import os
@@ -33,13 +34,19 @@ def test_redact_unit(check, monkeypatch, capsys):
     monkeypatch.setenv("ZZ_NOT_A_KEY", "plainvalue123")
     check(config.redact("401: key abcdef123456789 sai") == "401: key *** sai", "giá trị biến *_API_KEY bị che")
     check(config.redact("lỗi shhh-secret-value") == "lỗi ***", "biến *_SECRET cũng bị che")
-    check(config.redact("Incorrect API key: sk-proj-AbCdEfGh1234 end") == "Incorrect API key: *** end", "chuỗi giống key (sk-...) bị che dù không có trong môi trường")
+    check(
+        config.redact("Incorrect API key: sk-proj-AbCdEfGh1234 end") == "Incorrect API key: *** end",
+        "chuỗi giống key (sk-...) bị che dù không có trong môi trường",
+    )
     check(config.redact("Authorization: Bearer eyJhbGciOi.abc-def_123") == "Authorization: ***", "Bearer token bị che")
     check("sk-or-DIEN-KEY-CUA-BAN" not in config.secret_values(), "giá trị giữ chỗ của file mẫu không được tính là key bí mật")
     check(config.redact("abc và plainvalue123") == "abc và plainvalue123", "giá trị quá ngắn hoặc biến không phải key không bị che")
     check(config.redact("") == "" and config.redact("không có gì") == "không có gì", "chuỗi rỗng và chuỗi sạch giữ nguyên")
     monkeypatch.setenv("ZZ_LONG_API_KEY", "abcdef123456789-extra-long")
-    check(config.redact("a abcdef123456789-extra-long b abcdef123456789 c") == "a *** b *** c", "key dài chứa key ngắn: thay giá trị dài trước, không để lại đuôi")
+    check(
+        config.redact("a abcdef123456789-extra-long b abcdef123456789 c") == "a *** b *** c",
+        "key dài chứa key ngắn: thay giá trị dài trước, không để lại đuôi",
+    )
     print("== luồng bọc và Progress")
     buf = io.StringIO()
     stream = config.RedactingStream(buf)
@@ -51,7 +58,9 @@ def test_redact_unit(check, monkeypatch, capsys):
     p.error("401 abcdef123456789 sai", log_path="/x/abcdef123456789")
     p.stage("translate", "key abcdef123456789")
     lines = [json.loads(line) for line in out.getvalue().splitlines()]
-    check(all("abcdef123456789" not in json.dumps(e) for e in lines) and len(lines) == 2, "sự kiện JSONL không chứa key và vẫn là JSON hợp lệ")
+    check(
+        all("abcdef123456789" not in json.dumps(e) for e in lines) and len(lines) == 2, "sự kiện JSONL không chứa key và vẫn là JSON hợp lệ"
+    )
     capsys.readouterr()
     Progress().log("log abcdef123456789")
     cap = capsys.readouterr().out
@@ -61,8 +70,25 @@ def test_redact_unit(check, monkeypatch, capsys):
 def run_translate(tmp: Path, cwd: Path, extra_env: dict, *args: str) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if not (k.endswith("_API_KEY") or k.startswith(("PDF_TRANSLATE_", "LITELLM_")))}
     env.update(extra_env)
-    return subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(PDF), "--pages", "1-2", "--out", str(tmp / "out"), "--progress-json", *args],
-                          capture_output=True, text=True, env=env, cwd=cwd)
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pdf_translate.cli",
+            "translate",
+            str(PDF),
+            "--pages",
+            "1-2",
+            "--out",
+            str(tmp / "out"),
+            "--progress-json",
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=cwd,
+    )
 
 
 @pytest.mark.slow
@@ -83,11 +109,17 @@ def test_key_never_leaks_from_real_runs(check, stub_llm, tmp_path):
     work = tmp / "work"
     work.mkdir()
     dotenv = work / ("." + "env")
-    dotenv.write_text("OPENAI_API_KEY=sk-from-working-dir-0000000\nPDF_TRANSLATE_API_BASE=http://127.0.0.1:9/v1\nPDF_TRANSLATE_MODEL=openai/doi-model\n", encoding="utf-8")
+    dotenv.write_text(
+        "OPENAI_API_KEY=sk-from-working-dir-0000000\nPDF_TRANSLATE_API_BASE=http://127.0.0.1:9/v1\nPDF_TRANSLATE_MODEL=openai/doi-model\n",
+        encoding="utf-8",
+    )
     envfile = tmp / "chon.settings"
     envfile.write_text(f"OPENAI_API_KEY={SECRET}\nPDF_TRANSLATE_API_BASE={stub.url}\nPDF_TRANSLATE_MODEL=openai/stub\n", encoding="utf-8")
     proc = run_translate(tmp, work, {}, "--env-file", str(envfile))
     result = json.loads((tmp / "out" / "result.json").read_text(encoding="utf-8"))
     check(result.get("model") == "openai/stub", f"model lấy từ --env-file, không phải file ở thư mục làm việc ({result.get('model')})")
-    check("127.0.0.1:9/" not in proc.stderr + proc.stdout and "sk-from-working-dir" not in proc.stderr + proc.stdout, "nơi gửi key không bị file ở thư mục làm việc đổi")
+    check(
+        "127.0.0.1:9/" not in proc.stderr + proc.stdout and "sk-from-working-dir" not in proc.stderr + proc.stdout,
+        "nơi gửi key không bị file ở thư mục làm việc đổi",
+    )
     check(SECRET not in proc.stdout + proc.stderr, "key trong --env-file cũng không lộ khi lỗi")

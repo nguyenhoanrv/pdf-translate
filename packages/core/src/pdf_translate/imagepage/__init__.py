@@ -8,6 +8,7 @@
 Ngoài macOS, hoặc khi người dùng chọn `--image-mode babeldoc`, pipeline dùng đường cũ (OCRmyPDF với RapidOCR + BabelDOC).
 Hàm ở đây là phần điều phối mà `pipeline.py` gọi; mỗi bước tự dùng được riêng (xem packages/core/tests/test_imagepage_*.py).
 """
+
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -31,7 +32,9 @@ def detect_pages(pdf: Path, selected: list[int], counts: list[int], mode: str) -
         return []
     if not ocr_available():
         if mode == "overlay":
-            raise RuntimeError("--image-mode overlay cần Apple Vision (macOS, pyobjc-framework-Vision) hoặc RapidOCR; dùng --image-mode babeldoc trên máy này")
+            raise RuntimeError(
+                "--image-mode overlay cần Apple Vision (macOS, pyobjc-framework-Vision) hoặc RapidOCR; dùng --image-mode babeldoc trên máy này"
+            )
         return []
     chosen = set(selected)
     return [p for p in image_only_pages(pdf, counts) if p in chosen]
@@ -54,7 +57,9 @@ def pages_spec(pages: list[int]) -> str:
     return ",".join(parts)
 
 
-def read_lines(pdf: Path, pages: list[int], progress: Callable[[int, int], None] | None = None, languages: tuple[str, ...] = ("en-US",)) -> tuple[dict[int, list[Line]], list[int]]:
+def read_lines(
+    pdf: Path, pages: list[int], progress: Callable[[int, int], None] | None = None, languages: tuple[str, ...] = ("en-US",)
+) -> tuple[dict[int, list[Line]], list[int]]:
     """Dòng chữ đọc được ở từng trang, và các trang là trang tài liệu dày chữ nhỏ (scan sách, bài báo).
 
     `languages`: ngôn ngữ nhận diện theo ngôn ngữ nguồn (`source_lang.vision_languages`). Chỉ giữ chữ và khung, không giữ ảnh, để bộ nhớ không phình theo số trang."""
@@ -73,8 +78,15 @@ def read_lines(pdf: Path, pages: list[int], progress: Callable[[int, int], None]
 
 
 def translate_and_render(  # noqa: PLR0913 - interface that the pipeline calls (positional and keyword)
-    pdf: Path, pages: list[int], lines: dict[int, list[Line]], translator: PageTranslator, writer: OverlayWriter,
-    total_pages: int, parallel: int = 4, out_dir: Path | None = None, progress: Callable[[int, int], None] | None = None,
+    pdf: Path,
+    pages: list[int],
+    lines: dict[int, list[Line]],
+    translator: PageTranslator,
+    writer: OverlayWriter,
+    total_pages: int,
+    parallel: int = 4,
+    out_dir: Path | None = None,
+    progress: Callable[[int, int], None] | None = None,
 ) -> dict:
     """Với từng trang ảnh: dựng khối, dịch, rồi vẽ lên `writer`. Các trang trong một lượt dịch song song; chỉ vẽ ở luồng chính.
 
@@ -92,7 +104,7 @@ def translate_and_render(  # noqa: PLR0913 - interface that the pipeline calls (
     pool = ThreadPoolExecutor(max_workers=step)
     try:
         for start in range(0, len(pages), step):
-            chunk = pages[start:start + step]
+            chunk = pages[start : start + step]
             futures = []
             for i in chunk:
                 scan = page_image(pdf, i)
@@ -122,7 +134,23 @@ def _add_page(report: dict, index: int, scan, layout, result, page_report) -> No
     report["untranslated"] += [{"page": index + 1, "text": blocks[k].text} for k in result.missing]
     report["unchanged"] += [{"page": index + 1, "text": blocks[k].text} for k in result.unchanged]
     report["blocks"] += [  # cho bản đồ đoạn: khối đã dịch, chữ nguồn đúng như proxy nhận (`marked`)
-        {"page": index, "box": list(b.bbox_pt), "page_w": scan.page_w, "page_h": scan.page_h, "src": b.text, "dst": result.outputs[b.id], "source_key": source_key(b.marked), "src_raw": b.marked, "dst_raw": result.outputs[b.id]}
-        for b in layout.blocks if b.translate and b.id in result.outputs and b.id not in result.missing
+        {
+            "page": index,
+            "box": list(b.bbox_pt),
+            "page_w": scan.page_w,
+            "page_h": scan.page_h,
+            "src": b.text,
+            "dst": result.outputs[b.id],
+            "source_key": source_key(b.marked),
+            "src_raw": b.marked,
+            "dst_raw": result.outputs[b.id],
+        }
+        for b in layout.blocks
+        if b.translate and b.id in result.outputs and b.id not in result.missing
     ]
-    report["pages"][index + 1] = {"blocks": len(layout.blocks), "drawn": len(page_report.drawn), "min_scale": round(min((d.scale for d in page_report.drawn), default=1.0), 2), "cached": result.cached}
+    report["pages"][index + 1] = {
+        "blocks": len(layout.blocks),
+        "drawn": len(page_report.drawn),
+        "min_scale": round(min((d.scale for d in page_report.drawn), default=1.0), 2),
+        "cached": result.cached,
+    }

@@ -3,6 +3,7 @@
 Dùng:  uv run pytest -q packages/core/tests/test_glossary_trim.py
 Các ca dùng chuỗi dựng sẵn; hai bài mẫu BERT và Attention (thư mục samples/, không có trong git) được kiểm thêm nếu có (marker `samples`).
 """
+
 import pytest
 
 from pdf_translate.glossary import PAGE_SEP, REFERENCES_HEADING, chunks_of, flatten, page_texts, raw_page_texts, trim_references
@@ -53,5 +54,8 @@ def test_trim_on_sample(check, sample, name, pdf):
     start = list(REFERENCES_HEADING.finditer(joined))[-1].start()
     last = flatten(joined[start + removed - 80 : start + removed])  # đoạn cuối của phần đã bỏ (mục tham khảo cuối cùng)
     check(last and last not in " ".join(flatten(r) for r in trimmed), f"{name}: mục tham khảo cuối không còn trong văn bản rút")
-    check(len(chunks_of([flatten(trimmed[i]) for i in parse_pages("1-2", len(trimmed))])) <= 2 * 4, f"{name}: --pages 1-2 chỉ còn chữ của hai trang")
+    check(
+        len(chunks_of([flatten(trimmed[i]) for i in parse_pages("1-2", len(trimmed))])) <= 2 * 4,
+        f"{name}: --pages 1-2 chỉ còn chữ của hai trang",
+    )
     check(page_texts(path) == [flatten(r) for r in raw], f"{name}: page_texts khớp với flatten(raw)")

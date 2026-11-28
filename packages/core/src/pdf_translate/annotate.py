@@ -12,6 +12,7 @@ Highlight làm ở đúng bên `--side` được vẽ theo từng hình chữ nh
 thì vẽ cả đoạn. Highlight làm ở bên kia được quy đổi thành highlight cả đoạn tương ứng (khung lấy từ `paragraphs.json`).
 Ghi chú (`note`) thành nội dung của annotation.
 """
+
 import json
 from pathlib import Path
 
@@ -68,7 +69,9 @@ def _load_highlights(notes_path: Path) -> list:
     """Danh sách highlight của `notes.json`; phiên bản khác hay thiếu danh sách thì ném AnnotateError."""
     notes = _load(notes_path, "file ghi chú")
     if notes.get("version") != NOTES_VERSION:
-        raise AnnotateError(f"file ghi chú {notes_path} có phiên bản {notes.get('version')!r}, lệnh này chỉ đọc phiên bản {NOTES_VERSION} (highlight có màu)")
+        raise AnnotateError(
+            f"file ghi chú {notes_path} có phiên bản {notes.get('version')!r}, lệnh này chỉ đọc phiên bản {NOTES_VERSION} (highlight có màu)"
+        )
     highlights = notes.get("highlights")
     if not isinstance(highlights, list):
         raise AnnotateError("file ghi chú không có danh sách highlights")

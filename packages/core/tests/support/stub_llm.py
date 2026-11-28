@@ -15,6 +15,7 @@ Dùng:  uv run python packages/core/tests/support/stub_llm.py --port 9911
 Rồi:   OPENAI_API_KEY=stub uv run pdf-translate translate <pdf> --model openai/stub --api-base http://127.0.0.1:9911/v1
 `--port 0` lets the OS pick a free port; the first stdout line always carries the real URL (packages/core/tests/support/pytest_plugin.py reads it).
 """
+
 import argparse
 import json
 import socket
@@ -49,7 +50,10 @@ def answer(text: str) -> str:
     if "=== BẢN NHÁP (JSON) ===" in text or "=== BẢN NHÁP ===" in text:
         return text.rsplit("===", 1)[1].strip()
     if BATCH_MARKER in text:
-        return json.dumps([{"id": int(k) if k.isdigit() else k, "output": "[VI] " + mark + v} for k, v in sources_of_batch(text).items()], ensure_ascii=False)
+        return json.dumps(
+            [{"id": int(k) if k.isdigit() else k, "output": "[VI] " + mark + v} for k, v in sources_of_batch(text).items()],
+            ensure_ascii=False,
+        )
     if SINGLE_MARKER in text:
         return "[VI] " + mark + source_of_single(text)
     if TERMS and "Output ONLY a valid JSON array of objects" in text:  # lượt 0 rút thuật ngữ
@@ -92,13 +96,26 @@ def sse(handler, req: dict, text: str, content: str) -> None:
             send({**base, "choices": [{"index": 0, "delta": {"content": w + (" " if i < len(words) - 1 else "")}, "finish_reason": None}]})
             if "[CUT]" in text and i == 2:
                 handler.wfile.flush()
-                handler.connection.shutdown(socket.SHUT_RDWR)  # ngắt hẳn kết nối (đóng đơn thuần không đủ vì còn tham chiếu từ rfile, wfile)
+                handler.connection.shutdown(
+                    socket.SHUT_RDWR
+                )  # ngắt hẳn kết nối (đóng đơn thuần không đủ vì còn tham chiếu từ rfile, wfile)
                 return
             if delay:
                 time.sleep(delay)
         send({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
         if (req.get("stream_options") or {}).get("include_usage"):
-            send({**base, "choices": [], "usage": {"prompt_tokens": len(text) // 4, "completion_tokens": len(content) // 4, "total_tokens": (len(text) + len(content)) // 4, "cost": 0.0001}})
+            send(
+                {
+                    **base,
+                    "choices": [],
+                    "usage": {
+                        "prompt_tokens": len(text) // 4,
+                        "completion_tokens": len(content) // 4,
+                        "total_tokens": (len(text) + len(content)) // 4,
+                        "cost": 0.0001,
+                    },
+                }
+            )
         done = b"data: [DONE]\n\n"
         handler.wfile.write(f"{len(done):X}\r\n".encode() + done + b"\r\n0\r\n\r\n")
         handler.wfile.flush()
@@ -119,7 +136,9 @@ class Handler(BaseHTTPRequestHandler):
         text = "\n\n".join(str(m.get("content", "")) for m in req.get("messages", []))
         if LOG_PATH:
             with open(LOG_PATH, "a", encoding="utf-8") as f:
-                f.write(json.dumps({"event": "request", "auth": self.headers.get("Authorization", ""), "body": req}, ensure_ascii=False) + "\n")
+                f.write(
+                    json.dumps({"event": "request", "auth": self.headers.get("Authorization", ""), "body": req}, ensure_ascii=False) + "\n"
+                )
         global SERVED
         with SERVED_LOCK:
             SERVED += 1
@@ -128,7 +147,15 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(DELAY)
         if FAIL401_ALL or late or "[FAIL401]" in text:  # lỗi xác thực có chứa key, như nhà cung cấp thật hay làm
             key = self.headers.get("Authorization", "").replace("Bearer ", "")
-            body = json.dumps({"error": {"message": f"Incorrect API key provided: {key}. You can find your API key at https://example.test/keys.", "type": "invalid_request_error", "code": "invalid_api_key"}}).encode()
+            body = json.dumps(
+                {
+                    "error": {
+                        "message": f"Incorrect API key provided: {key}. You can find your API key at https://example.test/keys.",
+                        "type": "invalid_request_error",
+                        "code": "invalid_api_key",
+                    }
+                }
+            ).encode()
             self.send_response(401)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -142,11 +169,16 @@ class Handler(BaseHTTPRequestHandler):
         usage = {"prompt_tokens": len(text) // 4, "completion_tokens": len(content) // 4, "total_tokens": (len(text) + len(content)) // 4}
         if not NO_COST:
             usage["cost"] = (len(text) * 0.28 + len(content) * 0.42) / 4e6  # giá giả theo token, để test offline đi qua nhánh có tiền
-        body = json.dumps({
-            "id": "chatcmpl-stub", "object": "chat.completion", "created": int(time.time()), "model": "stub",
-            "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
-            "usage": usage,
-        }).encode("utf-8")
+        body = json.dumps(
+            {
+                "id": "chatcmpl-stub",
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": "stub",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+                "usage": usage,
+            }
+        ).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

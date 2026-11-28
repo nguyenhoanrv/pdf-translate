@@ -1,4 +1,5 @@
 """Bộ nhớ dịch và chỗ người dùng sửa (overrides.json, glossary-user.csv) cho lần chạy."""
+
 import dataclasses
 
 from ... import edits
@@ -27,9 +28,13 @@ def run(ctx: RunContext) -> dict[str, str]:
         memory.load(expect_model=settings.model)
     if not opts.replay_memory or opts.appending:
         memory.model = settings.model  # dịch thêm: model của file là model của lần dịch thêm mới nhất (`segments` ghi model từng phần)
-    memory.path = out_dir / MEMORY_TMP  # ghi dần vào file tạm; chỉ đổi tên thành translations.json khi lần chạy thành công (hủy hay hỏng thì bộ nhớ cũ còn nguyên)
+    memory.path = (
+        out_dir / MEMORY_TMP
+    )  # ghi dần vào file tạm; chỉ đổi tên thành translations.json khi lần chạy thành công (hủy hay hỏng thì bộ nhớ cũ còn nguyên)
     user_terms = edits.load_user_glossary(out_dir)
-    changed = [] if opts.appending else edits.changed_terms(user_terms, edits.load_applied(out_dir))  # dịch thêm không dựng lại trang cũ nên không dùng hết chỗ sửa đang chờ
+    changed = (
+        [] if opts.appending else edits.changed_terms(user_terms, edits.load_applied(out_dir))
+    )  # dịch thêm không dựng lại trang cũ nên không dùng hết chỗ sửa đang chờ
     if changed and use_memory:
         dropped = memory.drop_matching(changed)
         result.glossary_terms_changed = changed

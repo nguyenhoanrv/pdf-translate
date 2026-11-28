@@ -1,4 +1,5 @@
 """Bước cuối của lần dịch: tên file kết quả, tên bài, tiền, `segments`, lưu bộ nhớ dịch."""
+
 import os
 import time
 from pathlib import Path
@@ -53,7 +54,9 @@ def run(ctx: RunContext, records: list[dict]) -> None:
     result.usage, result.cost_usd = usage, cost
     if result.cost_usd is None:
         result.cost_note = "có lượt không biết giá (nhà cung cấp không trả tiền và LiteLLM không có bảng giá của model)"
-    ctx.progress.set_cost_source(lambda cost=result.cost_usd: cost)  # chốt: các sự kiện sau (ghép trang của dịch thêm) mang đúng tổng của result
+    ctx.progress.set_cost_source(
+        lambda cost=result.cost_usd: cost
+    )  # chốt: các sự kiện sau (ghép trang của dịch thêm) mang đúng tổng của result
     if not opts.appending:
         edits.save_applied(ctx.out_dir, ctx.user_terms)
     memory.save(force=True)

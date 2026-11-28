@@ -5,6 +5,7 @@
   của số trang ở vị trí mới thay vì gõ lại bằng OCR (OCR hay đọc sai số). Mảng vá nén JPEG nếu ảnh gốc là JPEG.
 Mọi khung chữ ở đây là đa giác quay theo độ nghiêng của trang (`Frame`), nên scan nghiêng vẫn xóa đúng dòng, không chạm dòng bên cạnh.
 """
+
 import math
 import statistics
 
@@ -116,7 +117,7 @@ def measure(page, toc: TocPage, fonts) -> None:
         rows = np.where(ink.any(axis=1))[0]
         italic = None
         if len(rows) >= 6 and len(cols) >= 12:
-            s, gain = _slant_of(ink[rows.min(): rows.max() + 1, cols.min(): cols.max() + 1])
+            s, gain = _slant_of(ink[rows.min() : rows.max() + 1, cols.min() : cols.max() + 1])
             italic = s >= ITALIC_SLANT and gain >= ITALIC_GAIN
         return size, italic
 
@@ -156,7 +157,7 @@ def _donor(raster: Raster, ink_page: np.ndarray, box: tuple[int, int, int, int])
             dx = x0 + sign * step * 12
             if dx < 0 or dx + w > raster.w:
                 continue
-            if ink_page[y0:y1, dx: dx + w].mean() < 0.002:
+            if ink_page[y0:y1, dx : dx + w].mean() < 0.002:
                 return dx
     return None
 
@@ -168,7 +169,7 @@ def _fill(raster: Raster, ink_page: np.ndarray, box: tuple[int, int, int, int], 
     donor_x = _donor(raster, ink_page, box)
     if donor_x is None:
         return cv2.inpaint(crop, mask.astype(np.uint8) * 255, 3, cv2.INPAINT_TELEA)
-    donor = raster.img[y0:y1, donor_x: donor_x + (x1 - x0)].astype(np.float32)
+    donor = raster.img[y0:y1, donor_x : donor_x + (x1 - x0)].astype(np.float32)
     target_bg = crop[~mask]
     shift = (np.median(target_bg, axis=0) - np.median(donor.reshape(-1, 3), axis=0)) if len(target_bg) else 0
     donor = np.clip(donor + shift, 0, 255)

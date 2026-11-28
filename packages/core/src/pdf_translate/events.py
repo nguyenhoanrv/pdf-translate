@@ -16,6 +16,7 @@ là `result.json` (`contracts_io.result_data` của `RunResult`, cùng thứ t�
 `cost_usd` là tiền (USD) lần chạy này đã tốn tới lúc phát sự kiện: không giảm qua các sự kiện, sự kiện cuối trước `done` bằng
 `result.cost_usd`; null khi có lời gọi mà nhà cung cấp không báo giá (và LiteLLM không có bảng giá của model).
 """
+
 import _thread
 import contextlib
 import json
@@ -58,6 +59,7 @@ def request_cancel() -> None:
 def cancel_on_stdin_eof() -> None:
     """Windows không có SIGTERM để app xin dừng êm: app nối stdin vào một ống và đóng nó khi người dùng bấm Dừng. Một luồng nền đọc bỏ
     stdin tới hết rồi gọi `request_cancel`. stdin không đọc được (không phải ống) thì không theo dõi gì."""
+
     def watch() -> None:
         try:
             while os.read(sys.stdin.fileno(), 4096):
@@ -123,7 +125,17 @@ class Progress:
         self._emit({"type": "stage", "stage": name, "message": message, "cost_usd": self.cost_usd()})
 
     def progress(self, stage: str, percent: float, current: int | None = None, total: int | None = None, message: str = "") -> None:
-        self._emit({"type": "progress", "stage": stage, "percent": round(min(max(percent, 0.0), 100.0), 1), "current": current, "total": total, "message": message, "cost_usd": self.cost_usd()})
+        self._emit(
+            {
+                "type": "progress",
+                "stage": stage,
+                "percent": round(min(max(percent, 0.0), 100.0), 1),
+                "current": current,
+                "total": total,
+                "message": message,
+                "cost_usd": self.cost_usd(),
+            }
+        )
 
     def done(self, result: RunResult | dict[str, Any]) -> None:
         """`result` là `RunResult` của lần chạy; dict được chuyển nguyên (test dựng sự kiện từ file mẫu)."""
@@ -134,6 +146,8 @@ class Progress:
 
     def callback(self, stage: str) -> Callable[[int, int], None]:
         """Hàm `(current, total)` để truyền cho bước chỉ biết số đơn vị đã xong, ví dụ rút thuật ngữ theo khối."""
+
         def report(current: int, total: int) -> None:
             self.progress(stage, 100.0 * current / total if total else 100.0, current, total)
+
         return report

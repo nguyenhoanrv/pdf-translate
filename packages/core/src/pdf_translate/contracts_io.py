@@ -52,9 +52,7 @@ def _adapter(tp: Any) -> TypeAdapter:
 
 @functools.cache
 def _field_adapter(model: type[BaseModel], name: str) -> TypeAdapter:
-    return TypeAdapter(
-        model.model_fields[name].rebuild_annotation()
-    )  # giữ ràng buộc của trường (Strict, ge, max_length...)
+    return TypeAdapter(model.model_fields[name].rebuild_annotation())  # giữ ràng buộc của trường (Strict, ge, max_length...)
 
 
 def valid(tp: Any, value: object) -> bool:

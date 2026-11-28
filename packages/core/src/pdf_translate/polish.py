@@ -5,6 +5,7 @@ Mỗi luật chỉ chạm vào chỗ đã biết là sai và có chứng cứ tr
   - "năm", "Chú thích", "mục"... dính liền với số vì BabelDOC tách chữ và số thành hai đoạn style (`năm</style>2022`);
   - mục liệt kê "(1) ... (2) ..." dính vào chữ trước vì PDF Nhật xuống dòng không có dấu cách và BabelDOC không chèn lại.
 """
+
 import unicodedata
 from collections import Counter
 
@@ -40,12 +41,12 @@ def repair_decimals(source: str, output: str) -> tuple[str, str | None]:
     if want.split(".")[0] != got.split(".")[0]:
         return output, None
     pattern = re.compile(rf"(?<![\d.]){re.escape(got)}(?![\d.]*\d)")
-    source_before = {m.string[max(0, m.start() - 3):m.start()] for m in pattern.finditer(unicodedata.normalize("NFKC", source))}
-    spots = [m for m in pattern.finditer(output) if output[max(0, m.start() - 3):m.start()] not in source_before]
+    source_before = {m.string[max(0, m.start() - 3) : m.start()] for m in pattern.finditer(unicodedata.normalize("NFKC", source))}
+    spots = [m for m in pattern.finditer(output) if output[max(0, m.start() - 3) : m.start()] not in source_before]
     if len(spots) != 1:
         return output, None
     m = spots[0]
-    return output[:m.start()] + want + output[m.end():], f"số {got} sửa thành {want} theo nguồn"
+    return output[: m.start()] + want + output[m.end() :], f"số {got} sửa thành {want} theo nguồn"
 
 
 def repair_ja_output(source: str, output: str) -> tuple[str, list[str]]:

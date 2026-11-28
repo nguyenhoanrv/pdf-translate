@@ -11,6 +11,7 @@ document-specific facts it relies on (file stem, page count, title, glossary ter
 
 All synthetic text is written for this project.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -51,9 +52,20 @@ class Book:
 
 
 def bert_book(pdf: Path) -> Book:
-    return Book(name="bert", pdf=pdf, pages=16, title="Bidirectional Transformers", first_terms=("language model", "masked"),
-                late_term="wordpiece", edit_term="bidirectional", busy_term="transformer",
-                min_items_p12=20, min_items_p3=10, min_items_p123=40, extra_terms=("cloze",))
+    return Book(
+        name="bert",
+        pdf=pdf,
+        pages=16,
+        title="Bidirectional Transformers",
+        first_terms=("language model", "masked"),
+        late_term="wordpiece",
+        edit_term="bidirectional",
+        busy_term="transformer",
+        min_items_p12=20,
+        min_items_p3=10,
+        min_items_p123=40,
+        extra_terms=("cloze",),
+    )
 
 
 # Pages 3-10: (heading, topic). The topic is the subject of every sentence of the page, so each paragraph is distinct.
@@ -87,9 +99,19 @@ def synthetic_book(workdir: Path) -> Book:
     pdf = workdir / "paper.pdf"
     if not pdf.is_file():
         build_synthetic_pdf(pdf)
-    return Book(name="synthetic", pdf=pdf, pages=_SYNTHETIC_PAGES, title="Sparse Routing", first_terms=("router", "translation model"),
-                late_term="tokenizer", edit_term="router", busy_term="model",
-                min_items_p12=12, min_items_p3=4, min_items_p123=16)
+    return Book(
+        name="synthetic",
+        pdf=pdf,
+        pages=_SYNTHETIC_PAGES,
+        title="Sparse Routing",
+        first_terms=("router", "translation model"),
+        late_term="tokenizer",
+        edit_term="router",
+        busy_term="model",
+        min_items_p12=12,
+        min_items_p3=4,
+        min_items_p123=16,
+    )
 
 
 def build_synthetic_pdf(path: Path) -> None:

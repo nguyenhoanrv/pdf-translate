@@ -12,6 +12,7 @@ vẽ để lớp chữ nằm trên ảnh.
 và BabelDOC bỏ qua chữ nghiêng nên cả trang không được dịch (plans/reports/eval-261125-2133-duong-scan-rapidocr.md).
 Ảnh đã xoay thẳng nằm trong PDF đã OCR, nên các bước sau dựng trang từ PDF đó chứ không từ bản scan gốc.
 """
+
 import json
 import os
 import shutil
@@ -66,7 +67,12 @@ def ocr_pdf(src: Path, dst: Path, lang: str = "eng", deskew: dict[int, float] | 
         raw = Path(tmp) / "ocr.pdf"
         angles = Path(tmp) / "deskew.jsonl"
         env = {**os.environ, "PDF_TRANSLATE_DESKEW_LOG": str(angles)}
-        subprocess.run([*ocrmypdf_command(), "--plugin", "pdf_translate.ocr_rapid", "-l", lang, "--skip-text", "--deskew", str(src), str(raw)], check=True, stdout=sys.stderr, env=env)  # stdout để dành cho JSONL của --progress-json
+        subprocess.run(
+            [*ocrmypdf_command(), "--plugin", "pdf_translate.ocr_rapid", "-l", lang, "--skip-text", "--deskew", str(src), str(raw)],
+            check=True,
+            stdout=sys.stderr,
+            env=env,
+        )  # stdout để dành cho JSONL của --progress-json
         if deskew is not None and angles.is_file():
             for line in angles.read_text(encoding="utf-8").splitlines():
                 row = json.loads(line)

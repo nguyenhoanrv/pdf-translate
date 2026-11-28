@@ -37,6 +37,7 @@ Build subprocess environments inside the test (not at import time) so they see t
 On macOS the session also puts support/cpu-provider on PYTHONPATH, so spawned CLI processes run the layout model on
 onnxruntime's CPU provider like Linux (set PDF_TRANSLATE_TEST_COREML=1 to keep CoreML).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -167,9 +168,17 @@ class StubFactory:
         self.workdir = workdir
         self.stubs: list[Stub] = []
 
-    def __call__(self, *, log: bool | Path = False, tag_file: Path | None = None, terms: str | list[str] | None = None,
-                 delay: float | None = None, fail401: bool = False, fail401_after: int | None = None,
-                 no_cost: bool = False) -> Stub:
+    def __call__(
+        self,
+        *,
+        log: bool | Path = False,
+        tag_file: Path | None = None,
+        terms: str | list[str] | None = None,
+        delay: float | None = None,
+        fail401: bool = False,
+        fail401_after: int | None = None,
+        no_cost: bool = False,
+    ) -> Stub:
         n = len(self.stubs)
         log_path = self.workdir / f"stub-{n}.jsonl" if log is True else (Path(log) if log else None)
         cmd = [sys.executable, str(STUB), "--port", "0"]

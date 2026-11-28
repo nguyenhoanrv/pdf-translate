@@ -3,6 +3,7 @@
 The repository root is the nearest parent directory holding `uv.lock`, so the constants stay right when tests or
 tools move to another directory (the monorepo move only has to update this file).
 """
+
 from __future__ import annotations
 
 from pathlib import Path

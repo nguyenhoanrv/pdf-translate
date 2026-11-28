@@ -5,6 +5,7 @@ số mục và các phần còn lại giữ nguyên. Chấm dẫn (chữ hoặc 
 sau tên) hoặc tên thu nhỏ/xuống dòng cho vừa (số trang canh lề phải). PDF mono thay hẳn trang; PDF song ngữ dựng lại
 trang với nửa trái là trang gốc, nửa phải là trang đã vẽ lại.
 """
+
 import logging
 import math
 import os
@@ -22,13 +23,15 @@ from .detect import Cell, Entry, Heading, TocPage, dot_count
 log = logging.getLogger(__name__)
 
 FONT_FILES = {
-    (True, False): "NotoSerif-Regular.ttf", (True, True): "NotoSerif-Bold.ttf",
-    (False, False): "NotoSans-Regular.ttf", (False, True): "NotoSans-Bold.ttf",
+    (True, False): "NotoSerif-Regular.ttf",
+    (True, True): "NotoSerif-Bold.ttf",
+    (False, False): "NotoSans-Regular.ttf",
+    (False, True): "NotoSans-Bold.ttf",
 }
 SHRINK_STEPS = (1.0, 0.96, 0.92, 0.88, 0.84, 0.80, 0.76, 0.72, 0.68)  # tên mục thu nhỏ tối đa tới 68% cỡ gốc
 MIN_GAP = 0.8  # khoảng cách tối thiểu tên mục tới số trang, theo cỡ chữ
 SLANT = 0.2  # độ nghiêng giả của chữ nghiêng (Noto không kèm bản nghiêng)
-ROTATE_SIGN = -1 # dấu của góc xoay chữ trong pymupdf.Matrix so với hướng dòng của trang (kiểm bằng test)
+ROTATE_SIGN = -1  # dấu của góc xoay chữ trong pymupdf.Matrix so với hướng dòng của trang (kiểm bằng test)
 
 
 class Fonts:
@@ -70,6 +73,7 @@ class Run:
 @dataclass
 class Leader:
     """Hàng chấm dẫn vẽ lại: tâm từng chấm, đường cơ sở, bán kính, màu."""
+
     centers: list[float]
     base: float
     radius: float
@@ -128,7 +132,9 @@ def plan_entry(entry: Entry, text: str, toc: TocPage, fonts: Fonts, raster: bool
         last = len(lines) - 1
         end = entry.lines[last].x0 + width(lines[last])
         page_x = page.x0 if entry.aligned else end + gap
-        if page_x + page_w > max(limit, page.x1 + 0.15 * size) + 0.5:  # Noto vẽ chữ số rộng hơn font gốc một chút: số trang canh lề phải được lấn ra tới 0,15 em
+        if (
+            page_x + page_w > max(limit, page.x1 + 0.15 * size) + 0.5
+        ):  # Noto vẽ chữ số rộng hơn font gốc một chút: số trang canh lề phải được lấn ra tới 0,15 em
             continue
         runs = [Run(t, entry.lines[i].x0, entry.lines[i].base, size, first) for i, t in enumerate(lines)]
         erase = list(entry.lines)
@@ -253,7 +259,9 @@ def build_pages(src: pymupdf.Document, tocs: list[TocPage], raster: bool = False
             work[j].apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
         toc.links = [{k: v for k, v in link.items() if k not in ("xref", "id")} for link in src[toc.index].get_links()]
         for key in redraw(work[j], toc, raster):
-            log.warning("trang %d: mục %s không vẽ lại được (không vừa chỗ hoặc có ký tự font Noto không có), giữ bản BabelDOC", toc.index + 1, key)
+            log.warning(
+                "trang %d: mục %s không vẽ lại được (không vừa chỗ hoặc có ký tự font Noto không có), giữ bản BabelDOC", toc.index + 1, key
+            )
     try:
         work.subset_fonts()
     except Exception as e:  # noqa: BLE001 - không có fonttools hoặc font lạ: chấp nhận file lớn hơn
@@ -306,12 +314,16 @@ def apply_to_mono(path: Path, work: pymupdf.Document, tocs: list[TocPage]) -> No
     doc = pymupdf.open(str(path))
     for j, toc in enumerate(tocs):
         doc.delete_page(toc.index)
-        doc.insert_pdf(work, from_page=j, to_page=j, start_at=toc.index, links=False)  # links=True bỏ liên kết trỏ tới trang ngoài phần chép
+        doc.insert_pdf(
+            work, from_page=j, to_page=j, start_at=toc.index, links=False
+        )  # links=True bỏ liên kết trỏ tới trang ngoài phần chép
         restore_links(doc[toc.index], toc.links)
     _save(doc, path)
 
 
-def apply_to_dual(path: Path, src: pymupdf.Document, work: pymupdf.Document, tocs: list[TocPage], text_ref: pymupdf.Document | None = None) -> None:
+def apply_to_dual(
+    path: Path, src: pymupdf.Document, work: pymupdf.Document, tocs: list[TocPage], text_ref: pymupdf.Document | None = None
+) -> None:
     """Thay các trang mục lục của PDF song ngữ. Hai kiểu của BabelDOC: một trang rộng gấp đôi (hai nửa), hoặc hai trang xen kẽ.
     Thứ tự (gốc trước hay dịch trước) được nhận ra từ chính file: nửa hoặc trang nào giống trang gốc hơn là bản gốc."""
     doc = pymupdf.open(str(path))

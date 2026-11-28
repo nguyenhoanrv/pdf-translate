@@ -4,6 +4,7 @@
 Model (khoảng 31 MB) tự tải ở lần dùng đầu tiên vào ~/.cache/pdf-translate/rapidocr. Lõi đóng gói trong app mang sẵn model và
 trỏ tới đó bằng biến PDF_TRANSLATE_RAPIDOCR_MODELS: thư mục đó chỉ được đọc, không cần mạng.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -63,8 +64,13 @@ def get_engine(det_only: bool = False, unclip_ratio: float | None = None, thread
         from rapidocr import RapidOCR
 
         root = model_dir()
-        params = {"Global.log_level": "error", "Global.use_cls": False, "Global.use_rec": not det_only, "Global.model_root_dir": str(root),
-                  "Rec.rec_batch_num": 1}  # mặc định 6 dòng mỗi lượt đệm các dòng tới dòng rộng nhất: chậm gấp 2-3 lần, cùng chữ
+        params = {
+            "Global.log_level": "error",
+            "Global.use_cls": False,
+            "Global.use_rec": not det_only,
+            "Global.model_root_dir": str(root),
+            "Rec.rec_batch_num": 1,
+        }  # mặc định 6 dòng mỗi lượt đệm các dòng tới dòng rộng nhất: chậm gấp 2-3 lần, cùng chữ
         if threads is not None:
             params["EngineConfig.onnxruntime.intra_op_num_threads"] = threads
         if unclip_ratio is not None:
@@ -128,7 +134,7 @@ def raw_lines(image, engine, lang: str = "en") -> list[tuple[str, float, Box, li
             x0, y0, x1, y1 = box(poly)
             span = (x1 - x0) / max(1, len(text))
             pos = 0
-            for w in (script_runs(text) if lang == "ja" else text.split()):
+            for w in script_runs(text) if lang == "ja" else text.split():
                 start = text.index(w, pos)
                 words.append((w, (x0 + start * span, y0, x0 + (start + len(w)) * span, y1)))
                 pos = start + len(w)

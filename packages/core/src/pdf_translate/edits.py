@@ -7,6 +7,7 @@ App chỉ ghi hai file này (qua lệnh Rust có kiểu); lõi đọc chúng. Ha
   glossary-user.csv  source,target,tgt_lng (cùng dạng bảng thuật ngữ của lượt 0); mỗi dòng là một thuật ngữ người dùng đã sửa hoặc thêm.
   glossary-user.applied.json  ảnh chụp bảng người dùng ở lần chạy thành công gần nhất, để lần dựng lại sau biết thuật ngữ nào đã đổi.
 """
+
 import csv
 import json
 from pathlib import Path
@@ -58,7 +59,11 @@ def ids_by_key(out_dir: Path) -> dict[str, str]:
     """source_key -> mã đoạn trong overrides.json, để báo bản sửa bị từ chối theo mã đoạn mà người dùng thấy."""
     try:
         items = json.loads((out_dir / OVERRIDES_FILE).read_text(encoding="utf-8")).get("items", {})
-        return {it["source_key"]: str(pid) for pid, it in items.items() if isinstance(it, dict) and field_valid(OverrideItem, "source_key", it.get("source_key"))}
+        return {
+            it["source_key"]: str(pid)
+            for pid, it in items.items()
+            if isinstance(it, dict) and field_valid(OverrideItem, "source_key", it.get("source_key"))
+        }
     except (OSError, ValueError, AttributeError):
         return {}
 
@@ -117,7 +122,9 @@ def load_applied(out_dir: Path) -> dict[str, tuple[str, str]]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return {str(k): (str(v["source"]), str(v["target"])) for k, v in data.items() if isinstance(v, dict) and "source" in v and "target" in v}
+    return {
+        str(k): (str(v["source"]), str(v["target"])) for k, v in data.items() if isinstance(v, dict) and "source" in v and "target" in v
+    }
 
 
 def save_applied(out_dir: Path, current: dict[str, tuple[str, str]]) -> None:

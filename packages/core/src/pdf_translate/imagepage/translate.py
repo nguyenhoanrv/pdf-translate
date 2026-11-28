@@ -7,6 +7,7 @@ qua HTTP. Nhờ vậy lượt soát và các chốt chặn số, placeholder, đ
 Bộ nhớ đệm `imagepage-cache.json` (trong thư mục đầu ra) khóa theo model, bản prompt, bảng thuật ngữ và chữ nguồn của trang:
 dịch lại sau khi chỉnh cách vẽ không gọi LLM.
 """
+
 import csv
 import hashlib
 import json
@@ -154,8 +155,15 @@ class PageTranslator:
     """Dịch khối của từng trang ảnh qua `ProxyState` (nháp, soát, chốt chặn) với bộ nhớ đệm trên đĩa."""
 
     def __init__(  # noqa: PLR0913 - keyword interface that the pipeline and the tests call
-            self, state: ProxyState, glossary: Path | None, cache_path: Path | None = None, ignore_cache: bool = False, parallel: int = 4,
-            log: Callable = print, source_lang: str = "en"):
+        self,
+        state: ProxyState,
+        glossary: Path | None,
+        cache_path: Path | None = None,
+        ignore_cache: bool = False,
+        parallel: int = 4,
+        log: Callable = print,
+        source_lang: str = "en",
+    ):
         self.state = state
         self.source_lang = source_lang
         self.entries = load_glossary(glossary)
@@ -174,7 +182,13 @@ class PageTranslator:
                 self._cache = {}
 
     def _key(self, blocks: list[Block], hint: str | None = None) -> str:
-        payload = [PROMPT_VERSION, self.state.llm.model, self.state.review_llm.model if self.state.review else None, self.glossary_key, [(b.id, b.label, b.marked) for b in blocks]]
+        payload = [
+            PROMPT_VERSION,
+            self.state.llm.model,
+            self.state.review_llm.model if self.state.review else None,
+            self.glossary_key,
+            [(b.id, b.label, b.marked) for b in blocks],
+        ]
         if self.source_lang != "en":
             payload.append(self.source_lang)  # khóa tiếng Anh không đổi: cache cũ vẫn trúng
         if hint:
@@ -195,7 +209,11 @@ class PageTranslator:
         if code != 200:
             raise RuntimeError(payload.get("error", {}).get("message", f"nhà cung cấp trả mã {code}"))
         items = parse_json_array(payload["choices"][0]["message"]["content"]) or []
-        return {int(it["id"]): str(it.get("output", "")).strip() for it in items if isinstance(it, dict) and "id" in it and str(it["id"]).lstrip("-").isdigit()}
+        return {
+            int(it["id"]): str(it.get("output", "")).strip()
+            for it in items
+            if isinstance(it, dict) and "id" in it and str(it["id"]).lstrip("-").isdigit()
+        }
 
     def translate_page(self, index: int, total: int, blocks: list[Block], hint: str | None = None) -> PageResult:
         """Dịch mọi khối `translate` của một trang. Lỗi nhà cung cấp ném RuntimeError nêu số trang (không để trang trắng).
@@ -213,7 +231,10 @@ class PageTranslator:
             outputs = {int(k): v for k, v in hit["outputs"].items()}
             return self._finish(todo, outputs, cached=True)
         title = next((b.text for b in todo if b.label == "title"), None)
-        hints = [hint or f"This is page {index + 1} of {total} of a document made of images (a slide or a scanned page); each item is one text block of that page, in reading order."]
+        hints = [
+            hint
+            or f"This is page {index + 1} of {total} of a document made of images (a slide or a scanned page); each item is one text block of that page, in reading order."
+        ]
         if title:
             hints.append(f"Title of this page: {title}")
         outputs: dict[int, str] = {}
@@ -252,7 +273,9 @@ class PageTranslator:
                 unchanged.append(b.id)
         return PageResult(final, unchanged, missing, cached)
 
-    def translate_pages(self, pages: dict[int, list[Block]], total: int, progress: Callable[[int, int], None] | None = None) -> dict[int, PageResult]:
+    def translate_pages(
+        self, pages: dict[int, list[Block]], total: int, progress: Callable[[int, int], None] | None = None
+    ) -> dict[int, PageResult]:
         """Dịch song song các trang (`parallel` trang một lúc). Trả về {chỉ số trang: kết quả}."""
         results: dict[int, PageResult] = {}
         done = 0

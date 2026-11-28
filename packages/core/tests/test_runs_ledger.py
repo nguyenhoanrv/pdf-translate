@@ -13,6 +13,7 @@ Ba stub: thường (có log), trả 401 sau vài request (lỗi giữa chừng),
   - hủy một lần dịch thêm giữa chừng rồi chạy lại cùng dấu vân tay: các đoạn và khối thuật ngữ đã xong không gọi LLM lại
     (llm_items + resume bằng llm_items của một lần chạy trọn, không request rút thuật ngữ nào), phần dở dang bị xóa khi xong.
 """
+
 import json
 import os
 import shutil
@@ -31,8 +32,23 @@ EXTRACT_MARKER = "Output ONLY a valid JSON array of objects"
 
 
 def command(pdf: Path, api_base: str, out: Path, *extra: str) -> list[str]:
-    return [sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--progress-json", "--model", "openai/stub",
-            "--api-base", api_base, "--env-file", os.devnull, *extra]
+    return [
+        sys.executable,
+        "-m",
+        "pdf_translate.cli",
+        "translate",
+        str(pdf),
+        "--out",
+        str(out),
+        "--progress-json",
+        "--model",
+        "openai/stub",
+        "--api-base",
+        api_base,
+        "--env-file",
+        os.devnull,
+        *extra,
+    ]
 
 
 def stub_env() -> dict:
@@ -65,9 +81,24 @@ def stub_requests(log: Path) -> list[str]:
 
 
 def override_on(out: Path, page: int, items: dict) -> dict:
-    rec = next(r for r in parmap.read_map(out)["paragraphs"] if r["page"] == page and r["kind"] == "body" and "{v" not in r["src_raw"] and "<style" not in r["src_raw"]
-               and r["dst_raw"].startswith("[VI]") and not any(c.isdigit() for c in r["src_raw"]))
-    items = {**items, rec["id"]: {"source_key": rec["source_key"], "src_text": rec["src_text"], "translation": rec["dst_raw"].replace("[VI]", "[SUA]", 1)}}
+    rec = next(
+        r
+        for r in parmap.read_map(out)["paragraphs"]
+        if r["page"] == page
+        and r["kind"] == "body"
+        and "{v" not in r["src_raw"]
+        and "<style" not in r["src_raw"]
+        and r["dst_raw"].startswith("[VI]")
+        and not any(c.isdigit() for c in r["src_raw"])
+    )
+    items = {
+        **items,
+        rec["id"]: {
+            "source_key": rec["source_key"],
+            "src_text": rec["src_text"],
+            "translation": rec["dst_raw"].replace("[VI]", "[SUA]", 1),
+        },
+    }
     (out / edits.OVERRIDES_FILE).write_text(json.dumps({"version": 1, "items": items}, ensure_ascii=False), encoding="utf-8")
     return items
 
@@ -84,16 +115,28 @@ def test_book_ledger(check, stub_llm, book, tmp_path):
     def check_costs(label: str, events: list[dict], result: dict) -> None:
         ticks = [e for e in events if e["type"] in ("stage", "progress")]
         costs = [e.get("cost_usd", "thiếu") for e in ticks]
-        check(bool(ticks) and all(isinstance(c, (int, float)) for c in costs), f"[{label}] mọi sự kiện stage/progress ({len(ticks)}) có cost_usd là số")
+        check(
+            bool(ticks) and all(isinstance(c, (int, float)) for c in costs),
+            f"[{label}] mọi sự kiện stage/progress ({len(ticks)}) có cost_usd là số",
+        )
         check(costs == sorted(costs), f"[{label}] cost_usd không giảm")
-        check(events[-1]["type"] == "done" and costs[-1] == result["cost_usd"] == events[-1]["result"]["cost_usd"], f"[{label}] sự kiện cuối trước done bằng result.cost_usd ({costs[-1]} / {result['cost_usd']})")
+        check(
+            events[-1]["type"] == "done" and costs[-1] == result["cost_usd"] == events[-1]["result"]["cost_usd"],
+            f"[{label}] sự kiện cuối trước done bằng result.cost_usd ({costs[-1]} / {result['cost_usd']})",
+        )
 
     def check_ledger_line(label: str, out: Path, kind: str, status: str, result: dict, count: int) -> dict:
         lines = ledger(out)
         last = lines[-1] if lines else {}
         check(len(lines) == count, f"[{label}] runs.jsonl có {count} dòng ({len(lines)})")
-        check(last.get("kind") == kind and last.get("status") == status and last.get("run_id") == result.get("run_id"), f"[{label}] dòng cuối: {kind}, {status}, cùng run_id với result ({last.get('kind')}, {last.get('status')})")
-        check(last.get("cost_usd") == result.get("cost_usd") and last.get("usage") == result.get("usage"), f"[{label}] tiền và usage của dòng khớp result ({last.get('cost_usd')} / {result.get('cost_usd')})")
+        check(
+            last.get("kind") == kind and last.get("status") == status and last.get("run_id") == result.get("run_id"),
+            f"[{label}] dòng cuối: {kind}, {status}, cùng run_id với result ({last.get('kind')}, {last.get('status')})",
+        )
+        check(
+            last.get("cost_usd") == result.get("cost_usd") and last.get("usage") == result.get("usage"),
+            f"[{label}] tiền và usage của dòng khớp result ({last.get('cost_usd')} / {result.get('cost_usd')})",
+        )
         return last
 
     out = tmp / f"{book.stem}-vi"
@@ -104,15 +147,39 @@ def test_book_ledger(check, stub_llm, book, tmp_path):
     check_costs("dịch", events, res)
     check(res["cost_usd"] > 0, f"lần dịch có tốn tiền ({res['cost_usd']})")
     a = check_ledger_line("dịch", out, "translate", "ok", res, 1)
-    check(a.get("pages") == "1-2" and a.get("page_count") == 2 and a.get("chars", 0) > 1000 and a.get("model") == "openai/stub" and a.get("review_model") == "openai/stub", f"dòng có trang, số chữ, model ({a.get('pages')}, {a.get('chars')})")
-    check(a.get("reviewed_items", 0) > 0 and a["reviewed_items"] == res["proxy_stats"]["reviewed_items"] and a["changed_items"] == res["proxy_stats"]["changed_items"], f"reviewed_items, changed_items khớp proxy_stats ({a.get('reviewed_items')})")
-    check(a["timing"].get("translate_s") is not None and a["timing"].get("map_s") is not None and "ocr_s" in a["timing"], "timing có bước dịch và bản đồ")
+    check(
+        a.get("pages") == "1-2"
+        and a.get("page_count") == 2
+        and a.get("chars", 0) > 1000
+        and a.get("model") == "openai/stub"
+        and a.get("review_model") == "openai/stub",
+        f"dòng có trang, số chữ, model ({a.get('pages')}, {a.get('chars')})",
+    )
+    check(
+        a.get("reviewed_items", 0) > 0
+        and a["reviewed_items"] == res["proxy_stats"]["reviewed_items"]
+        and a["changed_items"] == res["proxy_stats"]["changed_items"],
+        f"reviewed_items, changed_items khớp proxy_stats ({a.get('reviewed_items')})",
+    )
+    check(
+        a["timing"].get("translate_s") is not None and a["timing"].get("map_s") is not None and "ocr_s" in a["timing"],
+        "timing có bước dịch và bản đồ",
+    )
     check(res["run_ids"] == [res["run_id"]], "dịch thường: run_ids chỉ có lần này")
     lines = review_lines(out)
-    check(bool(lines) and all(line.get("run_id") == res["run_id"] for line in lines), f"review.jsonl: {len(lines)} dòng đều mang run_id của lần dịch")
+    check(
+        bool(lines) and all(line.get("run_id") == res["run_id"] for line in lines),
+        f"review.jsonl: {len(lines)} dòng đều mang run_id của lần dịch",
+    )
     recs = parmap.read_map(out)["paragraphs"]
-    check(all("layout_label" in r for r in recs) and any(r["layout_label"] == "title" and r["page"] == 1 for r in recs), "paragraphs.json: mọi đoạn có layout_label, trang 1 có đoạn title")
-    check(book.title in (res.get("title") or "") and (res.get("title_vi") or "").startswith("[VI]"), f"title và title_vi từ đoạn tên bài ({res.get('title')!r}, {res.get('title_vi')!r})")
+    check(
+        all("layout_label" in r for r in recs) and any(r["layout_label"] == "title" and r["page"] == 1 for r in recs),
+        "paragraphs.json: mọi đoạn có layout_label, trang 1 có đoạn title",
+    )
+    check(
+        book.title in (res.get("title") or "") and (res.get("title_vi") or "").startswith("[VI]"),
+        f"title và title_vi từ đoạn tên bài ({res.get('title')!r}, {res.get('title_vi')!r})",
+    )
     check(not (out / ".resume.json").exists(), "lần chạy xong không để lại phần dở dang")
     ids = [res["run_id"]]
     review_a = review_lines(out)
@@ -141,7 +208,10 @@ def test_book_ledger(check, stub_llm, book, tmp_path):
     ids.append(res["run_id"])
     check(res["run_ids"] == ids, f"dịch thêm nối run_ids ({res['run_ids']})")
     now = review_lines(out)
-    check(now[: len(before)] == before and len(now) > len(before) and all(line["run_id"] == res["run_id"] for line in now[len(before):]), "review.jsonl: log cũ giữ, dòng mới mang run_id của lần dịch thêm")
+    check(
+        now[: len(before)] == before and len(now) > len(before) and all(line["run_id"] == res["run_id"] for line in now[len(before) :]),
+        "review.jsonl: log cũ giữ, dòng mới mang run_id của lần dịch thêm",
+    )
     check(book.title in (res.get("title") or ""), "dịch thêm không có trang 1 vẫn giữ title từ bản đồ đã gộp")
 
     print("== dựng lại theo trang (sửa một đoạn trang 4)")
@@ -163,7 +233,10 @@ def test_book_ledger(check, stub_llm, book, tmp_path):
     failed = result_of(out, "last-run.json")
     check(code != 0 and result_of(out) == good, f"dịch thêm hỏng, result.json cũ còn nguyên (mã {code})")
     e = check_ledger_line("lỗi", out, "append", "error", failed, 5)
-    check(e.get("usage", {}).get("glossary", {}).get("calls", 0) > 0 and (e.get("cost_usd") or 0) > 0, f"lần lỗi vẫn ghi số tiền đã tốn ({e.get('cost_usd')})")
+    check(
+        e.get("usage", {}).get("glossary", {}).get("calls", 0) > 0 and (e.get("cost_usd") or 0) > 0,
+        f"lần lỗi vẫn ghi số tiền đã tốn ({e.get('cost_usd')})",
+    )
 
     print("== tham chiếu: dịch thêm 5-6 trọn vẹn trên bản sao")
     ref_out = tmp / f"{book.stem}-vi-ref"
@@ -173,10 +246,19 @@ def test_book_ledger(check, stub_llm, book, tmp_path):
     check(code == 0, f"bản sao dịch thêm xong (mã {code}) {err[-200:] if code else ''}")
     ref = result_of(ref_out)
     ref_extract = sum(EXTRACT_MARKER in r for r in stub_requests(log)[n0:])
-    check(ref["proxy_stats"]["llm_items"] > 0 and ref_extract > 0, f"lần trọn vẹn gọi LLM cho {ref['proxy_stats']['llm_items']} đoạn và {ref_extract} khối thuật ngữ")
+    check(
+        ref["proxy_stats"]["llm_items"] > 0 and ref_extract > 0,
+        f"lần trọn vẹn gọi LLM cho {ref['proxy_stats']['llm_items']} đoạn và {ref_extract} khối thuật ngữ",
+    )
 
     print("== hủy giữa lúc dịch thêm 5-6 (stub chậm, qps 1) rồi chạy lại")
-    proc = subprocess.Popen(command(pdf, slow.url, out, "--append", "--pages", "5-6", "--no-review", "--qps", "1"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=stub_env(), cwd=CORE)
+    proc = subprocess.Popen(
+        command(pdf, slow.url, out, "--append", "--pages", "5-6", "--no-review", "--qps", "1"),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=stub_env(),
+        cwd=CORE,
+    )
     partial = out / ".resume.json"
     deadline = time.monotonic() + 300
     saved: dict = {}
@@ -196,7 +278,10 @@ def test_book_ledger(check, stub_llm, book, tmp_path):
     check((c.get("cost_usd") or 0) > 0, f"lần hủy ghi số tiền đã tốn ({c.get('cost_usd')})")
     saved = json.loads(partial.read_text(encoding="utf-8")) if partial.is_file() else {}
     done = len(saved.get("items", {}))
-    check(done > 0 and bool(saved.get("chunks")) and saved.get("summary"), f"phần dở dang giữ {done} đoạn, {len(saved.get('chunks', {}))} khối thuật ngữ và tóm tắt")
+    check(
+        done > 0 and bool(saved.get("chunks")) and saved.get("summary"),
+        f"phần dở dang giữ {done} đoạn, {len(saved.get('chunks', {}))} khối thuật ngữ và tóm tắt",
+    )
     check(result_of(out) == good, "hủy không đụng result.json")
 
     n0 = len(stub_requests(log))
@@ -205,8 +290,10 @@ def test_book_ledger(check, stub_llm, book, tmp_path):
     res = result_of(out)
     stats = res["proxy_stats"]
     extract = sum(EXTRACT_MARKER in r for r in stub_requests(log)[n0:])
-    check(stats["resume"] > 0 and stats["llm_items"] + stats["resume"] == ref["proxy_stats"]["llm_items"],
-          f"số đoạn gọi LLM giảm đúng bằng phần đã xong: {stats['llm_items']} + {stats['resume']} dùng lại = {ref['proxy_stats']['llm_items']} của lần trọn vẹn")
+    check(
+        stats["resume"] > 0 and stats["llm_items"] + stats["resume"] == ref["proxy_stats"]["llm_items"],
+        f"số đoạn gọi LLM giảm đúng bằng phần đã xong: {stats['llm_items']} + {stats['resume']} dùng lại = {ref['proxy_stats']['llm_items']} của lần trọn vẹn",
+    )
     check(extract == 0, f"không rút lại khối thuật ngữ nào ({extract} request rút, lần trọn vẹn {ref_extract})")
     check(not partial.exists(), "chạy xong thì phần dở dang bị xóa")
     check_costs("dịch tiếp", events, res)
@@ -223,7 +310,10 @@ def test_book_ledger(check, stub_llm, book, tmp_path):
     check_ledger_line("dịch lại", out, "translate", "ok", res, 8)
     check((out / "runs.jsonl").read_text(encoding="utf-8").startswith(prefix), "runs.jsonl chỉ được nối, các dòng cũ giữ nguyên")
     lines = review_lines(out)
-    check(bool(lines) and all(line["run_id"] == res["run_id"] for line in lines), f"review.jsonl chỉ còn dòng của lần dịch thường mới ({len(lines)} dòng)")
+    check(
+        bool(lines) and all(line["run_id"] == res["run_id"] for line in lines),
+        f"review.jsonl chỉ còn dòng của lần dịch thường mới ({len(lines)} dòng)",
+    )
     check(res["run_ids"] == [res["run_id"]], "dịch thường đặt lại run_ids")
 
     print("== dịch thường lại hỏng giữa chừng (stub trả 401 sau 3 request): bản dịch tốt giữ nhật ký soát")
@@ -232,5 +322,9 @@ def test_book_ledger(check, stub_llm, book, tmp_path):
     check(code != 0 and result_of(out) == good, f"dịch lại hỏng, result.json cũ còn nguyên (mã {code})")
     check_ledger_line("dịch lại hỏng", out, "translate", "error", result_of(out, "last-run.json"), 9)
     kept = review_lines(out)
-    check(bool(review_good) and kept[: len(review_good)] == review_good and all(line["run_id"] != good["run_id"] for line in kept[len(review_good):]),
-          f"review.jsonl của bản dịch tốt còn nguyên ({len(review_good)} dòng), dòng thêm (nếu có) không mang run_id của nó")
+    check(
+        bool(review_good)
+        and kept[: len(review_good)] == review_good
+        and all(line["run_id"] != good["run_id"] for line in kept[len(review_good) :]),
+        f"review.jsonl của bản dịch tốt còn nguyên ({len(review_good)} dòng), dòng thêm (nếu có) không mang run_id của nó",
+    )

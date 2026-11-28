@@ -5,6 +5,7 @@
 Lời hủy từ luồng phụ (`request_cancel`, đường của Windows: app đóng stdin) đến giữa khối thì KeyboardInterrupt chỉ tới sau khối; ngoài
 khối thì tới ngay. Trên Unix, SIGTERM đến giữa khối cũng chỉ được xử lý sau khối.
 """
+
 import json
 import signal
 import subprocess
@@ -51,7 +52,9 @@ def test_thread_cancel_inside_block(check):
         t.join()
 
     finished, raised = interrupted_during(lambda: time.sleep(0.3), thread_cancel)
-    check(finished and raised and events.cancel_requested.is_set(), "lời hủy từ luồng phụ giữa khối: khối chạy hết rồi mới KeyboardInterrupt")
+    check(
+        finished and raised and events.cancel_requested.is_set(), "lời hủy từ luồng phụ giữa khối: khối chạy hết rồi mới KeyboardInterrupt"
+    )
 
 
 def test_thread_cancel_outside_block(check):
@@ -93,4 +96,7 @@ print(json.dumps({"finished": finished, "raised": raised}))
 def test_sigterm_inside_block(check):
     proc = subprocess.run([sys.executable, "-c", SIGTERM_SCENARIO], capture_output=True, text=True, timeout=60)
     result = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.returncode == 0 and proc.stdout.strip() else {}
-    check(result.get("finished") and result.get("raised"), f"SIGTERM giữa khối: khối chạy hết rồi mới KeyboardInterrupt ({result or proc.stderr[-300:]})")
+    check(
+        result.get("finished") and result.get("raised"),
+        f"SIGTERM giữa khối: khối chạy hết rồi mới KeyboardInterrupt ({result or proc.stderr[-300:]})",
+    )

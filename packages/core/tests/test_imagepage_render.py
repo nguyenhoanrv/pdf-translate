@@ -10,6 +10,7 @@ Dùng bản dịch đã lưu trong packages/core/tests/fixtures/slides-opus-effo
   - chạy Vision lên ảnh mono không còn chữ gốc tiếng Anh lòi ra ở các khối đã dịch.
 Cần samples/slides/opus-effort-levels.pdf và Apple Vision.
 """
+
 import json
 import os
 import re
@@ -70,16 +71,26 @@ def test_render(check, sample, tmp_path):
         check(len(m) == len(src) and len(d) == len(src), f"số trang: gốc {len(src)}, mono {len(m)}, dual {len(d)}")
         for i in range(len(src)):
             sw, sh = src[i].rect.width, src[i].rect.height
-            check(abs(m[i].rect.width - sw) <= 0.01 and abs(m[i].rect.height - sh) <= 0.01, f"trang {i + 1}: mono {m[i].rect} cùng khổ gốc {src[i].rect}")
-            check(abs(d[i].rect.width - 2 * sw) <= 0.01 and abs(d[i].rect.height - sh) <= 0.01, f"trang {i + 1}: dual {d[i].rect} là hai trang cạnh nhau")
+            check(
+                abs(m[i].rect.width - sw) <= 0.01 and abs(m[i].rect.height - sh) <= 0.01,
+                f"trang {i + 1}: mono {m[i].rect} cùng khổ gốc {src[i].rect}",
+            )
+            check(
+                abs(d[i].rect.width - 2 * sw) <= 0.01 and abs(d[i].rect.height - sh) <= 0.01,
+                f"trang {i + 1}: dual {d[i].rect} là hai trang cạnh nhau",
+            )
         mono_text = [normalize(p.get_text()) for p in m]
     ratio = mono.stat().st_size / pdf.stat().st_size
-    print(f"dung lượng: gốc {pdf.stat().st_size / 1e3:.0f} KB, mono {mono.stat().st_size / 1e3:.0f} KB ({ratio:.2f}x), dual {dual.stat().st_size / 1e3:.0f} KB")
+    print(
+        f"dung lượng: gốc {pdf.stat().st_size / 1e3:.0f} KB, mono {mono.stat().st_size / 1e3:.0f} KB ({ratio:.2f}x), dual {dual.stat().st_size / 1e3:.0f} KB"
+    )
     check(ratio <= MAX_MONO_RATIO, f"mono nặng {ratio:.2f} lần bản gốc (≤ 1,5)")
 
     for i, (scan, layout, outs) in inputs.items():
         report = reports[i]
-        print(f"trang {i + 1}: vẽ {len(report.drawn)} khối, xóa {report.erased} mảng, cỡ chữ nhỏ nhất {min(d.scale for d in report.drawn):.0%}, cảnh báo {len(report.warnings)}")
+        print(
+            f"trang {i + 1}: vẽ {len(report.drawn)} khối, xóa {report.erased} mảng, cỡ chữ nhỏ nhất {min(d.scale for d in report.drawn):.0%}, cảnh báo {len(report.warnings)}"
+        )
         check(not report.warnings, f"trang {i + 1}: không có cảnh báo vẽ {report.warnings}")
         for b in layout.blocks:
             if b.id in outs and normalize(outs[b.id]) != normalize(b.text):
@@ -90,7 +101,10 @@ def test_render(check, sample, tmp_path):
         for b in layout.blocks:
             if b.id in outs and normalize(outs[b.id]) != normalize(b.text):
                 src_text = normalize(b.text)
-                check(not (len(src_text) >= 6 and src_text in seen and src_text not in normalize(outs[b.id])), f"trang {i + 1}: chữ gốc không lòi ra: {b.text!r}")
+                check(
+                    not (len(src_text) >= 6 and src_text in seen and src_text not in normalize(outs[b.id])),
+                    f"trang {i + 1}: chữ gốc không lòi ra: {b.text!r}",
+                )
         if compare:
             compare.mkdir(parents=True, exist_ok=True)
             left, right = render_png(pdf, i, 100), render_png(mono, i, 100)

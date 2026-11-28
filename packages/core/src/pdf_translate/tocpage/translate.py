@@ -2,6 +2,7 @@
 
 Request dùng đúng khuôn mảng JSON của BabelDOC (BATCH_MARKER) để `ProxyState.review_batch` soát được như mọi đoạn khác.
 """
+
 import json
 import re
 import unicodedata
@@ -21,13 +22,15 @@ INSTRUCTION = """Dưới đây là tên các mục trên MỘT trang mục lục
 Trả về MỘT mảng JSON cùng độ dài và cùng "id", mỗi phần tử {"id": ..., "output": "tên mục tiếng Việt"}. Không giải thích, không ```json.
 """
 MAX_GLOSSARY = 80
-PREFIX_RE = re.compile(r"^([\d０-９]{1,3}(?:[.．][\d０-９]{1,3})*[.．]?|[A-Z](?:\.\d{1,3})+\.?|第[\d０-９]{1,3}[章節編部])\s+(?=\S)")  # "10 ", "2.1 ", "A.1 ", "１.１ ", "第3章 "; "A History" không phải số mục
+PREFIX_RE = re.compile(
+    r"^([\d０-９]{1,3}(?:[.．][\d０-９]{1,3})*[.．]?|[A-Z](?:\.\d{1,3})+\.?|第[\d０-９]{1,3}[章節編部])\s+(?=\S)"
+)  # "10 ", "2.1 ", "A.1 ", "１.１ ", "第3章 "; "A History" không phải số mục
 
 
 def split_prefix(text: str) -> tuple[str, str]:
     """(số mục kèm khoảng trắng, phần tên mục). Phần tên mục là chữ nguồn mà proxy và bộ nhớ dịch khóa theo."""
     m = PREFIX_RE.match(text)
-    return (m.group(1) + " ", text[m.end():]) if m else ("", text)
+    return (m.group(1) + " ", text[m.end() :]) if m else ("", text)
 
 
 def glossary_lines(glossary: Path | None, texts: list[str]) -> str:

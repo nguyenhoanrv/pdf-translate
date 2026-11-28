@@ -1,19 +1,20 @@
 """Kiểm không cần mạng: nhật ký soát (review.jsonl), bộ đếm theo đoạn, phần dở dang, tên bài, nhãn bố cục, chi phí trong sự kiện, sổ lần chạy.
 
-  uv run pytest -q packages/core/tests/test_review_log_title.py
+uv run pytest -q packages/core/tests/test_review_log_title.py
 
-  - năm chỗ ghi dòng changed/rejected của review.jsonl (lô: tham khảo giữ nguyên văn, bản soát nhận, bản soát bị chốt chặn; một đoạn: bị chốt
-    chặn, được nhận, kể cả mục tham khảo) đều có run_id và source_key của đoạn nguồn; đường một đoạn ghi reason như đường theo lô;
-  - proxy_stats.reviewed_items và changed_items đếm theo đoạn, các trường cũ giữ nguyên nghĩa;
-  - ResumeStore: dùng lại khi cùng dấu vân tay, bỏ khi khác hoặc khi "dịch lại từ đầu"; proxy tra nó sau chỗ sửa và bộ nhớ, ghi bản dịch mới vào đó;
-    lượt 0 dùng lại tóm tắt và khối đã rút, không gọi LLM;
-  - đoạn lấy từ phần dở dang ghi lại dòng changed/rejected của lần bị ngắt dưới run_id mới (mỗi đoạn một lần), không gọi LLM;
-  - dịch thường xong chỉ giữ dòng review.jsonl của run_ids mới (chỉ dọn sau khi thành công);
-  - result.json thiếu status (hay finished_at) không phải bản dịch tốt: không được giữ khi dịch lại hỏng, không dịch thêm vào được;
-  - tên bài từ các đoạn layout_label "title" liền nhau đầu tiên của trang 1, rồi metadata PDF khác tên file, rồi null;
-  - paragraphs.json mang layout_label từ IL của BabelDOC;
-  - sự kiện stage và progress mang cost_usd; Run ghi sổ một dòng, không ghi khi chưa bắt đầu.
+- năm chỗ ghi dòng changed/rejected của review.jsonl (lô: tham khảo giữ nguyên văn, bản soát nhận, bản soát bị chốt chặn; một đoạn: bị chốt
+  chặn, được nhận, kể cả mục tham khảo) đều có run_id và source_key của đoạn nguồn; đường một đoạn ghi reason như đường theo lô;
+- proxy_stats.reviewed_items và changed_items đếm theo đoạn, các trường cũ giữ nguyên nghĩa;
+- ResumeStore: dùng lại khi cùng dấu vân tay, bỏ khi khác hoặc khi "dịch lại từ đầu"; proxy tra nó sau chỗ sửa và bộ nhớ, ghi bản dịch mới vào đó;
+  lượt 0 dùng lại tóm tắt và khối đã rút, không gọi LLM;
+- đoạn lấy từ phần dở dang ghi lại dòng changed/rejected của lần bị ngắt dưới run_id mới (mỗi đoạn một lần), không gọi LLM;
+- dịch thường xong chỉ giữ dòng review.jsonl của run_ids mới (chỉ dọn sau khi thành công);
+- result.json thiếu status (hay finished_at) không phải bản dịch tốt: không được giữ khi dịch lại hỏng, không dịch thêm vào được;
+- tên bài từ các đoạn layout_label "title" liền nhau đầu tiên của trang 1, rồi metadata PDF khác tên file, rồi null;
+- paragraphs.json mang layout_label từ IL của BabelDOC;
+- sự kiện stage và progress mang cost_usd; Run ghi sổ một dòng, không ghi khi chưa bắt đầu.
 """
+
 import io
 import json
 from pathlib import Path
@@ -76,9 +77,24 @@ def test_review_log(check, tmp_path: Path) -> None:
     edited_bad = "Chúng tôi huấn luyện mô hình 4 epoch với lô cỡ 32 trên kho ngữ liệu."
     other = "This paragraph is reviewed and kept exactly as the draft by the reviewer."
     # lô 1: mục tham khảo (nháp dịch nó) + đoạn được soát sửa + đoạn bị chốt chặn (đổi số) + đoạn không đổi
-    draft1 = json.dumps([{"id": 1, "output": "Bản dịch của mục tham khảo"}, {"id": 2, "output": "Nháp 3 epoch lô 32 kho ngữ liệu."},
-                         {"id": 3, "output": "Nháp 3 epoch lô 32 đoạn ba."}, {"id": 4, "output": "Đoạn bốn giữ nguyên như bản nháp của người dịch."}], ensure_ascii=False)
-    review1 = json.dumps([{"id": 1, "output": "x"}, {"id": 2, "output": edited_ok}, {"id": 3, "output": edited_bad}, {"id": 4, "output": "Đoạn bốn giữ nguyên như bản nháp của người dịch."}], ensure_ascii=False)
+    draft1 = json.dumps(
+        [
+            {"id": 1, "output": "Bản dịch của mục tham khảo"},
+            {"id": 2, "output": "Nháp 3 epoch lô 32 kho ngữ liệu."},
+            {"id": 3, "output": "Nháp 3 epoch lô 32 đoạn ba."},
+            {"id": 4, "output": "Đoạn bốn giữ nguyên như bản nháp của người dịch."},
+        ],
+        ensure_ascii=False,
+    )
+    review1 = json.dumps(
+        [
+            {"id": 1, "output": "x"},
+            {"id": 2, "output": edited_ok},
+            {"id": 3, "output": edited_bad},
+            {"id": 4, "output": "Đoạn bốn giữ nguyên như bản nháp của người dịch."},
+        ],
+        ensure_ascii=False,
+    )
     # một đoạn: bị chốt chặn, được nhận, mục tham khảo (không gọi lượt soát)
     draft_llm = ScriptedLLM([draft1, "Nháp 3 epoch lô 32.", "Nháp 3 epoch lô 32 nữa.", "Bản dịch của mục tham khảo"])
     review_llm = ScriptedLLM([review1, edited_bad, edited_ok])
@@ -101,13 +117,25 @@ def test_review_log(check, tmp_path: Path) -> None:
         ("changed", source_key(s2), None),  # một đoạn: được nhận
     }
     got = {(m["status"], m.get("source_key"), m.get("reason")) for m in marked}
-    check(expect <= got, f"đủ năm chỗ ghi, mỗi dòng có source_key đúng của đoạn nguồn ({sorted(map(str, got - expect))} thừa, {sorted(map(str, expect - got))} thiếu)")
+    check(
+        expect <= got,
+        f"đủ năm chỗ ghi, mỗi dòng có source_key đúng của đoạn nguồn ({sorted(map(str, got - expect))} thừa, {sorted(map(str, expect - got))} thiếu)",
+    )
     single_ref = [m for m in marked if m.get("source_key") == source_key(REFERENCE)]
-    check(len(single_ref) == 2 and all(m.get("reason") == "reference kept verbatim" for m in single_ref), "đường một đoạn ghi reason cho mục tham khảo như đường theo lô")
+    check(
+        len(single_ref) == 2 and all(m.get("reason") == "reference kept verbatim" for m in single_ref),
+        "đường một đoạn ghi reason cho mục tham khảo như đường theo lô",
+    )
     check(all(m.get("source_key") for m in marked), "mọi dòng changed và rejected có source_key")
     st = state.stats
-    check(st["reviewed"] == 4 and st["rejected"] == 1 and st["changed"] == 4, f"bộ đếm cũ giữ nghĩa: reviewed, rejected theo request; changed theo đoạn ({st})")
-    check(st["reviewed_items"] == 7 and st["changed_items"] == 4, f"reviewed_items và changed_items đếm theo đoạn: 4 + 3 đoạn đã soát, 4 đoạn đổi ({st['reviewed_items']}, {st['changed_items']})")
+    check(
+        st["reviewed"] == 4 and st["rejected"] == 1 and st["changed"] == 4,
+        f"bộ đếm cũ giữ nghĩa: reviewed, rejected theo request; changed theo đoạn ({st})",
+    )
+    check(
+        st["reviewed_items"] == 7 and st["changed_items"] == 4,
+        f"reviewed_items và changed_items đếm theo đoạn: 4 + 3 đoạn đã soát, 4 đoạn đổi ({st['reviewed_items']}, {st['changed_items']})",
+    )
     check(review_llm.calls == 3, f"mục tham khảo một đoạn không gọi lượt soát ({review_llm.calls} lần gọi soát)")
 
 
@@ -124,12 +152,19 @@ def test_resume(check, tmp_path: Path) -> None:
     store.put_summary('{"domain": "AI"}')
     store.save(force=True)
     again = ResumeStore(home, dict(fp))
-    check(again.open() == 1 and again.get(source_key("Alpha text.")) == "VI alpha" and again.chunk("khối một") == [("BERT", "BERT")] and again.summary() == '{"domain": "AI"}',
-          "cùng dấu vân tay: nạp lại đoạn, khối thuật ngữ và tóm tắt")
+    check(
+        again.open() == 1
+        and again.get(source_key("Alpha text.")) == "VI alpha"
+        and again.chunk("khối một") == [("BERT", "BERT")]
+        and again.summary() == '{"domain": "AI"}',
+        "cùng dấu vân tay: nạp lại đoạn, khối thuật ngữ và tóm tắt",
+    )
     check(ResumeStore(home, dict(fp)).open(fresh=True) == 0 and not again.path.exists(), "dịch lại từ đầu: bỏ phần dở dang")
     store.put(source_key("Beta."), "Beta.", "VI beta")
     store.save(force=True)
-    check(ResumeStore(home, {**fp, "model": "khác"}).open() == 0 and not store.path.exists(), "khác dấu vân tay (đổi model): bỏ phần dở dang")
+    check(
+        ResumeStore(home, {**fp, "model": "khác"}).open() == 0 and not store.path.exists(), "khác dấu vân tay (đổi model): bỏ phần dở dang"
+    )
     store.path.write_text("{hỏng", encoding="utf-8")
     check(ResumeStore(home, fp).open() == 0 and not store.path.exists(), "file hỏng: bỏ, không lỗi")
 
@@ -140,23 +175,53 @@ def test_resume(check, tmp_path: Path) -> None:
     memory = TranslationMemory()
     memory.put(source_key("Memory paragraph."), "Memory paragraph.", "VI bộ nhớ")
     llm = ScriptedLLM([json.dumps([{"id": 2, "output": "VI hai"}])])
-    state = ProxyState(llm, review=False, memory=memory, replay=True, resume=resume, overrides={source_key("Override paragraph."): "VI sửa tay"}, run_id="r")
-    code, payload = state.handle(batch_request({1: "Done paragraph one.", 2: "New paragraph two.", 3: "Memory paragraph.", 4: "Override paragraph."}))
+    state = ProxyState(
+        llm,
+        review=False,
+        memory=memory,
+        replay=True,
+        resume=resume,
+        overrides={source_key("Override paragraph."): "VI sửa tay"},
+        run_id="r",
+    )
+    code, payload = state.handle(
+        batch_request({1: "Done paragraph one.", 2: "New paragraph two.", 3: "Memory paragraph.", 4: "Override paragraph."})
+    )
     out = {str(it["id"]): it["output"] for it in json.loads(payload["choices"][0]["message"]["content"])}
-    check(code == 200 and out == {"1": "VI một (dở dang)", "2": "VI hai", "3": "VI bộ nhớ", "4": "VI sửa tay"}, f"đoạn dở dang, bộ nhớ, chỗ sửa trả thẳng; chỉ đoạn mới gọi LLM ({out})")
-    check(state.stats["resume"] == 1 and state.stats["llm_items"] == 1 and llm.calls == 1, f"proxy_stats.resume đếm đoạn lấy từ phần dở dang ({state.stats})")
-    check(resume.get(source_key("New paragraph two.")) == "VI hai" and json.loads(resume.path.read_text(encoding="utf-8"))["items"].get(source_key("New paragraph two.")), "bản dịch mới được ghi vào phần dở dang (cả xuống file)")
+    check(
+        code == 200 and out == {"1": "VI một (dở dang)", "2": "VI hai", "3": "VI bộ nhớ", "4": "VI sửa tay"},
+        f"đoạn dở dang, bộ nhớ, chỗ sửa trả thẳng; chỉ đoạn mới gọi LLM ({out})",
+    )
+    check(
+        state.stats["resume"] == 1 and state.stats["llm_items"] == 1 and llm.calls == 1,
+        f"proxy_stats.resume đếm đoạn lấy từ phần dở dang ({state.stats})",
+    )
+    check(
+        resume.get(source_key("New paragraph two.")) == "VI hai"
+        and json.loads(resume.path.read_text(encoding="utf-8"))["items"].get(source_key("New paragraph two.")),
+        "bản dịch mới được ghi vào phần dở dang (cả xuống file)",
+    )
 
     print("== lượt 0 dùng lại tóm tắt và khối đã rút")
     pdf = tmp / "doc.pdf"
     doc = pymupdf.open()
     for n in range(3):
         page = doc.new_page(width=600, height=800)
-        page.insert_textbox(pymupdf.Rect(50, 50, 550, 750), (f"Section {n}. The masked language model objective trains a deep bidirectional Transformer encoder on large unlabeled corpora. " * 6), fontsize=10)
+        page.insert_textbox(
+            pymupdf.Rect(50, 50, 550, 750),
+            (
+                f"Section {n}. The masked language model objective trains a deep bidirectional Transformer encoder on large unlabeled corpora. "
+                * 6
+            ),
+            fontsize=10,
+        )
     doc.save(str(pdf))
     gstore = ResumeStore(home, {"g": 1})
     gstore.open()
-    first = ScriptedLLM([json.dumps({"domain": "AI", "summary": "Tóm tắt."})] + [json.dumps([{"src": "masked language model", "tgt": "mô hình ngôn ngữ che"}])] * 10)
+    first = ScriptedLLM(
+        [json.dumps({"domain": "AI", "summary": "Tóm tắt."})]
+        + [json.dumps([{"src": "masked language model", "tgt": "mô hình ngôn ngữ che"}])] * 10
+    )
     report = extract_glossary(pdf, tmp / "g1.csv", first, workers=1, review=False, log=lambda *_: None, resume=gstore)
     calls_first = first.calls
     gstore.save(force=True)
@@ -164,17 +229,44 @@ def test_resume(check, tmp_path: Path) -> None:
     again.open()
     second = ScriptedLLM([])  # không được gọi lần nào
     report2 = extract_glossary(pdf, tmp / "g2.csv", second, workers=1, review=False, log=lambda *_: None, resume=again)
-    check(calls_first == 1 + report["chunks"] and second.calls == 0, f"lần chạy lại cùng dấu vân tay không gọi LLM cho tóm tắt và {report['chunks']} khối ({calls_first} rồi {second.calls} lần gọi)")
-    check(report2["domain"] == "AI" and [e["src"] for e in report2["entries"]] == [e["src"] for e in report["entries"]], "bảng thuật ngữ dựng từ phần dở dang giống lần đầu")
+    check(
+        calls_first == 1 + report["chunks"] and second.calls == 0,
+        f"lần chạy lại cùng dấu vân tay không gọi LLM cho tóm tắt và {report['chunks']} khối ({calls_first} rồi {second.calls} lần gọi)",
+    )
+    check(
+        report2["domain"] == "AI" and [e["src"] for e in report2["entries"]] == [e["src"] for e in report["entries"]],
+        "bảng thuật ngữ dựng từ phần dở dang giống lần đầu",
+    )
 
 
 def test_title(check, tmp_path: Path) -> None:
     tmp = tmp_path
     print("== tên bài")
     recs = [
-        {"id": "p1-01-a", "page": 1, "kind": "body", "layout_label": "text", "src_text": "arXiv:1810.04805v2 [cs.CL] 24 May 2019", "dst_text": "arXiv"},
-        {"id": "p1-02-b", "page": 1, "kind": "body", "layout_label": "title", "src_text": "BERT: Pre-training of Deep Bidirectional Transformers for", "dst_text": "BERT: Huấn luyện trước Transformer hai chiều sâu cho"},
-        {"id": "p1-03-c", "page": 1, "kind": "body", "layout_label": "title", "src_text": "Language Understanding", "dst_text": "hiểu ngôn ngữ"},
+        {
+            "id": "p1-01-a",
+            "page": 1,
+            "kind": "body",
+            "layout_label": "text",
+            "src_text": "arXiv:1810.04805v2 [cs.CL] 24 May 2019",
+            "dst_text": "arXiv",
+        },
+        {
+            "id": "p1-02-b",
+            "page": 1,
+            "kind": "body",
+            "layout_label": "title",
+            "src_text": "BERT: Pre-training of Deep Bidirectional Transformers for",
+            "dst_text": "BERT: Huấn luyện trước Transformer hai chiều sâu cho",
+        },
+        {
+            "id": "p1-03-c",
+            "page": 1,
+            "kind": "body",
+            "layout_label": "title",
+            "src_text": "Language Understanding",
+            "dst_text": "hiểu ngôn ngữ",
+        },
         {"id": "p1-04-d", "page": 1, "kind": "body", "layout_label": "text", "src_text": "Jacob Devlin", "dst_text": "Jacob Devlin"},
         {"id": "p1-05-e", "page": 1, "kind": "body", "layout_label": "title", "src_text": "Abstract", "dst_text": "Tóm tắt"},
         {"id": "p2-01-f", "page": 2, "kind": "body", "layout_label": "title", "src_text": "1 Introduction", "dst_text": "1 Giới thiệu"},
@@ -185,9 +277,18 @@ def test_title(check, tmp_path: Path) -> None:
     doc.set_metadata({"title": "Một tên trong metadata"})
     doc.save(str(pdf))
     got = document_title(pdf, list(reversed(recs)))
-    check(got == {"title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding", "title_vi": "BERT: Huấn luyện trước Transformer hai chiều sâu cho hiểu ngôn ngữ"},
-          f"ghép các đoạn title liền nhau đầu tiên trên trang 1, theo thứ tự đoạn ({got})")
-    check(document_title(pdf, [r for r in recs if r["page"] == 2]) == {"title": "Một tên trong metadata", "title_vi": None}, "trang 1 không có title: dùng metadata, title_vi null")
+    check(
+        got
+        == {
+            "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+            "title_vi": "BERT: Huấn luyện trước Transformer hai chiều sâu cho hiểu ngôn ngữ",
+        },
+        f"ghép các đoạn title liền nhau đầu tiên trên trang 1, theo thứ tự đoạn ({got})",
+    )
+    check(
+        document_title(pdf, [r for r in recs if r["page"] == 2]) == {"title": "Một tên trong metadata", "title_vi": None},
+        "trang 1 không có title: dùng metadata, title_vi null",
+    )
     same = tmp / "Ten File.pdf"
     doc = pymupdf.open()
     doc.new_page()
@@ -199,16 +300,34 @@ def test_title(check, tmp_path: Path) -> None:
     work = tmp / "il"
     work.mkdir()
     crop = {"x": 0, "y": 0, "x2": 600, "y2": 800}
-    pdf_pars = [{"debug_id": "d1", "unicode": "VI tên bài", "box": {"x": 50, "y": 700, "x2": 550, "y2": 760}, "layout_label": "title"},
-                {"debug_id": "d2", "unicode": "VI thân bài", "box": {"x": 50, "y": 400, "x2": 550, "y2": 600}, "layout_label": "text"},
-                {"debug_id": "d3", "unicode": "VI không nhãn", "box": {"x": 50, "y": 100, "x2": 550, "y2": 200}}]
-    (work / "il_translated.json").write_text(json.dumps({"page": [{"cropbox": {"box": crop}, "pdf_paragraph": pdf_pars}]}), encoding="utf-8")
-    tracking = {"page": [{"paragraph": [{"input": "Title", "output": "VI tên bài", "pdf_unicode": "Title"}, {"input": "Body", "output": "VI thân bài", "pdf_unicode": "Body"},
-                                        {"input": "Plain", "output": "VI không nhãn", "pdf_unicode": "Plain"}]}]}
+    pdf_pars = [
+        {"debug_id": "d1", "unicode": "VI tên bài", "box": {"x": 50, "y": 700, "x2": 550, "y2": 760}, "layout_label": "title"},
+        {"debug_id": "d2", "unicode": "VI thân bài", "box": {"x": 50, "y": 400, "x2": 550, "y2": 600}, "layout_label": "text"},
+        {"debug_id": "d3", "unicode": "VI không nhãn", "box": {"x": 50, "y": 100, "x2": 550, "y2": 200}},
+    ]
+    (work / "il_translated.json").write_text(
+        json.dumps({"page": [{"cropbox": {"box": crop}, "pdf_paragraph": pdf_pars}]}), encoding="utf-8"
+    )
+    tracking = {
+        "page": [
+            {
+                "paragraph": [
+                    {"input": "Title", "output": "VI tên bài", "pdf_unicode": "Title"},
+                    {"input": "Body", "output": "VI thân bài", "pdf_unicode": "Body"},
+                    {"input": "Plain", "output": "VI không nhãn", "pdf_unicode": "Plain"},
+                ]
+            }
+        ]
+    }
     (work / "translate_tracking.json").write_text(json.dumps(tracking), encoding="utf-8")
     records = parmap.read_il_paragraphs(work)
-    check([r["layout_label"] for r in records] == ["title", "text", None], f"mỗi đoạn có layout_label của IL, null khi IL không có ({[r['layout_label'] for r in records]})")
-    rows = parmap.records_from_rows("toc", [{"page": 0, "box": [10, 10, 100, 20], "page_w": 600, "page_h": 800, "src": "a", "dst": "b", "source_key": "k"}])
+    check(
+        [r["layout_label"] for r in records] == ["title", "text", None],
+        f"mỗi đoạn có layout_label của IL, null khi IL không có ({[r['layout_label'] for r in records]})",
+    )
+    rows = parmap.records_from_rows(
+        "toc", [{"page": 0, "box": [10, 10, 100, 20], "page_w": 600, "page_h": 800, "src": "a", "dst": "b", "source_key": "k"}]
+    )
     check(rows[0]["layout_label"] is None, "đoạn mục lục và trang ảnh (không từ IL) có layout_label null")
 
 
@@ -225,7 +344,10 @@ def test_events_and_ledger(check, tmp_path: Path) -> None:
     p.set_cost_source(lambda: None)
     p.callback("translate")(1, 4)
     events = [json.loads(line) for line in buf.getvalue().splitlines()]
-    check([e.get("cost_usd", "thiếu") for e in events] == [0.0, 0.0123, None], f"stage và progress mang cost_usd: 0 khi chưa tốn, số khi biết giá, null khi không biết ({[e.get('cost_usd') for e in events]})")
+    check(
+        [e.get("cost_usd", "thiếu") for e in events] == [0.0, 0.0123, None],
+        f"stage và progress mang cost_usd: 0 khi chưa tốn, số khi biết giá, null khi không biết ({[e.get('cost_usd') for e in events]})",
+    )
     p.done({"cost_usd": 1})
     check("cost_usd" not in json.loads(buf.getvalue().splitlines()[-1]), "sự kiện done giữ nguyên dạng (tiền nằm trong result)")
 
@@ -251,11 +373,42 @@ def test_events_and_ledger(check, tmp_path: Path) -> None:
     rec2 = run2.write("ok")
     lines = [json.loads(line) for line in (home / LEDGER_FILE).read_text(encoding="utf-8").splitlines()]
     check(len(lines) == 2 and lines[0] == rec and lines[1] == rec2, "mỗi lần ghi nối đúng một dòng")
-    keys = {"run_id", "kind", "status", "source_lang", "started_at", "finished_at", "model", "review_model", "pages", "page_count", "chars", "usage", "cost_usd", "timing", "reviewed_items", "changed_items"}
+    keys = {
+        "run_id",
+        "kind",
+        "status",
+        "source_lang",
+        "started_at",
+        "finished_at",
+        "model",
+        "review_model",
+        "pages",
+        "page_count",
+        "chars",
+        "usage",
+        "cost_usd",
+        "timing",
+        "reviewed_items",
+        "changed_items",
+    }
     check(set(rec) == keys, f"dòng có đủ trường ({sorted(set(rec) ^ keys)})")
-    check(rec["status"] == "cancelled" and rec["cost_usd"] == 0.03 and rec["usage"]["review"]["calls"] == 0 and rec["usage"]["draft"]["cost_usd"] == 0.02, "tiền của lần bị hủy, lượt không chạy có usage 0")
-    check(rec["timing"] == {"glossary_s": 1.5, "translate_s": 3.0, "toc_s": 0.1, "ocr_s": None, "map_s": None} and rec["reviewed_items"] == 5 and rec["changed_items"] == 2, f"timing có đủ bốn bước (null khi không chạy), bộ đếm theo đoạn ({rec['timing']})")
-    check(rec2["cost_usd"] is None and rec2["kind"] == "append" and rec2["run_id"] != rec["run_id"], "lượt không biết giá: cost_usd null; run_id khác nhau")
+    check(
+        rec["status"] == "cancelled"
+        and rec["cost_usd"] == 0.03
+        and rec["usage"]["review"]["calls"] == 0
+        and rec["usage"]["draft"]["cost_usd"] == 0.02,
+        "tiền của lần bị hủy, lượt không chạy có usage 0",
+    )
+    check(
+        rec["timing"] == {"glossary_s": 1.5, "translate_s": 3.0, "toc_s": 0.1, "ocr_s": None, "map_s": None}
+        and rec["reviewed_items"] == 5
+        and rec["changed_items"] == 2,
+        f"timing có đủ bốn bước (null khi không chạy), bộ đếm theo đoạn ({rec['timing']})",
+    )
+    check(
+        rec2["cost_usd"] is None and rec2["kind"] == "append" and rec2["run_id"] != rec["run_id"],
+        "lượt không biết giá: cost_usd null; run_id khác nhau",
+    )
 
 
 def test_resume_reviews(check, tmp_path: Path) -> None:
@@ -269,23 +422,45 @@ def test_resume_reviews(check, tmp_path: Path) -> None:
     bad = body.replace("the corpus", "corpus two")
     kept = "This paragraph is reviewed and kept exactly as the draft by the reviewer."
     edited_ok = "Chúng tôi huấn luyện mô hình 3 epoch với lô cỡ 32 trên kho ngữ liệu."
-    draft = json.dumps([{"id": 1, "output": "Nháp 3 epoch lô 32 kho ngữ liệu."}, {"id": 2, "output": "Nháp 3 epoch lô 32 đoạn hai."},
-                        {"id": 3, "output": "Đoạn ba giữ nguyên như bản nháp."}], ensure_ascii=False)
-    reviewed = json.dumps([{"id": 1, "output": edited_ok}, {"id": 2, "output": "Nháp 4 epoch lô 32 đoạn hai."}, {"id": 3, "output": "Đoạn ba giữ nguyên như bản nháp."}], ensure_ascii=False)
+    draft = json.dumps(
+        [
+            {"id": 1, "output": "Nháp 3 epoch lô 32 kho ngữ liệu."},
+            {"id": 2, "output": "Nháp 3 epoch lô 32 đoạn hai."},
+            {"id": 3, "output": "Đoạn ba giữ nguyên như bản nháp."},
+        ],
+        ensure_ascii=False,
+    )
+    reviewed = json.dumps(
+        [
+            {"id": 1, "output": edited_ok},
+            {"id": 2, "output": "Nháp 4 epoch lô 32 đoạn hai."},
+            {"id": 3, "output": "Đoạn ba giữ nguyên như bản nháp."},
+        ],
+        ensure_ascii=False,
+    )
     first = ResumeStore(home, fp)
     first.open()
     state = ProxyState(ScriptedLLM([draft]), ScriptedLLM([reviewed]), review=True, log_path=log, resume=first, run_id="run-1")
     code, _ = state.handle(batch_request({1: body, 2: bad, 3: kept}))
     first.save(force=True)  # lần chạy bị ngắt: phần dở dang được ghi lần cuối
     old = [line for line in log_lines(log) if line["status"] in ("changed", "rejected")]
-    check(code == 200 and {(m["status"], m["source_key"]) for m in old} == {("changed", source_key(body)), ("rejected", source_key(bad))}, f"lần đầu ghi một dòng changed và một dòng rejected ({len(old)})")
+    check(
+        code == 200 and {(m["status"], m["source_key"]) for m in old} == {("changed", source_key(body)), ("rejected", source_key(bad))},
+        f"lần đầu ghi một dòng changed và một dòng rejected ({len(old)})",
+    )
     saved = json.loads(first.path.read_text(encoding="utf-8"))["items"]
-    check(len(saved[source_key(body)].get("reviews", [])) == 1 and "run_id" not in saved[source_key(body)]["reviews"][0] and "reviews" not in saved[source_key(kept)],
-          "phần dở dang lưu dòng soát (chưa có run_id) cùng đoạn; đoạn không đổi không có dòng soát")
+    check(
+        len(saved[source_key(body)].get("reviews", [])) == 1
+        and "run_id" not in saved[source_key(body)]["reviews"][0]
+        and "reviews" not in saved[source_key(kept)],
+        "phần dở dang lưu dòng soát (chưa có run_id) cùng đoạn; đoạn không đổi không có dòng soát",
+    )
 
     again = ResumeStore(home, dict(fp))
     check(again.open() == 3 and len(again.reviews(source_key(bad))) == 1, "nạp lại phần dở dang có cả dòng soát")
-    state2 = ProxyState(ScriptedLLM([]), ScriptedLLM([]), review=True, log_path=log, resume=again, run_id="run-2")  # gọi LLM là lỗi (danh sách trả lời rỗng)
+    state2 = ProxyState(
+        ScriptedLLM([]), ScriptedLLM([]), review=True, log_path=log, resume=again, run_id="run-2"
+    )  # gọi LLM là lỗi (danh sách trả lời rỗng)
     for _ in range(2):  # BabelDOC có thể hỏi lại cùng đoạn: dòng soát chỉ được ghi lại một lần
         code, _ = state2.handle(batch_request({1: body, 2: bad, 3: kept}))
     state2.handle(single_request(body))
@@ -294,16 +469,37 @@ def test_resume_reviews(check, tmp_path: Path) -> None:
     def strip(m: dict) -> dict:
         return {k: v for k, v in m.items() if k != "run_id"}
 
-    check(code == 200 and state2.stats["resume"] == 7 and state2.stats["llm_items"] == 0, f"chạy lại lấy cả ba đoạn từ phần dở dang, không gọi LLM ({state2.stats})")
-    check(sorted(map(json.dumps, map(strip, new))) == sorted(map(json.dumps, map(strip, old))), f"dòng soát của lần bị ngắt được ghi lại đúng một lần dưới run_id mới ({len(new)} dòng)")
+    check(
+        code == 200 and state2.stats["resume"] == 7 and state2.stats["llm_items"] == 0,
+        f"chạy lại lấy cả ba đoạn từ phần dở dang, không gọi LLM ({state2.stats})",
+    )
+    check(
+        sorted(map(json.dumps, map(strip, new))) == sorted(map(json.dumps, map(strip, old))),
+        f"dòng soát của lần bị ngắt được ghi lại đúng một lần dưới run_id mới ({len(new)} dòng)",
+    )
 
     again.put(source_key(body), body.strip(), edited_ok)
     check(len(again.reviews(source_key(body))) == 1, "ghi lại cùng bản dịch không kèm dòng soát (đường bổ sung bộ nhớ) giữ dòng soát đã có")
     again.put(source_key(body), body.strip(), "Bản dịch khác")
     check(again.reviews(source_key(body)) == [], "bản dịch đổi thì dòng soát cũ bị bỏ")
-    again.path.write_text(json.dumps({"version": 1, "fingerprint": fp, "items": {"k": {"src": "a", "out": "b", "reviews": "hỏng"}, "j": {"src": "c", "out": "d", "reviews": [1, {"status": "changed", "run_id": "x"}]}}}), encoding="utf-8")
+    again.path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "fingerprint": fp,
+                "items": {
+                    "k": {"src": "a", "out": "b", "reviews": "hỏng"},
+                    "j": {"src": "c", "out": "d", "reviews": [1, {"status": "changed", "run_id": "x"}]},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     loaded = ResumeStore(home, dict(fp))
-    check(loaded.open() == 2 and loaded.reviews("k") == [] and loaded.reviews("j") == [{"status": "changed"}], "dòng soát hỏng trong file bị bỏ, đoạn vẫn dùng được; run_id lỡ có bị bỏ")
+    check(
+        loaded.open() == 2 and loaded.reviews("k") == [] and loaded.reviews("j") == [{"status": "changed"}],
+        "dòng soát hỏng trong file bị bỏ, đoạn vẫn dùng được; run_id lỡ có bị bỏ",
+    )
 
 
 def test_review_prune_and_status(check, tmp_path: Path) -> None:
@@ -312,8 +508,18 @@ def test_review_prune_and_status(check, tmp_path: Path) -> None:
     home = tmp / "prune"
     home.mkdir()
     log = home / "review.jsonl"
-    log.write_text("\n".join([json.dumps({"run_id": "old", "status": "changed", "source_key": "a"}), "{hỏng",
-                              json.dumps({"run_id": "new", "status": "rejected", "source_key": "b"}), json.dumps({"run_id": "new", "status": "items", "items": []})]) + "\n", encoding="utf-8")
+    log.write_text(
+        "\n".join(
+            [
+                json.dumps({"run_id": "old", "status": "changed", "source_key": "a"}),
+                "{hỏng",
+                json.dumps({"run_id": "new", "status": "rejected", "source_key": "b"}),
+                json.dumps({"run_id": "new", "status": "items", "items": []}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     prune_review_log(home, ["new"])
     check([line["run_id"] for line in log_lines(log)] == ["new", "new"], "chỉ còn dòng của run_ids mới, dòng hỏng bị bỏ")
     prune_review_log(home / "khong-co", ["new"])  # chưa có nhật ký: không lỗi
@@ -325,11 +531,19 @@ def test_review_prune_and_status(check, tmp_path: Path) -> None:
     good = {"status": "ok", "finished_at": "2026-11-24T10:00:00+07:00", "outputs": [str(pdf)]}
     legacy = {"outputs": [str(pdf)]}
     path = out / "result.json"
-    for value, want, what in ((good, True, "status ok và finished_at"), (legacy, False, "thiếu status (bản cũ)"), ({**good, "finished_at": None}, False, "thiếu finished_at"),
-                              ({**good, "status": "error"}, False, "status error"), ({**good, "outputs": [str(out / "mat.pdf")]}, False, "file kết quả không còn")):
+    for value, want, what in (
+        (good, True, "status ok và finished_at"),
+        (legacy, False, "thiếu status (bản cũ)"),
+        ({**good, "finished_at": None}, False, "thiếu finished_at"),
+        ({**good, "status": "error"}, False, "status error"),
+        ({**good, "outputs": [str(out / "mat.pdf")]}, False, "file kết quả không còn"),
+    ):
         path.write_text(json.dumps(value), encoding="utf-8")
         check(previous_ok(path) is want, f"previous_ok: {what} -> {want}")
-    check(result_ok(good) and not result_ok(legacy) and not result_ok({**good, "finished_at": None}) and not result_ok(None), "result_ok cần status ok và finished_at")
+    check(
+        result_ok(good) and not result_ok(legacy) and not result_ok({**good, "finished_at": None}) and not result_ok(None),
+        "result_ok cần status ok và finished_at",
+    )
     path.write_text("[1, 2]", encoding="utf-8")
     check(previous_ok(path) is False and result_ok([1, 2]) is False, "result.json không phải object: không tốt, không lỗi")
 
@@ -352,4 +566,3 @@ def test_review_prune_and_status(check, tmp_path: Path) -> None:
         check(False, "dịch thêm vào thư mục bản cũ thiếu status phải bị từ chối")
     except BookError as e:
         check("chưa có bản dịch tốt" in str(e), f"dịch thêm vào thư mục bản cũ thiếu status bị từ chối ({e})")
-

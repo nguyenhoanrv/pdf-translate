@@ -4,6 +4,7 @@ Proxy là chủ của bộ nhớ này. Nó ghi sau mỗi request vào `translati
 đọc phải file dở). Mục khóa theo `source_key`, tức hash của chữ nguồn đúng như BabelDOC gửi (có placeholder `{vN}` và
 thẻ `<style>`): hai lần chạy liên tiếp trên cùng PDF gửi cùng chữ nguồn nên bộ nhớ trúng hoàn toàn.
 """
+
 import hashlib
 import json
 import os
@@ -41,7 +42,9 @@ class TranslationMemory:
 
     def __init__(self, path: Path | None = None, source_lang: str = "en"):
         self.path = path
-        self.source_lang = source_lang  # ngôn ngữ nguồn của bản dịch; file khác ngôn ngữ không được nạp (file cũ không có khóa là tiếng Anh)
+        self.source_lang = (
+            source_lang  # ngôn ngữ nguồn của bản dịch; file khác ngôn ngữ không được nạp (file cũ không có khóa là tiếng Anh)
+        )
         self.model: str | None = None  # model đã tạo ra các bản dịch (lần dịch thường); dựng lại không phân biệt model
         self._items: dict[str, dict[str, str]] = {}
         self._lock = threading.Lock()
@@ -66,7 +69,9 @@ class TranslationMemory:
 
     def drop_matching(self, terms: list[str]) -> int:
         """Xóa mục có chữ nguồn chứa một trong `terms` (không phân biệt hoa thường). Trả về số mục đã xóa."""
-        lowered = [strip_cjk_spaces(t).lower() for t in terms if t.strip()]  # chữ nguồn tiếng Nhật còn dấu cách ở chỗ xuống dòng: bỏ ở cả hai phía
+        lowered = [
+            strip_cjk_spaces(t).lower() for t in terms if t.strip()
+        ]  # chữ nguồn tiếng Nhật còn dấu cách ở chỗ xuống dòng: bỏ ở cả hai phía
         with self._lock:
             doomed = [k for k, v in self._items.items() if any(t in strip_cjk_spaces(v["src"]).lower() for t in lowered)]
             for k in doomed:
@@ -115,7 +120,12 @@ class TranslationMemory:
             with self._lock:
                 if not self._dirty and not force:
                     return
-                snapshot = {"version": VERSION, "model": self.model, "source_lang": self.source_lang, "items": dict(self._items)}  # mục không bị sửa tại chỗ, chỉ bị thay
+                snapshot = {
+                    "version": VERSION,
+                    "model": self.model,
+                    "source_lang": self.source_lang,
+                    "items": dict(self._items),
+                }  # mục không bị sửa tại chỗ, chỉ bị thay
                 self._dirty = False
             try:
                 atomic_write_text(self.path, dump(TranslationMemoryFile.model_validate(snapshot)))

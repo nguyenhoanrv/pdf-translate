@@ -9,6 +9,7 @@ Các bước:
   5. Soát bằng LLM theo luật (giữ tên riêng, dùng thuật ngữ chuẩn, bỏ mục không phải thuật ngữ).
   6. Ghi CSV source,target,tgt_lng cho pdf2zh_next (--glossaries) và JSON báo cáo cạnh đó.
 """
+
 import csv
 import hashlib
 import json
@@ -157,7 +158,9 @@ def raw_page_texts(pdf: Path) -> list[str]:
     for i in range(len(doc)):
         raw = doc[i].get_textpage().get_text_range().replace("\r\n", "\n")
         raw = re.sub(r"-\n(?=[a-z])", "", raw)
-        pages.append(strip_cjk_spaces(raw.replace("￾", "").replace("­", "")))  # PDF Nhật: dấu cách chèn ở chỗ xuống dòng làm tiêu đề "文 献" không khớp
+        pages.append(
+            strip_cjk_spaces(raw.replace("￾", "").replace("­", ""))
+        )  # PDF Nhật: dấu cách chèn ở chỗ xuống dòng làm tiêu đề "文 献" không khớp
     return pages
 
 
@@ -171,8 +174,12 @@ def page_texts(pdf: Path) -> list[str]:
 
 
 PAGE_SEP = "\n\f\n"
-REFERENCES_HEADING = re.compile(r"^[ \t]*(?:[\d０-９]+[.．]?[ \t\u3000]+)?(?:references|bibliography|参考文献|引用文献|文献)[ \t]*$", re.I | re.M)
-APPENDIX_HEADING = re.compile(r"^[ \t]*(?:[Aa]ppendix\b[^\n]*|APPENDIX\b[^\n]*|付録[^\n]*|[A-Z][ \t]+[A-Z][a-z]+(?:[ \t]+[A-Za-z]+){1,8})[ \t]*$", re.M)
+REFERENCES_HEADING = re.compile(
+    r"^[ \t]*(?:[\d０-９]+[.．]?[ \t\u3000]+)?(?:references|bibliography|参考文献|引用文献|文献)[ \t]*$", re.I | re.M
+)
+APPENDIX_HEADING = re.compile(
+    r"^[ \t]*(?:[Aa]ppendix\b[^\n]*|APPENDIX\b[^\n]*|付録[^\n]*|[A-Z][ \t]+[A-Z][a-z]+(?:[ \t]+[A-Za-z]+){1,8})[ \t]*$", re.M
+)
 
 
 def split_references(raw_pages: list[str], source_lang: str = "en") -> tuple[list[str], str]:
@@ -355,9 +362,21 @@ def merge_book_reports(old: dict, new: dict, pages_spec: str) -> dict:
     seen = {norm(str(e.get("src", ""))) for e in old.get("entries", [])}
     entries = [*old.get("entries", []), *(e for e in new.get("entries", []) if norm(str(e.get("src", ""))) not in seen)]
     return {
-        **old, "entries": entries, "merged": len(entries), "review_changes": [*old.get("review_changes", []), *new.get("review_changes", [])],
+        **old,
+        "entries": entries,
+        "merged": len(entries),
+        "review_changes": [*old.get("review_changes", []), *new.get("review_changes", [])],
         "fingerprint": {**old.get("fingerprint", {}), "pages": None},
-        "appended": [*old.get("appended", []), {"pages": pages_spec, "model": new.get("model"), "domain": new.get("domain"), "usage": new.get("usage"), "failed_calls": new.get("failed_calls", 0)}],
+        "appended": [
+            *old.get("appended", []),
+            {
+                "pages": pages_spec,
+                "model": new.get("model"),
+                "domain": new.get("domain"),
+                "usage": new.get("usage"),
+                "failed_calls": new.get("failed_calls", 0),
+            },
+        ],
     }
 
 
@@ -372,13 +391,26 @@ def sha256_of(path: Path | None) -> str | None:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def fingerprint(pdf: Path, pages_spec: str | None, core_csv: Path | None, model: str, review: bool, chunk_tokens: int = CHUNK_TOKENS, source_lang: str = "en") -> dict:  # noqa: PLR0913 - positional interface used by the pipeline and tests
+def fingerprint(
+    pdf: Path,
+    pages_spec: str | None,
+    core_csv: Path | None,
+    model: str,
+    review: bool,
+    chunk_tokens: int = CHUNK_TOKENS,
+    source_lang: str = "en",
+) -> dict:  # noqa: PLR0913 - positional interface used by the pipeline and tests
     """Mọi thứ làm đổi kết quả lượt 0: hai lần chạy có cùng dấu vân tay thì dùng lại được bảng thuật ngữ.
 
     `source_lang` chỉ vào dấu vân tay khi khác `en`: báo cáo cũ (không có khóa) vẫn là của tiếng Anh."""
     return {
-        "pdf_sha256": sha256_of(pdf), "pages": pages_spec or None, "core_sha256": sha256_of(core_csv), "model": model,
-        "review": review, "chunk_tokens": chunk_tokens, "version": __version__,
+        "pdf_sha256": sha256_of(pdf),
+        "pages": pages_spec or None,
+        "core_sha256": sha256_of(core_csv),
+        "model": model,
+        "review": review,
+        "chunk_tokens": chunk_tokens,
+        "version": __version__,
         **({"source_lang": source_lang} if source_lang != "en" else {}),
     }
 
@@ -432,7 +464,9 @@ class GlossaryJob:
         full_text = " ".join(kept)
         chunks = chunks_of(kept, self.chunk_tokens, CHARS_PER_TOKEN_BY_LANG[self.source_lang])
         core = load_core(self.core_csv)
-        log(f"{self.pdf.name}: {len(all_pages)} trang ({len(kept)} trang dùng để rút), {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục")
+        log(
+            f"{self.pdf.name}: {len(all_pages)} trang ({len(kept)} trang dùng để rút), {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục"
+        )
 
         domain, summary = self._summarize(summary_text)
         log(f"ngành: {domain}\ntóm tắt: {summary}")
@@ -454,15 +488,30 @@ class GlossaryJob:
         rows = write_glossary_csv(self.out_csv, core, final)
         llm = self.llm
         report = {
-            "pdf": str(self.pdf), "model": llm.model, "domain": domain, "summary": summary,
-            "chunks": len(chunks), "raw_pairs": len(raw), "merged": len(merged), "dropped_absent": dropped_absent,
-            "core_overrides": core_overrides, "review_changes": changes, "entries": final, "usage": llm.usage_report(),
-            "references_removed_chars": removed_chars, "chunk_tokens": self.chunk_tokens, "failed_calls": llm.failed_calls,
-            "fingerprint": fingerprint(self.identity or self.pdf, self.pages_spec, self.core_csv, llm.model, self.review, self.chunk_tokens, self.source_lang),
+            "pdf": str(self.pdf),
+            "model": llm.model,
+            "domain": domain,
+            "summary": summary,
+            "chunks": len(chunks),
+            "raw_pairs": len(raw),
+            "merged": len(merged),
+            "dropped_absent": dropped_absent,
+            "core_overrides": core_overrides,
+            "review_changes": changes,
+            "entries": final,
+            "usage": llm.usage_report(),
+            "references_removed_chars": removed_chars,
+            "chunk_tokens": self.chunk_tokens,
+            "failed_calls": llm.failed_calls,
+            "fingerprint": fingerprint(
+                self.identity or self.pdf, self.pages_spec, self.core_csv, llm.model, self.review, self.chunk_tokens, self.source_lang
+            ),
         }
         report_path = self.out_csv.with_suffix(".report.json")
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        log(f"ghi {self.out_csv} ({rows} dòng) và {report_path} | tokens vào={llm.usage['prompt_tokens']} ra={llm.usage['completion_tokens']} gọi={llm.usage['calls']}{cost_text(llm)}")
+        log(
+            f"ghi {self.out_csv} ({rows} dòng) và {report_path} | tokens vào={llm.usage['prompt_tokens']} ra={llm.usage['completion_tokens']} gọi={llm.usage['calls']}{cost_text(llm)}"
+        )
         return report
 
     def _summarize(self, summary_text: str) -> tuple[str, str]:
@@ -488,7 +537,9 @@ class GlossaryJob:
             nonlocal done_chunks
             pairs = resume.chunk(chunk) if resume is not None else None
             if pairs is None:
-                prompt = EXTRACT_PROMPTS[self.source_lang].format(domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk, max_terms=max_terms)
+                prompt = EXTRACT_PROMPTS[self.source_lang].format(
+                    domain=domain, summary=summary, reference=reference_block(core, chunk), text=chunk, max_terms=max_terms
+                )
                 answer = self.llm.ask(prompt)
                 pairs = []
                 for it in parse_json_array(answer) or []:
@@ -521,7 +572,14 @@ class GlossaryJob:
 
         def review_batch(batch: list[dict]) -> list:
             entries_json = json.dumps([{"src": m["src"], "tgt": m["tgt"]} for m in batch], ensure_ascii=False)
-            return parse_json_array(self.llm.ask(REVIEW_PROMPTS[self.source_lang].format(domain=domain, summary=summary, reference=ref_lines, entries=entries_json))) or []
+            return (
+                parse_json_array(
+                    self.llm.ask(
+                        REVIEW_PROMPTS[self.source_lang].format(domain=domain, summary=summary, reference=ref_lines, entries=entries_json)
+                    )
+                )
+                or []
+            )
 
         with ThreadPoolExecutor(max_workers=self.workers) as review_pool:  # các đợt độc lập nhau; áp kết quả theo thứ tự để ổn định
             reviews = list(review_pool.map(review_batch, batches))
@@ -555,7 +613,16 @@ def _merge_pairs(raw: list[tuple[str, str]], full_text: str, core: dict) -> tupl
             core_overrides += 1
             continue
         best = max(g["targets"].values(), key=lambda t: (t["votes"], -len(t["text"])))
-        merged.append({"src": display_src, "tgt": best["text"], "count": count, "origin": "doc", "votes": best["votes"], "alternatives": len(g["targets"])})
+        merged.append(
+            {
+                "src": display_src,
+                "tgt": best["text"],
+                "count": count,
+                "origin": "doc",
+                "votes": best["votes"],
+                "alternatives": len(g["targets"]),
+            }
+        )
     merged.sort(key=lambda m: -m["count"])
     return merged, dropped_absent, core_overrides
 
@@ -581,9 +648,22 @@ def _apply_review(batch: list[dict], result: list, changes: list[dict]) -> None:
 
 
 def extract_glossary(  # noqa: PLR0913 - keeps the keyword interface the pipeline, CLI and tests call; new code builds a GlossaryJob
-    pdf: Path, out_csv: Path, llm: LLM, core_csv: Path | None = None, workers: int = 4, review: bool = True, log=print, progress=None,
-    pages: list[int] | None = None, pages_spec: str | None = None, chunk_tokens: int = CHUNK_TOKENS, identity: Path | None = None, resume=None,
+    pdf: Path,
+    out_csv: Path,
+    llm: LLM,
+    core_csv: Path | None = None,
+    workers: int = 4,
+    review: bool = True,
+    log=print,
+    progress=None,
+    pages: list[int] | None = None,
+    pages_spec: str | None = None,
+    chunk_tokens: int = CHUNK_TOKENS,
+    identity: Path | None = None,
+    resume=None,
     source_lang: str = "en",
 ) -> dict:
     """Chạy lượt 0 (xem `GlossaryJob.run`)."""
-    return GlossaryJob(pdf, out_csv, llm, core_csv, workers, review, log, progress, pages, pages_spec, chunk_tokens, identity, resume, source_lang).run()
+    return GlossaryJob(
+        pdf, out_csv, llm, core_csv, workers, review, log, progress, pages, pages_spec, chunk_tokens, identity, resume, source_lang
+    ).run()

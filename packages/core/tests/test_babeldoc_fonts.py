@@ -9,6 +9,7 @@ chèn ký hiệu vào mọi bản dịch) trong môi trường chỉ có các fo
 của PDF dịch. Tức tiến trình con của pdf2zh_next cũng nhận bảng đã cắt, không đòi tải font, và không bỏ ký hiệu.
 Phần dịch cần font và model BabelDOC đã có trong ~/.cache/babeldoc (marker `slow`).
 """
+
 import json
 import os
 import subprocess
@@ -29,6 +30,7 @@ from support.paths import CORE
 SYMBOLS = "→←↑↓↔⇒⇐⇔≤≥≠≈≡∈∉⊂⊆∪∩∑∏√∞±×÷∀∃∂∇∫✓●○■□▲△▶★☆①②③④⑤•…‰°℃™©®"
 INJECTED = "→≤∈≈✓●"
 
+
 def vietnamese_letters() -> list[str]:
     bases = "aăâeêioôơuưy"
     tones = ["", "̀", "́", "̉", "̃", "̣"]
@@ -39,8 +41,10 @@ def vietnamese_letters() -> list[str]:
 def make_cjk_pdf(path: Path) -> None:
     doc = pymupdf.open()
     page = doc.new_page()
-    text = ("The method was first described by Tanaka and Suzuki, who evaluated it on a corpus of scientific articles. "
-            "Their results show that attention over the whole sequence improves translation quality on long documents.")
+    text = (
+        "The method was first described by Tanaka and Suzuki, who evaluated it on a corpus of scientific articles. "
+        "Their results show that attention over the whole sequence improves translation quality on long documents."
+    )
     page.insert_textbox(pymupdf.Rect(72, 72, 520, 200), text, fontsize=11, fontname="helv")
     page.insert_text((72, 230), "Tanaka 田中太郎 and Suzuki 鈴木一郎 (2019), 東京大学.", fontsize=11, fontname="china-s")
     page.insert_textbox(pymupdf.Rect(72, 260, 520, 400), text, fontsize=11, fontname="helv")
@@ -49,7 +53,9 @@ def make_cjk_pdf(path: Path) -> None:
 
 def test_font_table(check) -> None:
     print("== bảng font")
-    check(set(EMBEDDING_FONT_METADATA) == set(KEEP_FONTS), f"metadata đúng {len(KEEP_FONTS)} font giữ lại (có {len(EMBEDDING_FONT_METADATA)})")
+    check(
+        set(EMBEDDING_FONT_METADATA) == set(KEEP_FONTS), f"metadata đúng {len(KEEP_FONTS)} font giữ lại (có {len(EMBEDDING_FONT_METADATA)})"
+    )
     stray = {n for family in ALL_FONT_FAMILY.values() for names in family.values() for n in names} - set(KEEP_FONTS)
     check(not stray, f"mọi họ font chỉ chứa font giữ lại (thừa: {sorted(stray)[:5]})")
     vi = get_font_family("vi")
@@ -64,9 +70,15 @@ def test_japanese_fonts(check, tmp_path: Path) -> None:
     print("== font tiếng Nhật (phương án C: SourceHanSansJP Regular và Bold)")
     jp = ("SourceHanSansJP-Regular.ttf", "SourceHanSansJP-Bold.ttf")
     check(all(n in KEEP_FONTS and n in EMBEDDING_FONT_METADATA for n in jp), "KEEP_FONTS và metadata có hai font JP")
-    check(vi["fallback"][:2] == list(jp) and vi["fallback"].index("GoNotoKurrent-Regular.ttf") > 1, f"fallback của vi: JP đứng trước GoNotoKurrent ({vi['fallback']})")
+    check(
+        vi["fallback"][:2] == list(jp) and vi["fallback"].index("GoNotoKurrent-Regular.ttf") > 1,
+        f"fallback của vi: JP đứng trước GoNotoKurrent ({vi['fallback']})",
+    )
     normal = vi["normal"]
-    check(normal.index(jp[0]) < normal.index(SYMBOL_FONT) and normal.index("NotoSans-Regular.ttf") < normal.index(jp[0]), f"normal của vi: Noto trước JP, JP trước SourceHanSansCN ({normal})")
+    check(
+        normal.index(jp[0]) < normal.index(SYMBOL_FONT) and normal.index("NotoSans-Regular.ttf") < normal.index(jp[0]),
+        f"normal của vi: Noto trước JP, JP trước SourceHanSansCN ({normal})",
+    )
     from types import SimpleNamespace
 
     from babeldoc.format.pdf.document_il.utils.fontmap import FontMapper
@@ -74,9 +86,20 @@ def test_japanese_fonts(check, tmp_path: Path) -> None:
     mapper = FontMapper(SimpleNamespace(primary_font_family=None, lang_out="vi"))
     regular, bold = pymupdf.Font("helv"), pymupdf.Font("hebo")
     chosen = lambda font, ch: (mapper.map(font, ch) or SimpleNamespace(font_id=None)).font_id  # noqa: E731
-    check(chosen(regular, "直") == jp[0] and chosen(regular, "の") == jp[0], f"chữ Nhật thường (kanji, kana) vẽ bằng JP-Regular ({chosen(regular, '直')}, {chosen(regular, 'の')})")
-    check(chosen(bold, "直") == jp[1] and chosen(bold, "の") == jp[1], f"chữ Nhật đậm vẽ bằng JP-Bold ({chosen(bold, '直')}, {chosen(bold, 'の')})")
-    check(chosen(regular, "ạ") == "NotoSans-Regular.ttf" and chosen(bold, "ạ") == "NotoSans-Bold.ttf" and chosen(regular, "e") == "NotoSans-Regular.ttf", "chữ Việt và Latin vẫn vẽ bằng Noto (thường và đậm)")
+    check(
+        chosen(regular, "直") == jp[0] and chosen(regular, "の") == jp[0],
+        f"chữ Nhật thường (kanji, kana) vẽ bằng JP-Regular ({chosen(regular, '直')}, {chosen(regular, 'の')})",
+    )
+    check(
+        chosen(bold, "直") == jp[1] and chosen(bold, "の") == jp[1],
+        f"chữ Nhật đậm vẽ bằng JP-Bold ({chosen(bold, '直')}, {chosen(bold, 'の')})",
+    )
+    check(
+        chosen(regular, "ạ") == "NotoSans-Regular.ttf"
+        and chosen(bold, "ạ") == "NotoSans-Bold.ttf"
+        and chosen(regular, "e") == "NotoSans-Regular.ttf",
+        "chữ Việt và Latin vẫn vẽ bằng Noto (thường và đậm)",
+    )
     serif = pymupdf.Font("tiro")
     check(chosen(serif, "ạ") == "NotoSerif-Regular.ttf", "chữ Việt có chân vẫn Noto Serif")
     check(all(chosen(regular, c) in (jp[0], SYMBOL_FONT) for c in "→≤∈✓●"), "ký hiệu rơi xuống font Source Han (JP hoặc CN) như trước")
@@ -89,7 +112,10 @@ def test_japanese_fonts(check, tmp_path: Path) -> None:
     jdoc.save(jpdf)
     reread = pymupdf.open(jpdf)
     got = reread[0].get_text()
-    check(unicodedata.normalize("NFKC", got).replace("\n", "") == "直海骨令のカタカナ" * 2, f"kanji và kana thường và đậm vẽ vào PDF, không mất ký tự ({got!r})")
+    check(
+        unicodedata.normalize("NFKC", got).replace("\n", "") == "直海骨令のカタカナ" * 2,
+        f"kanji và kana thường và đậm vẽ vào PDF, không mất ký tự ({got!r})",
+    )
     names = {f[3] for f in reread[0].get_fonts()}
     check(names == {"Source Han Sans JP Regular", "Source Han Sans JP Bold"}, f"PDF nhúng đúng hai font JP ({sorted(names)})")
 
@@ -129,13 +155,39 @@ def test_translate_with_kept_fonts_only(check, stub_llm, tmp_path: Path) -> None
     tag = tmp / "tag.txt"
     stub = stub_llm(tag_file=tag)
     closed = "http://127.0.0.1:9"
-    env = {"PATH": os.environ["PATH"], "HOME": str(tmp / "home"), "OPENAI_API_KEY": "stub", "HF_HUB_OFFLINE": "1",
-           "NO_PROXY": "127.0.0.1,localhost", "HTTPS_PROXY": closed, "HTTP_PROXY": closed, "ALL_PROXY": closed,
-           "PDF_TRANSLATE_BABELDOC_ASSETS": str(bundle)}
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp / "home"),
+        "OPENAI_API_KEY": "stub",
+        "HF_HUB_OFFLINE": "1",
+        "NO_PROXY": "127.0.0.1,localhost",
+        "HTTPS_PROXY": closed,
+        "HTTP_PROXY": closed,
+        "ALL_PROXY": closed,
+        "PDF_TRANSLATE_BABELDOC_ASSETS": str(bundle),
+    }
     out = tmp / "out"
     tag.write_text(INJECTED, encoding="utf-8")
-    proc = subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--model", "openai/stub",
-                           "--api-base", stub.url], env=env, capture_output=True, text=True, timeout=600, cwd=CORE)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pdf_translate.cli",
+            "translate",
+            str(pdf),
+            "--out",
+            str(out),
+            "--model",
+            "openai/stub",
+            "--api-base",
+            stub.url,
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        cwd=CORE,
+    )
     result = json.loads((out / "result.json").read_text(encoding="utf-8")) if (out / "result.json").is_file() else {}
     check(proc.returncode == 0 and result.get("status") == "ok", f"dịch xong (rc={proc.returncode}, status={result.get('status')})")
     log = proc.stdout + proc.stderr

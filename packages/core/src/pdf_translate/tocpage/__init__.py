@@ -3,6 +3,7 @@ số mục, tên mục và số trang. Sau khi BabelDOC dịch xong, ta tìm cá
 từng tên mục qua lớp tiếng Việt hiện có (translate.py) và vẽ lại đúng cột của trang gốc rồi thay vào PDF mono và song
 ngữ (render.py). Chỉ áp dụng cho PDF có lớp chữ; PDF scan đi đường OCR và không qua bước này.
 """
+
 import logging
 from pathlib import Path
 
@@ -51,14 +52,33 @@ def paragraph_rows(toc: TocPage) -> list[dict]:
         item = toc.headings[int(key[1:])] if key[0] == "h" else toc.entries[int(key[1:])]
         cells = [item.line] if key[0] == "h" else [c for c in (item.number, *item.lines, item.page) if c is not None]
         prefix, name = split_prefix(text)
-        rows.append({"page": toc.index, "box": _union(cells, toc), "page_w": toc.width, "page_h": toc.height, "src": text, "dst": dst, "source_key": source_key(name),
-                     "src_raw": name, "dst_raw": dst[len(prefix):] if dst.startswith(prefix) else dst})
+        rows.append(
+            {
+                "page": toc.index,
+                "box": _union(cells, toc),
+                "page_w": toc.width,
+                "page_h": toc.height,
+                "src": text,
+                "dst": dst,
+                "source_key": source_key(name),
+                "src_raw": name,
+                "dst_raw": dst[len(prefix) :] if dst.startswith(prefix) else dst,
+            }
+        )
     return rows
 
 
 def retouch_contents(  # noqa: PLR0913 - positional interface that the pipeline and the tests call
-        source: Path, outputs: list[Path], pages: list[int] | None, state: ProxyState, glossary: Path | None, system_prompt: str, progress_log=print,
-        ocr: Path | None = None, workers: int = 1) -> dict:
+    source: Path,
+    outputs: list[Path],
+    pages: list[int] | None,
+    state: ProxyState,
+    glossary: Path | None,
+    system_prompt: str,
+    progress_log=print,
+    ocr: Path | None = None,
+    workers: int = 1,
+) -> dict:
     """Thay các trang mục lục trong `outputs` (PDF mono hoặc song ngữ của BabelDOC) bằng bản vẽ lại. Trả về báo cáo cho result.json.
     `ocr`: PDF scan đã OCR; vị trí chữ lấy từ lớp chữ OCR, còn chữ gốc trên ảnh `source` được tô nền rồi vẽ lại.
     `workers`: số trang mục lục được dịch cùng lúc (mỗi trang một request nháp và soát)."""
@@ -85,7 +105,9 @@ def _replace_pages(source: Path, outputs: list[Path], translated: list[TocPage],
         work = build_pages(src, translated, raster=ocr is not None)
         for path in outputs:
             with pymupdf.open(str(path)) as probe:
-                if len(probe) != len(src) and not (".dual." in path.name and len(probe) == 2 * len(src)):  # BabelDOC chỉ giữ một phần trang: chưa biết ánh xạ trang, không đụng tới
+                if len(probe) != len(src) and not (
+                    ".dual." in path.name and len(probe) == 2 * len(src)
+                ):  # BabelDOC chỉ giữ một phần trang: chưa biết ánh xạ trang, không đụng tới
                     progress_log(f"   {path.name}: số trang khác PDF gốc, bỏ qua bước mục lục")
                     continue
             if ".dual." in path.name:

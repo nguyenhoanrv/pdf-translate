@@ -6,20 +6,42 @@ near the bottom margin), and the dot-leader kinds of `LEADER_KINDS`. `CHAPTERS` 
 Vietnamese translations of every title. tools/golden/fixtures/toc.pdf is `build_source("ragged")`
 (tools/golden/make-fixtures.py), use it when the "ragged" page is enough.
 """
+
 from __future__ import annotations
 
 import pymupdf
 
-LEADER_KINDS = ('leaders', 'leadersame', 'vdots', 'vdash')
-CHAPTERS = [("1", "Introduction", "1"), ("1.1", "A History", "2"), ("1.2", "Optimization Process", "4"), ("1.3", "Mathematical Formulation", "5"),
-            ("1.4", "Applications", "7"), ("1.5", "Minima", "10"), ("1.6", "Optimality Conditions", "10"), ("1.7", "Overview", "14"),
-            ("2", "Derivatives and Gradients", "23"), ("2.1", "Derivatives", "23"), ("2.2", "Derivatives in Multiple Dimensions", "25")]
-VI = {"Introduction": "Giới thiệu", "A History": "Lịch sử hình thành và phát triển", "Optimization Process": "Quy trình tối ưu hóa",
-      "Mathematical Formulation": "Biểu diễn toán học của bài toán", "Applications": "Các ứng dụng thực tế", "Minima": "Các điểm cực tiểu",
-      "Optimality Conditions": "Các điều kiện tối ưu", "Overview": "Tổng quan chung", "Derivatives and Gradients": "Đạo hàm và Gradient",
-      "Derivatives": "Đạo hàm", "Derivatives in Multiple Dimensions": "Đạo hàm trong không gian nhiều chiều", "Contents": "Mục lục",
-      "Wrapped: a very long entry title that does not fit on a single line of the contents page": "Mục có tên rất dài, không thể nằm gọn trên một dòng của trang mục lục, nên phải xuống dòng",
-      "Short": "Ngắn", "contents": "nội dung"}
+LEADER_KINDS = ("leaders", "leadersame", "vdots", "vdash")
+CHAPTERS = [
+    ("1", "Introduction", "1"),
+    ("1.1", "A History", "2"),
+    ("1.2", "Optimization Process", "4"),
+    ("1.3", "Mathematical Formulation", "5"),
+    ("1.4", "Applications", "7"),
+    ("1.5", "Minima", "10"),
+    ("1.6", "Optimality Conditions", "10"),
+    ("1.7", "Overview", "14"),
+    ("2", "Derivatives and Gradients", "23"),
+    ("2.1", "Derivatives", "23"),
+    ("2.2", "Derivatives in Multiple Dimensions", "25"),
+]
+VI = {
+    "Introduction": "Giới thiệu",
+    "A History": "Lịch sử hình thành và phát triển",
+    "Optimization Process": "Quy trình tối ưu hóa",
+    "Mathematical Formulation": "Biểu diễn toán học của bài toán",
+    "Applications": "Các ứng dụng thực tế",
+    "Minima": "Các điểm cực tiểu",
+    "Optimality Conditions": "Các điều kiện tối ưu",
+    "Overview": "Tổng quan chung",
+    "Derivatives and Gradients": "Đạo hàm và Gradient",
+    "Derivatives": "Đạo hàm",
+    "Derivatives in Multiple Dimensions": "Đạo hàm trong không gian nhiều chiều",
+    "Contents": "Mục lục",
+    "Wrapped: a very long entry title that does not fit on a single line of the contents page": "Mục có tên rất dài, không thể nằm gọn trên một dòng của trang mục lục, nên phải xuống dòng",
+    "Short": "Ngắn",
+    "contents": "nội dung",
+}
 
 
 def build_source(kind: str) -> pymupdf.Document:

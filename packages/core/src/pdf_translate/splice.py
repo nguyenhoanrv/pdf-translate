@@ -9,6 +9,7 @@ plans/reports/spike-261123-ghep-trang.md.
 Song ngữ của BabelDOC có hai kiểu: một trang rộng gấp đôi (mỗi trang gốc ứng với một trang), hoặc hai trang xen kẽ (trang gốc rồi
 trang dịch, nên trang thứ i ứng với hai trang 2i và 2i+1). Kiểu nào cũng nhận ra từ tỉ lệ số trang của file với `total`.
 """
+
 from pathlib import Path
 
 import pikepdf

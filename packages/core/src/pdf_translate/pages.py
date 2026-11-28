@@ -10,7 +10,7 @@ def _ranges(spec: str, total: int) -> list[tuple[int, int]]:
     for part in spec.split(","):
         part = part.strip()
         if not part:
-            raise ValueError(f"khoảng trang rỗng trong \"{spec}\"")
+            raise ValueError(f'khoảng trang rỗng trong "{spec}"')
         if "-" in part:
             start, end = part.split("-", 1)
             first = int(start) if start.strip() else 1

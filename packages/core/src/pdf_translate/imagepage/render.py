@@ -5,6 +5,7 @@ tại khung từng dòng, nên file không phình và không phải nén lại c
 tìm kiếm được. Mỗi khối được xếp theo thứ tự: giữ cỡ chữ và nới khung trong vật chứa, rồi giảm cỡ chữ từng bước tới 70%.
 Sau khi vẽ có bước kiểm: chữ ra ngoài vật chứa, đè khối khác hoặc nhỏ hơn 70% đều thành cảnh báo trong kết quả.
 """
+
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -93,7 +94,9 @@ def parse_words(text: str, base_bold: bool) -> list[tuple[str, bool]]:
     return out
 
 
-def wrap(words: list[tuple[str, bool]], max_w: float, size: float, family: str, fonts: Fonts) -> tuple[list[list[tuple[str, bool]]], list[float], bool]:
+def wrap(
+    words: list[tuple[str, bool]], max_w: float, size: float, family: str, fonts: Fonts
+) -> tuple[list[list[tuple[str, bool]]], list[float], bool]:
     """Ngắt từ greedy theo bề rộng `max_w`. Trả về (các dòng, bề rộng từng dòng, có từ đơn nào rộng hơn max_w)."""
     space = fonts.width(" ", (family, False), size)
     lines: list[list[tuple[str, bool]]] = [[]]
@@ -116,6 +119,7 @@ def wrap(words: list[tuple[str, bool]], max_w: float, size: float, family: str, 
 # --------------------------------------------------------------------------------------------------------------------
 # Xóa chữ
 
+
 def erase(scan: PageScan, layout: PageLayout, edited: set[int]) -> tuple[np.ndarray, list[tuple[int, int, int, int]]]:
     """Ảnh đã xóa chữ của các khối `edited` và danh sách khung (px) từng mảng đã sửa (một mảng cho mỗi dòng).
 
@@ -128,7 +132,7 @@ def erase(scan: PageScan, layout: PageLayout, edited: set[int]) -> tuple[np.ndar
     for b in layout.blocks:
         if b.id not in edited:
             for x0, y0, x1, y1 in b.ink_boxes:
-                keep[max(0, y0):y1, max(0, x0):x1] = True
+                keep[max(0, y0) : y1, max(0, x0) : x1] = True
     containers = {c.id: c for c in layout.containers}
     inpaint = np.zeros((height, width), np.uint8)
     patches: list[tuple[int, int, int, int]] = []
@@ -156,6 +160,7 @@ def erase(scan: PageScan, layout: PageLayout, edited: set[int]) -> tuple[np.ndar
 
 # --------------------------------------------------------------------------------------------------------------------
 # Xếp chữ
+
 
 def _inflate(r: tuple[float, float, float, float], d: float) -> tuple[float, float, float, float]:
     return (r[0] - d, r[1] - d, r[2] + d, r[3] + d)
@@ -195,7 +200,9 @@ class _Placer:
         # đường kẻ mảnh: lệch so với vùng lân cận (nền dốc màu dần như gradient hay lớp mờ trên ảnh không tạo ra đường)
         local = cv2.absdiff(self._blur, self._wide_blur).max(axis=2)
         weak = ((outside & (diff > WEAK_DIST) & (local > WEAK_DIST // 2)).astype(np.uint8)) * 255
-        lines = cv2.morphologyEx(weak, cv2.MORPH_OPEN, np.ones((1, LINE_RUN), np.uint8)) | cv2.morphologyEx(weak, cv2.MORPH_OPEN, np.ones((LINE_RUN, 1), np.uint8))
+        lines = cv2.morphologyEx(weak, cv2.MORPH_OPEN, np.ones((1, LINE_RUN), np.uint8)) | cv2.morphologyEx(
+            weak, cv2.MORPH_OPEN, np.ones((LINE_RUN, 1), np.uint8)
+        )
         result = strong | (lines > 0)
         self._obstacles[container.id] = result
         return result
@@ -220,9 +227,16 @@ class _Placer:
                 if other is container or not other.flat or other.is_page:
                     continue
                 ox0, oy0, ox1, oy1 = other.bbox_px
-                if ox0 <= container.bbox_px[0] and oy0 <= container.bbox_px[1] and ox1 >= container.bbox_px[2] and oy1 >= container.bbox_px[3]:
+                if (
+                    ox0 <= container.bbox_px[0]
+                    and oy0 <= container.bbox_px[1]
+                    and ox1 >= container.bbox_px[2]
+                    and oy1 >= container.bbox_px[3]
+                ):
                     continue  # vật chứa bao ngoài
-                inter = (min(ox1, container.bbox_px[2]) - max(ox0, container.bbox_px[0])) * (min(oy1, container.bbox_px[3]) - max(oy0, container.bbox_px[1]))
+                inter = (min(ox1, container.bbox_px[2]) - max(ox0, container.bbox_px[0])) * (
+                    min(oy1, container.bbox_px[3]) - max(oy0, container.bbox_px[1])
+                )
                 if inter > 0.25 * (container.bbox_px[2] - container.bbox_px[0]) * (container.bbox_px[3] - container.bbox_px[1]):
                     continue  # hai vùng phẳng chồng lên nhau nhiều (ô bảng cùng màu loang qua nhau): cùng một vùng nhìn thấy, không phải vật cản
                 if _intersects(rect, other.bbox_px):
@@ -239,7 +253,7 @@ class _Placer:
     def _own_mask(self, b: Block, pad: int) -> np.ndarray:
         own = np.zeros((self.height, self.width), bool)
         for x0, y0, x1, y1 in b.ink_boxes:
-            own[max(0, y0 - pad):y1 + pad, max(0, x0 - pad):x1 + pad] = True
+            own[max(0, y0 - pad) : y1 + pad, max(0, x0 - pad) : x1 + pad] = True
         return own
 
     def _fit_for(self, b: Block, words: list[tuple[str, bool]]) -> "_Fit":
@@ -250,7 +264,14 @@ class _Placer:
         cx = (x0 + x1) / 2
         n0 = len(b.lines)
         container = self.containers.get(b.container)
-        middle = n0 == 1 and container is not None and container.flat and not container.is_page and abs((y0 + y1) / 2 - (container.bbox_px[1] + container.bbox_px[3]) / 2) <= 0.08 * (container.bbox_px[3] - container.bbox_px[1])
+        middle = (
+            n0 == 1
+            and container is not None
+            and container.flat
+            and not container.is_page
+            and abs((y0 + y1) / 2 - (container.bbox_px[1] + container.bbox_px[3]) / 2)
+            <= 0.08 * (container.bbox_px[3] - container.bbox_px[1])
+        )
         own = self._own_mask(b, max(3, int(0.12 * size0))) if container is not None and container.flat else None
         margin = max(2.0, 0.1 * size0)
         gap = max(3.0, 0.12 * size0)  # khoảng cách tối thiểu tới vật cản
@@ -368,7 +389,7 @@ def verify(scan: PageScan, layout: PageLayout, render: PageRender) -> None:
             cx0, cy0, cx1, cy1 = container.bbox_px
             if x0 < cx0 - 1 or y0 < cy0 - 1 or x1 > cx1 + 1 or y1 > cy1 + 1:
                 issues.append("outside_container")
-        for other in render.drawn[i + 1:]:
+        for other in render.drawn[i + 1 :]:
             if _intersects(d.rect, other.rect):
                 issues.append(f"overlap_block_{other.block}")
         for kept in render.kept:
@@ -425,7 +446,9 @@ def render_page(scan: PageScan, layout: PageLayout, outputs: dict[int, str], pag
                     runs.append([bold, [word]])
             for ri, (bold, ws) in enumerate(runs):
                 text = " ".join(ws)
-                page.insert_text((ox + x * sx, oy + baseline * sy), text, fontsize=size * sy, fontname=FONT_NAMES[(family, bold)], color=color)
+                page.insert_text(
+                    (ox + x * sx, oy + baseline * sy), text, fontsize=size * sy, fontname=FONT_NAMES[(family, bold)], color=color
+                )
                 x += fonts.width(text, (family, bold), size) + (space if ri < len(runs) - 1 else 0.0)
     verify(scan, layout, render)
     return render
@@ -440,6 +463,7 @@ def _pt_rect(scan: PageScan, box):
 
 # --------------------------------------------------------------------------------------------------------------------
 # Xuất PDF
+
 
 class OverlayWriter:
     """Ghi dần từng trang ảnh vào một bản sao của PDF rồi xuất mono và song ngữ.
@@ -483,7 +507,9 @@ class OverlayWriter:
         self.original.close()
 
 
-def write_pdfs(src: Path, renders_input: dict[int, tuple[PageScan, PageLayout, dict[int, str]]], mono: Path | None, dual: Path | None) -> dict[int, PageRender]:
+def write_pdfs(
+    src: Path, renders_input: dict[int, tuple[PageScan, PageLayout, dict[int, str]]], mono: Path | None, dual: Path | None
+) -> dict[int, PageRender]:
     """PDF mono (cùng số trang, cùng khổ với `src`, trang ảnh đã xóa chữ và vẽ chữ dịch) và PDF song ngữ (gốc trái, dịch phải).
 
     Trang không nằm trong `renders_input` giữ nguyên như bản gốc. Trả về báo cáo vẽ theo trang."""

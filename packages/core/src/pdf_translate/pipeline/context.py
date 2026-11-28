@@ -1,4 +1,5 @@
 """Tùy chọn của lệnh `translate` và `RunContext`, trạng thái của một lần gọi `_run` mà các bước trong `steps/` đọc và ghi."""
+
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -24,8 +25,12 @@ class TranslateOptions:
     core: Path | None = None  # bảng ngành; mặc định data/ai-vi.csv
     review: bool = True
     ocr: str = "auto"  # auto | force | skip
-    image_mode: str = "auto"  # auto | overlay | babeldoc: trang chỉ có ảnh vẽ lại bằng Apple Vision hay RapidOCR (overlay) hay đi đường BabelDOC cũ
-    source_lang: str = "auto"  # auto | en | ja: `translate()` giải thành en hoặc ja trước mọi bước; dựng lại và dịch thêm lấy ngôn ngữ của bản đã có
+    image_mode: str = (
+        "auto"  # auto | overlay | babeldoc: trang chỉ có ảnh vẽ lại bằng Apple Vision hay RapidOCR (overlay) hay đi đường BabelDOC cũ
+    )
+    source_lang: str = (
+        "auto"  # auto | en | ja: `translate()` giải thành en hoặc ja trước mọi bước; dựng lại và dịch thêm lấy ngôn ngữ của bản đã có
+    )
     pages: str | None = None
     dual: bool = True
     mono: bool = True
@@ -34,7 +39,9 @@ class TranslateOptions:
     ignore_cache: bool = False
     rebuild: bool = False  # dựng lại từ bộ nhớ dịch (translations.json) và chỗ người dùng sửa; chỉ các đoạn thiếu mới gọi LLM
     replay_memory: bool = False  # nội bộ của `rebuild`: proxy trả bản dịch từ bộ nhớ đã nạp
-    bypass_cache: bool = False  # nội bộ: có chỗ sửa của người dùng nên cache BabelDOC (không thấy chỗ sửa) bị bỏ qua, bộ nhớ dịch thay vào chỗ của nó
+    bypass_cache: bool = (
+        False  # nội bộ: có chỗ sửa của người dùng nên cache BabelDOC (không thấy chỗ sửa) bị bỏ qua, bộ nhớ dịch thay vào chỗ của nó
+    )
     append: bool = False  # dịch thêm `pages` chưa dịch vào bản dịch của cuốn sách đã có trong out_dir (xem book.py)
     appending: bool = False  # nội bộ: lần chạy con của `append` (hoặc dựng lại theo trang): rút thuật ngữ cho các trang này rồi gộp vào bảng của cuốn, không dùng hết chỗ sửa thuật ngữ đang chờ
     book_glossary: Path | None = None  # nội bộ: bảng thuật ngữ hiện có của cuốn sách; hàng của nó thắng hàng mới
@@ -48,6 +55,7 @@ class TranslateOptions:
 class RunContext:
     """Trạng thái của một lần gọi `_run`. `llms`, `result`, `resume` và `pages` của lần chạy nằm ở `run` (sống cả một lệnh CLI) và được
     đọc qua `run`, không chép sang đây. Các trường mặc định được các bước điền dần theo thứ tự của `translate_steps`."""
+
     run: Run
     pdf: Path
     name: str

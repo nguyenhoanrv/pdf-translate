@@ -3,6 +3,7 @@
 Giới hạn tốc độ theo QPS (an toàn với nhiều luồng), thử lại khi lỗi mạng, đếm token và tiền đã dùng.
 Tiền lấy từ nhà cung cấp (OpenRouter trả `usage.cost` mặc định), nếu không có thì từ bảng giá của LiteLLM.
 """
+
 import asyncio
 import logging
 import os
@@ -93,8 +94,14 @@ class LLM:
             usage_chunk = None
             try:
                 response = await self._litellm.acompletion(
-                    model=self.model, messages=messages, temperature=temperature, api_base=self.api_base, stream=True,
-                    stream_options={"include_usage": True}, **({"max_tokens": max_tokens} if max_tokens else {}), **self.routing,
+                    model=self.model,
+                    messages=messages,
+                    temperature=temperature,
+                    api_base=self.api_base,
+                    stream=True,
+                    stream_options={"include_usage": True},
+                    **({"max_tokens": max_tokens} if max_tokens else {}),
+                    **self.routing,
                 )
                 async for chunk in response:
                     if getattr(chunk, "usage", None):
@@ -127,7 +134,11 @@ class LLM:
             cost = getattr(u, "cost", None)
             if not isinstance(cost, (int, float)):
                 try:
-                    cost = sum(self._litellm.cost_per_token(model=self.model, prompt_tokens=usage["prompt_tokens"], completion_tokens=usage["completion_tokens"]))
+                    cost = sum(
+                        self._litellm.cost_per_token(
+                            model=self.model, prompt_tokens=usage["prompt_tokens"], completion_tokens=usage["completion_tokens"]
+                        )
+                    )
                 except Exception:  # noqa: BLE001 - model không có trong bảng giá
                     cost = None
             usage["cost_usd"] = None if cost is None else round(float(cost), 6)

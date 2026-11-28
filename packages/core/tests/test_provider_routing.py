@@ -6,6 +6,7 @@
 - giá trị lạ báo lỗi rõ ràng; model của nhà cung cấp khác hoặc máy chủ tự chọn (api_base) không có tham số thêm;
 - tham số đi tới body của request thật (qua stub LLM với --log).
 """
+
 from pdf_translate.llm import LLM, PROVIDER_SORT_VAR, LLMError, provider_routing
 
 
@@ -18,10 +19,15 @@ def test_routing_choice(check, monkeypatch):
         return provider_routing(model, api_base)
 
     check(routing_with(None) == {"extra_body": {"provider": {"sort": "throughput"}}}, "mặc định: throughput")
-    check(routing_with("Latency") == {"extra_body": {"provider": {"sort": "latency"}}}, "đổi được sang latency (không phân biệt hoa thường)")
+    check(
+        routing_with("Latency") == {"extra_body": {"provider": {"sort": "latency"}}}, "đổi được sang latency (không phân biệt hoa thường)"
+    )
     check(routing_with("price") == {"extra_body": {"provider": {"sort": "price"}}}, "đổi được sang price")
     check(routing_with("default") == {} and routing_with("") == {}, "default hoặc rỗng: để OpenRouter tự chia")
-    check(routing_with(None, model="anthropic/claude-sonnet-4-5") == {} and routing_with(None, model="openai/gpt-4o") == {}, "nhà cung cấp khác OpenRouter: không có tham số thêm")
+    check(
+        routing_with(None, model="anthropic/claude-sonnet-4-5") == {} and routing_with(None, model="openai/gpt-4o") == {},
+        "nhà cung cấp khác OpenRouter: không có tham số thêm",
+    )
     check(routing_with(None, api_base="http://127.0.0.1:1/v1") == {}, "máy chủ tự chọn: không có tham số thêm")
     try:
         routing_with("fastest")
@@ -38,4 +44,7 @@ def test_routing_reaches_request_body(check, stub_llm, monkeypatch):
     llm.api_base = stub.url  # gửi tới stub nhưng giữ tham số của model OpenRouter
     text, _ = llm.complete([{"role": "user", "content": "Phần đầu tài liệu: thử"}])
     bodies = stub.requests()
-    check(bool(text) and bodies and bodies[-1].get("provider") == {"sort": "throughput"}, f"body có provider.sort (nhận: {bodies[-1].get('provider') if bodies else None})")
+    check(
+        bool(text) and bodies and bodies[-1].get("provider") == {"sort": "throughput"},
+        f"body có provider.sort (nhận: {bodies[-1].get('provider') if bodies else None})",
+    )

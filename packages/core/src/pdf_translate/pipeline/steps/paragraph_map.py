@@ -1,4 +1,5 @@
 """Bản đồ đoạn (`paragraphs.json`): lượt phụ lấy IL của BabelDOC cộng hàng của trang mục lục, trang ảnh và nhãn trong hình."""
+
 import dataclasses
 import shutil
 import time
@@ -38,9 +39,18 @@ def map_pass(ctx: RunContext, pages: str | None) -> list[dict]:
     llm_before = state.stats["llm_items"]
     state.replay = True
     try:
-        babeldoc_run(BabeldocPass(copy, work, ctx.flags, pages, dual=False, mono=True), ctx.settings, dataclasses.replace(opts, extra_args=[*opts.extra_args, "--debug"]), ctx.glossary, state, _QuietProgress())
+        babeldoc_run(
+            BabeldocPass(copy, work, ctx.flags, pages, dual=False, mono=True),
+            ctx.settings,
+            dataclasses.replace(opts, extra_args=[*opts.extra_args, "--debug"]),
+            ctx.glossary,
+            state,
+            _QuietProgress(),
+        )
         records = parmap.read_il_paragraphs(babel_dir, ctx.started_at)
-        for src, out in parmap.tracking_pairs(babel_dir, ctx.started_at):  # bản dịch lấy từ cache của BabelDOC chưa qua proxy: bổ sung cho bộ nhớ đầy đủ
+        for src, out in parmap.tracking_pairs(
+            babel_dir, ctx.started_at
+        ):  # bản dịch lấy từ cache của BabelDOC chưa qua proxy: bổ sung cho bộ nhớ đầy đủ
             if state.memory.get(source_key(src)) is None:
                 state.remember(src, out)
         state.memory.save()
@@ -59,9 +69,17 @@ def _merge_rows(ctx: RunContext, records: list[dict]) -> list[dict]:
     toc = parmap.records_from_rows("toc", parmap.fix_rotation(map_rows.get("toc", []), "toc", pdf))
     records = parmap.merge_records(records, toc, {r["page"] for r in toc})  # trang mục lục đã được vẽ lại: hàng thay cho đoạn của BabelDOC
     records += parmap.records_from_rows("image", parmap.fix_rotation(map_rows.get("image", []), "image", pdf))
-    records += parmap.records_from_rows("image", map_rows.get("figure", []), after=records)  # nhãn trong hình của trang có chữ: trang không xoay (find_figures bỏ trang xoay)
-    records = parmap.unrotate_src_boxes(records, ctx.deskew, ctx.source)  # trang scan được xoay thẳng: ô bên trái phải nằm trên PDF gốc nghiêng mà app hiển thị
-    for row in [*map_rows.get("toc", []), *map_rows.get("image", []), *map_rows.get("figure", [])]:  # bản dịch lấy từ cache của trang ảnh chưa qua proxy: bổ sung cho bộ nhớ đầy đủ
+    records += parmap.records_from_rows(
+        "image", map_rows.get("figure", []), after=records
+    )  # nhãn trong hình của trang có chữ: trang không xoay (find_figures bỏ trang xoay)
+    records = parmap.unrotate_src_boxes(
+        records, ctx.deskew, ctx.source
+    )  # trang scan được xoay thẳng: ô bên trái phải nằm trên PDF gốc nghiêng mà app hiển thị
+    for row in [
+        *map_rows.get("toc", []),
+        *map_rows.get("image", []),
+        *map_rows.get("figure", []),
+    ]:  # bản dịch lấy từ cache của trang ảnh chưa qua proxy: bổ sung cho bộ nhớ đầy đủ
         if state.memory.get(source_key(row["src_raw"])) is None and row["source_key"] == source_key(row["src_raw"]):
             state.remember(row["src_raw"], row["dst_raw"])
     state.memory.save()

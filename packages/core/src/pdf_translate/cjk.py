@@ -6,6 +6,7 @@ proxy, nối chữ của bản đồ đoạn) dùng định nghĩa này, không 
 Dùng thư viện `regex` (đã là phụ thuộc) để lấy lớp ký tự theo thuộc tính Unicode thay vì dải mã tự viết: `\\p{Script=Han}` phủ cả
 kanji mở rộng A và các chữ tương thích (﨑).
 """
+
 import regex
 
 HAN = r"\p{Script=Han}"

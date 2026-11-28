@@ -11,6 +11,7 @@ nằm trong phần mới và một tài liệu trộn trang ảnh (cần samples
   - bị từ chối: --pages rỗng, trùng hết trang đã dịch, PDF khác cuốn, bản dịch thiếu bộ nhớ, dịch thường thiếu trang đã dịch, book_rev lệch;
   - request lỗi, hủy (SIGTERM): mọi file cũ còn nguyên, không còn thư mục tạm; thư mục tạm sót lại bị dọn.
 """
+
 import hashlib
 import json
 import os
@@ -32,7 +33,23 @@ from support.paths import CORE, FIXTURES
 def make_cli(api_base: str):
     def cli(pdf: Path, out: Path, *extra: str, api_base: str = api_base, wait: bool = True):
         env = {**os.environ, "OPENAI_API_KEY": "stub"}
-        cmd = [sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--out", str(out), "--no-review", "--model", "openai/stub", "--api-base", api_base, "--env-file", os.devnull, *extra]
+        cmd = [
+            sys.executable,
+            "-m",
+            "pdf_translate.cli",
+            "translate",
+            str(pdf),
+            "--out",
+            str(out),
+            "--no-review",
+            "--model",
+            "openai/stub",
+            "--api-base",
+            api_base,
+            "--env-file",
+            os.devnull,
+            *extra,
+        ]
         if wait:
             return subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=CORE)
         return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=CORE)
@@ -69,11 +86,17 @@ def sha(path: Path) -> str:
 
 def snapshot(out: Path) -> dict[str, str]:
     """Băm mọi file của thư mục kết quả (trừ run.log, last-run.json, sổ runs.jsonl và phần dở dang .resume.json mà lần hỏng được phép ghi)."""
-    return {p.name: sha(p) for p in sorted(out.iterdir()) if p.is_file() and p.name not in ("run.log", "last-run.json", "runs.jsonl", ".resume.json")}
+    return {
+        p.name: sha(p)
+        for p in sorted(out.iterdir())
+        if p.is_file() and p.name not in ("run.log", "last-run.json", "runs.jsonl", ".resume.json")
+    }
 
 
 def leftovers(out: Path) -> list[str]:
-    return [p.name for p in out.parent.iterdir() if ".append-" in p.name or ".rebuild-" in p.name] + [p.name for p in out.iterdir() if p.name.startswith((".map-work", ".translations"))]
+    return [p.name for p in out.parent.iterdir() if ".append-" in p.name or ".rebuild-" in p.name] + [
+        p.name for p in out.iterdir() if p.name.startswith((".map-work", ".translations"))
+    ]
 
 
 class Tag:
@@ -109,16 +132,45 @@ def test_book(check, stub_llm, book, tag, tmp_path):
     check(proc.returncode == 0, f"dịch trang 1–2 xong (mã {proc.returncode}) {proc.stderr[-200:] if proc.returncode else ''}")
     first = result_of(out)
     mono, dual = out / book.out_name("mono"), out / book.out_name("dual")
-    check(first["pages"] == "1-2" and len(first.get("segments", [])) == 1, f"lần đầu: pages 1-2, một phần ({first.get('pages')}, {len(first.get('segments', []))})")
+    check(
+        first["pages"] == "1-2" and len(first.get("segments", [])) == 1,
+        f"lần đầu: pages 1-2, một phần ({first.get('pages')}, {len(first.get('segments', []))})",
+    )
     text1 = page_texts(mono)
     check("ZALPHA" in text1[0] and "ZALPHA" in text1[1] and "ZALPHA" not in text1[2], "trang 1–2 mang mã ZALPHA, trang 3 còn tiếng Anh")
     map1 = parmap.read_map(out)["paragraphs"]
     glossary1 = (out / book.out_name("glossary.csv")).read_text(encoding="utf-8")
-    check(f"{first_a}-ZALPHA" in glossary1 and f"{first_b}-ZALPHA" in glossary1 and late not in glossary1, "bảng thuật ngữ lần đầu có thuật ngữ của trang 1–2")
+    check(
+        f"{first_a}-ZALPHA" in glossary1 and f"{first_b}-ZALPHA" in glossary1 and late not in glossary1,
+        "bảng thuật ngữ lần đầu có thuật ngữ của trang 1–2",
+    )
 
     # chỗ sửa đang chờ: một bản sửa đoạn ở trang 1 và một thuật ngữ người dùng
-    target = next(r for r in map1 if r["page"] == 1 and r["kind"] == "body" and len(r["src_raw"]) > 150 and "{v" not in r["src_raw"] and r["dst_raw"].startswith("[VI]"))
-    (out / edits.OVERRIDES_FILE).write_text(json.dumps({"version": 1, "items": {target["id"]: {"source_key": target["source_key"], "src_text": target["src_text"], "translation": target["dst_raw"].replace("[VI]", "[SUATAY]", 1)}}}, ensure_ascii=False), encoding="utf-8")
+    target = next(
+        r
+        for r in map1
+        if r["page"] == 1
+        and r["kind"] == "body"
+        and len(r["src_raw"]) > 150
+        and "{v" not in r["src_raw"]
+        and r["dst_raw"].startswith("[VI]")
+    )
+    (out / edits.OVERRIDES_FILE).write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "items": {
+                    target["id"]: {
+                        "source_key": target["source_key"],
+                        "src_text": target["src_text"],
+                        "translation": target["dst_raw"].replace("[VI]", "[SUATAY]", 1),
+                    }
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
     (out / edits.USER_GLOSSARY_FILE).write_text(f"source,target,tgt_lng\n{first_b},bi che,vi\n", encoding="utf-8")
     applied_before = (out / edits.APPLIED_FILE).read_bytes()
     check(bool(edits.changed_terms(edits.load_user_glossary(out), edits.load_applied(out))), "chuẩn bị: có thuật ngữ đang chờ")
@@ -137,41 +189,91 @@ def test_book(check, stub_llm, book, tag, tmp_path):
     took = time.monotonic() - t0
     check(proc.returncode == 0, f"dịch thêm trang 3–4 xong (mã {proc.returncode}) {proc.stderr[-300:] if proc.returncode else ''}")
     res = result_of(out)
-    check(res["pages"] == "1-4" and res.get("book_rev") == 1 and [s["pages"] for s in res["segments"]] == ["1-2", "3-4"], f"result.json: pages, book_rev, hai segments ({res.get('pages')}, {res.get('book_rev')}, {[s.get('pages') for s in res.get('segments', [])]})")
-    check(res["status"] == "ok" and res.get("source_sha256") == sha(pdf) and res["total_pages"] == book.pages and res.get("appended") == "3-4", "result.json có source_sha256, total_pages, appended")
-    check(res["first_run"]["model"] == "openai/stub" and res["first_run"]["cost_usd"] == first["cost_usd"], "first_run giữ thông tin lần đầu")
-    check(all(k in res["segments"][1] for k in ("model", "finished_at", "translate_s", "setup_s", "glossary_usd", "translate_usd")), "mỗi segment có đủ trường ước tính")
+    check(
+        res["pages"] == "1-4" and res.get("book_rev") == 1 and [s["pages"] for s in res["segments"]] == ["1-2", "3-4"],
+        f"result.json: pages, book_rev, hai segments ({res.get('pages')}, {res.get('book_rev')}, {[s.get('pages') for s in res.get('segments', [])]})",
+    )
+    check(
+        res["status"] == "ok"
+        and res.get("source_sha256") == sha(pdf)
+        and res["total_pages"] == book.pages
+        and res.get("appended") == "3-4",
+        "result.json có source_sha256, total_pages, appended",
+    )
+    check(
+        res["first_run"]["model"] == "openai/stub" and res["first_run"]["cost_usd"] == first["cost_usd"], "first_run giữ thông tin lần đầu"
+    )
+    check(
+        all(k in res["segments"][1] for k in ("model", "finished_at", "translate_s", "setup_s", "glossary_usd", "translate_usd")),
+        "mỗi segment có đủ trường ước tính",
+    )
     t_mono, t_dual = page_texts(mono), page_texts(dual)
     check(len(t_mono) == book.pages and [t for t in t_mono[:2]] == text1[:2], "chữ trang 1–2 giống hệt trước khi thêm (mono)")
-    check("ZALPHA" in t_mono[0] and "ZBETA" not in t_mono[0] and "ZBETA" in t_mono[2] and "ZBETA" in t_mono[3] and "ZBETA" not in t_mono[4], "trang 3–4 mang mã ZBETA, trang 5 còn tiếng Anh")
-    check("ZALPHA" in t_dual[0] and "ZBETA" in t_dual[2] and "ZBETA" in t_dual[3] and "ZBETA" not in t_dual[4], "song ngữ: trang cũ giữ mã ZALPHA, trang mới mang ZBETA")
+    check(
+        "ZALPHA" in t_mono[0] and "ZBETA" not in t_mono[0] and "ZBETA" in t_mono[2] and "ZBETA" in t_mono[3] and "ZBETA" not in t_mono[4],
+        "trang 3–4 mang mã ZBETA, trang 5 còn tiếng Anh",
+    )
+    check(
+        "ZALPHA" in t_dual[0] and "ZBETA" in t_dual[2] and "ZBETA" in t_dual[3] and "ZBETA" not in t_dual[4],
+        "song ngữ: trang cũ giữ mã ZALPHA, trang mới mang ZBETA",
+    )
     with pymupdf.open(str(mono)) as m, pymupdf.open(str(dual)) as d:
         check(m.get_toc() == old_toc and d.get_toc() == old_toc, "mục lục PDF giống bản gốc ở mono và song ngữ")
-        check(all(m[i].rect == pymupdf.open(str(pdf))[i].rect for i in range(book.pages)) and len(d) == book.pages, "số trang và kích thước trang giữ nguyên")
+        check(
+            all(m[i].rect == pymupdf.open(str(pdf))[i].rect for i in range(book.pages)) and len(d) == book.pages,
+            "số trang và kích thước trang giữ nguyên",
+        )
     only12 = {r["src_raw"] for r in map1 if r["page"] <= 2} - {r["src_raw"] for r in parmap.read_map(out)["paragraphs"] if r["page"] > 2}
-    sent = "\n".join(q for q in requests(log, n0) if "Phần đầu tài liệu:" not in q)  # lượt 0 đọc phần đầu tài liệu để có ngữ cảnh, không dịch nó
+    sent = "\n".join(
+        q for q in requests(log, n0) if "Phần đầu tài liệu:" not in q
+    )  # lượt 0 đọc phần đầu tài liệu để có ngữ cảnh, không dịch nó
     leaked = [s for s in only12 if len(s) > 60 and s in sent]
-    check(len(requests(log, n0)) > 0 and not leaked, f"stub không nhận chữ nguồn nào chỉ có ở trang 1–2 ({len(leaked)} bị gửi lại, {len(requests(log, n0))} request)")
+    check(
+        len(requests(log, n0)) > 0 and not leaked,
+        f"stub không nhận chữ nguồn nào chỉ có ở trang 1–2 ({len(leaked)} bị gửi lại, {len(requests(log, n0))} request)",
+    )
     new_map = parmap.read_map(out)
     pages_in_map = sorted({r["page"] for r in new_map["paragraphs"]})
-    check(pages_in_map[0] == 1 and max(pages_in_map) == 4 and new_map.get("book_rev") == 1, f"paragraphs.json có trang 1–{max(pages_in_map)} và book_rev 1")
+    check(
+        pages_in_map[0] == 1 and max(pages_in_map) == 4 and new_map.get("book_rev") == 1,
+        f"paragraphs.json có trang 1–{max(pages_in_map)} và book_rev 1",
+    )
     old_by_id = {r["id"]: r for r in map1}
     same = all(old_by_id[r["id"]] == r for r in new_map["paragraphs"] if r["id"] in old_by_id and r["page"] <= 2)
     check(same and all(r["id"] in {x["id"] for x in new_map["paragraphs"]} for r in map1), "bản ghi trang 1–2 của bản đồ giữ nguyên")
     mem = TranslationMemory(out / "translations.json")
-    check(mem.load() and all(r["source_key"] in mem.sources() for r in new_map["paragraphs"]) and mem.model == "openai/stub", "translations.json có mọi source_key của bản đồ")
+    check(
+        mem.load() and all(r["source_key"] in mem.sources() for r in new_map["paragraphs"]) and mem.model == "openai/stub",
+        "translations.json có mọi source_key của bản đồ",
+    )
     glossary2 = (out / book.out_name("glossary.csv")).read_text(encoding="utf-8")
-    check(f"{first_a}-ZALPHA" in glossary2 and f"{first_b}-ZALPHA" in glossary2 and "ZBETA" not in glossary2.replace(f"{late}-ZBETA", ""), "bảng thuật ngữ: hàng của lần đầu giữ nguyên bản dịch dù trang 3–4 rút ra bản dịch khác")
+    check(
+        f"{first_a}-ZALPHA" in glossary2 and f"{first_b}-ZALPHA" in glossary2 and "ZBETA" not in glossary2.replace(f"{late}-ZBETA", ""),
+        "bảng thuật ngữ: hàng của lần đầu giữ nguyên bản dịch dù trang 3–4 rút ra bản dịch khác",
+    )
     check(f"{late}-ZBETA" in glossary2, "bảng thuật ngữ: hàng mới của trang 3–4 được thêm")
     rep2 = json.loads((out / book.out_name("glossary.report.json")).read_text(encoding="utf-8"))
-    check(rep2["fingerprint"]["pages"] is None and len(rep2.get("appended", [])) == 1, "báo cáo thuật ngữ: dấu vân tay không còn pages, ghi lượt của phần mới")
-    check((out / edits.APPLIED_FILE).read_bytes() == applied_before and bool(edits.changed_terms(edits.load_user_glossary(out), edits.load_applied(out))), "glossary-user.applied.json không đổi, thuật ngữ vẫn đang chờ")
-    check((out / edits.OVERRIDES_FILE).is_file() and (out / edits.USER_GLOSSARY_FILE).is_file() and "SUATAY" not in "".join(t_mono[:2]), "chỗ sửa còn nguyên và chưa áp lên trang cũ (chờ dựng lại)")
+    check(
+        rep2["fingerprint"]["pages"] is None and len(rep2.get("appended", [])) == 1,
+        "báo cáo thuật ngữ: dấu vân tay không còn pages, ghi lượt của phần mới",
+    )
+    check(
+        (out / edits.APPLIED_FILE).read_bytes() == applied_before
+        and bool(edits.changed_terms(edits.load_user_glossary(out), edits.load_applied(out))),
+        "glossary-user.applied.json không đổi, thuật ngữ vẫn đang chờ",
+    )
+    check(
+        (out / edits.OVERRIDES_FILE).is_file() and (out / edits.USER_GLOSSARY_FILE).is_file() and "SUATAY" not in "".join(t_mono[:2]),
+        "chỗ sửa còn nguyên và chưa áp lên trang cũ (chờ dựng lại)",
+    )
     check(not leftovers(out) and not any(d.exists() for d in stale), f"không còn thư mục tạm, thư mục sót lại bị dọn ({leftovers(out)})")
     check((out / "run.log").read_text(encoding="utf-8").count("\n") > before_log, "run.log nối thêm log của lần dịch thêm")
     check(took < 400, f"dịch thêm 2 trang trong {took:.0f} s")
     changed_files = {k for k, v in snapshot(out).items() if before.get(k) != v}
-    check(not ({"overrides.json", "glossary-user.csv", "glossary-user.applied.json"} & changed_files), f"file của app không bị đụng ({sorted(changed_files)})")
+    check(
+        not ({"overrides.json", "glossary-user.csv", "glossary-user.applied.json"} & changed_files),
+        f"file của app không bị đụng ({sorted(changed_files)})",
+    )
 
     print("== bị từ chối")
     snap = snapshot(out)
@@ -211,7 +313,11 @@ def test_book(check, stub_llm, book, tag, tmp_path):
     refused(["--append", "--pages", "5"], "không cùng một lần", "book_rev lệch giữa result.json và paragraphs.json")
     (out / "result.json").write_text(json.dumps(r, ensure_ascii=False, indent=2), encoding="utf-8")
     snap_after = snapshot(out)
-    check({k: v for k, v in snap_after.items() if k != "result.json"} == {k: v for k, v in snap.items() if k != "result.json"} and not leftovers(out), "bị từ chối thì không đụng file nào")
+    check(
+        {k: v for k, v in snap_after.items() if k != "result.json"} == {k: v for k, v in snap.items() if k != "result.json"}
+        and not leftovers(out),
+        "bị từ chối thì không đụng file nào",
+    )
     old_book = tmp / "old-book"
     shutil.copytree(out, old_book)
     (old_book / "translations.json").unlink()
@@ -224,8 +330,14 @@ def test_book(check, stub_llm, book, tag, tmp_path):
     print("== request lỗi và hủy")
     snap = snapshot(out)
     proc = cli(pdf, out, "--append", "--pages", "5-6", "--no-toc", api_base=failing.url)
-    check(proc.returncode != 0 and snapshot(out) == snap and not leftovers(out), f"stub trả lỗi thì dịch thêm hỏng và mọi file cũ còn nguyên (mã {proc.returncode})")
-    check((out / "last-run.json").is_file() and json.loads((out / "last-run.json").read_text(encoding="utf-8"))["status"] == "error", "lần hỏng ghi last-run.json")
+    check(
+        proc.returncode != 0 and snapshot(out) == snap and not leftovers(out),
+        f"stub trả lỗi thì dịch thêm hỏng và mọi file cũ còn nguyên (mã {proc.returncode})",
+    )
+    check(
+        (out / "last-run.json").is_file() and json.loads((out / "last-run.json").read_text(encoding="utf-8"))["status"] == "error",
+        "lần hỏng ghi last-run.json",
+    )
     tag.set("ZGAMMA")
     p = cli(pdf, out, "--append", "--pages", "5-6", "--no-toc", "--progress-json", wait=False)
     seen = False
@@ -243,12 +355,24 @@ def test_book(check, stub_llm, book, tag, tmp_path):
     print("== thêm phần thứ ba")
     proc = cli(pdf, out, "--append", "--pages", "5-6,9", "--no-toc")
     res = result_of(out)
-    check(proc.returncode == 0 and res["pages"] == "1-6,9" and len(res["segments"]) == 3 and res["book_rev"] == 2, f"phần thứ ba: pages 1-6,9, ba segments, book_rev 2 ({res.get('pages')}, {len(res.get('segments', []))}, {res.get('book_rev')})")
-    check(page_texts(mono)[:4] == t_mono[:4] and "ZGAMMA" in page_texts(mono)[4] and "ZGAMMA" in page_texts(mono)[8] and "ZGAMMA" not in page_texts(mono)[6], "ba phần: trang cũ nguyên, trang 5, 6, 9 mới")
+    check(
+        proc.returncode == 0 and res["pages"] == "1-6,9" and len(res["segments"]) == 3 and res["book_rev"] == 2,
+        f"phần thứ ba: pages 1-6,9, ba segments, book_rev 2 ({res.get('pages')}, {len(res.get('segments', []))}, {res.get('book_rev')})",
+    )
+    check(
+        page_texts(mono)[:4] == t_mono[:4]
+        and "ZGAMMA" in page_texts(mono)[4]
+        and "ZGAMMA" in page_texts(mono)[8]
+        and "ZGAMMA" not in page_texts(mono)[6],
+        "ba phần: trang cũ nguyên, trang 5, 6, 9 mới",
+    )
     refused(["--append", "--pages", "5-6"], "đã được dịch rồi", "thêm lại đúng các trang đã dịch")
     proc = cli(pdf, out, "--append", "--pages", f"1-{book.pages}", "--no-toc")
     res = result_of(out)
-    check(proc.returncode == 0 and res["pages"] is None and len(res["segments"]) == 4, f"thêm phần còn lại: cả cuốn thì pages là null ({res.get('pages')})")
+    check(
+        proc.returncode == 0 and res["pages"] is None and len(res["segments"]) == 4,
+        f"thêm phần còn lại: cả cuốn thì pages là null ({res.get('pages')})",
+    )
 
 
 @pytest.mark.slow
@@ -272,9 +396,15 @@ def test_toc_page_in_new_part(check, stub_llm, book, tag, tmp_path):
     tag.set("ZBETA")
     proc = cli(pdf, out, "--append", "--pages", "3-5")
     res = result_of(out)
-    check(proc.returncode == 0 and res.get("toc", {}).get("pages") == [3], f"dịch thêm có trang mục lục: dựng lại trang 3 ({res.get('toc')}) {proc.stderr[-200:] if proc.returncode else ''}")
+    check(
+        proc.returncode == 0 and res.get("toc", {}).get("pages") == [3],
+        f"dịch thêm có trang mục lục: dựng lại trang 3 ({res.get('toc')}) {proc.stderr[-200:] if proc.returncode else ''}",
+    )
     kinds = {(r["page"], r["kind"]) for r in parmap.read_map(out)["paragraphs"]}
-    check({p for p, k in kinds if k == "toc"} == {3} and {p for p, k in kinds if k == "body"} >= {1, 2, 4, 5}, "bản đồ có hàng mục lục của trang 3 và đoạn thường các trang khác")
+    check(
+        {p for p, k in kinds if k == "toc"} == {3} and {p for p, k in kinds if k == "body"} >= {1, 2, 4, 5},
+        "bản đồ có hàng mục lục của trang 3 và đoạn thường các trang khác",
+    )
     texts = page_texts(out / "mix-toc.vi.mono.pdf")
     check("ZALPHA" in texts[0] and "ZBETA" in texts[3], "trang 1 giữ mã cũ, trang 4 mang mã mới")
     check(not leftovers(out), "không còn thư mục tạm")
@@ -305,9 +435,17 @@ def test_image_page_in_new_part(check, stub_llm, sample, tag, tmp_path):
     if proc.returncode != 0 and "Vision" in proc.stderr:
         pytest.skip("máy không có Apple Vision: bỏ qua trang ảnh")
     res = result_of(mout)
-    check(proc.returncode == 0 and res.get("image_pages") == [3] and res["pages"] is None, f"dịch thêm trang ảnh (mã {proc.returncode}, pages {res.get('pages')}) {proc.stderr[-200:] if proc.returncode else ''}")
+    check(
+        proc.returncode == 0 and res.get("image_pages") == [3] and res["pages"] is None,
+        f"dịch thêm trang ảnh (mã {proc.returncode}, pages {res.get('pages')}) {proc.stderr[-200:] if proc.returncode else ''}",
+    )
     kinds = {(r["page"], r["kind"]) for r in parmap.read_map(mout)["paragraphs"]}
-    check({p for p, k in kinds if k == "body"} == {1, 2} and {p for p, k in kinds if k == "image"} == {3}, "bản đồ có đoạn thường trang 1–2 và khối ảnh trang 3")
-    check("ZALPHA" in page_texts(mout / "mixed.vi.mono.pdf")[0] and "ZBETA" in page_texts(mout / "mixed.vi.mono.pdf")[2], "trang chữ cũ giữ mã, trang ảnh mới mang mã mới")
+    check(
+        {p for p, k in kinds if k == "body"} == {1, 2} and {p for p, k in kinds if k == "image"} == {3},
+        "bản đồ có đoạn thường trang 1–2 và khối ảnh trang 3",
+    )
+    check(
+        "ZALPHA" in page_texts(mout / "mixed.vi.mono.pdf")[0] and "ZBETA" in page_texts(mout / "mixed.vi.mono.pdf")[2],
+        "trang chữ cũ giữ mã, trang ảnh mới mang mã mới",
+    )
     check(not leftovers(mout), "không còn thư mục tạm")
-

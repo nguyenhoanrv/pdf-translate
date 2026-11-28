@@ -7,6 +7,7 @@ Fixture (packages/core/tests/fixtures/slides-opus-effort-blocks.json) liệt kê
 khối, họ font, độ đậm (null: không kiểm). Đạt khi mọi khối trong fixture xuất hiện đúng ranh giới, không có khối dịch
 nào thừa, và ít nhất 90% khối đúng cả họ font lẫn độ đậm. Cần samples/slides/opus-effort-levels.pdf và Apple Vision.
 """
+
 import json
 import os
 from difflib import SequenceMatcher
@@ -42,13 +43,17 @@ def test_blocks_and_styles(check, sample):
             block_total += 1
             want = norm(exp["text"])
             candidates = [b for b in pool if norm(b.text) == want]
-            if not candidates:  # Vision đọc khác bản chép tay (biểu tượng thành "00", "Pass rate" dính liền): vẫn là đúng khối nếu chữ rất giống
+            if (
+                not candidates
+            ):  # Vision đọc khác bản chép tay (biểu tượng thành "00", "Pass rate" dính liền): vẫn là đúng khối nếu chữ rất giống
                 near = [b for b in pool if SequenceMatcher(None, norm(b.text), want).ratio() >= OCR_VARIANT_RATIO]
                 if near:
                     best = max(near, key=lambda b: SequenceMatcher(None, norm(b.text), want).ratio())
                     print(f"trang {index + 1}: Vision đọc {best.text!r} thay cho {want!r}: giữ làm khối này")
                     candidates = [best]
-            if not candidates:  # chữ cỡ lớn đọc ra ký tự không hợp lệ (ví dụ "~7x" thành "~7\ufffe"): khối đó không có chữ để dịch, bỏ qua kiểu chữ
+            if (
+                not candidates
+            ):  # chữ cỡ lớn đọc ra ký tự không hợp lệ (ví dụ "~7x" thành "~7\ufffe"): khối đó không có chữ để dịch, bỏ qua kiểu chữ
                 garbled = [b for b in layout.blocks if not b.translate and "\ufffe" in b.text and b.text[:1] == want[:1]]
                 if garbled:
                     print(f"trang {index + 1}: Vision đọc {garbled[0].text!r} thay cho {want!r}: ghi nhận, không tính lỗi")

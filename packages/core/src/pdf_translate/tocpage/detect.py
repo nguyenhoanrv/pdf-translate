@@ -5,6 +5,7 @@ chính vị trí chữ: mỗi trang được chia thành các "ô" (đoạn ch�
 dòng, rồi ghép dòng thành mục dạng [số mục] tên mục [số trang]. Một trang là mục lục khi gần như mọi dòng có dạng đó và
 số trang tăng dần từ trên xuống.
 """
+
 import math
 import re
 import statistics
@@ -15,7 +16,9 @@ import regex
 
 from ..cjk import HAN, KANA, has_cjk, is_cjk
 
-MERGE_GAP = 0.9  # hai đoạn chữ cùng dòng cách nhau dưới mức này (theo cỡ chữ) là cùng một ô; khoảng cách tên mục tới số trang thường từ 1,5 em
+MERGE_GAP = (
+    0.9  # hai đoạn chữ cùng dòng cách nhau dưới mức này (theo cỡ chữ) là cùng một ô; khoảng cách tên mục tới số trang thường từ 1,5 em
+)
 ROW_TOLERANCE = 0.5  # hai ô cùng dòng khi đường cơ sở lệch dưới mức này (theo cỡ chữ)
 HANGING_INDENT = 4.0  # mục lục tiếng Nhật: dòng tiếp của một mục có thể lệch trái tới bấy nhiêu em so với dòng đầu
 CONTINUATION_PITCH = 1.8  # dòng tiếp của một tên mục xuống dòng cách dòng trước dưới mức này (theo cỡ chữ)
@@ -27,14 +30,38 @@ OCR_MONOTONIC_SHARE = 0.75  # lớp chữ OCR đọc sai vài số trang
 MARGIN_BAND = 0.1  # dòng nằm trong dải này (theo chiều cao trang) ở đầu hoặc cuối trang là chữ đầu cuối trang
 ALIGNED_SPREAD = 3.0  # số trang canh lề phải khi mép phải của chúng lệch dưới mức này (pt)
 
-NUMBER_RE = re.compile(r"^(?:第\d{1,3}[章節編部]|(?:[A-Z]|\d{1,3})(?:[.\-–,:]\d{1,3})*[.,]?)$")  # 1, 1.1, A.1, 第3章; OCR hay đọc "3.1" thành "3-1" hoặc "3,1"; so sau NFKC (số toàn chiều rộng: ４.５)
+NUMBER_RE = re.compile(
+    r"^(?:第\d{1,3}[章節編部]|(?:[A-Z]|\d{1,3})(?:[.\-–,:]\d{1,3})*[.,]?)$"
+)  # 1, 1.1, A.1, 第3章; OCR hay đọc "3.1" thành "3-1" hoặc "3,1"; so sau NFKC (số toàn chiều rộng: ４.５)
 PAGE_RE = re.compile(r"^(?:\d{1,4}|[ivxlcdm]{1,8}|[IVXLCDM]{1,8}|[A-Z]{1,2}[-–.]?\d{1,4})$")  # 23, xv, A-1
 APPENDIX_PAGE_RE = re.compile(r"^([A-Z]{1,2})[-–.]?(\d{1,4})$")
-TITLE_RE = re.compile(r"\b(?:contents|table of contents|list of (?:figures|tables|algorithms|illustrations|exercises))\b|目\s*次|図\s*目次|表\s*目次", re.I)
+TITLE_RE = re.compile(
+    r"\b(?:contents|table of contents|list of (?:figures|tables|algorithms|illustrations|exercises))\b|目\s*次|図\s*目次|表\s*目次", re.I
+)
 SHORT_ENTRIES = 3  # trang có tiêu đề "Contents" hay "List of Figures" chỉ cần bấy nhiêu mục
 NEIGHBOR_ENTRIES = 2  # trang sát một trang mục lục đã nhận ra (trang cuối ngắn) chỉ cần bấy nhiêu mục
-SERIF_HINTS = ("times", "garamond", "palatino", "pagella", "georgia", "minion", "charter", "bookman", "century", "cambria", "roman", "cmr", "cmbx", "cmti", "cmsl", "lmroman", "glyphless")  # glyphless: font lớp chữ OCR, sách thường là chữ có chân
-LOOSE_NUMBER_RE = re.compile(r"^(?=.*\d)[0-9A-Za-z.\-,:]{1,5}$")  # số mục bị OCR đọc sai ("4.1" thành "4a"): chấp nhận khi dòng có đủ số mục, tên và số trang
+SERIF_HINTS = (
+    "times",
+    "garamond",
+    "palatino",
+    "pagella",
+    "georgia",
+    "minion",
+    "charter",
+    "bookman",
+    "century",
+    "cambria",
+    "roman",
+    "cmr",
+    "cmbx",
+    "cmti",
+    "cmsl",
+    "lmroman",
+    "glyphless",
+)  # glyphless: font lớp chữ OCR, sách thường là chữ có chân
+LOOSE_NUMBER_RE = re.compile(
+    r"^(?=.*\d)[0-9A-Za-z.\-,:]{1,5}$"
+)  # số mục bị OCR đọc sai ("4.1" thành "4a"): chấp nhận khi dòng có đủ số mục, tên và số trang
 LETTERS_RE = re.compile(r"[^\W\d_]{2,}")
 ALNUM_RE = regex.compile(rf"[0-9A-Za-z\u00c0-\u1ef9{HAN}{KANA}]")
 LEADER_RE = re.compile(r"^[.…‥·・\s]{3,}$")  # ô chỉ gồm chấm dẫn (… ‥ ・ là chấm dẫn của PDF Nhật)
@@ -47,6 +74,7 @@ ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
 class Frame:
     """Khung tọa độ đã chỉnh nghiêng của một trang scan: `angle` là hướng dòng chữ (rad, trục y hướng xuống), quay quanh (cx, cy).
     Phân tích và xếp chữ làm trong khung thẳng; chỉ khi xóa chữ và vẽ mới đổi về tọa độ trang."""
+
     angle: float = 0.0
     cx: float = 0.0
     cy: float = 0.0
@@ -87,6 +115,7 @@ class Cell:
 @dataclass
 class Entry:
     """Một mục: số mục (nếu có), một hay nhiều dòng tên mục, số trang."""
+
     number: Cell | None
     lines: list[Cell]
     page: Cell
@@ -100,7 +129,9 @@ class Entry:
         out = self.lines[0].text.strip()
         for c in self.lines[1:]:
             t = c.text.strip()
-            joiner = "" if out.endswith("-") and out[-2:-1].isalpha() and t[:1].islower() or is_cjk(out[-1:]) or is_cjk(t[:1]) else " "  # chỗ nối có chữ Nhật: không dấu cách
+            joiner = (
+                "" if out.endswith("-") and out[-2:-1].isalpha() and t[:1].islower() or is_cjk(out[-1:]) or is_cjk(t[:1]) else " "
+            )  # chỗ nối có chữ Nhật: không dấu cách
             out += joiner + t
         return out
 
@@ -108,6 +139,7 @@ class Entry:
 @dataclass
 class Heading:
     """Dòng chỉ có tên (ví dụ "Contents"), không số trang."""
+
     line: Cell
     limit: float = 0.0
 
@@ -161,18 +193,20 @@ def _pieces(span: dict, words) -> list[tuple[str, float, float, bool]]:
     if not runs:
         return [(text, x0, x1, False)]
     m = max(runs, key=lambda r: dot_count(r.group()))
-    inside = sorted((w for w in words() if x0 - 0.5 <= (w[0] + w[2]) / 2 <= x1 + 0.5 and y0 - 1 <= (w[1] + w[3]) / 2 <= y1 + 1), key=lambda w: w[0])
+    inside = sorted(
+        (w for w in words() if x0 - 0.5 <= (w[0] + w[2]) / 2 <= x1 + 0.5 and y0 - 1 <= (w[1] + w[3]) / 2 <= y1 + 1), key=lambda w: w[0]
+    )
     dotted = [i for i, w in enumerate(inside) if DOT_WORD_RE.match(w[4])]
     if not dotted:
         return [(text, x0, x1, False)]
     first, last = dotted[0], dotted[-1]
     out = []
-    before, after = text[: m.start()].strip(), text[m.end():].strip()
+    before, after = text[: m.start()].strip(), text[m.end() :].strip()
     if before:
         out.append((before, x0, max((w[2] for w in inside[:first]), default=x0), False))
     out.append((m.group().strip(), inside[first][0], inside[last][2], True))
     if after:
-        out.append((after, min((w[0] for w in inside[last + 1:]), default=x1), x1, False))
+        out.append((after, min((w[0] for w in inside[last + 1 :]), default=x1), x1, False))
     return out
 
 
@@ -182,8 +216,13 @@ MIN_SKEW = 0.003  # rad (khoảng 0,17 độ): nhỏ hơn thì coi là thẳng
 
 def page_frame(page) -> Frame:
     """Khung thẳng của trang: hướng dòng chữ trung vị (scan hay bị nghiêng chừng 0,2 đến 2 độ)."""
-    angles = [math.atan2(line["dir"][1], line["dir"][0]) for b in page.get_text("dict").get("blocks", []) if b.get("type") == 0
-              for line in b["lines"] if len("".join(sp["text"] for sp in line["spans"]).strip()) >= 4 and line["dir"][0] > 0.9]
+    angles = [
+        math.atan2(line["dir"][1], line["dir"][0])
+        for b in page.get_text("dict").get("blocks", [])
+        if b.get("type") == 0
+        for line in b["lines"]
+        if len("".join(sp["text"] for sp in line["spans"]).strip()) >= 4 and line["dir"][0] > 0.9
+    ]
     angle = statistics.median(angles) if angles else 0.0
     if abs(angle) < MIN_SKEW:
         return Frame(0.0, page.rect.width / 2, page.rect.height / 2)
@@ -232,10 +271,24 @@ def read_cells(page, deskew: bool = False) -> list[Cell]:
     for s in spans:
         x0s, y0s, x1s, y1s, base = geo[id(s)]
         serif, bold, italic, color = _style(s)
-        for text, x0, x1, leader in (_pieces(s, words) if not tilted else [(s["text"], x0s, x1s, bool(LEADER_RE.match(s["text"]) and dot_count(s["text"]) >= 3))]):
+        for text, x0, x1, leader in (
+            _pieces(s, words) if not tilted else [(s["text"], x0s, x1s, bool(LEADER_RE.match(s["text"]) and dot_count(s["text"]) >= 3))]
+        ):
             last = cells[-1] if cells else None
-            if last and last.leader == leader and abs(last.base - base) < ROW_TOLERANCE * s["size"] and -0.3 * s["size"] <= x0 - last.x1 < MERGE_GAP * s["size"]:
-                joiner = " " if x0 - last.x1 > 0.12 * s["size"] and not last.text.endswith(" ") and not text.startswith(" ") and not (is_cjk(last.text[-1:]) or is_cjk(text[:1])) else ""
+            if (
+                last
+                and last.leader == leader
+                and abs(last.base - base) < ROW_TOLERANCE * s["size"]
+                and -0.3 * s["size"] <= x0 - last.x1 < MERGE_GAP * s["size"]
+            ):
+                joiner = (
+                    " "
+                    if x0 - last.x1 > 0.12 * s["size"]
+                    and not last.text.endswith(" ")
+                    and not text.startswith(" ")
+                    and not (is_cjk(last.text[-1:]) or is_cjk(text[:1]))
+                    else ""
+                )
                 last.text += joiner + text
                 last.x1, last.y0, last.y1 = max(last.x1, x1), min(last.y0, y0s), max(last.y1, y1s)
                 if len(text.strip()) > last.style_len:  # chữ nghiêng/đậm xen một vài ký tự không đổi kiểu của cả tên mục
@@ -276,7 +329,15 @@ def vector_leader(drawings: list[dict], entry: "Entry") -> Cell | None:
     """Chấm dẫn vẽ bằng hình (nhiều chấm tròn nhỏ, hoặc một nét đứt) nằm giữa tên mục và số trang của `entry`."""
     t, p = entry.lines[-1], entry.page
     top, bottom = t.base - 0.5 * t.size, t.base + 0.3 * t.size
-    found = [d for d in drawings if d["rect"].y0 >= top - 0.5 and d["rect"].y1 <= bottom + 0.5 and d["rect"].x0 >= t.x1 - 0.5 and d["rect"].x1 <= p.x0 + 0.5 and d["rect"].height <= 0.5 * t.size + 0.5]
+    found = [
+        d
+        for d in drawings
+        if d["rect"].y0 >= top - 0.5
+        and d["rect"].y1 <= bottom + 0.5
+        and d["rect"].x0 >= t.x1 - 0.5
+        and d["rect"].x1 <= p.x0 + 0.5
+        and d["rect"].height <= 0.5 * t.size + 0.5
+    ]
     dashed = [d for d in found if d.get("dashes") not in (None, "", "[] 0") and d["rect"].width >= 2 * t.size]
     if dashed:
         d = dashed[0]
@@ -302,7 +363,23 @@ def vector_leader(drawings: list[dict], entry: "Entry") -> Cell | None:
     if x1 - x0 < 2 * t.size:
         return None
     color = used[0].get("fill") or used[0].get("color") or (0.0, 0.0, 0.0)
-    return Cell("", x0, x1, min(d["rect"].y0 for d in used), max(d["rect"].y1 for d in used), t.base, t.size, t.serif, t.bold, t.italic, tuple(color), True, True, pitch, radius)
+    return Cell(
+        "",
+        x0,
+        x1,
+        min(d["rect"].y0 for d in used),
+        max(d["rect"].y1 for d in used),
+        t.base,
+        t.size,
+        t.serif,
+        t.bold,
+        t.italic,
+        tuple(color),
+        True,
+        True,
+        pitch,
+        radius,
+    )
 
 
 def rows_of(cells: list[Cell]) -> list[list[Cell]]:
@@ -345,15 +422,26 @@ def _parse_row(row: list[Cell], tolerant: bool = False) -> tuple[str, Cell | Non
     if leader and len(cells) < 2:
         return "bad", None, None, None, None
     page = None
-    if len(cells) >= 2 and (PAGE_RE.match(clean_page(cells[-1].text)) or (tolerant and len(cells) >= 3 and len(cells[-1].text.strip()) <= 4)):
+    if len(cells) >= 2 and (
+        PAGE_RE.match(clean_page(cells[-1].text)) or (tolerant and len(cells) >= 3 and len(cells[-1].text.strip()) <= 4)
+    ):
         page = cells.pop()
     number = None
-    if len(cells) >= 2 and (NUMBER_RE.match(unicodedata.normalize("NFKC", cells[0].text.strip())) or (page is not None and len(cells) == 2 and (LOOSE_NUMBER_RE.match(cells[0].text.strip()) or (tolerant and len(cells[0].text.strip()) <= 4)))):
+    if len(cells) >= 2 and (
+        NUMBER_RE.match(unicodedata.normalize("NFKC", cells[0].text.strip()))
+        or (
+            page is not None
+            and len(cells) == 2
+            and (LOOSE_NUMBER_RE.match(cells[0].text.strip()) or (tolerant and len(cells[0].text.strip()) <= 4))
+        )
+    ):
         number = cells.pop(0)
     if not cells and page is not None and number is None:
         return "folio", None, None, None, None
     if len(cells) != 1 or not LETTERS_RE.search(cells[0].text):
-        return ("folio", None, None, None, None) if len(row) == 1 and PAGE_RE.match(row[0].text.strip()) else ("bad", None, None, None, None)
+        return (
+            ("folio", None, None, None, None) if len(row) == 1 and PAGE_RE.match(row[0].text.strip()) else ("bad", None, None, None, None)
+        )
     return ("entry" if page else "title"), number, cells[0], page, leader
 
 
@@ -456,7 +544,11 @@ def parse_page(page, index: int, min_entries: int | None = None, deskew: bool = 
         bad += b
 
     need = min_entries or (SHORT_ENTRIES if any(TITLE_RE.search(h.title) for h in headings + running) else MIN_ENTRIES)
-    if bad > max(1, len(entries) // (4 if deskew else 10)) or len(entries) < need or len(headings) > max(3, MAX_HEADING_SHARE * len(entries)):
+    if (
+        bad > max(1, len(entries) // (4 if deskew else 10))
+        or len(entries) < need
+        or len(headings) > max(3, MAX_HEADING_SHARE * len(entries))
+    ):
         return None
     values = [page_value(clean_page(e.page.text)) for e in entries]
     if deskew:  # OCR đọc sai vài số trang: bỏ những số không đọc được thay vì loại cả trang
@@ -464,7 +556,9 @@ def parse_page(page, index: int, min_entries: int | None = None, deskew: bool = 
     if any(v is None for v in values) or len(values) < need:
         return None
     steps = list(zip(values, values[1:]))
-    if sum(b >= a for a, b in steps) < (OCR_MONOTONIC_SHARE if deskew else MONOTONIC_SHARE) * len(steps) or len(set(values)) < min(3, len(entries)):
+    if sum(b >= a for a, b in steps) < (OCR_MONOTONIC_SHARE if deskew else MONOTONIC_SHARE) * len(steps) or len(set(values)) < min(
+        3, len(entries)
+    ):
         return None
 
     headings += running
@@ -475,4 +569,14 @@ def parse_page(page, index: int, min_entries: int | None = None, deskew: bool = 
             if e.leader is None:
                 e.leader = vector_leader(drawings, e)
     gap = statistics.median(e.page.x0 - e.lines[-1].x1 for e in entries)
-    return TocPage(index, page.rect.width, page.rect.height, entries, headings, all(e.aligned for e in entries), max(gap, 2.0), columns[-1][1], frame=frame)
+    return TocPage(
+        index,
+        page.rect.width,
+        page.rect.height,
+        entries,
+        headings,
+        all(e.aligned for e in entries),
+        max(gap, 2.0),
+        columns[-1][1],
+        frame=frame,
+    )

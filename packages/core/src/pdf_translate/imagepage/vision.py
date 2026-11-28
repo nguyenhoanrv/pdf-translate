@@ -4,6 +4,7 @@ Một trang "chỉ có ảnh" là trang gần như không có lớp chữ mà �
 trang scan). Mỗi trang cho ra `PageScan`: ảnh trang (BGR), phép đổi pixel → điểm PDF và các dòng chữ Vision đọc được.
 Toạ độ luôn có gốc ở góc trên trái, trục y hướng xuống (như PyMuPDF), để khớp với ảnh.
 """
+
 import os
 import re
 import sys
@@ -54,7 +55,10 @@ class PageScan:
 
 
 DENSE_LINE_HEIGHT = 0.02  # chiều cao dòng trung vị / chiều cao trang dưới mức này (cùng với đủ số dòng) là trang tài liệu dày chữ nhỏ
-DENSE_MIN_LINES = {"vision": 20, "rapid": 40}  # RapidOCR thu khung dòng nhỏ hơn và tách dòng dày hơn Vision, nên slide nhiều chữ có tới 34 dòng
+DENSE_MIN_LINES = {
+    "vision": 20,
+    "rapid": 40,
+}  # RapidOCR thu khung dòng nhỏ hơn và tách dòng dày hơn Vision, nên slide nhiều chữ có tới 34 dòng
 
 
 def is_document_page(scan: "PageScan") -> bool:
@@ -139,7 +143,11 @@ def image_only_pages(pdf: Path, counts: list[int] | None = None) -> list[int]:
     counts = counts if counts is not None else chars_per_page(pdf)
     with pymupdf.open(str(pdf)) as doc:
         # trang xoay (/Rotate) chưa hỗ trợ: toạ độ chèn chữ và ảnh của PyMuPDF không theo hướng nhìn thấy, nên để đường cũ lo
-        return [i for i, page in enumerate(doc) if i < len(counts) and counts[i] < MIN_CHARS_PER_PAGE and not page.rotation and _coverage(page) >= MIN_IMAGE_COVERAGE]
+        return [
+            i
+            for i, page in enumerate(doc)
+            if i < len(counts) and counts[i] < MIN_CHARS_PER_PAGE and not page.rotation and _coverage(page) >= MIN_IMAGE_COVERAGE
+        ]
 
 
 def _pixmap_to_bgr(pix) -> np.ndarray:
@@ -207,7 +215,9 @@ def _rect_px(obs, width: int, height: int) -> tuple[float, float, float, float]:
     return (x0, y0, x0 + r.size.width * width, y0 + r.size.height * height)
 
 
-def recognize(image: np.ndarray, languages: tuple[str, ...] = ("en-US",)) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
+def recognize(
+    image: np.ndarray, languages: tuple[str, ...] = ("en-US",)
+) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
     """Đọc chữ một ảnh BGR bằng engine của `image_backend()`. Trả về (chữ, độ tin, khung px, các từ) theo thứ tự engine trả."""
     backend = image_backend()
     if backend is None:
@@ -231,7 +241,9 @@ def _overlap_share(a: tuple[float, float, float, float], b: tuple[float, float, 
     return max(0.0, w) * max(0.0, h) / area
 
 
-def _recognize_vision(image: np.ndarray, languages: tuple[str, ...]) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
+def _recognize_vision(
+    image: np.ndarray, languages: tuple[str, ...]
+) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
     """Đọc cả trang, rồi đọc lại ảnh phóng to để bổ sung dòng lượt đầu bỏ sót và thay dòng đọc kém (độ tin thấp)."""
     import cv2
 

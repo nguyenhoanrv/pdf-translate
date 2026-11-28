@@ -8,6 +8,7 @@ một ảnh phủ kín (đường trang ảnh lo). Kiểm: chỉ sơ đồ có n
 một hình dịch lỗi không làm mất bước; lỗi trong bước được ghi vào result.json mà PDF giữ nguyên;
 cờ --no-figure-labels tắt bước này. Phần vẽ lại cần engine OCR (Apple Vision hoặc RapidOCR); không có thì bỏ qua. Stub LLM chạy trong luồng.
 """
+
 import hashlib
 import shutil
 import threading
@@ -92,7 +93,12 @@ def vi_text(path: Path, page: int, clip: pymupdf.Rect) -> str:
 def test_units(check):
     from types import SimpleNamespace as NS
 
-    code = NS(lines=[NS(text=s) for s in ['message = [', '{', '"role": "system",', '"content": "You are a helpful assistant."', '}, {', '"role": "user",', ']']])
+    code = NS(
+        lines=[
+            NS(text=s)
+            for s in ["message = [", "{", '"role": "system",', '"content": "You are a helpful assistant."', "}, {", '"role": "user",', "]"]
+        ]
+    )
     chart = NS(lines=[NS(text=s) for s in ["Hour of day", "Hourly average screen-time", "PSQI total > 5", "0", "10", "20"]])
     check(not has_labels(code) and has_labels(chart), "đoạn mã chụp thành ảnh không dịch, đồ thị có nhãn thì dịch")
     check(ascii_punctuation('"role"： "system"，(Hình １)') == '"role": "system",(Hình １)', "dấu câu toàn khổ về ASCII, chữ số giữ nguyên")
@@ -125,8 +131,12 @@ def test_figure_labels(check, tmp_path, settings, monkeypatch):
     check(all(f.page == 0 for f in figures), "trang chỉ có ảnh không được nhận (đường trang ảnh lo)")
     check(tuple(round(v) for v in DIAGRAM) in boxes and tuple(round(v) for v in LOGO) not in boxes, "nhận sơ đồ, bỏ logo nhỏ")
 
-    state = ProxyState(LLM(settings.model, qps=0, api_base=settings.api_base), LLM(settings.review_model, qps=0, api_base=settings.api_base),
-                       review=True, log_path=tmp / "review.jsonl")
+    state = ProxyState(
+        LLM(settings.model, qps=0, api_base=settings.api_base),
+        LLM(settings.review_model, qps=0, api_base=settings.api_base),
+        review=True,
+        log_path=tmp / "review.jsonl",
+    )
     glossary = CORE / "src/pdf_translate/data/ai-vi.csv"
     quiet = lambda *_: None  # noqa: E731
     mono = tmp / "doc.vi.mono.pdf"
@@ -142,14 +152,24 @@ def test_figure_labels(check, tmp_path, settings, monkeypatch):
     bad = PageTranslator(state, glossary, cache_path=tmp / "bad-cache.json")
     bad.translate_page = failing
     report = translate_figures(src, [mono, side, alt], figures, bad, 2, log=quiet)
-    check(len(report["failed"]) == 1 and not report["drawn"] and all(hashlib.sha256(p.read_bytes()).hexdigest() == h for p, h in pristine.items()),
-          "hình dịch lỗi được ghi vào failed, không hình nào vẽ thì không ghi lại file")
+    check(
+        len(report["failed"]) == 1
+        and not report["drawn"]
+        and all(hashlib.sha256(p.read_bytes()).hexdigest() == h for p, h in pristine.items()),
+        "hình dịch lỗi được ghi vào failed, không hình nào vẽ thì không ghi lại file",
+    )
 
     translator = PageTranslator(state, glossary, cache_path=tmp / "imagepage-cache.json")
     report = translate_figures(src, [mono, side, alt], figures, translator, 2, log=quiet)
-    check([tuple(round(v) for v in d["box"]) for d in report["drawn"]] == [tuple(round(v) for v in DIAGRAM)], f"chỉ sơ đồ có nhãn được vẽ (được {len(report['drawn'])} hình)")
+    check(
+        [tuple(round(v) for v in d["box"]) for d in report["drawn"]] == [tuple(round(v) for v in DIAGRAM)],
+        f"chỉ sơ đồ có nhãn được vẽ (được {len(report['drawn'])} hình)",
+    )
     labels = [row["src"] for row in report["blocks"]]
-    check(any("Attention" in s for s in labels) and not any(s.strip() == "0.5" for s in labels), f"nhãn chữ được dịch, số giữ nguyên: {labels}")
+    check(
+        any("Attention" in s for s in labels) and not any(s.strip() == "0.5" for s in labels),
+        f"nhãn chữ được dịch, số giữ nguyên: {labels}",
+    )
     check(report["blocks"] and all(row["dst"].startswith("[VI]") for row in report["blocks"]), "hàng bản đồ đoạn mang bản dịch")
     check("[VI]" in vi_text(mono, 0, DIAGRAM), "mono: nhãn dịch nằm trong khung sơ đồ")
     check("[VI]" not in vi_text(mono, 0, pymupdf.Rect(0, 0, 595, 290)), "mono: không vẽ ra ngoài hình")
@@ -165,7 +185,10 @@ def test_figure_labels(check, tmp_path, settings, monkeypatch):
         d.save(str(short))
     before = hashlib.sha256(short.read_bytes()).hexdigest()
     report = translate_figures(src, [short], figures, translator, 2, log=quiet)
-    check(report["skipped_outputs"] == [short.name] and hashlib.sha256(short.read_bytes()).hexdigest() == before, "PDF thiếu trang bị bỏ qua, file giữ nguyên")
+    check(
+        report["skipped_outputs"] == [short.name] and hashlib.sha256(short.read_bytes()).hexdigest() == before,
+        "PDF thiếu trang bị bỏ qua, file giữ nguyên",
+    )
 
     from types import SimpleNamespace
 
@@ -179,9 +202,27 @@ def test_figure_labels(check, tmp_path, settings, monkeypatch):
     result, timing = {}, {}
     with monkeypatch.context() as patched:
         patched.setattr(figures_module, "translate_figures", broken)
-        _figure_step(src, [mono], None, state, glossary, settings, TranslateOptions(out_dir=tmp), SimpleNamespace(log=quiet), timing, result, {}, 2, tmp)
-    check(result.get("figures", {}).get("error") == "lỗi giả lập" and hashlib.sha256(mono.read_bytes()).hexdigest() == before and "figures_s" in timing,
-          "lỗi trong bước hình được ghi vào result, PDF giữ nguyên")
+        _figure_step(
+            src,
+            [mono],
+            None,
+            state,
+            glossary,
+            settings,
+            TranslateOptions(out_dir=tmp),
+            SimpleNamespace(log=quiet),
+            timing,
+            result,
+            {},
+            2,
+            tmp,
+        )
+    check(
+        result.get("figures", {}).get("error") == "lỗi giả lập"
+        and hashlib.sha256(mono.read_bytes()).hexdigest() == before
+        and "figures_s" in timing,
+        "lỗi trong bước hình được ghi vào result, PDF giữ nguyên",
+    )
 
     again = tmp / "again.vi.mono.pdf"
     shutil.copyfile(src, again)

@@ -4,6 +4,7 @@ Lõi nhận ngôn ngữ MỘT lần ở đầu lần dịch (`resolve`, kể c�
 thuật ngữ, khóa cache. Nhận diện bằng tỉ lệ kana và kanji trên chữ của PDF, không thêm thư viện; app (TypeScript) tính cùng luật từ
 chữ pdf.js, ca kiểm dùng chung ở `apps/desktop/src/translate/fixtures/source-lang-cases.json`.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -158,7 +159,9 @@ def resolve(requested: str, pdf: Path, pages_spec: str | None = None, ocr: str =
     if found.lang:
         return found.lang, "tự nhận"
     if found.ambiguous_cjk:
-        raise SourceLangError("PDF có nhiều chữ Hán nhưng gần như không có kana: có thể là tiếng Trung hay ngôn ngữ khác, chưa hỗ trợ. Nếu đúng là tiếng Nhật, chọn --source-lang ja")
+        raise SourceLangError(
+            "PDF có nhiều chữ Hán nhưng gần như không có kana: có thể là tiếng Trung hay ngôn ngữ khác, chưa hỗ trợ. Nếu đúng là tiếng Nhật, chọn --source-lang ja"
+        )
     if scanned or not any(counts[i] >= MIN_CHARS_PER_PAGE for i in indexes):
         raise SourceLangError("không nhận ra ngôn ngữ nguồn của bản scan (quá ít chữ đọc được): hãy chọn --source-lang en hoặc ja")
     log(f"== Quá ít chữ để nhận ngôn ngữ nguồn ({found.letters} chữ): dùng {NAMES[DEFAULT]}")

@@ -4,6 +4,7 @@ Lớp tiếng Việt gồm ba phần: bảng thuật ngữ rút và soát trư�
 đứng giữa BabelDOC và nhà cung cấp LLM để soát bản dịch (review.py), và OCR cho PDF scan (ocr.py).
 pipeline.py nối các phần lại; cli.py là lệnh `pdf-translate`.
 """
+
 from importlib import resources
 from pathlib import Path
 

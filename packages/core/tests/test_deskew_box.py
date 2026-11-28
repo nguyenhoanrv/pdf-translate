@@ -12,6 +12,7 @@ Cần model RapidOCR (không có thì skip kèm lý do) và samples/bert/bert.pd
   - tâm từng từ của lớp chữ sau xoay ngược lệch ≤ 1 pt (trung vị) so với vị trí thật của từ trên ảnh nghiêng, trong khi chưa xoay ngược thì lệch ≥ 2 pt;
   - cả pipeline với LLM giả: ô góc trên trái của đoạn gần từ đầu đoạn trên ảnh nghiêng hơn so với ô chưa xoay ngược.
 """
+
 import math
 import re
 import statistics
@@ -128,11 +129,17 @@ def test_word_offsets(check, bert, tmp_path):
     # độ lệch cố định của khung chữ OCR so với hộp chữ của PyMuPDF (cao hơn/thấp hơn vài điểm) đo ở ảnh thẳng, rồi trừ đi
     angles0, ocr0 = run(0.0)
     pairs0 = nearest_pairs(ocr0, truth)
-    bias = (statistics.median(center(a)[0] - center(b)[0] for a, b in pairs0), statistics.median(center(a)[1] - center(b)[1] for a, b in pairs0))
+    bias = (
+        statistics.median(center(a)[0] - center(b)[0] for a, b in pairs0),
+        statistics.median(center(a)[1] - center(b)[1] for a, b in pairs0),
+    )
     check(len(pairs0) > 200, f"ảnh thẳng: ghép được {len(pairs0)} từ với chữ thật (> 200)")
     for degrees in (1.0, -1.0):
         angles, ocr = run(degrees)
-        check(1 in angles and abs(angles[1] + degrees) < 0.35, f"ảnh xoay {degrees:+.1f}°: góc ghi cho trang 1 là {angles.get(1)} (ngược dấu, lệch < 0,35°)")
+        check(
+            1 in angles and abs(angles[1] + degrees) < 0.35,
+            f"ảnh xoay {degrees:+.1f}°: góc ghi cho trang 1 là {angles.get(1)} (ngược dấu, lệch < 0,35°)",
+        )
         angle = angles.get(1, 0.0)
         fixed, raw = [], []
         for b, t in nearest_pairs(ocr, truth):
@@ -142,7 +149,10 @@ def test_word_offsets(check, bert, tmp_path):
             fixed.append(math.hypot(ucx - tx - bias[0], ucy - ty - bias[1]))
             raw.append(math.hypot(center(b)[0] - tx - bias[0], center(b)[1] - ty - bias[1]))
         med_fixed, med_raw = statistics.median(fixed), statistics.median(raw)
-        check(med_fixed <= 1.0, f"{degrees:+.1f}°: sau xoay ngược lệch trung vị {med_fixed:.2f} pt, 90% dưới {sorted(fixed)[int(0.9 * len(fixed))]:.2f} pt (≤ 1 pt, {len(fixed)} từ)")
+        check(
+            med_fixed <= 1.0,
+            f"{degrees:+.1f}°: sau xoay ngược lệch trung vị {med_fixed:.2f} pt, 90% dưới {sorted(fixed)[int(0.9 * len(fixed))]:.2f} pt (≤ 1 pt, {len(fixed)} từ)",
+        )
         check(med_raw >= 2.0, f"{degrees:+.1f}°: trước khi xoay ngược lệch trung vị {med_raw:.2f} pt (≥ 2 pt, để bài kiểm có giá trị)")
 
 
@@ -168,12 +178,18 @@ def test_pipeline(check, bert, tmp_path, stub_llm, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "stub")
     code = cli.main(["translate", str(scan), "--ocr", "force", "--out", str(out), "--model", "openai/stub", "--api-base", stub.url])
     check(not code, f"translate thoát 0 (được {code})")
-    check(len(seen) == 1 and 1 in seen[0][0] and abs(seen[0][0][1] + degrees) < 0.35, f"pipeline gọi xoay ngược một lần với góc của trang 1 ({seen[0][0] if seen else None})")
+    check(
+        len(seen) == 1 and 1 in seen[0][0] and abs(seen[0][0][1] + degrees) < 0.35,
+        f"pipeline gọi xoay ngược một lần với góc của trang 1 ({seen[0][0] if seen else None})",
+    )
     if len(seen) != 1:
         return
     _, before, after = seen[0]
     body = [(b, a) for b, a in zip(before, after) if b["kind"] == "body"]
-    check(len(body) >= 6 and all(a["src_box"] != b["src_box"] and a["dst_boxes"] == b["dst_boxes"] for b, a in body), f"{len(body)} đoạn: src_box đổi, dst_boxes giữ nguyên")
+    check(
+        len(body) >= 6 and all(a["src_box"] != b["src_box"] and a["dst_boxes"] == b["dst_boxes"] for b, a in body),
+        f"{len(body)} đoạn: src_box đổi, dst_boxes giữ nguyên",
+    )
     written = {r["id"]: r for r in parmap.read_map(out)["paragraphs"]}
     check(all(written[a["id"]]["src_box"] == a["src_box"] for _, a in body), "paragraphs.json ghi đúng src_box đã xoay ngược")
     with pymupdf.open(str(bert)) as src:
@@ -182,7 +198,7 @@ def test_pipeline(check, bert, tmp_path, stub_llm, monkeypatch):
     tokens = [t for t, _ in truth]
 
     def find(seq):
-        hits = [i for i in range(len(tokens) - len(seq) + 1) if tokens[i:i + len(seq)] == seq]
+        hits = [i for i in range(len(tokens) - len(seq) + 1) if tokens[i : i + len(seq)] == seq]
         return hits[0] if len(hits) == 1 else None
 
     def iou(box, hull):
@@ -199,12 +215,23 @@ def test_pipeline(check, bert, tmp_path, stub_llm, monkeypatch):
         start, last = find(words[:4]), find(words[-4:])
         if start is None or last is None or last + 4 <= start:
             continue
-        corners = [forward(x, y, degrees, w, h) for _, bb in truth[start:last + 4] for x, y in ((bb[0], bb[1]), (bb[2], bb[1]), (bb[0], bb[3]), (bb[2], bb[3]))]
-        hull = (min(c[0] for c in corners), min(c[1] for c in corners), max(c[0] for c in corners), max(c[1] for c in corners))  # hộp bao của đoạn trên ảnh nghiêng
+        corners = [
+            forward(x, y, degrees, w, h)
+            for _, bb in truth[start : last + 4]
+            for x, y in ((bb[0], bb[1]), (bb[2], bb[1]), (bb[0], bb[3]), (bb[2], bb[3]))
+        ]
+        hull = (
+            min(c[0] for c in corners),
+            min(c[1] for c in corners),
+            max(c[0] for c in corners),
+            max(c[1] for c in corners),
+        )  # hộp bao của đoạn trên ảnh nghiêng
         fixed.append(iou([a["src_box"][0] * w, a["src_box"][1] * h, a["src_box"][2] * w, a["src_box"][3] * h], hull))
         raw.append(iou([b["src_box"][0] * w, b["src_box"][1] * h, b["src_box"][2] * w, b["src_box"][3] * h], hull))
     check(len(fixed) >= 4, f"ghép được {len(fixed)} đoạn dài với hộp bao của chữ thật trên ảnh nghiêng (≥ 4)")
     if fixed:
         mf, mr = statistics.median(fixed), statistics.median(raw)
-        check(mf > mr and mf >= 0.85, f"độ chồng (IoU) của ô với hộp bao chữ thật trên ảnh nghiêng: trung vị {mf:.2f} sau xoay ngược so với {mr:.2f} trước đó (cần hơn và ≥ 0,85)")
-
+        check(
+            mf > mr and mf >= 0.85,
+            f"độ chồng (IoU) của ô với hộp bao chữ thật trên ảnh nghiêng: trung vị {mf:.2f} sau xoay ngược so với {mr:.2f} trước đó (cần hơn và ≥ 0,85)",
+        )

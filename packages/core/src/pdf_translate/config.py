@@ -15,6 +15,7 @@ Biến riêng của pdf-translate:
   PDF_TRANSLATE_PROVIDER_SORT với model OpenRouter: chọn nhà cung cấp theo throughput (mặc định), latency hoặc price;
                               default để OpenRouter tự chia như trước (xem llm.provider_routing)
 """
+
 import json
 import os
 import re
@@ -26,8 +27,13 @@ ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s
 PLACEHOLDER = "DIEN-KEY"  # giá trị giữ chỗ trong file mẫu
 # Biến key theo nhà cung cấp (tiền tố model LiteLLM -> tên biến)
 PROVIDER_KEY_VARS = {
-    "openrouter": "OPENROUTER_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
-    "gemini": "GEMINI_API_KEY", "deepseek": "DEEPSEEK_API_KEY", "groq": "GROQ_API_KEY", "mistral": "MISTRAL_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
 }
 # Tên biến của các script spike cũ: chấp nhận làm nguồn key dự phòng cho OpenRouter
 LEGACY_KEY_VARS = ("PDF2ZH_OPENAI_COMPATIBLE_API_KEY", "PDF2ZH_TERM_OPENAI_COMPATIBLE_API_KEY")
@@ -40,7 +46,9 @@ MIN_SECRET_LEN = 6
 
 def secret_values() -> list[str]:
     """Giá trị các biến môi trường có tên kiểu `*_API_KEY`, dài nhất trước (để thay giá trị dài trước khi thay giá trị là đoạn của nó)."""
-    found = {v.strip() for k, v in os.environ.items() if SECRET_NAME_RE.search(k) and len(v.strip()) >= MIN_SECRET_LEN and PLACEHOLDER not in v}
+    found = {
+        v.strip() for k, v in os.environ.items() if SECRET_NAME_RE.search(k) and len(v.strip()) >= MIN_SECRET_LEN and PLACEHOLDER not in v
+    }
     return sorted(found, key=len, reverse=True)
 
 

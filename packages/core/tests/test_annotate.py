@@ -6,6 +6,7 @@ Highlight đúng bên được vẽ theo hình chữ nhật đã lưu; highlight
 màu của highlight (notes.json phiên bản 2) thành màu annotation đúng RGB của token hl-*; phiên bản khác bị từ chối;
 trang xoay; mục sai dạng, thiếu màu hay màu lạ, trang ngoài tài liệu, đoạn không có trong bản đồ bị bỏ qua có lý do; file ghi chú hỏng; tham số sai; ghi nguyên tử.
 """
+
 import json
 import subprocess
 import sys
@@ -38,7 +39,15 @@ def annots(path: Path, page_no: int) -> list:
         out = []
         for a in page.annots():
             xs, ys = [v[0] for v in a.vertices], [v[1] for v in a.vertices]  # khung thật của các quad (a.rect có thêm lề)
-            out.append((a.type[1], a.info.get("content", ""), (min(xs), min(ys), max(xs), max(ys)), a.info.get("title", ""), tuple(round(c * 255) for c in a.colors["stroke"])))
+            out.append(
+                (
+                    a.type[1],
+                    a.info.get("content", ""),
+                    (min(xs), min(ys), max(xs), max(ys)),
+                    a.info.get("title", ""),
+                    tuple(round(c * 255) for c in a.colors["stroke"]),
+                )
+            )
         return out
 
 
@@ -54,19 +63,75 @@ def test_annotate(check, tmp_path):
         hello = d[0].search_for("HELLO")[0]
         second = d[0].search_for("SECOND paragraph text")[0]
         hello_n, second_n = norm_box(d[0], hello), norm_box(d[0], second)
-    pm = {"version": 1, "paragraphs": [
-        {"id": "p1-01-a", "page": 1, "src_box": [0.05, 0.1, 0.9, 0.2], "dst_boxes": [[0.06, 0.11, 0.8, 0.19], [0.06, 0.2, 0.8, 0.25]]},
-        {"id": "p1-02-b", "page": 1, "src_box": second_n, "dst_boxes": [second_n]},
-        {"id": "p2-01-c", "page": 2, "src_box": [0.1, 0.1, 0.5, 0.2], "dst_boxes": []},
-    ]}
+    pm = {
+        "version": 1,
+        "paragraphs": [
+            {"id": "p1-01-a", "page": 1, "src_box": [0.05, 0.1, 0.9, 0.2], "dst_boxes": [[0.06, 0.11, 0.8, 0.19], [0.06, 0.2, 0.8, 0.25]]},
+            {"id": "p1-02-b", "page": 1, "src_box": second_n, "dst_boxes": [second_n]},
+            {"id": "p2-01-c", "page": 2, "src_box": [0.1, 0.1, 0.5, 0.2], "dst_boxes": []},
+        ],
+    }
     (tmp / "paragraphs.json").write_text(json.dumps(pm), encoding="utf-8")
-    notes = {"version": 2, "highlights": [
-        {"id": "h1", "color": "yellow", "paragraph_id": "p1-01-a", "side": "src", "page": 1, "rects": [hello_n, [0.1, 0.5, 0.3, 0.52]], "text": "HELLO", "offset": 0, "note": "Ghi chú tiếng Việt: đây là ý chính", "created_at": "2026-11-21T10:00:00+07:00"},
-        {"id": "h2", "color": "blue", "paragraph_id": "p1-01-a", "side": "dst", "page": 1, "rects": [[0.3, 0.3, 0.4, 0.32]], "text": "x", "offset": 0},
-        {"id": "h3", "color": "red", "paragraph_id": "p1-02-b", "side": "src", "page": 1, "rects": [second_n], "text": "SECOND", "offset": 0, "needs_review": True, "note": "  "},
-        {"id": "h4", "color": "green", "paragraph_id": "p2-01-c", "side": "dst", "page": 2, "rects": [[0.1, 0.1, 0.2, 0.12]], "text": "y", "offset": 0},
-        {"id": "h5", "color": "yellow", "paragraph_id": "p2-01-c", "side": "src", "page": 2, "rects": [[0.1, 0.1, 0.2, 0.12]], "text": "z", "offset": 0, "note": "trang 2"},
-    ]}
+    notes = {
+        "version": 2,
+        "highlights": [
+            {
+                "id": "h1",
+                "color": "yellow",
+                "paragraph_id": "p1-01-a",
+                "side": "src",
+                "page": 1,
+                "rects": [hello_n, [0.1, 0.5, 0.3, 0.52]],
+                "text": "HELLO",
+                "offset": 0,
+                "note": "Ghi chú tiếng Việt: đây là ý chính",
+                "created_at": "2026-11-21T10:00:00+07:00",
+            },
+            {
+                "id": "h2",
+                "color": "blue",
+                "paragraph_id": "p1-01-a",
+                "side": "dst",
+                "page": 1,
+                "rects": [[0.3, 0.3, 0.4, 0.32]],
+                "text": "x",
+                "offset": 0,
+            },
+            {
+                "id": "h3",
+                "color": "red",
+                "paragraph_id": "p1-02-b",
+                "side": "src",
+                "page": 1,
+                "rects": [second_n],
+                "text": "SECOND",
+                "offset": 0,
+                "needs_review": True,
+                "note": "  ",
+            },
+            {
+                "id": "h4",
+                "color": "green",
+                "paragraph_id": "p2-01-c",
+                "side": "dst",
+                "page": 2,
+                "rects": [[0.1, 0.1, 0.2, 0.12]],
+                "text": "y",
+                "offset": 0,
+            },
+            {
+                "id": "h5",
+                "color": "yellow",
+                "paragraph_id": "p2-01-c",
+                "side": "src",
+                "page": 2,
+                "rects": [[0.1, 0.1, 0.2, 0.12]],
+                "text": "z",
+                "offset": 0,
+                "note": "trang 2",
+            },
+        ],
+    }
     npath = tmp / "notes.json"
     npath.write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
 
@@ -78,14 +143,23 @@ def test_annotate(check, tmp_path):
     check(all(t == "Highlight" for t, *_ in a1) and len(a1) == 3, f"trang 1 có 3 highlight ({len(a1)})")
     h1 = next(a for a in a1 if a[1].startswith("Ghi chú"))
     check(h1[1] == "Ghi chú tiếng Việt: đây là ý chính" and h1[3] == "pdf-translate", "ghi chú tiếng Việt thành nội dung annotation")
-    check(abs(h1[2][0] - hello.x0) < 1 and abs(h1[2][1] - hello.y0) < 1, f"highlight đầu nằm đúng chỗ chữ HELLO ({h1[2]} so với {tuple(hello)})")
+    check(
+        abs(h1[2][0] - hello.x0) < 1 and abs(h1[2][1] - hello.y0) < 1,
+        f"highlight đầu nằm đúng chỗ chữ HELLO ({h1[2]} so với {tuple(hello)})",
+    )
     wide = [a for a in a1 if a[1] == "" and abs(a[2][1] - 0.1 * 800) < 1 and abs(a[2][3] - 0.2 * 800) < 1 and abs(a[2][0] - 0.05 * 600) < 1]
     check(len(wide) == 1, "highlight bên kia (dst) thành cả đoạn theo src_box")
-    check(any(a[1] == "" and abs(a[2][1] - second.y0) < 3 for a in a1), "highlight cần xem lại thành cả đoạn, ghi chú toàn khoảng trắng không thành nội dung")
+    check(
+        any(a[1] == "" and abs(a[2][1] - second.y0) < 3 for a in a1),
+        "highlight cần xem lại thành cả đoạn, ghi chú toàn khoảng trắng không thành nội dung",
+    )
     check(h1[4] == (255, 205, 0), f"highlight vàng có màu (255, 205, 0) ({h1[4]})")
     check(any(a[4] == (240, 68, 56) and abs(a[2][1] - second.y0) < 3 for a in a1), "highlight đỏ có màu (240, 68, 56)")
     a2 = annots(out, 2)
-    check(sorted(a[4] for a in a2) == [(52, 168, 83), (255, 205, 0)], f"trang 2: highlight xanh lá (52, 168, 83) và vàng ({[a[4] for a in a2]})")
+    check(
+        sorted(a[4] for a in a2) == [(52, 168, 83), (255, 205, 0)],
+        f"trang 2: highlight xanh lá (52, 168, 83) và vàng ({[a[4] for a in a2]})",
+    )
     check(len(a2) == 2 and sorted(a[1] for a in a2) == ["", "trang 2"], f"trang 2 có 2 highlight, một có ghi chú ({len(a2)})")
 
     print("== bên dịch (dst)")
@@ -93,9 +167,15 @@ def test_annotate(check, tmp_path):
     rep = annotate(pdf, npath, "dst", out2)
     b1 = annots(out2, 1)
     check(rep["annotations"] == 5 and len(b1) == 3, "bên dst cũng 5 annotation")
-    check(any(abs(a[2][0] - 0.3 * 600) < 1 and abs(a[2][1] - 0.3 * 800) < 1 and a[4] == (56, 132, 255) for a in b1), "highlight làm ở bên dst dùng hình chữ nhật đã lưu, màu xanh dương (56, 132, 255)")
+    check(
+        any(abs(a[2][0] - 0.3 * 600) < 1 and abs(a[2][1] - 0.3 * 800) < 1 and a[4] == (56, 132, 255) for a in b1),
+        "highlight làm ở bên dst dùng hình chữ nhật đã lưu, màu xanh dương (56, 132, 255)",
+    )
     multi = [a for a in b1 if abs(a[2][0] - 0.06 * 600) < 1]  # h1 (làm ở bên src, có ghi chú) quy về cả đoạn dst
-    check(len(multi) == 1 and abs(multi[0][2][3] - 0.25 * 800) < 1 and multi[0][1].startswith("Ghi chú"), "highlight bên kia thành cả đoạn gồm cả hai dst_boxes (một annotation nhiều quad) và giữ ghi chú")
+    check(
+        len(multi) == 1 and abs(multi[0][2][3] - 0.25 * 800) < 1 and multi[0][1].startswith("Ghi chú"),
+        "highlight bên kia thành cả đoạn gồm cả hai dst_boxes (một annotation nhiều quad) và giữ ghi chú",
+    )
     a2 = annots(out2, 2)
     check(len(a2) == 2, "trang 2: đoạn không có dst_boxes dùng khung gốc, highlight đúng bên vẫn có")
 
@@ -106,7 +186,12 @@ def test_annotate(check, tmp_path):
         rot_hello = d[0].search_for("HELLO")[0]  # tọa độ chưa xoay (như PyMuPDF trả)
         box = norm_box(d[0], rot_hello * d[0].rotation_matrix)  # hộp theo khung nhìn đã xoay, như app thấy
     rn = tmp / "rnotes.json"
-    rn.write_text(json.dumps({"version": 2, "highlights": [{"id": "r", "color": "yellow", "paragraph_id": "x", "side": "src", "page": 1, "rects": [box]}]}), encoding="utf-8")
+    rn.write_text(
+        json.dumps(
+            {"version": 2, "highlights": [{"id": "r", "color": "yellow", "paragraph_id": "x", "side": "src", "page": 1, "rects": [box]}]}
+        ),
+        encoding="utf-8",
+    )
     ro = tmp / "rot-out.pdf"
     rep = annotate(rpdf, rn, "src", ro)
     with pymupdf.open(str(ro)) as d:
@@ -114,46 +199,98 @@ def test_annotate(check, tmp_path):
         ann = next(iter(page.annots()))
         xs, ys = [v[0] for v in ann.vertices], [v[1] for v in ann.vertices]
     got = (min(xs), min(ys), max(xs), max(ys))
-    check(rep["annotations"] == 1 and all(abs(a - b) < 1 for a, b in zip(got, tuple(rot_hello))), f"trang xoay 90 độ: highlight phủ đúng chữ ({got} so với {tuple(rot_hello)})")
+    check(
+        rep["annotations"] == 1 and all(abs(a - b) < 1 for a, b in zip(got, tuple(rot_hello))),
+        f"trang xoay 90 độ: highlight phủ đúng chữ ({got} so với {tuple(rot_hello)})",
+    )
 
     # cả đoạn trên trang xoay: khung đoạn của bản đồ là khung chưa xoay (CropBox), highlight cả đoạn phải phủ đúng chữ
     with pymupdf.open(str(rpdf)) as d:
         unrot_hello = d[0].search_for("HELLO")[0]
         base = d[0].rect * d[0].derotation_matrix
-        pbox = [(unrot_hello.x0 - base.x0) / base.width, (unrot_hello.y0 - base.y0) / base.height, (unrot_hello.x1 - base.x0) / base.width, (unrot_hello.y1 - base.y0) / base.height]
+        pbox = [
+            (unrot_hello.x0 - base.x0) / base.width,
+            (unrot_hello.y0 - base.y0) / base.height,
+            (unrot_hello.x1 - base.x0) / base.width,
+            (unrot_hello.y1 - base.y0) / base.height,
+        ]
     (tmp / "rot-map").mkdir()
-    (tmp / "rot-map" / "paragraphs.json").write_text(json.dumps({"version": 1, "paragraphs": [{"id": "pr", "page": 1, "src_box": pbox, "dst_boxes": [pbox]}]}), encoding="utf-8")
-    (tmp / "rot-map" / "notes.json").write_text(json.dumps({"version": 2, "highlights": [{"id": "w", "color": "yellow", "paragraph_id": "pr", "side": "dst", "page": 1, "rects": [[0.1, 0.1, 0.2, 0.2]]}]}), encoding="utf-8")
+    (tmp / "rot-map" / "paragraphs.json").write_text(
+        json.dumps({"version": 1, "paragraphs": [{"id": "pr", "page": 1, "src_box": pbox, "dst_boxes": [pbox]}]}), encoding="utf-8"
+    )
+    (tmp / "rot-map" / "notes.json").write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "highlights": [
+                    {"id": "w", "color": "yellow", "paragraph_id": "pr", "side": "dst", "page": 1, "rects": [[0.1, 0.1, 0.2, 0.2]]}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     rep = annotate(rpdf, tmp / "rot-map" / "notes.json", "src", tmp / "rot-whole.pdf")
     with pymupdf.open(str(tmp / "rot-whole.pdf")) as d:
         page = d[0]
         ann = next(iter(page.annots()))
         xs, ys = [v[0] for v in ann.vertices], [v[1] for v in ann.vertices]
     got = (min(xs), min(ys), max(xs), max(ys))
-    check(rep["annotations"] == 1 and all(abs(a - b) < 1 for a, b in zip(got, tuple(unrot_hello))), f"cả đoạn trên trang xoay 90 độ: khung chưa xoay của bản đồ phủ đúng chữ ({got} so với {tuple(unrot_hello)})")
+    check(
+        rep["annotations"] == 1 and all(abs(a - b) < 1 for a, b in zip(got, tuple(unrot_hello))),
+        f"cả đoạn trên trang xoay 90 độ: khung chưa xoay của bản đồ phủ đúng chữ ({got} so với {tuple(unrot_hello)})",
+    )
 
     print("== mục sai và file sai")
-    bad = {"version": 2, "highlights": [
-        "chuỗi", {"id": "a", "color": "yellow", "page": 9, "side": "src", "rects": [[0, 0, 1, 1]]}, {"id": "b", "color": "yellow", "page": 1, "side": "src", "rects": [[0.5, 0.5, 0.4, 0.4]], "paragraph_id": "khong-co"},
-        {"id": "c", "color": "yellow", "page": "1", "side": "src", "rects": [[0, 0, 1, 1]]}, {"id": "d", "color": "yellow", "page": 0, "side": "src", "rects": [[0, 0, 1, 1]]}, {"id": "e", "color": "yellow", "page": True, "side": "src", "rects": []},
-        {"id": "f", "color": "yellow", "page": 1, "side": "src", "rects": [[-1, -1, 2, 2]]}, {"id": "g", "color": "yellow", "page": 1, "side": "src", "rects": [["x", 0, 1, 1]], "paragraph_id": "p1-01-a"},
-        {"id": "h", "color": "yellow", "page": 1, "side": "src", "rects": [[0.1, 0.1, 0.2, 0.2]] * 3, "note": "x" * 5000},
-        {"id": "i", "page": 1, "side": "src", "rects": [[0.1, 0.1, 0.2, 0.2]]}, {"id": "j", "color": "purple", "page": 1, "side": "src", "rects": [[0.1, 0.1, 0.2, 0.2]]}]}
+    bad = {
+        "version": 2,
+        "highlights": [
+            "chuỗi",
+            {"id": "a", "color": "yellow", "page": 9, "side": "src", "rects": [[0, 0, 1, 1]]},
+            {"id": "b", "color": "yellow", "page": 1, "side": "src", "rects": [[0.5, 0.5, 0.4, 0.4]], "paragraph_id": "khong-co"},
+            {"id": "c", "color": "yellow", "page": "1", "side": "src", "rects": [[0, 0, 1, 1]]},
+            {"id": "d", "color": "yellow", "page": 0, "side": "src", "rects": [[0, 0, 1, 1]]},
+            {"id": "e", "color": "yellow", "page": True, "side": "src", "rects": []},
+            {"id": "f", "color": "yellow", "page": 1, "side": "src", "rects": [[-1, -1, 2, 2]]},
+            {"id": "g", "color": "yellow", "page": 1, "side": "src", "rects": [["x", 0, 1, 1]], "paragraph_id": "p1-01-a"},
+            {"id": "h", "color": "yellow", "page": 1, "side": "src", "rects": [[0.1, 0.1, 0.2, 0.2]] * 3, "note": "x" * 5000},
+            {"id": "i", "page": 1, "side": "src", "rects": [[0.1, 0.1, 0.2, 0.2]]},
+            {"id": "j", "color": "purple", "page": 1, "side": "src", "rects": [[0.1, 0.1, 0.2, 0.2]]},
+        ],
+    }
     bpath = tmp / "bad.json"
     bpath.write_text(json.dumps(bad), encoding="utf-8")
     out3 = tmp / "bad-out.pdf"
     rep = annotate(pdf, bpath, "src", out3)
     reasons = {s["id"]: s["reason"] for s in rep["skipped"]}
-    check(rep["annotations"] == 3 and len(rep["skipped"]) == 8, f"mục hợp lệ được vẽ, 8 mục sai bị bỏ qua có lý do ({rep['annotations']}, {len(rep['skipped'])})")
-    check("trang" in reasons.get("a", "") and "không có" in reasons.get("b", "") and "trang" in reasons.get("c", "") and "trang" in reasons.get("d", "") and "trang" in reasons.get("e", ""), "lý do nêu trang ngoài tài liệu hoặc thiếu đoạn")
-    check("màu" in reasons.get("i", "") and "purple" in reasons.get("j", ""), f"highlight thiếu màu hay màu lạ bị bỏ qua có lý do ({reasons.get('i')}, {reasons.get('j')})")
+    check(
+        rep["annotations"] == 3 and len(rep["skipped"]) == 8,
+        f"mục hợp lệ được vẽ, 8 mục sai bị bỏ qua có lý do ({rep['annotations']}, {len(rep['skipped'])})",
+    )
+    check(
+        "trang" in reasons.get("a", "")
+        and "không có" in reasons.get("b", "")
+        and "trang" in reasons.get("c", "")
+        and "trang" in reasons.get("d", "")
+        and "trang" in reasons.get("e", ""),
+        "lý do nêu trang ngoài tài liệu hoặc thiếu đoạn",
+    )
+    check(
+        "màu" in reasons.get("i", "") and "purple" in reasons.get("j", ""),
+        f"highlight thiếu màu hay màu lạ bị bỏ qua có lý do ({reasons.get('i')}, {reasons.get('j')})",
+    )
     check(len(annots(out3, 1)) == 3, "khung vượt trang bị cắt về trang, nhiều quad giống nhau vẫn thành annotation")
     empty = tmp / "empty.json"
     empty.write_text(json.dumps({"version": 2, "highlights": []}), encoding="utf-8")
     rep = annotate(pdf, empty, "src", tmp / "empty-out.pdf")
     check(rep == {"annotations": 0, "skipped": []} and (tmp / "empty-out.pdf").is_file(), "không có highlight thì vẫn ghi PDF nguyên bản")
     check(not list(tmp.glob("*.tmp")), "không để lại file tạm")
-    for name, content in (("corrupt.json", "{không json"), ("list.json", "[]"), ("nokey.json", json.dumps({"version": 2})), ("v1.json", json.dumps({"version": 1, "highlights": []})), ("noversion.json", json.dumps({"highlights": []}))):
+    for name, content in (
+        ("corrupt.json", "{không json"),
+        ("list.json", "[]"),
+        ("nokey.json", json.dumps({"version": 2})),
+        ("v1.json", json.dumps({"version": 1, "highlights": []})),
+        ("noversion.json", json.dumps({"highlights": []})),
+    ):
         p = tmp / name
         p.write_text(content, encoding="utf-8")
         try:
@@ -181,10 +318,19 @@ def test_annotate(check, tmp_path):
     shutil_notes.write_text(npath.read_text(encoding="utf-8"), encoding="utf-8")
     (tmp / "broken-map" / "paragraphs.json").write_text("{hỏng", encoding="utf-8")
     rep = annotate(pdf, shutil_notes, "src", tmp / "bm.pdf")
-    check(rep["annotations"] == 2 and len(rep["skipped"]) == 3, f"bản đồ hỏng: chỉ vẽ highlight đúng bên và có rects ({rep['annotations']} vẽ, {len(rep['skipped'])} bỏ)")
+    check(
+        rep["annotations"] == 2 and len(rep["skipped"]) == 3,
+        f"bản đồ hỏng: chỉ vẽ highlight đúng bên và có rects ({rep['annotations']} vẽ, {len(rep['skipped'])} bỏ)",
+    )
 
     print("== dòng lệnh")
     proc = cli(str(pdf), "--notes", str(npath), "--side", "src", "--out", str(tmp / "cli.pdf"))
-    check(proc.returncode == 0 and json.loads(proc.stdout)["annotations"] == 5 and (tmp / "cli.pdf").is_file(), f"lệnh annotate chạy và in báo cáo JSON ({proc.stdout.strip()[:80]})")
+    check(
+        proc.returncode == 0 and json.loads(proc.stdout)["annotations"] == 5 and (tmp / "cli.pdf").is_file(),
+        f"lệnh annotate chạy và in báo cáo JSON ({proc.stdout.strip()[:80]})",
+    )
     proc = cli(str(pdf), "--notes", str(tmp / "khong-co.json"), "--side", "src", "--out", str(tmp / "cli2.pdf"))
-    check(proc.returncode != 0 and "lỗi:" in proc.stderr and not (tmp / "cli2.pdf").exists(), "lỗi hiện thông báo tiếng Việt và mã thoát khác 0")
+    check(
+        proc.returncode != 0 and "lỗi:" in proc.stderr and not (tmp / "cli2.pdf").exists(),
+        "lỗi hiện thông báo tiếng Việt và mã thoát khác 0",
+    )

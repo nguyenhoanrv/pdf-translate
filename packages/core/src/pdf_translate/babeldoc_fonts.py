@@ -26,6 +26,7 @@ pdf2zh_next chạy BabelDOC trong tiến trình con `multiprocessing` (spawn), t
 Điều này dựa vào việc module chính import `pdf_translate` (đúng với `python -m pdf_translate.cli` và lệnh `pdf-translate`); gọi
 pipeline từ `python -c` hay REPL thì tiến trình con spawn không chạy lại module chính và nhận bảng font chưa cắt.
 """
+
 from __future__ import annotations
 
 import importlib.abc
@@ -33,11 +34,19 @@ import sys
 
 METADATA_MODULE = "babeldoc.assets.embedding_assets_metadata"
 KEEP_FONTS = (
-    "NotoSans-Regular.ttf", "NotoSans-Bold.ttf", "NotoSans-Italic.ttf", "NotoSans-BoldItalic.ttf",
-    "NotoSerif-Regular.ttf", "NotoSerif-Bold.ttf", "NotoSerif-Italic.ttf", "NotoSerif-BoldItalic.ttf",
-    "GoNotoKurrent-Regular.ttf", "GoNotoKurrent-Bold.ttf",
+    "NotoSans-Regular.ttf",
+    "NotoSans-Bold.ttf",
+    "NotoSans-Italic.ttf",
+    "NotoSans-BoldItalic.ttf",
+    "NotoSerif-Regular.ttf",
+    "NotoSerif-Bold.ttf",
+    "NotoSerif-Italic.ttf",
+    "NotoSerif-BoldItalic.ttf",
+    "GoNotoKurrent-Regular.ttf",
+    "GoNotoKurrent-Bold.ttf",
     "SourceHanSansCN-Regular.ttf",
-    "SourceHanSansJP-Regular.ttf", "SourceHanSansJP-Bold.ttf",
+    "SourceHanSansJP-Regular.ttf",
+    "SourceHanSansJP-Bold.ttf",
 )
 SYMBOL_FONT = "SourceHanSansCN-Regular.ttf"
 JP_FONTS = ("SourceHanSansJP-Regular.ttf", "SourceHanSansJP-Bold.ttf")
@@ -51,7 +60,9 @@ def trim_font_tables(module) -> None:
     metadata = module.EMBEDDING_FONT_METADATA
     missing = [name for name in KEEP_FONTS if name not in metadata]
     if missing:
-        raise RuntimeError(f"BabelDOC không còn font {', '.join(missing)}: phiên bản mới đổi tên font, cập nhật KEEP_FONTS trong {__name__}")
+        raise RuntimeError(
+            f"BabelDOC không còn font {', '.join(missing)}: phiên bản mới đổi tên font, cập nhật KEEP_FONTS trong {__name__}"
+        )
     for name in [n for n in metadata if n not in KEEP_FONTS]:
         del metadata[name]
     for lang, family in module.ALL_FONT_FAMILY.items():
@@ -65,7 +76,9 @@ def trim_font_tables(module) -> None:
                 if SYMBOL_FONT not in names:
                     names.append(SYMBOL_FONT)
             if not names:
-                raise RuntimeError(f"họ font {lang} của BabelDOC không còn font loại {kind} sau khi cắt: cập nhật KEEP_FONTS trong {__name__}")
+                raise RuntimeError(
+                    f"họ font {lang} của BabelDOC không còn font loại {kind} sau khi cắt: cập nhật KEEP_FONTS trong {__name__}"
+                )
 
 
 class _TrimmingLoader(importlib.abc.Loader):

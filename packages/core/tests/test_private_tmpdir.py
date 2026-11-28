@@ -1,4 +1,5 @@
 """sweep_onnx_temp: xóa file onnxruntime của tiến trình đã chết hoặc của chính tiến trình này, giữ của tiến trình khác còn sống."""
+
 import os
 import subprocess
 import tempfile
@@ -16,6 +17,7 @@ def test_sweep_onnx_temp(tmp_path, monkeypatch):
     dead.wait()
     sleeper = subprocess.Popen(["sleep", "30"])
     try:
+
         def make(pid: int, suffix: str) -> Path:
             f = base / f"onnxruntime-{UUID}-{pid}-00000225D8D038D5.model.{suffix}"
             if suffix.endswith("c"):

@@ -9,6 +9,7 @@ lại chúng dưới run_id mới, để Báo cáo của bản dịch vẫn đ�
 (PDF, trang, bảng thuật ngữ, chỗ sửa thuật ngữ, model, lượt soát, phiên bản) dùng lại chúng trước khi gọi LLM; khác dấu vân tay hoặc
 "Dịch lại từ đầu" thì file bị bỏ. Lần chạy xong thì file bị xóa.
 """
+
 import hashlib
 import json
 import threading
@@ -65,8 +66,16 @@ class ResumeStore:
         items = data.get("items") if isinstance(data.get("items"), dict) else {}
         chunks = data.get("chunks") if isinstance(data.get("chunks"), dict) else {}
         with self._lock:
-            self._items = {k: _clean_item(v) for k, v in items.items() if isinstance(v, dict) and isinstance(v.get("src"), str) and isinstance(v.get("out"), str)}
-            self._chunks = {k: [[str(p[0]), str(p[1])] for p in v if isinstance(p, list) and len(p) == 2] for k, v in chunks.items() if isinstance(v, list)}
+            self._items = {
+                k: _clean_item(v)
+                for k, v in items.items()
+                if isinstance(v, dict) and isinstance(v.get("src"), str) and isinstance(v.get("out"), str)
+            }
+            self._chunks = {
+                k: [[str(p[0]), str(p[1])] for p in v if isinstance(p, list) and len(p) == 2]
+                for k, v in chunks.items()
+                if isinstance(v, list)
+            }
             self._summary = data["summary"] if isinstance(data.get("summary"), str) else None
         return len(self._items)
 
@@ -119,7 +128,16 @@ class ResumeStore:
             with self._lock:
                 if not self._dirty or (not force and time.monotonic() - self._saved_at < SAVE_EVERY_S):
                     return
-                payload = json.dumps({"version": VERSION, "fingerprint": self.fingerprint, "items": self._items, "summary": self._summary, "chunks": self._chunks}, ensure_ascii=False)
+                payload = json.dumps(
+                    {
+                        "version": VERSION,
+                        "fingerprint": self.fingerprint,
+                        "items": self._items,
+                        "summary": self._summary,
+                        "chunks": self._chunks,
+                    },
+                    ensure_ascii=False,
+                )
                 self._dirty = False
                 self._saved_at = time.monotonic()
             try:
