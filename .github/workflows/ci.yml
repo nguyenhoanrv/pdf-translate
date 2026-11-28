@@ -1,7 +1,8 @@
 # Kiểm ở mọi push và PR, trên Ubuntu (rẻ nhất cho repo private):
 # - core: một job cho mỗi shard ở bố cục [ci] của packages/core/tests/shards.toml (pytest của lõi trừ `samples` và
 #   `macos`, chia để mỗi job dưới 15 phút; golden Linux là một shard), chặn dữ liệu cá nhân ở job golden.
-# - desktop: test giao diện, build giao diện, test Rust. Job này có uv vì test Rust gọi lõi trong repo qua `uv run`.
+# - desktop: typecheck, test giao diện, build giao diện, test Rust. Job này có uv vì test Rust gọi lõi trong repo qua `uv run`.
+# Cả hai job gọi qua turbo (`npx turbo run ...`), cùng lệnh như ở máy dev; xem turbo.json và package.json của từng gói.
 name: ci
 
 on:
@@ -74,11 +75,23 @@ jobs:
           uv run python -c "from babeldoc.assets.assets import warmup; warmup()"
           uv run python -c "from pdf_translate import ocr_rapid; ocr_rapid._engine()"
 
+      # Không dùng cache npm ở đây: chỉ cài turbo, và cache chung khóa với job desktop sẽ bị lưu thiếu gói của desktop.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Chỉ turbo (devDependency ở gốc); lõi không có gói npm nào.
+      - name: Cài turbo
+        run: npm ci --workspace @pdf-translate/core --include-workspace-root
+
       - name: Cấu hình máy chạy
         run: nproc; free -m
 
+      # Script test:ci của packages/core gọi tools/run-test-shards.py ci; sau `--` đầu là tham số của script đó.
       - name: Test lõi (${{ matrix.shard }})
-        run: uv run python tools/run-test-shards.py ci --shard "${{ matrix.shard }}" -- -v --durations=20
+        run: >-
+          npx turbo run test:ci --filter=@pdf-translate/core --log-order=stream --log-prefix=none
+          -- --shard "${{ matrix.shard }}" -- -v --durations=20
 
       - name: Chặn dữ liệu cá nhân trong dữ liệu test
         if: matrix.shard == 'golden'
@@ -103,7 +116,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
+          cache-dependency-path: package-lock.json
 
       # Danh sách gói theo https://v2.tauri.app/start/prerequisites/ (Debian/Ubuntu).
       - name: Cài gói hệ thống của Tauri
@@ -118,19 +131,9 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri
 
-      - name: Cài gói giao diện
-        working-directory: apps/desktop
+      - name: Cài gói npm
         run: npm ci
 
-      - name: Test giao diện
-        working-directory: apps/desktop
-        run: npm test
-
-      # cargo test biên dịch app, mà app nhúng giao diện đã build (frontendDist).
-      - name: Build giao diện
-        working-directory: apps/desktop
-        run: npm run build
-
-      - name: Test Rust
-        working-directory: apps/desktop/src-tauri
-        run: cargo test
+      # typecheck (tsc), build giao diện, rồi test: vitest và cargo test (cargo test cần giao diện đã build, xem turbo.json).
+      - name: Typecheck, test giao diện và test Rust
+        run: npx turbo run typecheck test --filter=@pdf-translate/desktop --log-order=stream

@@ -50,7 +50,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -71,22 +71,18 @@ jobs:
       - name: Kiểm lõi chạy mọi lệnh trong môi trường sạch
         run: uv run python tools/build-core/checks/bundled-core-check.py --trace
 
+      # Chỉ gói của desktop: không cài devDependency ở gốc (turbo) hay của gói khác (công cụ sinh mã).
       - name: Cài gói giao diện
-        working-directory: apps/desktop
-        run: npm ci
+        run: npm ci --workspace @pdf-translate/desktop
 
-      - name: Test giao diện
-        working-directory: apps/desktop
-        run: npm test
-
-      # cargo test biên dịch app, mà app nhúng giao diện đã build (frontendDist).
+      # cargo test biên dịch app, mà app nhúng giao diện đã build (frontendDist), nên build trước khi test.
       - name: Build giao diện
         working-directory: apps/desktop
         run: npm run build
 
-      - name: Test Rust
-        working-directory: apps/desktop/src-tauri
-        run: cargo test
+      - name: Test giao diện và Rust
+        working-directory: apps/desktop
+        run: npm test  # vitest rồi cargo test
 
       - name: Đóng file cài
         working-directory: apps/desktop
