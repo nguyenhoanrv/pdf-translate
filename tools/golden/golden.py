@@ -26,7 +26,8 @@ the request bodies the stub received (sorted), and the `--progress-json` stream 
 Apple Vision on macOS and RapidOCR elsewhere, so the Linux baseline only covers fixtures without image pages.
 
 `compare` re-runs every case into a temporary directory and compares file by file. JSON is compared with key order
-and number types (int is not float, bool is not int) kept. Any difference prints its key path and exits 1.
+and number types (int is not float, bool is not int) kept; the one exception is `entries` of `imagepage-cache.json`,
+whose order follows page completion (see UNORDERED_PATHS). Any difference prints its key path and exits 1.
 """
 from __future__ import annotations
 
@@ -387,12 +388,19 @@ def load_ordered(text: str) -> Any:
     return json.loads(text, object_pairs_hook=Obj)
 
 
-def diff_values(a: Any, b: Any, path: str, out: list[str]) -> None:
+# JSON objects whose key order carries no meaning: `imagepage-cache.json` entries are written in the order the
+# pages finish translating (a thread pool), and the core reads the file as a dict. Key order is compared everywhere else.
+UNORDERED_PATHS = {"imagepage-cache.json": {"$.entries"}}
+
+
+def diff_values(a: Any, b: Any, path: str, out: list[str], unordered: frozenset[str] = frozenset()) -> None:
     if type(a) is not type(b):
         out.append(f"{path}: type {type(a).__name__} != {type(b).__name__} ({short(a)} != {short(b)})")
         return
     if isinstance(a, Obj):
         ka, kb = [k for k, _ in a], [k for k, _ in b]
+        if path in unordered:
+            ka, kb = sorted(ka), sorted(kb)
         if ka != kb:
             missing, extra = [k for k in ka if k not in kb], [k for k in kb if k not in ka]
             detail = f"missing {missing} extra {extra}" if missing or extra else "same keys, different order"
@@ -400,13 +408,13 @@ def diff_values(a: Any, b: Any, path: str, out: list[str]) -> None:
         vb = dict(b)
         for k, v in a:
             if k in vb:
-                diff_values(v, vb[k], f"{path}.{k}", out)
+                diff_values(v, vb[k], f"{path}.{k}", out, unordered)
         return
     if isinstance(a, list):
         if len(a) != len(b):
             out.append(f"{path}: length {len(a)} != {len(b)}")
         for i, (x, y) in enumerate(zip(a, b)):
-            diff_values(x, y, f"{path}[{i}]", out)
+            diff_values(x, y, f"{path}[{i}]", out, unordered)
         return
     if isinstance(a, str) and a != b and max(len(a), len(b)) > 160:
         at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
@@ -438,7 +446,8 @@ def diff_files(baseline: Path, current: Path) -> list[str]:
             continue
         if name.endswith((".json", ".jsonl")):
             found: list[str] = []
-            diff_values(load_ordered(ta), load_ordered(tb), "$", found)
+            diff_values(load_ordered(ta), load_ordered(tb), "$", found,
+                        frozenset(UNORDERED_PATHS.get(Path(name).name, ())))
             problems += [f"{name}: {d}" for d in found] or [f"{name}: differs (formatting only)"]
         else:
             la, lb = ta.splitlines(), tb.splitlines()
