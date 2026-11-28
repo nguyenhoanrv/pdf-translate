@@ -17,7 +17,7 @@ echo "== môi trường: $(uname -m), tesseract: $(command -v tesseract || echo 
 for t in imagepage-rapid-check ocr-rapid-check deskew-box-check; do
   echo "== tests/$t.py"; uv run python tests/$t.py >/out/$t.log 2>&1 && echo "đạt" || { echo "KHÔNG ĐẠT"; tail -15 /out/$t.log; }
 done
-uv run python tests/stub-llm.py --port 9961 >/dev/null 2>&1 &
+uv run python tests/support/stub_llm.py --port 9961 >/dev/null 2>&1 &
 sleep 3
 export OPENAI_API_KEY=stub
 for f in samples/slides/opus-effort-levels.pdf samples/slides/dark-deck.pdf samples/scan/attention-scanned.pdf; do

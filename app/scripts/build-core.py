@@ -5,7 +5,7 @@ trên đúng nền của máy dựng (thư viện nhị phân là bản của n�
   uv run python app/scripts/build-core.py [thư mục ra]      (mặc định app/src-tauri/resources/core)
 
 Cần uv và mạng ở lúc dựng (tải thư viện và model); chạy lại thì dựng lại từ đầu, phần đã tải được giữ trong app/.build-cache.
-Kiểm lõi vừa dựng: `uv run python tests/bundled-core-check.py` (mọi đường lệnh trong môi trường sạch, in kích thước).
+Kiểm lõi vừa dựng: `uv run python tools/build-core/checks/bundled-core-check.py` (mọi đường lệnh trong môi trường sạch, in kích thước).
 
 Kết quả (macOS khoảng 670 MB, nén gzip khoảng 290 MB):
   launch.py              lệnh khởi chạy (app/scripts/core-launch.py): `python -B -s launch.py <lệnh>` đặt PYTHONPATH, đường tới
@@ -33,7 +33,7 @@ CACHE = ROOT / "app" / ".build-cache"
 PYVER = "3.12"
 WINDOWS = sys.platform == "win32"
 
-# Gói không dùng: không đường nào của lõi nạp chúng (`tests/bundled-core-check.py --trace` ghi module của mọi tiến trình qua mọi
+# Gói không dùng: không đường nào của lõi nạp chúng (`tools/build-core/checks/bundled-core-check.py --trace` ghi module của mọi tiến trình qua mọi
 # lệnh; chạy lại bài đó sau mỗi lần nâng pdf2zh_next, BabelDOC hay litellm-core). Theo nhóm:
 # - giao diện web gradio của pdf2zh_next và các phụ thuộc kéo theo của nó và của pandas, sklearn: gradio gradio_client gradio_pdf
 #   gradio_i18n langcodes language_data marisa_trie pandas pytz narwhals sklearn rapidfuzz Levenshtein rtree typer pydub

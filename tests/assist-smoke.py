@@ -1,4 +1,4 @@
-"""Smoke test cho `pdf-translate assist --stdio` qua máy chủ LLM giả lập (tests/stub-llm.py, cổng 9912, không tốn API).
+"""Smoke test cho `pdf-translate assist --stdio` qua máy chủ LLM giả lập (tests/support/stub_llm.py, cổng 9912, không tốn API).
 
   uv run python tests/assist-smoke.py
 
@@ -123,7 +123,7 @@ def main() -> int:
         if port_open(PORT):
             print(f"cổng {PORT} đang bận: dừng tiến trình đang nghe rồi chạy lại")
             return 2
-        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(PORT), "--log", str(stub_log)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(PORT), "--log", str(stub_log)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(50):
                 if port_open(PORT):

@@ -4,7 +4,7 @@
 
 Phần 1 đến 4 chạy với IL tự dựng và LLM giả, không cần mạng: chuẩn hóa khung, nối mục dịch với đoạn IL (chữ lặp, đoạn vắt
 cột, CropBox lệch gốc), file IL cũ hoặc đổi cấu trúc, bộ nhớ dịch (ghi nguyên tử, file hỏng), tra cứu theo ghi đè, bộ nhớ, lô con,
-token của proxy. Phần 5 chạy pipeline thật trên 2 trang BERT qua tests/stub-llm.py (tự bật ở cổng 9911): bản đồ có đủ đoạn,
+token của proxy. Phần 5 chạy pipeline thật trên 2 trang BERT qua tests/support/stub_llm.py (tự bật ở cổng 9911): bản đồ có đủ đoạn,
 mỗi đoạn nằm trong trang, chữ gốc khớp chữ của PDF trong khung, lượt lấy bản đồ không gọi LLM, không còn thư mục tạm,
 kết quả không có file `*.debug.*` hay chữ gỡ lỗi.
 """
@@ -480,7 +480,7 @@ def check_pipeline(tmp: Path) -> None:
     print("== pipeline thật: 2 trang BERT qua stub")
     stub = None
     if not port_open(STUB_PORT):
-        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(STUB_PORT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(STUB_PORT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(50):
             if port_open(STUB_PORT):
                 break

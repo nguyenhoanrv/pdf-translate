@@ -1,6 +1,6 @@
 """Dựng ba PDF tổng hợp cho bài kiểm lõi đóng gói khi máy không có `samples/` (máy build của CI): không cần mạng hay Chrome.
 
-  uv run python tests/make-ci-samples.py <thư mục ra>
+  uv run python tests/support/make-ci-samples.py <thư mục ra>
 
 Ra ba file có tên cố định, mỗi file đi một đường dịch khác của lõi:
   - text.pdf: bài báo hai cột có tiêu đề, mục, công thức và một câu nhiều ký hiệu (đường PDF có chữ);

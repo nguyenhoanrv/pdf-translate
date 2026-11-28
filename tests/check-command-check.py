@@ -52,7 +52,7 @@ def main() -> int:
         if port_open(port):
             print(f"cổng {port} đang bận")
             return 2
-    stub = [sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port"]
+    stub = [sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port"]
     procs = [subprocess.Popen([*stub, str(PORT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
              subprocess.Popen([*stub, str(NO_COST_PORT), "--no-cost"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
              subprocess.Popen([*stub, str(FAIL_PORT), "--fail401"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]

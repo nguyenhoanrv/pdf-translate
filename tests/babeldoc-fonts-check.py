@@ -134,7 +134,7 @@ def main() -> None:
         pdf = tmp / "cjk-names.pdf"
         make_cjk_pdf(pdf)
         tag = tmp / "tag.txt"
-        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(PORT), "--tag-file", str(tag)],
+        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(PORT), "--tag-file", str(tag)],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(50):

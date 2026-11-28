@@ -2,13 +2,13 @@
 trừ LLM giả cục bộ) và in kích thước của lõi. Bằng chứng lõi tự chứa: không uv, không repo, không tải gì lúc chạy. Chạy được trên
 macOS và Windows.
 
-  uv run python tests/bundled-core-check.py
-  uv run python tests/bundled-core-check.py --core ".../PDF Translate.app/Contents/Resources/core"   # lõi đã nằm trong app
-  uv run python tests/bundled-core-check.py --trace     # thêm: ghi module mọi tiến trình đã nạp, liệt kê gói không đường nào dùng
-  uv run python tests/bundled-core-check.py --samples <thư mục>   # PDF mẫu khác (text.pdf, scan.pdf, slides.pdf)
+  uv run python tools/build-core/checks/bundled-core-check.py
+  uv run python tools/build-core/checks/bundled-core-check.py --core ".../PDF Translate.app/Contents/Resources/core"   # lõi đã nằm trong app
+  uv run python tools/build-core/checks/bundled-core-check.py --trace     # thêm: ghi module mọi tiến trình đã nạp, liệt kê gói không đường nào dùng
+  uv run python tools/build-core/checks/bundled-core-check.py --samples <thư mục>   # PDF mẫu khác (text.pdf, scan.pdf, slides.pdf)
 
 PDF mẫu mặc định là ba file thật trong samples/ khi có đủ (bert, attention bản scan, dark-deck); không có (máy build của CI) thì
-dựng ba PDF tổng hợp bằng tests/make-ci-samples.py.
+dựng ba PDF tổng hợp bằng tests/support/make-ci-samples.py.
 Các đường: translate (PDF có chữ, PDF scan --ocr force, slide ảnh), glossary, ocr, annotate, assist (explain và chat), check.
 Chạy lại sau mỗi lần đổi build-core.py hay nâng pdf2zh_next, BabelDOC, litellm-core: danh sách gói bị cắt dựa vào bài này.
 """
@@ -24,7 +24,18 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+HERE = Path(__file__).resolve().parent
+
+
+def repo_root() -> Path:
+    """Repository root: the nearest parent directory holding uv.lock (does not depend on where this script lives)."""
+    for parent in HERE.parents:
+        if (parent / "uv.lock").is_file():
+            return parent
+    sys.exit(f"Lỗi: không thấy uv.lock ở thư mục cha nào của {HERE}")
+
+
+ROOT = repo_root()
 REAL_SAMPLES = {"text.pdf": "samples/bert/bert.pdf", "scan.pdf": "samples/scan/attention-scanned.pdf",
                 "slides.pdf": "samples/slides/dark-deck.pdf"}
 MB = 1 << 20
@@ -70,8 +81,8 @@ def samples_dir(arg: str | None, work: Path) -> Path:
             shutil.copyfile(ROOT / src, out / name)
         print(f"== PDF mẫu: samples/ thật ({', '.join(REAL_SAMPLES.values())})", flush=True)
     else:
-        subprocess.run([sys.executable, str(ROOT / "tests" / "make-ci-samples.py"), str(out)], check=True, stdout=subprocess.DEVNULL)
-        print(f"== PDF mẫu: tổng hợp (tests/make-ci-samples.py) trong {out}", flush=True)
+        subprocess.run([sys.executable, str(ROOT / "tests" / "support" / "make-ci-samples.py"), str(out)], check=True, stdout=subprocess.DEVNULL)
+        print(f"== PDF mẫu: tổng hợp (tests/support/make-ci-samples.py) trong {out}", flush=True)
     return out
 
 
@@ -94,7 +105,7 @@ def main() -> None:
     samples = samples_dir(args.samples, work)
 
     stub_log = open(work / "stub-llm.log", "w", encoding="utf-8")
-    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(args.port)], cwd=ROOT,
+    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(args.port)], cwd=ROOT,
                             stdout=stub_log, stderr=subprocess.STDOUT)
     try:
         for _ in range(450):  # máy mới (CI) nạp thư viện lần đầu chậm, có khi quá chục giây
@@ -105,7 +116,7 @@ def main() -> None:
             stub_log.flush()
             tail = (work / "stub-llm.log").read_text(encoding="utf-8", errors="replace")[-3000:]
             sys.exit(f"Lỗi: LLM giả không lên ở cổng {args.port} (mã thoát {stub.poll()}). Cuối log:\n{tail}")
-        cmd = [str(python), "-I", "-B", "-X", "utf8", str(ROOT / "tests" / "bundled-core-paths.py"), str(core), str(work),
+        cmd = [str(python), "-I", "-B", "-X", "utf8", str(HERE / "bundled-core-paths.py"), str(core), str(work),
                f"http://127.0.0.1:{args.port}/v1", "--samples", str(samples)]
         mods = work / "mods"
         if args.trace:
@@ -122,7 +133,7 @@ def main() -> None:
     print(f"  {raw // MB} MB thô")
     print(f"  {packed // MB} MB nén gzip -6", flush=True)
     if args.trace:
-        subprocess.call([str(python), "-I", "-B", "-X", "utf8", str(ROOT / "tests" / "bundled-unused-report.py"), str(core), str(mods)])
+        subprocess.call([str(python), "-I", "-B", "-X", "utf8", str(HERE / "bundled-unused-report.py"), str(core), str(mods)])
     # Lõi không mang bytecode và lệnh khởi chạy ghi bytecode vào cache của người dùng: một .pyc trong lõi là bundle app bị ghi lúc chạy.
     pyc = sum(1 for _ in core.rglob("*.pyc"))
     if pyc:

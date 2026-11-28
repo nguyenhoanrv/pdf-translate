@@ -404,7 +404,7 @@ def run_book(tmp: Path) -> None:
     tag = lambda t: tagfile.write_text(t, encoding="utf-8")  # noqa: E731
     tag("ZALPHA")
     port = free_port()
-    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(port), "--log", str(log), "--tag-file", str(tagfile), "--terms", "wordpiece,masked"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(port), "--log", str(log), "--tag-file", str(tagfile), "--terms", "wordpiece,masked"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(50):
             if port_open(port):
@@ -541,7 +541,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         log = tmp / "stub.log"
-        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(PORT), "--log", str(log)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(PORT), "--log", str(log)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(50):
                 if port_open(PORT):

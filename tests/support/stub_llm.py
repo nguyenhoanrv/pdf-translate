@@ -11,20 +11,19 @@ Nhận diện từng loại prompt của pdf-translate và trả về câu trả
   - `--delay S`: chờ S giây trước khi trả lời mỗi request (để test kịp hủy giữa chừng)
   - `--fail401-after N`: N request đầu trả lời bình thường, từ request thứ N+1 trả 401 (lỗi giữa chừng có tốn tiền)
 
-Dùng:  uv run python tests/stub-llm.py --port 9911
+Dùng:  uv run python tests/support/stub_llm.py --port 9911
 Rồi:   OPENAI_API_KEY=stub uv run pdf-translate translate <pdf> --model openai/stub --api-base http://127.0.0.1:9911/v1
+`--port 0` lets the OS pick a free port; the first stdout line always carries the real URL (tests/conftest.py reads it).
 """
 import argparse
 import json
 import socket
-import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, parse_json_array, source_of_single, sources_of_batch  # noqa: E402
+from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, parse_json_array, source_of_single, sources_of_batch
 
 
 ASSIST_MARKER = "TRỢ LÝ ĐỌC TÀI LIỆU"
@@ -173,5 +172,6 @@ if __name__ == "__main__":
     FAIL401_AFTER = args.fail401_after
     DELAY = args.delay
     NO_COST = args.no_cost
-    print(f"stub LLM tại http://127.0.0.1:{args.port}/v1", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print(f"stub LLM tại http://127.0.0.1:{server.server_address[1]}/v1", flush=True)
+    server.serve_forever()

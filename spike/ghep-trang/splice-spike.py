@@ -3,7 +3,7 @@
   uv run python spike/ghep-trang/splice-spike.py <optimization.pdf> --work DIR [--port 9916]
 
 `--work` chứa các lần dịch thử (mỗi lần là một thư mục như `pdf-translate translate --pages ... --out`); lần nào còn thiếu thì
-script tự chạy bằng stub LLM (tests/stub-llm.py ở `--port`, phải đang chạy). Các lần dịch:
+script tự chạy bằng stub LLM (tests/support/stub_llm.py ở `--port`, phải đang chạy). Các lần dịch:
   ch1 (21-42), ch2 (43-62), ch12 (21-62 một lượt), ch3 (63-80), ch4 (81-96), ch5 (97-114),
   p22_30 + p31_42 (ranh giới giữa hai dải gõ tay) và p30 (một trang đứng riêng).
 

@@ -1,6 +1,6 @@
 """Dựng hai bộ slide mẫu thành PDF chỉ có ảnh để đo đường vẽ lại trang ảnh (phase 6).
 
-  uv run python tests/make-slide-samples.py [--out samples/slides]
+  uv run python tests/support/make-slide-samples.py [--out samples/slides]
 
 Mỗi slide là một trang HTML chụp bằng Chrome không giao diện ở 2x (2668×1500) rồi nén JPEG 90, mỗi PDF là một ảnh phủ kín mỗi trang
 (960×540 pt, giống slide xuất ảnh thật). Hai bộ cố ý khác kiểu với slide Opus (nền sáng, thẻ trắng, chữ serif):
@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]  # tests/support/ -> repository root
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 W, H = 1334, 750
 

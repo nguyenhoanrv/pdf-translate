@@ -1,8 +1,8 @@
 """Liệt kê các gói cấp cao nhất trong site-packages của lõi đóng gói mà không tiến trình nào nạp, kèm kích thước.
 
-  python3 tests/bundled-unused-report.py <thư mục core> <thư mục mods-*.txt>
+  python3 tools/build-core/checks/bundled-unused-report.py <thư mục core> <thư mục mods-*.txt>
 
-Đầu vào là các file do tests/bundled-trace/sitecustomize.py ghi (mỗi dòng một tên module). Chỉ dùng thư viện chuẩn, chạy được bằng python của chính lõi.
+Đầu vào là các file do tools/build-core/checks/bundled-trace/sitecustomize.py ghi (mỗi dòng một tên module). Chỉ dùng thư viện chuẩn, chạy được bằng python của chính lõi.
 """
 import os
 import sys

@@ -4,7 +4,7 @@
 
 - model OpenRouter mặc định gửi provider.sort = throughput; PDF_TRANSLATE_PROVIDER_SORT đổi được (latency, price) hoặc tắt (default, rỗng);
 - giá trị lạ báo lỗi rõ ràng; model của nhà cung cấp khác hoặc máy chủ tự chọn (api_base) không có tham số thêm;
-- tham số đi tới body của request thật (qua tests/stub-llm.py với --log).
+- tham số đi tới body của request thật (qua tests/support/stub_llm.py với --log).
 """
 import json
 import os
@@ -67,7 +67,7 @@ def main() -> int:
     print("tham số tới body của request")
     with tempfile.TemporaryDirectory() as tmp:
         log = Path(tmp, "requests.jsonl")
-        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(PORT), "--log", str(log)], stdout=subprocess.DEVNULL)
+        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(PORT), "--log", str(log)], stdout=subprocess.DEVNULL)
         try:
             check(wait_port(PORT), "stub LLM chạy")
             os.environ.setdefault("OPENROUTER_API_KEY", "stub")

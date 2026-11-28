@@ -7,7 +7,7 @@ import fresh from "./fixtures/progress-fresh.jsonl?raw";
 import reused from "./fixtures/progress-glossary-reused.jsonl?raw";
 import { explainError, formatDuration, isFinishing, overallPercent, pagesDone, remainingSeconds, stepViews } from "./job-view";
 
-// Hai chuỗi sự kiện ghi thật từ `pdf-translate translate --progress-json` (BERT trang 1-2, model giả lập qua tests/stub-llm.py):
+// Hai chuỗi sự kiện ghi thật từ `pdf-translate translate --progress-json` (BERT trang 1-2, model giả lập qua tests/support/stub_llm.py):
 // lần đầu (PDF có lớp chữ nên không OCR) và lần chạy lại cùng thư mục (dùng lại bảng thuật ngữ nên không rút thuật ngữ).
 // `t` là giây kể từ lúc tiến trình bắt đầu.
 type Line = { t: number; event: TranslateEvent };

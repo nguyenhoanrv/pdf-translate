@@ -1,9 +1,9 @@
-"""Chạy lệnh khởi chạy thật của lõi đóng gói với tests/bundled-trace đứng trước site-packages; chỉ bài kiểm lõi gọi (chế độ --trace).
+"""Chạy lệnh khởi chạy thật của lõi đóng gói với tools/build-core/checks/bundled-trace đứng trước site-packages; chỉ bài kiểm lõi gọi (chế độ --trace).
 
-  <python của lõi> -B -s tests/bundled-trace-launch.py <core>/launch.py <lệnh> ...
+  <python của lõi> -B -s tools/build-core/checks/bundled-trace-launch.py <core>/launch.py <lệnh> ...
 
 Mọi biến môi trường vẫn do `launch.py` của lõi đặt; file này chỉ thêm thư mục ghi module vào đầu PYTHONPATH, nên mọi tiến trình
-Python của lõi (kể cả tiến trình con) nạp tests/bundled-trace/sitecustomize.py.
+Python của lõi (kể cả tiến trình con) nạp tools/build-core/checks/bundled-trace/sitecustomize.py.
 """
 import importlib.util
 import os

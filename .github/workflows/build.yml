@@ -69,7 +69,7 @@ jobs:
         run: uv run python app/scripts/build-core.py
 
       - name: Kiểm lõi chạy mọi lệnh trong môi trường sạch
-        run: uv run python tests/bundled-core-check.py --trace
+        run: uv run python tools/build-core/checks/bundled-core-check.py --trace
 
       - name: Cài gói giao diện
         working-directory: app

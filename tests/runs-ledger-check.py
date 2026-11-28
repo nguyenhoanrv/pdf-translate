@@ -255,7 +255,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         log = tmp / "stub.log"
-        stub = [sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port"]
+        stub = [sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port"]
         procs = [subprocess.Popen([*stub, str(PORT), "--log", str(log)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
                  subprocess.Popen([*stub, str(FAIL_PORT), "--fail401-after", "3"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
                  subprocess.Popen([*stub, str(SLOW_PORT), "--delay", "1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]

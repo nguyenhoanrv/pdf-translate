@@ -1,6 +1,6 @@
-"""Chạy mọi đường lệnh của lõi đóng gói trong môi trường sạch; tests/bundled-core-check.py gọi file này, không chạy riêng.
+"""Chạy mọi đường lệnh của lõi đóng gói trong môi trường sạch; tools/build-core/checks/bundled-core-check.py gọi file này, không chạy riêng.
 
-  <python của lõi> -I -B tests/bundled-core-paths.py <core> <thư mục làm việc> <base URL của LLM giả> --samples <thư mục>
+  <python của lõi> -I -B tools/build-core/checks/bundled-core-paths.py <core> <thư mục làm việc> <base URL của LLM giả> --samples <thư mục>
       [--trace <thư mục ghi module>]
 
 `--samples` chứa text.pdf (PDF có chữ), scan.pdf (PDF scan) và slides.pdf (slide chỉ có ảnh).
@@ -8,7 +8,7 @@ Môi trường của lõi chỉ có PATH tối thiểu, thư mục người dùn
 nối ra ngoài ngoài LLM giả cục bộ đều hỏng, nên một đường cần tải gì đó sẽ lỗi ở đây thay vì ở máy người dùng.
 Chỉ dùng thư viện chuẩn, để chạy được bằng python của chính lõi, trên macOS và Windows.
 
-Ở chế độ --trace, lõi được gọi qua tests/bundled-trace-launch.py: nó chạy chính `launch.py` của lõi, chỉ thêm tests/bundled-trace
+Ở chế độ --trace, lõi được gọi qua bundled-trace-launch.py (cùng thư mục): nó chạy chính `launch.py` của lõi, chỉ thêm bundled-trace/
 trước PYTHONPATH, nên các biến môi trường vẫn đến từ đúng lệnh khởi chạy của lõi.
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+HERE = Path(__file__).resolve().parent  # bundled-trace-launch.py sits next to this file
 FAILURES: list[str] = []
 WINDOWS = sys.platform == "win32"
 
@@ -34,10 +34,10 @@ def core_python(core: Path) -> Path:
 
 
 def core_command(core: Path, trace: bool) -> list[str]:
-    """Lệnh chạy lõi, giống hệt cách app gọi: `python -B -s core/launch.py`; chế độ ghi module chen tests/bundled-trace-launch.py."""
+    """Lệnh chạy lõi, giống hệt cách app gọi: `python -B -s core/launch.py`; chế độ ghi module chen bundled-trace-launch.py."""
     head = [str(core_python(core)), "-B", "-s"]
     if trace:
-        return [*head, str(ROOT / "tests" / "bundled-trace-launch.py"), str(core / "launch.py")]
+        return [*head, str(HERE / "bundled-trace-launch.py"), str(core / "launch.py")]
     return [*head, str(core / "launch.py")]
 
 

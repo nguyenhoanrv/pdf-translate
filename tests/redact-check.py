@@ -85,7 +85,7 @@ def run_translate(tmp: Path, cwd: Path, extra_env: dict, *args: str) -> subproce
 
 def real_runs() -> None:
     print("== key sai không lọt ra log hay sự kiện")
-    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(PORT), "--fail401"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(PORT), "--fail401"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(50):
             if port_open(PORT):

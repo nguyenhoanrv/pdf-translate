@@ -13,7 +13,7 @@ Sáu kịch bản (1 đến 4 trên 2 trang đầu của PDF có lớp chữ, 5 
      cùng số trang và khổ trang, result.json có image_pages; BERT không gọi Vision (không có image_pages);
   6. SIGTERM giữa giai đoạn đọc chữ bằng Vision và giữa giai đoạn dịch trang ảnh: thoát mã 130, status cancelled.
 `--scan` dùng bản scan mẫu (OCR bằng RapidOCR, lần đầu cần mạng để tải model) và kiểm tra thêm sự kiện giai đoạn ocr.
-Tự bật tests/stub-llm.py ở cổng 9911 nếu chưa có ai nghe ở đó.
+Tự bật tests/support/stub_llm.py ở cổng 9911 nếu chưa có ai nghe ở đó.
 """
 import argparse
 import json
@@ -199,7 +199,7 @@ def main() -> None:
 
     stub = None
     if not port_open(STUB_PORT):
-        stub = subprocess.Popen([sys.executable, str(ROOT / "tests/stub-llm.py"), "--port", str(STUB_PORT)], stdout=subprocess.DEVNULL)
+        stub = subprocess.Popen([sys.executable, str(ROOT / "tests/support/stub_llm.py"), "--port", str(STUB_PORT)], stdout=subprocess.DEVNULL)
         for _ in range(50):
             if port_open(STUB_PORT):
                 break

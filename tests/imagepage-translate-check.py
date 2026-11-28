@@ -29,7 +29,7 @@ COST_LIMIT_USD = 0.018
 
 
 def start_stub() -> tuple[ThreadingHTTPServer, str]:
-    spec = importlib.util.spec_from_file_location("stub_llm", ROOT / "tests" / "stub-llm.py")
+    spec = importlib.util.spec_from_file_location("stub_llm", ROOT / "tests" / "support" / "stub_llm.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     server = ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)

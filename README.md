@@ -109,7 +109,7 @@ Sau đó làm theo Màn chào: chọn hoặc tạo file cấu hình chứa key (
 
 ### Dựng file cài
 
-Workflow `.github/workflows/build.yml` dựng `.dmg` trên `macos-15` và trình cài NSIS trên `windows-latest` khi đẩy tag `v*` hoặc bấm Run workflow trong tab Actions. Mỗi nền dựng lõi bằng `app/scripts/build-core.py`, chạy `tests/bundled-core-check.py --trace`, `npm test`, `cargo test`, rồi `npm run tauri build -- --bundles dmg|nsis`; file cài nằm trong artifact của lần chạy (giữ 7 ngày). Lõi chỉ chạy trên đúng nền đã dựng nó, nên mỗi file cài phải dựng trên máy của nền đó.
+Workflow `.github/workflows/build.yml` dựng `.dmg` trên `macos-15` và trình cài NSIS trên `windows-latest` khi đẩy tag `v*` hoặc bấm Run workflow trong tab Actions. Mỗi nền dựng lõi bằng `app/scripts/build-core.py`, chạy `tools/build-core/checks/bundled-core-check.py --trace`, `npm test`, `cargo test`, rồi `npm run tauri build -- --bundles dmg|nsis`; file cài nằm trong artifact của lần chạy (giữ 7 ngày). Lõi chỉ chạy trên đúng nền đã dựng nó, nên mỗi file cài phải dựng trên máy của nền đó.
 
 Cần cài trước:
 
@@ -123,7 +123,7 @@ app/scripts/install-local.sh                 # hoặc build bản release và c�
 
 `install-local.sh` dựng lõi tự chứa (`app/scripts/build-core.py`), build bằng `npm run tauri build`, xóa bản cũ trong /Applications rồi chép bản mới (`--no-build` chỉ chép bản đã build). App mang theo lõi đó trong `Contents/Resources/core` (khoảng 670 MB, nén khoảng 290 MB: Python di động, thư viện, model OCR, font và model BabelDOC) và dùng nó trước `uv run pdf-translate` của repo và bản cài trên PATH, nên repo dời hay xóa được sau khi cài; muốn app chạy mã repo thì đặt đường dẫn lõi trong Cài đặt. Lõi phải có `--progress-json` và các lệnh `assist`, `annotate`; bản cũ hơn bị bỏ qua.
 
-Lõi đóng gói không mang bytecode Python: lần dịch đầu tiên chậm thêm khoảng 3 giây để biên dịch vào `~/Library/Caches/pdf-translate/pycache` (Windows: `%LOCALAPPDATA%\pdf-translate\pycache`; khoảng 60 MB), các lần sau như thường. Để nhẹ, BabelDOC chỉ dùng họ font tiếng Anh (Noto Sans, Noto Serif, GoNotoKurrent) cộng `SourceHanSansCN-Regular` làm font dự phòng cho ký hiệu (→ ≤ ∈ ✓ ●) và chữ Hán mà LLM thêm vào bản dịch, cộng `SourceHanSansJP-Regular` và `-Bold` (thêm 11,5 MB) cho chữ Nhật còn lại trong bản dịch (tên, câu trích, mục tham khảo) theo dáng chữ Nhật, thay cho 34 font Trung, Nhật, Hàn trước đây; ký hiệu và chữ Hán đó luôn vẽ bằng Source Han Sans, kể cả trong đoạn có chân (áp cho cả khi chạy từ repo, chi tiết ở `src/pdf_translate/babeldoc_fonts.py`). Lõi cũng không có `boto3` (model Bedrock không chạy trong app). Sau mỗi lần nâng pdf2zh_next, BabelDOC hay litellm-core, chạy `uv run python tests/bundled-core-check.py --trace`: bài này chạy mọi lệnh của lõi đóng gói trong môi trường sạch, chặn mạng, và liệt kê gói không đường nào nạp, để danh sách cắt trong `build-core.py` không cắt nhầm.
+Lõi đóng gói không mang bytecode Python: lần dịch đầu tiên chậm thêm khoảng 3 giây để biên dịch vào `~/Library/Caches/pdf-translate/pycache` (Windows: `%LOCALAPPDATA%\pdf-translate\pycache`; khoảng 60 MB), các lần sau như thường. Để nhẹ, BabelDOC chỉ dùng họ font tiếng Anh (Noto Sans, Noto Serif, GoNotoKurrent) cộng `SourceHanSansCN-Regular` làm font dự phòng cho ký hiệu (→ ≤ ∈ ✓ ●) và chữ Hán mà LLM thêm vào bản dịch, cộng `SourceHanSansJP-Regular` và `-Bold` (thêm 11,5 MB) cho chữ Nhật còn lại trong bản dịch (tên, câu trích, mục tham khảo) theo dáng chữ Nhật, thay cho 34 font Trung, Nhật, Hàn trước đây; ký hiệu và chữ Hán đó luôn vẽ bằng Source Han Sans, kể cả trong đoạn có chân (áp cho cả khi chạy từ repo, chi tiết ở `src/pdf_translate/babeldoc_fonts.py`). Lõi cũng không có `boto3` (model Bedrock không chạy trong app). Sau mỗi lần nâng pdf2zh_next, BabelDOC hay litellm-core, chạy `uv run python tools/build-core/checks/bundled-core-check.py --trace`: bài này chạy mọi lệnh của lõi đóng gói trong môi trường sạch, chặn mạng, và liệt kê gói không đường nào nạp, để danh sách cắt trong `build-core.py` không cắt nhầm.
 
 Lần đầu mở app, Màn chào dẫn qua các bước dưới; sau đó chỉnh trong Cài đặt (nút trên thanh tiêu đề hoặc Cmd+,), thay đổi chỉ áp khi bấm Lưu:
 
@@ -180,7 +180,7 @@ Số liệu chấm mù và các quyết định nằm trong `plans/reports/`.
 Chạy thử toàn pipeline không tốn API bằng máy chủ LLM giả lập:
 
 ```bash
-uv run python tests/stub-llm.py --port 9911
+uv run python tests/support/stub_llm.py --port 9911
 ```
 
 ```bash

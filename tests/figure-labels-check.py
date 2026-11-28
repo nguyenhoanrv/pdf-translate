@@ -113,7 +113,7 @@ def main() -> int:
     args = build_parser().parse_args(["translate", "x.pdf", "--no-figure-labels"])
     check(args.no_figure_labels and TranslateOptions(out_dir=None).figure_labels, "cờ --no-figure-labels có, bước hình bật sẵn")
 
-    spec = importlib.util.spec_from_file_location("stub_llm", ROOT / "tests" / "stub-llm.py")
+    spec = importlib.util.spec_from_file_location("stub_llm", ROOT / "tests" / "support" / "stub_llm.py")
     stub = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(stub)
     server = ThreadingHTTPServer(("127.0.0.1", 0), stub.Handler)

@@ -316,8 +316,8 @@ def main() -> int:
         tag = Tag(tagfile)
         tag.set("ZALPHA")
         stubs = [
-            subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(PORT), "--log", str(log), "--tag-file", str(tagfile), "--terms", TERMS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
-            subprocess.Popen([sys.executable, str(ROOT / "tests" / "stub-llm.py"), "--port", str(FAIL_PORT), "--fail401"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
+            subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(PORT), "--log", str(log), "--tag-file", str(tagfile), "--terms", TERMS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
+            subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(FAIL_PORT), "--fail401"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
         ]
         try:
             for port in (PORT, FAIL_PORT):

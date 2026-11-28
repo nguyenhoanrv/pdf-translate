@@ -7,7 +7,7 @@ ROOT=${0:A:h:h:h}
 CORE=${CORE:-$ROOT/app/src-tauri/resources/core}  # CORE=…/PDF\ Translate.app/Contents/Resources/core để thử bản đã vào gói app
 T=${1:-$ROOT/spike/out/bundled-core}
 mkdir -p $T/home
-(cd $ROOT && uv run python tests/stub-llm.py --port 9963 >/dev/null 2>&1 &)
+(cd $ROOT && uv run python tests/support/stub_llm.py --port 9963 >/dev/null 2>&1 &)
 sleep 3
 runclean() { env -i PATH=/usr/bin:/bin HOME=$T/home OPENAI_API_KEY=stub HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost HF_HUB_OFFLINE=1 "$@"; }
 runclean $CORE/bin/pdf-translate translate --help 2>&1 | grep -q -- --progress-json && echo "ok  --help nhắc --progress-json" || echo "LỖI --help"
@@ -21,4 +21,4 @@ samples/bert/bert.pdf|--pages 1
 samples/scan/attention-scanned.pdf|--pages 1 --ocr force
 samples/slides/dark-deck.pdf|--pages 1-2
 LIST
-pkill -f "stub-llm.py --port 9963"
+pkill -f "stub_llm.py --port 9963"

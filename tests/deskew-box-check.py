@@ -185,7 +185,7 @@ def check_pipeline(tmp: Path, helper) -> None:
     parmap.unrotate_src_boxes = spy
     stub = None
     if not port_open(STUB_PORT):
-        stub = subprocess.Popen([sys.executable, str(ROOT / "tests/stub-llm.py"), "--port", str(STUB_PORT)], stdout=subprocess.DEVNULL)
+        stub = subprocess.Popen([sys.executable, str(ROOT / "tests/support/stub_llm.py"), "--port", str(STUB_PORT)], stdout=subprocess.DEVNULL)
         for _ in range(50):
             if port_open(STUB_PORT):
                 break

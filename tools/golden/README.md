@@ -1,7 +1,7 @@
 # Golden check
 
 `golden.py` answers one question: does the pipeline still write exactly what it wrote at tag `pre-restructure`?
-It drives `uv run pdf-translate` against the fake LLM server (`tests/stub-llm.py`), so it costs nothing. See the
+It drives `uv run pdf-translate` against the fake LLM server (`tests/support/stub_llm.py`), so it costs nothing. See the
 docstring of `golden.py` for the cases and the normalisation rules.
 
 ```sh
