@@ -71,3 +71,24 @@ Mọi test chọn chạy đều đạt trên Linux ngay ở lần đầu, và go
 - `test_edits_and_glossary` ở push và PR (chỉ chạy khi bấm tay).
 - Các test Rust có `#[ignore]` và `bundled-core-check --trace`. Hai thứ này vẫn nằm ở `build.yml`.
 - Golden của `scan` và `slides` (trang ảnh): Linux đọc trang ảnh bằng RapidOCR, nên `baseline-linux` không có hai fixture này.
+
+## Sau phase 4b: mỗi shard một job
+
+Ngày 2026-11-28, lần chạy [46163107541](https://github.com/nguyenhoanrv/pdf-translate/actions/runs/46163107541), commit `3c5ba45`, cache model và uv đã ấm. Job `core` cũ được thay bằng ma trận đọc từ bố cục `[ci]` của `packages/core/tests/shards.toml`. Ca `test_edits_and_glossary[synthetic]` giờ chạy ở mọi push và PR, không còn `--deselect`.
+
+Máy chạy (bước `nproc; free -m`): **2 vCPU, 7 931 MB RAM**, swap 3 071 MB.
+
+| Job | Thời gian job | pytest báo | Kết quả |
+|---|---:|---:|---|
+| `shards` (đọc tên shard) | 7 giây | | |
+| `core (edits)` | **10 phút 19 giây** | 590 giây (1 test) | 1 đạt |
+| `core (rest)` | 7 phút 12 giây | 375 giây | 87 đạt, 1 skip (`test_real_pdf`, ca tùy chọn), 53 bỏ chọn; dòng "shards cover the suite: 96 tests in 4 pytest shards, 96 collected" |
+| `core (rebuild)` | 6 phút 25 giây | 348 giây | 3 đạt |
+| `core (ledger)` | 6 phút 8 giây | 332 giây | 4 đạt, 2 bỏ chọn (biến thể `bert`) |
+| `core (golden)` | 3 phút 40 giây | | "golden: 11 cases match baseline-linux"; chặn dữ liệu cá nhân đạt (429 file) |
+| `desktop` | 3 phút 38 giây | | đạt |
+
+- Job dài nhất 10 phút 19 giây, dưới mốc 15 phút. Cả lần chạy, từ lúc đẩy tới job cuối, mất 10 phút 30 giây (trước đây 20 phút 52 giây mà chưa có ca `edits`).
+- Tổng lượt kiểm của bốn job pytest: **1 120/1 120 trên 24 file**, từng file bằng cột "Clone sạch" của `reports/pytest-migration.md` (rebuild 124, runs 88, append 56, parmap 144, progress 27, toc 200, ...). 96 test = 95 test được chọn trước đây cộng ca `edits`.
+- Ca `edits` mất 590 giây trên runner so với 480 giây ở lần chạy đầu (46128484608). Phần chờ LLM không với tới (khoảng 145 giây) vẫn còn; chưa cần bỏ vì job còn dư 4 phút 41 giây.
+- Tổng phút tính tiền (làm tròn từng job lên phút): 1 + 11 + 8 + 7 + 7 + 4 + 4 = 42 phút mỗi lần đẩy, so với khoảng 25 phút trước đây.

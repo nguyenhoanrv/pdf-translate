@@ -1,7 +1,7 @@
 ---
 phase: "4b"
 title: "Tăng tốc bộ test"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 dependencies: [4]
@@ -12,48 +12,47 @@ dependencies: [4]
 ## Goal
 
 Bộ test chạy đủ trong **tối đa 15 phút** ở cả hai nơi, không giảm lượt kiểm nào:
-- Máy dev (có `samples/`, macOS): `uv run pytest` toàn bộ, kể cả ca `samples` và `macos`.
+- Máy dev (có `samples/`, macOS): cả bộ, kể cả ca `samples` và `macos`.
 - CI Linux: mỗi job chạy không quá 15 phút (đo từ lúc bắt đầu tới lúc xong job).
 
 Yêu cầu này do anh đặt sau khi đo: toàn bộ khoảng 50 phút ở máy dev, `core` trên CI 20 phút 52 giây.
 
-## Bối cảnh (đã đo trong phase 2 và 3)
+## Bối cảnh
 
-- Máy dev: 10 nhân. Toàn bộ chạy tuần tự trên một nhân, CPU trung bình chỉ khoảng 48%. Trên clone sạch: 749 s user, 126 s system, 1 652 s thực.
-- Bốn test chiếm khoảng 20 trong 27 phút của clone sạch: `test_rebuild.py::test_edits_and_glossary` (501 s), `test_rebuild_by_page` (287 s), `test_runs_ledger.py::test_book_ledger` (262 s), `test_append.py::test_book` (171 s).
-- `test_edits_and_glossary` gọi CLI `pdf-translate` khoảng 25 lần nối tiếp. Mỗi lần là một tiến trình Python mới nạp lại BabelDOC, pdf2zh_next và litellm. Phần lớn thời gian có thể là khởi động chứ không phải dịch.
-- Mỗi test đã dùng cổng trống, thư mục ra riêng và `monkeypatch`, nên chạy song song được về nguyên tắc. Chỗ có thể đụng nhau: cache dùng chung (`~/.cache/babeldoc`, `~/.cache/pdf-translate/rapidocr`, `~/.cache/pdf2zh_next`), `--ignore-cache`, và RAM (BabelDOC khoảng 1 GB mỗi tiến trình).
-- Runner `ubuntu-latest` của repo private có ít nhân. Song song trong một job không đủ, cần chia job.
+Số đo và phân tích ở `reports/test-speed.md`: thời gian của bộ test là số lần gọi CLI nặng nhân thời gian một lần gọi; phần Python của test dưới 1 giây mỗi test. Trên macOS mỗi lần gọi mất thêm khoảng 7 giây vì CoreML biên dịch mô hình bố cục ở cả hai lượt BabelDOC, và CoreML tắc khi nhiều lần chạy chồng nhau. pytest-xdist kém hơn chia shard theo node id (ca nặng xếp nối đuôi), và không dùng được trên runner CI 2 vCPU.
 
-## Cách làm, theo thứ tự (dừng khi đạt mốc)
+## Cách làm (đã làm)
 
-1. **Đo trước.** Với một lần gọi CLI trên `text.pdf`, tách: thời gian nạp module (`python -X importtime`), thời gian dựng layout, thời gian dịch, thời gian vẽ. Ghi vào `reports/test-speed.md`. Mọi quyết định bên dưới dựa trên số này.
-2. **Song song bằng `pytest-xdist`** (ghim phiên bản, thêm vào nhóm dev): `-n auto --dist loadgroup` cho máy dev. Các test dùng chung tài nguyên (ví dụ cùng khóa cache, cùng thư mục cache trên đĩa) gắn `xdist_group`. Mục tiêu: toàn bộ máy dev xuống dưới 15 phút, thời gian thực gần bằng test chậm nhất.
-3. **Cắt test chậm nhất mà không đổi điều kiện kiểm.** Test chậm nhất phải xuống dưới khoảng 6 phút, nếu không song song cũng không đủ:
-   - Lần dịch gốc đặt trong fixture scope module (một lần), mỗi kịch bản con chép thư mục ra gốc rồi chạy tiếp. Các kịch bản đang nối tiếp trên cùng một thư mục ra thì tách thành test độc lập khi dữ liệu đầu vào của chúng chỉ phụ thuộc vào kết quả lần dịch gốc. Kịch bản nào thật sự cần kết quả của bước trước thì giữ nguyên trong một test.
-   - Mỗi điều kiện kiểm hiện có phải còn nguyên (kiểm bằng so tổng lượt kiểm từng test với `reports/test-baseline.md` và `reports/pytest-migration.md`).
-4. **Giảm chi phí khởi động CLI** nếu bước 1 cho thấy nạp module chiếm phần lớn: chỉ làm bằng nạp chậm (import trong hàm) ở những module nặng mà đường chạy ngắn như `--rebuild` không cần. Đây là thay đổi mã sản phẩm, nên: không đổi hành vi, golden phải khớp, và chỉ làm khi số đo ở bước 1 chứng minh lợi ích lớn. Nếu không cần thì bỏ qua.
-5. **Chia job CI:** `ci.yml` có ma trận nhiều shard cho pytest (nhóm file theo thời gian đo ở bước 1, mỗi shard dưới 10 phút để có dư địa), cache model dùng chung. Golden Linux và kiểm dữ liệu cá nhân chạy ở job riêng song song. Bỏ `--deselect` test chậm ở push/PR nếu sau khi tách nó đã nằm trong ngân sách; nếu chưa thì giữ và ghi rõ.
-6. **Nếu vẫn quá 15 phút ở máy dev**, phương án cuối là phân tầng: tầng nhanh (mọi PR và mặc định) và tầng chậm (`-m slow`, chạy ở nghiệm thu mỗi phase và ở `workflow_dispatch`). Phương án này giảm phạm vi test ở mỗi PR nên **phải hỏi anh trước**.
+1. **Hai test được sửa để chạy song song an toàn**, số kiểm giữ nguyên:
+   - `test_parmap.py::test_pages_from_three`: dịch một bản chép có tên riêng và kiểm đúng thư mục `<tên>.map-*` của lần chạy đó trong `~/.cache/babeldoc/working`, thay vì so cả thư mục dùng chung trước và sau. Fixture `work_cache_before` không còn ai dùng nên bỏ.
+   - `test_cancel_deferred.py`: fixture đặt handler SIGINT mặc định của Python trong lúc test, vì `_thread.interrupt_main()` không làm gì khi SIGINT bị bỏ qua (pytest chạy nền bằng `cmd &`).
+2. **CPU provider cho tiến trình CLI của test trên macOS**: `packages/core/tests/support/cpu-provider/sitecustomize.py` móc vào lúc import `onnxruntime` và ẩn `CoreMLExecutionProvider`. `_clean_env` (scope session) đặt thư mục đó vào `PYTHONPATH` trên macOS, trừ khi có `PDF_TRANSLATE_TEST_COREML`. Trình thông dịch không import onnxruntime vẫn một luồng. Golden không đi qua pytest nên vẫn chạy CoreML. Không đổi mã lõi.
+3. **Shard theo node id**: `packages/core/tests/shards.toml` khai báo bố cục `dev` (5 shard ca nặng) và `ci` (3 shard ca nặng cùng golden). Shard cuối `rest` là cả bộ trừ các ca đã liệt kê (`--deselect`). `tools/run-test-shards.py` (stdlib) chạy mọi shard cùng lúc, in kết quả từng shard và tổng lượt kiểm theo file, hoặc chạy một shard (`--shard`, cho job CI), hoặc in tên shard (`--list`, cho ma trận CI). Trước khi chạy `rest`, script thu thập cả bộ và từng shard rồi dừng nếu có test bị sót hoặc chạy hai lần, vì `--deselect` khớp theo tiền tố.
+4. **CI**: job `shards` đọc tên shard từ `shards.toml`, rồi ma trận `core (<shard>)` chạy mỗi shard ở một job (`fail-fast: false`). Golden Linux là một shard, kèm bước chặn dữ liệu cá nhân. Đã bỏ `--deselect` của `test_edits_and_glossary`. Mỗi job in `nproc; free -m`. Cache giữ như cũ. Job `desktop` không đổi.
+5. **Golden không phải shard ở máy dev**: khi chạy cùng sáu shard pytest, golden darwin báo khác ở 1 trong 3 lần, chỉ do thứ tự khóa của `imagepage-cache.json` (xem "Phát hiện" ở `reports/test-speed-result.md`). Golden chạy riêng như trước.
+6. Tài liệu: `README.md` (mục bộ test) và `packages/core/README.md` ghi lệnh `uv run python tools/run-test-shards.py`. `uv run pytest` vẫn chạy cả bộ tuần tự.
+
+Không làm, theo quyết định: pytest-xdist, tách `test_edits_and_glossary`, bỏ khoản chờ 145 giây của LLM không với tới, import lười hay đổi mã lõi, bỏ biến thể `bert`, cache thư mục làm việc, pytest-timeout. Không cần phân tầng.
 
 ## Files
 
-- Modify: `pyproject.toml` (nhóm dev, cấu hình pytest), `tests/conftest.py` (fixture dùng chung scope module, nhóm xdist), `tests/test_rebuild.py`, `tests/test_runs_ledger.py`, `tests/test_append.py` và các test chậm khác nếu số đo cho thấy.
-- Modify: `.github/workflows/ci.yml`.
-- Create: `plans/261128-0333-cai-to-monorepo-turborepo/reports/test-speed.md`.
-- (Đường dẫn là của sau phase 4: `packages/core/tests/…`, `packages/core/pyproject.toml`.)
+- Create: `packages/core/tests/shards.toml`, `tools/run-test-shards.py`, `packages/core/tests/support/cpu-provider/sitecustomize.py`, `reports/test-speed-result.md`.
+- Modify: `packages/core/tests/support/pytest_plugin.py`, `packages/core/tests/test_parmap.py`, `packages/core/tests/test_cancel_deferred.py`, `.github/workflows/ci.yml`, `README.md`, `packages/core/README.md`, `reports/ci-baseline.md`.
 
 ## Verification
 
-- Máy dev: `uv run pytest -n auto` (đủ `samples/`) xanh, tổng thời gian thực ≤ 15 phút. Ghi thời gian và số lần chạy.
-- Tổng lượt kiểm từng file không ít hơn mốc ở `reports/test-baseline.md` (so bằng bảng ở `reports/pytest-migration.md`).
-- Chạy lại ba lần liên tiếp, không test nào chập chờn khi chạy song song. Chạy riêng từng file vẫn xanh.
-- Golden `compare` khớp (cả darwin).
-- CI: mọi job xanh, job lâu nhất ≤ 15 phút (ghi thời gian ở `reports/ci-baseline.md`).
-- Khi sửa đổi mã sản phẩm ở bước 4 (nếu có): golden khớp, `bundled-core-check --trace` qua.
+Số liệu ở `reports/test-speed-result.md` và `reports/ci-baseline.md`.
+
+- [x] Máy dev: `uv run python tools/run-test-shards.py` (đủ `samples/`) xanh, dưới 15 phút: 635 và 655 giây với bố cục cuối, 698-749 giây với bố cục có golden (ba lần, mọi shard pytest xanh).
+- [x] Tổng lượt kiểm từng file bằng cột "Chạy riêng" của `reports/pytest-migration.md` (1 805), không ít hơn mốc ở `reports/test-baseline.md`.
+- [x] Chạy lại nhiều lần, không test nào chập chờn khi máy không bị chương trình khác chiếm. Lần chạy duy nhất có test hỏng (5 ca Apple Vision) trùng lúc một tài khoản khác đăng nhập và dùng Neural Engine; chạy lại riêng thì đạt.
+- [x] Chạy riêng từng file vẫn xanh.
+- [x] Hợp của các shard CI bằng đúng bộ `-m "not samples and not macos"` (`--collect-only`, 96 = 96).
+- [x] Golden `compare` khớp: darwin chạy riêng (CoreML), Linux ở CI.
+- [x] CI: mọi job xanh, job lâu nhất 10 phút 19 giây (`core (edits)`).
 
 ## Risks
 
-- Song song làm lộ test phụ thuộc trạng thái chung (cache, biến môi trường, cổng). Mỗi lỗi phải tìm đúng nguyên nhân, không giảm số worker để giấu.
-- Chạy song song tăng RAM. Giới hạn số worker theo RAM nếu cần.
-- Tách kịch bản thành nhiều test có thể làm mất một điều kiện phụ thuộc thứ tự. Mỗi lần tách phải đối chiếu số lượt kiểm.
+- Ca nặng mới không được liệt kê sẽ làm `rest` dài ra (không bị bỏ). Cân lại `shards.toml` theo `--durations` khi `rest` gần mốc.
+- Test Apple Vision hỏng khi Neural Engine bị chương trình khác chiếm (lỗi `e5rtError`). Đây là giới hạn của máy, không phải của việc chia shard.
+- Job `edits` trên CI dư 4 phút 41 giây. Nếu nó chậm dần, việc tiếp theo là bỏ khoản chờ 145 giây (ưu tiên 6 ở `reports/test-speed.md`), việc này cần anh chọn cách.
