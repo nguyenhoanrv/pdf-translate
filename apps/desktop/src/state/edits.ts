@@ -12,6 +12,7 @@ import {
   loadUserGlossary,
   saveOverrides,
   saveUserGlossary,
+  type OverrideItem,
   type OverridesFile,
   type ParagraphRecord,
   type RebuildBaseline,
@@ -234,11 +235,15 @@ export function rejectedOverrides(rejected: readonly { id: string; reason: strin
 
 // ---------- Store ----------
 
+/**
+ * Luật cứu dữ liệu của một mục overrides.json (hình dạng là kiểu `OverrideItem` sinh từ schema; `satisfies` buộc mỗi trường có một
+ * luật): thiếu `source_key` hay `translation` thì bỏ mục, `src_text` sai kiểu thì là "" (chỉ để người đọc file xem).
+ */
 const overrideSchema = z.object({
   source_key: z.string().min(1),
   translation: z.string(),
   src_text: z.string().catch(""),
-});
+} satisfies Record<keyof OverrideItem, z.ZodType>);
 
 /** Kiểm overrides.json: `items` là record theo mã đoạn; mục sai dạng bị bỏ. Không bao giờ ném lỗi. */
 export function sanitizeOverrides(raw: unknown): OverrideEntry[] {

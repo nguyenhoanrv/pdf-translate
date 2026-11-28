@@ -31,12 +31,13 @@ export const newHighlightId = (): string => `h${Date.now().toString(36)}${(seq++
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
 
 /** Hình chữ nhật: bốn số hữu hạn (zod từ chối NaN và Infinity). */
-const boxSchema = z.tuple([z.number(), z.number(), z.number(), z.number()]);
+const boxSchema: z.ZodType<Box> = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 
 /**
- * Từng trường của một highlight đọc từ đĩa. Trường quyết định giữ hay bỏ mục (`id`, `side`, `page`, `color`) không có giá trị
+ * Luật cứu dữ liệu của từng trường của một highlight đọc từ đĩa (hình dạng là kiểu `Highlight` sinh từ schema; `satisfies` buộc
+ * mỗi trường của kiểu đó có một luật). Trường quyết định giữ hay bỏ mục (`id`, `side`, `page`, `color`) không có giá trị
  * thay thế; các trường còn lại sai kiểu thì rơi về giá trị mặc định. `rects` nhận mọi thứ để lọc từng hộp riêng
- * (hộp sai bị bỏ, highlight vẫn giữ).
+ * (hộp sai bị bỏ, highlight vẫn giữ). Không dùng `NotesFileSchema` sinh ra: nó từ chối cả file thay vì sửa từng trường.
  */
 const highlightSchema = z.object({
   id: z.string().min(1),
@@ -50,7 +51,7 @@ const highlightSchema = z.object({
   note: z.string().min(1).optional().catch(undefined),
   created_at: z.string().catch(() => new Date(0).toISOString()),
   needs_review: z.literal(true).optional().catch(undefined),
-});
+} satisfies Record<keyof Highlight, z.ZodType>);
 
 /** Kiểm dữ liệu đọc từ notes.json: bỏ mục sai dạng, chuẩn hóa hình chữ nhật về 0..1. Không bao giờ ném lỗi. */
 export function sanitizeNotes(raw: unknown): Highlight[] {

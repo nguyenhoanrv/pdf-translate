@@ -1,16 +1,17 @@
 // Hợp đồng giữa giao diện và trợ lý `pdf-translate assist --stdio` (qua lệnh Rust `assist_*`).
 // Webview không bao giờ gửi chuỗi thô xuống stdin của lõi: Rust nhận request có kiểu, kiểm kích thước rồi tự dựng dòng JSON.
-// Khi đổi hợp đồng, sửa đồng thời packages/core/src/pdf_translate/assist.py, README gốc (mục `assist`) và apps/desktop/src-tauri/src/assist.rs.
+// Hợp đồng của dòng stdin và stdout nằm ở packages/contracts/schema/ (assist-request, assist-event); kiểu sự kiện ở đây là kiểu sinh
+// ra từ đó (@pdf-translate/contracts). `AskRequest` dưới đây là request của webview gửi Rust, không phải dòng stdin.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type * as assistEvent from "@pdf-translate/contracts/assist-event";
+import type * as assistRequest from "@pdf-translate/contracts/assist-request";
+import type * as notes from "@pdf-translate/contracts/notes";
 
-export type AssistMode = "explain" | "chat";
-export type Side = "src" | "dst";
+export type AssistMode = assistRequest.AskRequest["mode"];
+export type Side = notes.Side;
 
-export interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
-}
+export type ChatMessage = assistRequest.ChatMessage;
 
 export interface AskRequest {
   mode: AssistMode;
@@ -26,20 +27,15 @@ export interface AskRequest {
   messages?: ChatMessage[];
 }
 
-export interface Usage {
-  prompt_tokens: number;
-  completion_tokens: number;
-  cost_usd: number | null;
-}
+export type Usage = assistEvent.AssistUsage;
 
-export type AssistEvent =
-  | { type: "delta"; text: string }
-  | { type: "done"; usage: Usage }
-  | { type: "error"; message: string }
-  | { type: "cancelled" };
+/** Sự kiện thô `assist://event` (một dòng stdout của lõi): sự kiện kèm `id` (trừ `ready`), hoặc `error` không `id` cho lỗi chung. */
+export type RawAssistEvent = assistEvent.AssistEvent;
 
-/** Sự kiện thô `assist://event`: sự kiện của lõi kèm `id` (trừ `ready`), hoặc `error` không `id` cho lỗi chung. */
-export type RawAssistEvent = ({ id: string } & AssistEvent) | { type: "ready"; version: string } | { type: "error"; message: string };
+type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
+
+/** Sự kiện của một câu hỏi, đã bỏ `id`: `delta`, `done`, `error`, `cancelled`. */
+export type AssistEvent = WithoutId<Exclude<RawAssistEvent, assistEvent.ReadyEvent>>;
 
 /** Trạng thái tiến trình trợ lý, kênh `assist://state`. */
 export interface AssistState {

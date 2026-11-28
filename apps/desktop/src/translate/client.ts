@@ -1,38 +1,24 @@
-// Nơi duy nhất định nghĩa hợp đồng giữa app và lõi `pdf-translate translate --progress-json`.
-// Khi đổi hợp đồng, sửa đồng thời README gốc (mục --progress-json) và packages/core/src/pdf_translate/events.py.
+// Hợp đồng giữa app và lõi `pdf-translate translate --progress-json` nằm ở packages/contracts/schema/ (progress-event, result,
+// recents). Kiểu ở đây là kiểu sinh ra từ đó (@pdf-translate/contracts) dưới tên cũ, hẹp lại ở những chỗ app đã dựa vào.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { SourceChoice, SourceLang } from "./source-lang";
+import type * as progressEvent from "@pdf-translate/contracts/progress-event";
+import type * as recents from "@pdf-translate/contracts/recents";
+import type * as result from "@pdf-translate/contracts/result";
+import type { SourceChoice } from "./source-lang";
 
-export type Stage = "ocr" | "glossary" | "translate";
+export type Stage = progressEvent.Stage;
 
+/** Các lượt có trong `usage` (khóa của map trong schema). */
 export type PassName = "glossary" | "draft" | "review";
 
-export interface PassUsage {
-  prompt_tokens: number;
-  completion_tokens: number;
-  calls: number;
-  /** Tiền (USD) do nhà cung cấp trả; null khi không biết giá. */
-  cost_usd: number | null;
-}
+/** `cost_usd`: tiền (USD) do nhà cung cấp trả; null khi không biết giá. Bên ghi luôn ghi khóa này, nên ở đây nó bắt buộc. */
+export type PassUsage = Omit<result.PassUsage, "cost_usd"> & { cost_usd: number | null };
 
 /** Bộ đếm của proxy soát trong một lần chạy (`proxy_stats` của result.json). `reviewed`, `rejected` đếm theo request (lô); `changed`, `reviewed_items`, `changed_items` theo đoạn; `resume` là số đoạn lấy lại từ phần dở dang; `override`, `memory`, `llm_items` là nguồn của đoạn (sửa tay, bộ nhớ dịch, gọi LLM). */
-export interface ProxyStats {
-  requests: number;
-  reviewed: number;
-  changed: number;
-  rejected: number;
-  passthrough: number;
-  errors: number;
-  override: number;
-  memory: number;
-  resume: number;
-  llm_items: number;
-  reviewed_items: number;
-  changed_items: number;
-}
+export type ProxyStats = Required<result.ProxyStats>;
 
-/** Thời gian (giây) từng bước; null khi bước đó không chạy. */
+/** Thời gian (giây) của các bước app hiển thị; null khi bước đó không chạy (`timing` là map trong schema). */
 export interface RunTiming {
   ocr_s: number | null;
   glossary_s: number | null;
@@ -41,65 +27,39 @@ export interface RunTiming {
 }
 
 /** Một phần của cuốn sách dịch dần (`segments` trong result.json). USD là null khi nhà cung cấp không báo giá. */
-export interface Segment {
-  /** Chuỗi trang chuẩn hóa của phần; null là cả cuốn. */
-  pages: string | null;
-  model: string | null;
-  finished_at: string;
-  /** Giây của các bước tỷ lệ với số chữ, và phần còn lại (không tỷ lệ). */
-  translate_s: number;
-  setup_s: number;
-  glossary_usd: number | null;
-  translate_usd: number | null;
-}
+export type Segment = result.Segment;
 
-export interface TranslateResult {
-  version?: string;
-  /** Ngôn ngữ nguồn lõi đã dùng (đã tự nhận hay người dùng chọn); thiếu ở bản dịch cũ, khi đó là `en`. */
-  source_lang?: SourceLang;
-  status: "ok" | "cancelled" | "error";
-  input: string;
-  out_dir: string;
-  pages?: string | null;
-  outputs: string[];
-  glossary?: string;
-  elapsed_s?: number;
-  error?: string;
-  model?: string;
-  /** Model của lượt soát; null khi tắt soát. */
-  review_model?: string | null;
-  finished_at: string;
-  total_pages?: number;
-  usage?: Partial<Record<PassName, PassUsage>>;
-  cost_usd?: number | null;
-  cost_note?: string;
-  timing?: Partial<RunTiming>;
-  /** Lần chạy tạo ra result.json này, và các lần chạy còn góp vào bản dịch hiện tại (dùng để lọc review.jsonl). */
-  run_id: string;
-  run_ids: string[];
-  /** Tên bài (đoạn gắn nhãn `title` trên trang 1, hoặc metadata PDF) và bản dịch của chính nó; null khi không có. */
-  title: string | null;
-  title_vi: string | null;
-  /** Bản đồ đoạn: đường dẫn và số đoạn; `paragraph_map_error` là lý do không dựng được (bản dịch vẫn đọc được, tắt làm sáng chéo). */
-  paragraph_map?: string;
-  paragraph_count?: number;
-  paragraph_map_error?: string;
-  /** Bảng thuật ngữ hiệu lực (bảng lượt 0 gộp chỗ người dùng sửa) khi có `glossary-user.csv`. */
-  glossary_effective?: string;
-  /** Cuốn sách dịch dần (`--append`): mỗi phần một mục; thiếu ở bản dịch cũ, khi đó coi là một phần duy nhất. */
-  segments?: Segment[];
-  /** sha256 của PDF gốc; số lần commit của cuốn sách (cũng nằm trong paragraphs.json). */
-  source_sha256?: string;
-  book_rev?: number;
-  /** Chuỗi trang của lần dịch thêm vừa xong. */
-  appended?: string;
-  /** Lần dựng lại (`--rebuild`): `first_run` giữ thông tin lần dịch đầu. */
-  rebuild?: boolean;
-  first_run?: Partial<Pick<TranslateResult, "model" | "usage" | "cost_usd" | "elapsed_s" | "finished_at">>;
-  proxy_stats?: ProxyStats;
-  /** Bản sửa tay bị chốt chặn từ chối (mã đoạn → lý do); đoạn đó dùng bản dịch của máy. */
-  override_rejected?: { id: string; reason: string }[];
-}
+/** Khóa của `result.json` mà app khai kiểu khác schema (xem `TranslateResult`). */
+type AppResultKeys =
+  | "version"
+  | "pages"
+  | "model"
+  | "review_model"
+  | "elapsed_s"
+  | "outputs"
+  | "run_id"
+  | "run_ids"
+  | "title"
+  | "title_vi"
+  | "usage"
+  | "timing"
+  | "first_run"
+  | "proxy_stats";
+
+/**
+ * `result.json` như app dùng (qua `probe_translation` và sự kiện `done`). Kiểu sinh ra trung thực với mọi bản cũ; app thì giữ
+ * cách khai báo đã dựa vào từ trước: `outputs`, `run_id`, `run_ids`, `title`, `title_vi` bắt buộc, còn `version`, `pages`, `model`,
+ * `review_model`, `elapsed_s` tùy chọn (dữ liệu giả của test và bản dịch dở không có). Chỉ là kiểu: không ai kiểm lúc chạy.
+ */
+export type TranslateResult = Omit<result.TranslateResult, AppResultKeys> &
+  Partial<Pick<result.TranslateResult, "version" | "pages" | "model" | "review_model" | "elapsed_s">> &
+  Required<Pick<result.TranslateResult, "outputs" | "run_id" | "run_ids" | "title" | "title_vi">> & {
+    usage?: Partial<Record<PassName, PassUsage>>;
+    timing?: Partial<RunTiming>;
+    /** Lần dựng lại (`--rebuild`): thông tin lần dịch đầu. */
+    first_run?: Partial<Pick<TranslateResult, "model" | "usage" | "cost_usd" | "elapsed_s" | "finished_at">>;
+    proxy_stats?: ProxyStats;
+  };
 
 export interface Probe {
   result: TranslateResult;
@@ -109,24 +69,14 @@ export interface Probe {
 }
 
 /** new: PDF đã mở hay thả vào app nhưng chưa dịch; needs_retranslate: result.json không đúng định dạng hiện tại của lõi (Rust `result_state`). */
-export type RecentStatus = "new" | "ok" | "error" | "needs_retranslate";
+export type RecentStatus = recents.RecentStatus;
 
-export interface RecentEntry {
-  pdf: string;
-  out_dir: string;
-  date: string;
-  total_pages: number | null;
-  model: string | null;
-  pages: string | null;
-  status: RecentStatus;
-  opened_at: string;
-  /** Trang đang đọc (từ 1) và lúc đổi trang cuối; chỉ `setLastPage` đặt, Rust giữ giá trị cũ khi mục được ghi lại. */
-  last_page: number | null;
-  last_read_at: string | null;
-  /** Tên bài lấy từ result.json (Rust làm sạch và cắt 300 ký tự). */
-  title: string | null;
-  title_vi: string | null;
-}
+/**
+ * Một mục của `recents.json`. Schema cho phép vắng các khóa có thể null (file cũ); Rust luôn gửi và ghi đủ (null khi không có), nên ở
+ * đây mọi khóa bắt buộc. `last_page`, `last_read_at`: trang đang đọc (từ 1) và lúc đổi trang cuối, chỉ `setLastPage` đặt, Rust giữ
+ * giá trị cũ khi mục được ghi lại. `title`, `title_vi`: tên bài lấy từ result.json (Rust làm sạch và cắt 300 ký tự).
+ */
+export type RecentEntry = Required<recents.RecentEntry>;
 
 export interface RecentView extends RecentEntry {
   pdf_exists: boolean;
@@ -141,14 +91,15 @@ export const removeRecent = (pdf: string) => invoke<void>("remove_recent", { pdf
 export const setLastPage = (pdf: string, page: number) => invoke<boolean>("set_last_page", { pdf, page });
 
 /**
- * `cost_usd` của `stage` và `progress`: tiền lần chạy đã tốn tới lúc đó, không giảm, sự kiện cuối trước `done` bằng `result.cost_usd`;
- * null khi nhà cung cấp không báo giá.
+ * Một dòng của luồng `--progress-json`. `cost_usd` của `stage` và `progress`: tiền lần chạy đã tốn tới lúc đó, không giảm, sự kiện
+ * cuối trước `done` bằng `result.cost_usd`; null khi nhà cung cấp không báo giá (lõi hiện nay luôn ghi khóa này). `done.result`
+ * mang kiểu `TranslateResult` của app.
  */
 export type TranslateEvent =
-  | { type: "stage"; stage: Stage; message: string; cost_usd: number | null }
-  | { type: "progress"; stage: Stage; percent: number; current: number | null; total: number | null; message: string; cost_usd: number | null }
-  | { type: "done"; result: TranslateResult }
-  | { type: "error"; message: string; log_path: string | null; cancelled?: boolean };
+  | (Omit<progressEvent.StageEvent, "cost_usd"> & { cost_usd: number | null })
+  | (Omit<progressEvent.ProgressEvent, "cost_usd"> & { cost_usd: number | null })
+  | (Omit<progressEvent.DoneEvent, "result"> & { result: TranslateResult })
+  | progressEvent.ErrorEvent;
 
 /** Payload của ba kênh `translate://` (Rust `translate.rs`): mọi sự kiện mang `job_id` của job sinh ra nó. */
 export interface JobEventPayload {

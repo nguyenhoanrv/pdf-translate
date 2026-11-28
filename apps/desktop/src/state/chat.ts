@@ -40,15 +40,18 @@ export interface ChatSnapshot extends ListSnapshot<ChatEntry> {
 let seq = 0;
 const newEntryId = (): string => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-/** Từng trường của một tin trong chat.json; `role` và `content` quyết định giữ hay bỏ tin, còn lại sai kiểu thì rơi về mặc định. */
+/**
+ * Luật cứu dữ liệu của từng trường của một tin trong chat.json (hình dạng là kiểu `ChatEntry` sinh từ schema; `satisfies` buộc mỗi
+ * trường có một luật). `role` và `content` quyết định giữ hay bỏ tin, còn lại sai kiểu thì rơi về mặc định.
+ */
 const chatEntrySchema = z.object({
   id: z.string().min(1).catch(() => newEntryId()),
-  role: z.enum(["user", "assistant"]),
+  role: z.enum(["user", "assistant"] as const satisfies readonly ChatEntry["role"][]),
   content: z.string(),
   paragraph_id: z.string().min(1).optional().catch(undefined),
   quote: z.string().min(1).optional().catch(undefined),
   created_at: z.string().catch(() => new Date(0).toISOString()),
-});
+} satisfies Record<keyof ChatEntry, z.ZodType>);
 
 /** Kiểm chat.json đọc từ đĩa. Không bao giờ ném lỗi. */
 export function sanitizeChat(raw: unknown): ChatEntry[] {
