@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "Tách pipeline lõi"
-status: pending
+status: completed
 priority: P1
 effort: "3d"
 dependencies: [6]
@@ -161,3 +161,32 @@ Cổng cuối:
 - `golden.py compare` (17 ca) chạy đủ ba lần. Lần thứ ba khớp cả 17 ca, thoát 0. Hai lần đầu chỉ lệch `slides/{b,c}-rebuild/out/imagepage-cache.json`, với lời báo "differs (formatting only)". Các lần chạy `--only slides` đều khớp.
   - Nguyên nhân: các mục của `$.entries` được ghi theo thứ tự trang dịch xong trong thread pool (`imagepage/translate.py:237`). Golden đã khai đường này là không xét thứ tự (`UNORDERED_PATHS`), nhưng vẫn báo lỗi khi chỉ chuỗi JSON khác nhau.
   - Đây là lỗi của công cụ golden, không phải của bước này. Thứ tự ghi cache không đổi. Chưa sửa vì `tools/` nằm ngoài phạm vi.
+
+## Bước 7B xong (`RunResult` và `BookJob`)
+
+Ngày 2026-11-29, trên nhánh chính của plan sau `a974605`. Commit `8335d01` (`RunResult`), `976e424` (pipeline, book, events, runs dùng `RunResult`), `97aa75a` (`BookJob`), `e53b5a9` (test `first_run`).
+
+**`RunResult`** nằm trong `contracts_io.py`, là lớp con của model sinh ra `contracts.result.TranslateResult`:
+- Dựng bằng `RunResult.from_data(dict)` (`model_construct`), gán thuộc tính không qua validate. Model không kiểm và không đổi giá trị nào.
+- `_order` giữ thứ tự gán lần đầu, như dict: gán lại giữ chỗ cũ, `discard(k)` (thay `pop(k, None)`) bỏ khóa, gán lại sau đó thì ra cuối. Gán `None` là null, khóa chưa gán thì vắng. `k in result` theo khóa của file.
+- `result_data(result)` (dict đúng thứ tự, không chép giá trị) và `dump_result(result, indent)` là đường duy nhất ra JSON: `result.json`, `last-run.json` (`_write_result`, `_replay`, `_commit` của rebuild và book, `_rebuild_nothing`, `fail_on_request_errors`) và `done.result` (`Progress.done`).
+- **Giữ viết tay, có lý do:** giá trị lồng nhau (`timing`, `proxy_stats`, `toc`, `figures`, `usage`, `glossary_usage`, `segments`, `first_run`, các list `override_rejected`, `layout_warnings`, `image_*`) vẫn là dict và list do bên ghi dựng, gán nguyên đối tượng. Model lồng nhau sẽ xếp lại khóa theo schema, ép `0` thành `0.0`, và chép `timing` (các bước còn ghi thêm vào `ctx.timing` sau khi gán). `first_run` và `segments` còn có thể chép từ file cũ với thứ tự khóa của file đó. Vì vậy `RunResult` khai lại kiểu của các trường này là dict/list, mỗi dòng có `# pyright: ignore[reportIncompatibleVariableOverride]` kèm lý do. Số ở mức trên cùng cũng giữ kiểu của bên ghi (`cost_usd` là `0` khi không có lời gọi LLM nào, như ở `test_rebuild.py`).
+- **Vẫn là dict:** `old` đọc từ đĩa (`_rebuild`, `_rebuild_nothing`, `book.py`); `_rebuild_nothing` dựng kết quả mới bằng `RunResult.from_data({**old, ...})`. `Progress.done` và `Run.record` vẫn nhận dict, vì `test_review_log_title.py` và `test_contracts_io.py` truyền dict. `_figure_step` nhận dict của test, chép vào `RunResult` rồi chép ngược lại.
+- **Schema không phải sửa:** mọi khóa lõi ghi đều đã có trong `result.schema.json`. `gen -- --check` đạt. Mã sinh không đổi nên không chạy `cargo test` hay vitest.
+
+**`book.py`:**
+- `BookJob` (`pdf`, `settings`, `opts`, `progress`, `out_dir`, `old`, `pages`, `glossary`, `start`). `rebuild_pages(job)` thay 9 tham số. `run_append` giữ 4 tham số (chỉ `entry.translate` gọi) và dựng `BookJob` sau `open_book`. `_commit(job, book, work, result, mode)` đọc `start` từ job. Không có hàm bọc, vì `git grep` chỉ thấy nơi gọi trong `pipeline/`.
+- Ba chỗ kiểm request lỗi của lần chạy con (dịch thêm, dựng lại theo trang, dựng lại cả bản) gộp vào `fail_on_request_errors`, giữ nguyên thông báo. `first_run` được tính một chỗ (`first_run_of`) thay cho ba bản chép.
+
+**Kiểm (máy dev, 2026-11-29):**
+- [x] Ruff `PLR0913,PLR0915` (`max-args=6`) trên `packages/core/src`: 0 lỗi. Với `--ignore-noqa` còn đúng 8 hàm bọc đã ghi ở 7A và 7C.
+- [x] `git grep -nE 'result\["[a-z_]+"\]\s*=' packages/core/src`: không còn dòng nào.
+- [x] `tools/run-test-shards.py`: 6/6 shard đạt, 151 test, 1 977/1 977 lượt ok, 585 giây. Mọi file bằng hoặc hơn cột "Chạy riêng" của `pytest-migration.md`. `test_contracts_io.py` 167 (thêm `test_run_result`: thứ tự, `discard`, null, số nguyên, cùng đối tượng `timing`; 39 file `result.json`/`last-run.json` của corpus và golden đọc vào rồi ghi lại đúng từng byte; sự kiện `done` cùng byte với dict). `test_rebuild.py` 228 (thêm hai kiểm `first_run` sau lần dựng lại không đổi gì: vẫn là các khóa `FIRST_RUN_KEYS` của lần dịch đầu, cùng thứ tự; và `first_run` của cuốn sách giữ nguyên).
+- [x] `golden.py compare`: "17 cases match baseline-darwin", thoát 0.
+- [x] Mã cũ (tag `pre-restructure`) so với mã mới, trên stub, chuẩn hóa bằng chính các hàm của golden (`normalise`, `normalise_events`, `Paths`): 11 kịch bản, 35 ảnh chụp (`result.json`, `last-run.json`, luồng sự kiện cùng `done`) giống hệt, cùng khóa và cùng thứ tự. Kịch bản: dịch thường; `toc` là `{"error"}`; `figures` là `{"error"}`, báo cáo đầy đủ, và `{"found": 0, "drawn": []}`; lỗi bản đồ đoạn; lần chạy lỗi; bị hủy; lỗi sau một bản tốt (`last-run.json`); dựng lại không đổi gì mà lỗi; dựng lại theo trang (`rebuilt_pages` "1-2") rồi không đổi gì (""); dịch thêm rồi dựng lại theo trang. Script ở thư mục tạm, không commit.
+- [x] `gen -- --check`, `tools/check-no-personal-data.py`.
+- [ ] **Chạy thật bằng model rẻ: chưa chạy, chờ anh duyệt** (tốn tiền LLM thật, theo điều kiện dừng).
+
+Pyright (chỉ để tham khảo, cổng là của phase 8): kiểu có tên làm lộ vài chỗ. Đã thêm `assert` cho bất biến (`run_id`, `total_pages` sau `_run`; `ctx.result` là `RunResult`). Còn `detect.py`: `result.image_mode = ctx.opts.image_mode` (`TranslateOptions.image_mode` là `str`, schema là `Literal`), để phase 8.
+
+Lỗi sản phẩm: không thấy.
