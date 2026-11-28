@@ -2,6 +2,14 @@
 [tool.uv.workspace]
 members = ["packages/core"]
 
+# Code generators of packages/contracts (scripts/gen.mjs runs them with `uv run --group codegen`). A group of its own, not
+# `dev`: `uv sync` installs only the default group, so the core's test jobs never install them.
+[dependency-groups]
+codegen = [
+    "datamodel-code-generator==0.104.0",
+    "ruff==0.17.5",
+]
+
 # pytest config lives at the root so `uv run pytest` works both from here (both test paths) and from packages/core
 # (its cwd becomes the only path collected, so only the core tests run).
 [tool.pytest.ini_options]

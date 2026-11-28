@@ -17,3 +17,5 @@ apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/resources/core/*
 !apps/desktop/src-tauri/resources/core/.gitkeep
 apps/desktop/.build-cache/
+# cargo-typify installed by packages/contracts/scripts/gen.mjs
+packages/contracts/.tools/
