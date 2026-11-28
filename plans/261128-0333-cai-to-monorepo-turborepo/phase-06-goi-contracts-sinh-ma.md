@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "Gói contracts và sinh mã"
-status: pending
+status: in-progress
 priority: P1
 effort: "6d"
 dependencies: [5]
@@ -130,3 +130,23 @@ Anh chọn đưa cả 5 hợp đồng sau vào gói contracts, theo cùng các q
 - Thêm vào Files to Modify: `memory.py`, `events.py`, `assist.py`, `recents.rs`, `assist.rs`, `translate.rs`, `translate/assist.ts`, `client.ts` (`TranslateEvent`, `RecentEntry`, `RecentView`).
 - `glossary-user.csv` vẫn ngoài phạm vi vì là CSV, không phải JSON.
 - Golden ở phase 1 đã ghi luồng `--progress-json` đã chuẩn hóa, nên đổi luồng sự kiện sẽ bị golden bắt. Giao thức `assist` thì được kiểm bằng `test_assist_smoke.py`, cùng một test hồi quy mới: tin nhắn có khóa lạ không làm phiên assist sập.
+
+## Tiến độ
+
+### Bước A xong (2026-11-29): nền của gói contracts
+
+Chi tiết, lựa chọn công cụ và bảng tên kiểu theo hợp đồng: [reports/contracts-tooling.md](reports/contracts-tooling.md).
+
+- Công cụ đã ghim:
+  - datamodel-code-generator 0.104.0 và ruff 0.17.5, ở nhóm uv `codegen`;
+  - cargo-typify 0.10.2, cài vào `packages/contracts/.tools`, rustfmt của toolchain 1.100.0;
+  - json-schema-to-typescript 16.0.0, cùng `z.fromJSONSchema` của zod 4.6.7.
+- Union theo `type` ra `#[serde(tag = "type")]`, `Field(discriminator="type")` và union TS. zod ra `ZodXor`, test khớp với ajv giữ nó.
+- `packages/contracts/schema/` có 13 schema draft-07 cho 12 hợp đồng (assist có hai: stdin, stdout). Mã sinh đã commit ở ba nơi; `gen -- --check` chạy ở job `desktop` của `ci.yml`.
+- `scripts/make-corpus.py` dựng `corpus/` (34 file đúng, 11 file `readable/`) và `corpus-invalid/` (50 file).
+- Test của gói: 336 test, gồm corpus qua ajv, zod khớp ajv, khóa và thứ tự khóa của mọi file golden, và fixtures.
+- `pending-changes-cases.json` và `override-guard-cases.json` đã dời vào `packages/contracts/fixtures/`, mọi nơi dùng đã sửa.
+- `mod contracts;` chưa gắn vào `lib.rs` (71 cảnh báo dead code khi chưa ai dùng): bước B gắn.
+- **Cần anh quyết trước bước B:** typify xếp trường struct theo bảng chữ cái. Ghi `notes.json`, `chat.json`, `overrides.json` qua kiểu sinh ra sẽ đổi thứ tự khóa trong file (cùng giá trị JSON). Kiểu sinh ra cũng ghi `Option` rỗng thành vắng khóa thay vì `null` (`recents.json`). Xem mục "Những điều bước B, C, D cần biết" của báo cáo.
+- `ci.yml` xanh ở [46181858312](https://github.com/nguyenhoanrv/pdf-translate/actions/runs/46181858312). Job `desktop` mất 6 phút 50 giây, trong đó bước `gen --check` 3 phút 12 giây vì cache còn trống. Job lõi dài nhất 7 phút 52 giây.
+- Còn lại: bước B (Rust), C (TS), D (Python), bước 7 (comment trỏ về schema), các mục Verification ở trên.
