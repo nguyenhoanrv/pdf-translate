@@ -1,7 +1,7 @@
 """Sinh bộ ca đối chiếu cho chốt chặn bản sửa tay của app (`apps/desktop/src/state/edits.ts`, hàm `overrideProblem`).
 
 Chạy chính `override_problem` của lõi (packages/core/src/pdf_translate/review.py) trên từng ca rồi ghi kết quả ra
-`apps/desktop/src/state/fixtures/override-guard-cases.json`; test của app đọc file này và đòi bản TS trả đúng như vậy.
+`packages/contracts/fixtures/override-guard-cases.json`; test của app đọc file này và đòi bản TS trả đúng như vậy.
 
   uv run python apps/desktop/scripts/gen-override-guard-cases.py
 
@@ -93,7 +93,7 @@ def run_cases() -> list[dict]:
 
 
 def main() -> None:
-    target = ROOT / "apps/desktop/src/state/fixtures/override-guard-cases.json"
+    target = ROOT / "packages/contracts/fixtures/override-guard-cases.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = {"generated_by": "apps/desktop/scripts/gen-override-guard-cases.py", "cases": run_cases()}
     target.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

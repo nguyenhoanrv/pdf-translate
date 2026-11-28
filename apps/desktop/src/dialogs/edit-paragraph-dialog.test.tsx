@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ParagraphMap } from "../pdf/parmap";
-import guardCases from "../state/fixtures/override-guard-cases.json";
+import guardCases from "../../../../packages/contracts/fixtures/override-guard-cases.json";
 import { editProblem, numberDiff, REASON_NUMBERS, REASON_TOKENS, sameSourceCount } from "../state/edits";
 import type { ParagraphRecord } from "../translate/sidecar";
 import { EditParagraphDialog, explainProblem } from "./edit-paragraph-dialog";

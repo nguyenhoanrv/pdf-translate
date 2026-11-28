@@ -3,8 +3,8 @@ import { ParagraphMap, parseParagraphMap } from "../pdf/parmap";
 import fixture from "../pdf/fixtures/bert-paragraphs.json";
 import { settle } from "../test/fake-assist";
 import type { OverridesFile, ParagraphRecord, UserTerm } from "../translate/sidecar";
-import guard from "./fixtures/override-guard-cases.json";
-import pendingCases from "./fixtures/pending-changes-cases.json";
+import guard from "../../../../packages/contracts/fixtures/override-guard-cases.json";
+import pendingCases from "../../../../packages/contracts/fixtures/pending-changes-cases.json";
 import {
   changedTerms,
   editProblem,

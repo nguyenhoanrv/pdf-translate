@@ -95,7 +95,7 @@ Quyền ngoài `core:default` (`capabilities/default.json`): `opener:default` (c
 npm install
 npm run tauri dev      # chạy thử
 npm test               # kiểm thử logic giao diện
-(cd ../.. && uv run python apps/desktop/scripts/gen-override-guard-cases.py)   # sinh lại bộ ca đối chiếu chốt chặn bản sửa với lõi
+(cd ../.. && uv run python apps/desktop/scripts/gen-override-guard-cases.py)   # sinh lại bộ ca đối chiếu chốt chặn bản sửa với lõi (packages/contracts/fixtures/override-guard-cases.json)
 npm run tauri build    # tạo .app không ký để thử, không phân phối
 (cd ../.. && uv run python tools/build-core/build-core.py)   # chỉ dựng lõi tự chứa (khoảng 670 MB, nén khoảng 290 MB; cần mạng lúc dựng; in kích thước từng phần)
 (cd ../.. && uv run python tools/build-core/checks/bundled-core-check.py)   # chạy mọi lệnh của lõi đóng gói trong môi trường sạch, chặn mạng; --trace liệt kê gói không đường nào nạp

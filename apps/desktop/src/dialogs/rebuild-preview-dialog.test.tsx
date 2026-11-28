@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ParagraphMap } from "../pdf/parmap";
-import pendingCases from "../state/fixtures/pending-changes-cases.json";
+import pendingCases from "../../../../packages/contracts/fixtures/pending-changes-cases.json";
 import { OverridesStore, overridesFile, pendingChanges, UserGlossaryStore, type OverrideEntry } from "../state/edits";
 import { ROUGH_NOTE } from "../translate/estimate";
 import type { ParagraphRecord, RebuildBaseline, UserTerm } from "../translate/sidecar";

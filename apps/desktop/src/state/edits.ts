@@ -3,7 +3,7 @@
 //
 // App chỉ ghi hai file này (qua lệnh Rust có kiểu); lõi đọc chúng ở MỌI lần chạy (packages/core/src/pdf_translate/edits.py).
 // Chốt chặn ở đây phải y hệt lõi (`review.override_problem`): bản sửa bị lõi từ chối thì đoạn đó lặng lẽ dùng bản máy
-// dịch, nên app chặn ngay lúc lưu. Bộ ca đối chiếu với Python: apps/desktop/scripts/gen-override-guard-cases.py.
+// dịch, nên app chặn ngay lúc lưu. Bộ ca đối chiếu với Python: apps/desktop/scripts/gen-override-guard-cases.py (ghi packages/contracts/fixtures/override-guard-cases.json).
 import { z } from "zod";
 import type { GlossaryRow } from "../pdf/glossary-csv";
 import type { ParagraphMap } from "../pdf/parmap";

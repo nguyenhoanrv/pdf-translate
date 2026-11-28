@@ -10,7 +10,7 @@ Trên 3 trang đầu của cuốn thử (tổng hợp, và BERT khi có samples/
   - "Dịch lại" thường với --ignore-cache: chỗ sửa đoạn và thuật ngữ vẫn còn;
   - hủy hoặc làm hỏng giữa lúc dựng lại: bản cũ còn nguyên, không còn thư mục tạm;
   - dựng lại khi chưa có bản dịch hoặc bộ nhớ: báo lỗi rõ ràng, không đụng gì;
-  - các ca dùng chung với app (apps/desktop/src/state/fixtures/pending-changes-cases.json): quy tắc trang bị ảnh hưởng của lõi khớp `pendingChanges` của app;
+  - các ca dùng chung với app (packages/contracts/fixtures/pending-changes-cases.json): quy tắc trang bị ảnh hưởng của lõi khớp `pendingChanges` của app;
   - dựng lại theo trang trên cuốn sách hai phần (trang 1–2 rồi 3–4): chỉ trang bị ảnh hưởng chạy lại, trang khác giữ nguyên file.
 Trang ảnh (slide) và tài liệu trộn cần samples/ và Apple Vision.
 """
@@ -361,7 +361,7 @@ def test_image_pages(check, stub_llm, sample, tmp_path):
 def test_pending_cases(check, tmp_path):
     """Quy tắc "trang bị ảnh hưởng" của lõi trên bộ ca dùng chung với `pendingChanges` của app (apps/desktop/src/state/edits.test.ts)."""
     tmp = tmp_path
-    data = json.loads((REPO / "apps" / "desktop" / "src" / "state" / "fixtures" / "pending-changes-cases.json").read_text(encoding="utf-8"))
+    data = json.loads((REPO / "packages" / "contracts" / "fixtures" / "pending-changes-cases.json").read_text(encoding="utf-8"))
     for i, case in enumerate(data["cases"]):
         d = tmp / f"pending-{i}"
         d.mkdir()
