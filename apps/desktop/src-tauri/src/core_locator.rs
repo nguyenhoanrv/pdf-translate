@@ -5,9 +5,9 @@
 //! chỉ có trên GitHub, không có trên crates.io, nên không kéo dependency git cho việc này.)
 //!
 //! Thứ tự tìm: đường dẫn người dùng đặt; rồi lõi đóng gói trong app (`Resources/core`, tự chứa Python, thư viện và model, không
-//! cần uv hay mạng; do `tools/build-core/build-core.py` dựng; chạy bằng `<python của lõi> -B -s core/launch.py`); rồi `uv run --package pdf-translate pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng
-//! `packages/core/pyproject.toml` có `name = "pdf-translate"`, ba cấp trên `apps/desktop/src-tauri`, đường dẫn biên dịch sẵn nên vẫn đúng khi app
-//! chạy từ /Applications, miễn repo còn ở chỗ cũ); cuối cùng bản cài trên `~/.local/bin`, `/opt/homebrew/bin`,
+//! cần uv hay mạng; do `tools/build-core/build-core.py` dựng; chạy bằng `<python của lõi> -B -s core/launch.py`); rồi, chỉ ở bản debug, `uv run --package pdf-translate pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng
+//! `packages/core/pyproject.toml` có `name = "pdf-translate"`, ba cấp trên `apps/desktop/src-tauri`, đường dẫn biên dịch sẵn; bản release
+//! không dùng, xem `repo_root`); cuối cùng bản cài trên `~/.local/bin`, `/opt/homebrew/bin`,
 //! `/usr/local/bin`, PATH. Lõi đóng gói đứng trước repo vì nó là thứ app này được phát hành cùng; người phát triển muốn chạy mã repo
 //! đặt đường dẫn lõi trong Cài đặt. Repo đứng trước bản cài vì bản cài thường cũ hơn mã nguồn. Mỗi ứng viên phải qua kiểm tra
 //! `translate --help` có `--progress-json`, `assist --help` và `annotate --help` thoát 0, nên một bản lõi thiếu lệnh không
@@ -125,10 +125,22 @@ fn path_dirs() -> Vec<PathBuf> {
     std::env::split_paths(&extended_path()).collect()
 }
 
-/// Gốc repo nếu app đang chạy từ mã nguồn của chính repo này (`apps/desktop/src-tauri` nằm ba cấp dưới gốc; lõi Python là
-/// `packages/core`).
+/// Gốc repo nếu app là bản debug chạy từ mã nguồn của chính repo này. Bản release luôn trả `None`: `CARGO_MANIFEST_DIR` là
+/// đường dẫn lúc biên dịch, nên bản phát hành dựng trên máy CI mang đường dẫn của máy đó (ví dụ `D:\a\pdf-translate\...` trên
+/// Windows), và người dùng tạo được đúng thư mục đó với `pyproject.toml` và `.env.example` giả thì app sẽ dùng file mẫu cấu hình giả
+/// và chạy `uv run` trong thư mục giả. Bản release đã mang `.env.example` trong lõi đóng gói nên không cần repo.
 pub fn repo_root() -> Option<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?.parent()?.to_path_buf();
+    if cfg!(debug_assertions) {
+        repo_root_at(Path::new(env!("CARGO_MANIFEST_DIR")))
+    } else {
+        None
+    }
+}
+
+/// Gốc repo chứa crate ở `manifest_dir` (`apps/desktop/src-tauri` nằm ba cấp dưới gốc; lõi Python là `packages/core`), nhận ra bằng
+/// `packages/core/pyproject.toml` có `name = "pdf-translate"`.
+fn repo_root_at(manifest_dir: &Path) -> Option<PathBuf> {
+    let root = manifest_dir.parent()?.parent()?.parent()?.to_path_buf();
     let pyproject = std::fs::read_to_string(root.join("packages/core/pyproject.toml")).ok()?;
     pyproject
         .lines()
@@ -455,12 +467,38 @@ mod tests {
     }
 
     #[test]
+    fn repo_root_at_recognizes_only_the_pdf_translate_repo() {
+        let root = repo_root_at(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("crate nằm trong repo pdf-translate");
+        assert!(root.join("packages/core/pyproject.toml").is_file());
+        let dir = scratch("repo-root");
+        let manifest = dir.join("apps/desktop/src-tauri");
+        std::fs::create_dir_all(dir.join("packages/core")).unwrap();
+        std::fs::create_dir_all(&manifest).unwrap();
+        assert!(repo_root_at(&manifest).is_none(), "không có pyproject.toml thì không phải repo");
+        std::fs::write(dir.join("packages/core/pyproject.toml"), "[project]\nname = \"khac\"\n").unwrap();
+        assert!(repo_root_at(&manifest).is_none(), "pyproject.toml của dự án khác thì không phải repo");
+        std::fs::write(dir.join("packages/core/pyproject.toml"), "[project]\nname = \"pdf-translate\"\n").unwrap();
+        assert_eq!(repo_root_at(&manifest).as_deref(), Some(dir.as_path()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Bản release không bao giờ dùng repo, kể cả khi đường dẫn biên dịch sẵn trỏ đúng vào một repo hợp lệ (như ở đây).
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn release_build_never_uses_the_repo() {
+        assert!(repo_root_at(Path::new(env!("CARGO_MANIFEST_DIR"))).is_some(), "đường dẫn biên dịch vẫn trỏ vào repo");
+        assert_eq!(repo_root(), None);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
     fn repo_root_found_when_built_from_this_repo() {
         let root = repo_root().expect("app nằm trong repo pdf-translate");
         assert!(root.join("packages/core/pyproject.toml").is_file());
         assert!(root.join("uv.lock").is_file(), "gốc repo là gốc workspace uv");
     }
 
+    #[cfg(debug_assertions)] // bản release không dùng lõi của repo
     #[test]
     fn locate_finds_the_repo_core_via_uv() {
         let info = locate(None).expect("lõi trong repo phải dùng được qua uv run");

@@ -24,7 +24,7 @@ const MAX_TEMPLATE_BYTES: u64 = 256 * 1024;
 /// Lõi gửi một request rẻ nhất không thử lại; `uv run` lần đầu có thể phải đồng bộ môi trường.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// File mẫu ở gốc repo (app chạy từ mã nguồn của repo này), không có repo thì bản đi kèm lõi đóng gói trong app.
+/// File mẫu ở gốc repo (bản debug chạy từ mã nguồn của repo này), không có repo (mọi bản release) thì bản đi kèm lõi đóng gói trong app.
 pub fn template_path() -> Result<PathBuf, String> {
     if let Some(root) = core_locator::repo_root() {
         return Ok(root.join(TEMPLATE_FILE));
