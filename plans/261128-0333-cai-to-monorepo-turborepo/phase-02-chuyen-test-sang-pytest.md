@@ -69,3 +69,18 @@ Toàn bộ test Python chạy bằng một lệnh `uv run pytest`. Các test đ�
 ## Risks
 
 - Phase này chỉ đổi khuôn. Phát hiện bug thật thì ghi vào report và mở việc riêng, không sửa trong cải tổ.
+
+## Tiến độ
+
+Phase 2 chưa xong.
+
+- **Giai đoạn 1 (2026-11-28) đã xong:**
+  - Hạ tầng: `conftest.py`, `tests/support/`, pytest trong nhóm dev và `[tool.pytest.ini_options]`.
+  - Đã dời stub, hai script dựng mẫu và các bài kiểm lõi đóng gói (sang `tools/build-core/checks/`), và sửa mọi nơi gọi.
+  - Đã chuyển 12 script: cancel-deferred, private-tmpdir, llm-retry, provider-routing, check-command, redact, source-lang, progress-json, parmap, rebuild, append, runs-ledger.
+  - Chi tiết, số lượt kiểm, ca còn cần `samples/` và API cho giai đoạn 2: [reports/pytest-migration.md](./reports/pytest-migration.md).
+- **Giai đoạn 2 còn lại:**
+  - Chuyển 17 script còn lại.
+  - Bước 7: chạy trên clone sạch.
+  - Bước 8: `bundled-core-check --trace` với lõi đã dựng, và golden.
+  - Chạy `cargo test -- --ignored` đầy đủ.
