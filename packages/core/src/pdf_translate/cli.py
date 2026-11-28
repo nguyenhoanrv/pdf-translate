@@ -161,10 +161,8 @@ def _cmd_translate(args):
 
 
 def cmd_glossary(args):
-    from .glossary import GlossaryJob, core_table
+    from .glossary import GlossaryJob, core_table, page_texts
     from .llm import LLM
-
-    from .glossary import page_texts
     from .pages import parse_pages
 
     s = settings_of(args)

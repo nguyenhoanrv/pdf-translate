@@ -9,7 +9,6 @@ trang với nửa trái là trang gốc, nửa phải là trang đã vẽ lại.
 import logging
 import math
 import os
-import statistics
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 

@@ -9,8 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from ... import edits
-from ... import source_lang as _lang
+from ... import edits, source_lang as _lang
 from ...config import Settings
 from ...events import Progress, cancel_requested
 from ...glossary import glossary_terms, reference_region

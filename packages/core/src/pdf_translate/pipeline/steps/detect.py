@@ -3,8 +3,7 @@
 import time
 from pathlib import Path
 
-from ... import __version__, edits
-from ... import source_lang as _lang
+from ... import __version__, edits, source_lang as _lang
 from ...config import Settings
 from ...glossary import core_table, sha256_of
 from ...ocr import MIN_CHARS_PER_PAGE, chars_per_page, is_scanned, ocr_pdf

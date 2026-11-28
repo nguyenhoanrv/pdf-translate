@@ -21,8 +21,11 @@ import pymupdf
 import pytest
 
 import pdf_translate  # noqa: F401  cài finder cắt bảng font trước khi BabelDOC nạp
+
+# isort: split
 from babeldoc.assets import assets
 from babeldoc.assets.embedding_assets_metadata import ALL_FONT_FAMILY, EMBEDDING_FONT_METADATA, get_font_family
+
 from pdf_translate.babeldoc_fonts import KEEP_FONTS, SYMBOL_FONT
 from support.paths import CORE
 

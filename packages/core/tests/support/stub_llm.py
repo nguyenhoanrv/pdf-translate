@@ -26,7 +26,6 @@ from pathlib import Path
 
 from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, parse_json_array, source_of_single, sources_of_batch
 
-
 ASSIST_MARKER = "TRỢ LÝ ĐỌC TÀI LIỆU"
 
 

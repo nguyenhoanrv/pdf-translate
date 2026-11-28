@@ -26,8 +26,8 @@ from typing import TYPE_CHECKING
 
 from . import edits, parmap, splice
 from .contracts_io import RunResult, dump_result, result_data
-from .glossary import merge_book_glossary, merge_book_reports, norm, sha256_of
 from .events import cancel_deferred
+from .glossary import merge_book_reports, norm, sha256_of
 from .memory import TranslationMemory, atomic_write_text
 from .pages import canonical, covered, parse_pages, to_spec
 

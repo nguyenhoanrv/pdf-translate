@@ -7,8 +7,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .. import __version__
-from .. import book as _book
+from .. import __version__, book as _book
 from ..config import Settings, redact
 from ..contracts_io import RunResult, dump_result
 from ..events import Progress

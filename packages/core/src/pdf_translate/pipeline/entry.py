@@ -3,8 +3,7 @@
 import dataclasses
 from pathlib import Path
 
-from .. import book as _book
-from .. import source_lang as _lang
+from .. import book as _book, source_lang as _lang
 from ..config import Settings
 from ..contracts_io import RunResult
 from ..events import Progress

@@ -20,7 +20,6 @@ import pymupdf
 
 from .contracts.notes import Box4, Highlight
 from .contracts_io import field_valid, valid
-from .memory import atomic_write_text
 
 MAX_RECTS = 500
 NOTES_VERSION = 2

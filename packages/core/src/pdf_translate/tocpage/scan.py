@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 import pymupdf
 
-from .detect import Cell, Entry, Frame, Heading, TocPage
+from .detect import Cell, Entry, Frame, TocPage
 
 INK_DIST = 40  # điểm ảnh lệch màu giấy từ mức này là mực
 ASCENT, DESCENT = 0.95, 0.40  # phần mực nhô lên và thòng xuống quanh đường cơ sở, theo cỡ chữ

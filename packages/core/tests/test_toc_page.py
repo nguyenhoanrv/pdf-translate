@@ -466,6 +466,7 @@ def test_scan(check) -> None:
 def test_scan_measure_and_tilt(check) -> None:
     print("PDF scan: đo từ ảnh, nghiêng")
     import numpy as np
+
     from pdf_translate.tocpage import scan as scan_mod
     from pdf_translate.tocpage.render import Fonts
 
@@ -491,6 +492,7 @@ def test_scan_measure_and_tilt(check) -> None:
         "cỡ chữ đo từ bề rộng mực (không phải 6,0 của OCR giả) và đồng đều trong cùng cấp",
     )
     import cv2
+
     from pdf_translate.ocr import ocr_pdf
     from pdf_translate.tocpage import retouch_contents
 

@@ -25,11 +25,11 @@ from pathlib import Path
 
 from . import __version__, parmap, resource_path
 from .cjk import strip_cjk_spaces
-from .source_lang import DEFAULT as DEFAULT_SOURCE, NAMES as SOURCE_NAMES
 from .config import DEFAULT_MODEL, ensure_provider_key, load_env_file, redact
 from .contracts.assist_request import AskRequest, ChatMessage
 from .contracts_io import field_valid, valid
 from .llm import LLM, LLMError
+from .source_lang import DEFAULT as DEFAULT_SOURCE, NAMES as SOURCE_NAMES
 
 MAX_LINE = 4 * 1024 * 1024
 MAX_SELECTION = 4000
