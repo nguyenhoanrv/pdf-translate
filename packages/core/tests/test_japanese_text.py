@@ -2,8 +2,8 @@
 
   uv run pytest -q packages/core/tests/test_japanese_text.py
 
-Dùng chuỗi trích từ các PDF mẫu giấy phép mở (packages/core/tests/fixtures/ja/*.json, mỗi file ghi nguồn và giấy phép); các phép kiểm trên chính PDF mẫu
-trong samples/ja/ chạy khi có file và sha256 đúng, không thì bỏ qua (marker `samples`).
+Dùng chuỗi trích từ các PDF mẫu giấy phép mở (packages/core/tests/fixtures/ja/*.json, mỗi file ghi nguồn và giấy phép); các phép kiểm trên
+chính PDF mẫu trong samples/ja/ chạy khi có file và sha256 đúng, không thì bỏ qua (marker `samples`).
 """
 
 import hashlib
@@ -32,7 +32,8 @@ EN_HASHES = {
     "glossary_review": "502caf8f0d47402553fbb0ae9ace919013eac3ebaec26bbc0f39c0c2c93db861",
     "review_single": "cfb99fb9269371ec1ee1fdea4f252b02320275a351dbff0eaf76460b4bb707ff",
     "review_batch": "3190fee2f8170d76ca2591692f5b9e1bd7bc9c2438d97bf0cd4fc134a79c85b1",
-    "system": "3d1f858f9bae9b1576e43db21ad46fd35974c214aa8ad7957435427acd882c28",  # đổi có chủ ý: thêm luật rào đón, "we", Hình/Bảng (eval/style-check.py)
+    # đổi có chủ ý: thêm luật rào đón, "we", Hình/Bảng (eval/style-check.py)
+    "system": "3d1f858f9bae9b1576e43db21ad46fd35974c214aa8ad7957435427acd882c28",
     "image_page": "487644e38bb966ccad2ffcba398ab62d40654bf1bf62af66087203ae1f6499fd",
     "chat": "2aa845c23d12d518d36629d9d52d2f102953f14d397025a1b1dce79624ab2946",
     "explain": "008cf6deda82ffb999dafe3e374988a4694b92df14e1c8e089d0bb92ec2c084e",
@@ -199,7 +200,10 @@ def test_references(check) -> None:
         not R.is_reference_entry(footnote, "ja", footnote.replace(" ", "") + region),
         "chú thích cuối trang nằm lẫn trong phần sau tiêu đề không bị coi là tham khảo",
     )
-    quote = "例えば,「先発登板する」と訳す必要があることや,日本の法令文書では「(第1)項」を “paragraph (1)” と訳す必要がある(2023).本研究ではこれを扱う."
+    quote = (
+        "例えば,「先発登板する」と訳す必要があることや,日本の法令文書では「(第1)項」を “paragraph (1)” "
+        "と訳す必要がある(2023).本研究ではこれを扱う."
+    )
     check(not R.is_reference_entry(quote, "ja"), "「」 và năm trong thân bài không phải tín hiệu")
     check(
         not R.is_reference_entry("2023年に発表された手法である．我々の提案は pp. 10 にある．", "ja"),
@@ -327,7 +331,8 @@ def test_proxy(check, tmp_path: Path) -> None:
         "messages": [
             {
                 "role": "user",
-                "content": "Rules.\n\n## Glossary\n\nx\n\n| Source Term | Target Term |\n|-------------|-------------|\n| LLM | LLM |\n\n\n## Context / Hints\n1. t\n\n## Output\n\nNow translate the following text:\n\n機械 翻訳です.",
+                "content": "Rules.\n\n## Glossary\n\nx\n\n| Source Term | Target Term |\n|-------------|-------------|\n| LLM | LLM "
+                "|\n\n\n## Context / Hints\n1. t\n\n## Output\n\nNow translate the following text:\n\n機械 翻訳です.",
             }
         ]
     }

@@ -2,10 +2,10 @@
 
   uv run pytest -q packages/core/tests/test_redact.py
 
-Phần đơn vị: giá trị `*_API_KEY` trong môi trường, chuỗi giống key và Bearer, giá trị giữ chỗ và quá ngắn không bị coi là key, luồng stderr bọc,
-sự kiện JSONL và log của Progress. Phần chạy thật: `translate --progress-json` tới máy chủ giả luôn trả 401 kèm key; key không được lọt ra
-stdout (sự kiện), stderr, run.log hay result.json; và một file cấu hình ở thư mục làm việc không đổi được nơi gửi key hay model.
-Phần chạy thật dịch 2 trang của tools/golden/fixtures/text.pdf (không cần samples/).
+Phần đơn vị: giá trị `*_API_KEY` trong môi trường, chuỗi giống key và Bearer, giá trị giữ chỗ và quá ngắn không bị coi là key, luồng stderr
+bọc, sự kiện JSONL và log của Progress. Phần chạy thật: `translate --progress-json` tới máy chủ giả luôn trả 401 kèm key; key không được lọt
+ra stdout (sự kiện), stderr, run.log hay result.json; và một file cấu hình ở thư mục làm việc không đổi được nơi gửi key hay model. Phần
+chạy thật dịch 2 trang của tools/golden/fixtures/text.pdf (không cần samples/).
 """
 
 import io

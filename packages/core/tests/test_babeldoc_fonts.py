@@ -1,4 +1,5 @@
-"""Kiểm bảng font của BabelDOC chỉ còn font giữ lại (packages/core/src/pdf_translate/babeldoc_fonts.py), ký hiệu vẫn vào PDF, và lần dịch chạy khi chỉ có các font đó.
+"""Kiểm bảng font của BabelDOC chỉ còn font giữ lại (packages/core/src/pdf_translate/babeldoc_fonts.py), ký hiệu vẫn vào PDF, và lần dịch
+chạy khi chỉ có các font đó.
 
   uv run pytest -q packages/core/tests/test_babeldoc_fonts.py
 

@@ -1,9 +1,9 @@
 """Vẽ lại trang mục lục bằng chữ Việt đúng vị trí cột của trang gốc, rồi thay vào PDF kết quả.
 
 Trang gốc được chép sang một tài liệu tạm; tên mục (và số trang nếu phải dời) bị xóa chữ rồi vẽ lại bằng font Noto,
-số mục và các phần còn lại giữ nguyên. Chấm dẫn (chữ hoặc hình vẽ) được xóa rồi vẽ lại thành chấm tròn cùng bước. Tên mục tiếng Việt dài hơn thì số trang dời theo (mục lục kiểu số trang liền
-sau tên) hoặc tên thu nhỏ/xuống dòng cho vừa (số trang canh lề phải). PDF mono thay hẳn trang; PDF song ngữ dựng lại
-trang với nửa trái là trang gốc, nửa phải là trang đã vẽ lại.
+số mục và các phần còn lại giữ nguyên. Chấm dẫn (chữ hoặc hình vẽ) được xóa rồi vẽ lại thành chấm tròn cùng bước. Tên mục tiếng Việt dài hơn
+thì số trang dời theo (mục lục kiểu số trang liền sau tên) hoặc tên thu nhỏ/xuống dòng cho vừa (số trang canh lề phải). PDF mono thay hẳn
+trang; PDF song ngữ dựng lại trang với nửa trái là trang gốc, nửa phải là trang đã vẽ lại.
 """
 
 import logging
@@ -283,7 +283,8 @@ def restore_links(page, links: list[dict], dx: float = 0.0) -> None:
 
 
 def _words(text: str) -> set[str]:
-    """Từ của chữ (để so hai trang giống nhau cỡ nào): chữ Nhật không có dấu cách nên mỗi ký tự CJK là một mục; chữ khác tách theo dấu cách như trước."""
+    """Từ của chữ (để so hai trang giống nhau cỡ nào): chữ Nhật không có dấu cách nên mỗi ký tự CJK là một mục; chữ khác tách theo dấu cách
+    như trước."""
     from ..cjk import CLASS
 
     return set(regex.findall(rf"[{CLASS}]|[^\s{CLASS}]+", text))

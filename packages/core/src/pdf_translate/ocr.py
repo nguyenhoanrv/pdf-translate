@@ -1,8 +1,8 @@
 """OCR cho PDF scan: phát hiện PDF chỉ có ảnh, chạy OCRmyPDF, rồi đưa lớp chữ lên trên ảnh.
 
 Engine đọc chữ là RapidOCR (plugin pdf_translate.ocr_rapid), không phải Tesseract: bản dịch scan giữ được 97,0% chữ so với
-94,7% của Tesseract + deskew trên bộ thử 12 trang, và máy không phải cài thêm chương trình nào (plans/reports/eval-261125-2133-duong-scan-rapidocr.md).
-OCRmyPDF vẫn lo tách trang, xoay thẳng, dựng lớp chữ và ghép vào PDF.
+94,7% của Tesseract + deskew trên bộ thử 12 trang, và máy không phải cài thêm chương trình nào
+(plans/reports/eval-261125-2133-duong-scan-rapidocr.md). OCRmyPDF vẫn lo tách trang, xoay thẳng, dựng lớp chữ và ghép vào PDF.
 
 OCRmyPDF vẽ lớp chữ ẩn TRƯỚC ảnh trong content stream, nên khi BabelDOC thay lớp chữ đó bằng chữ dịch nhìn thấy
 được (chế độ OCR workaround: ô trắng + chữ đen), chữ dịch nằm dưới ảnh và không hiện ra. text_on_top() đảo thứ tự
@@ -56,7 +56,8 @@ def ocrmypdf_command() -> list[str]:
 
 
 def ocr_pdf(src: Path, dst: Path, lang: str = "eng", deskew: dict[int, float] | None = None) -> int:
-    """OCR src thành dst (lớp chữ nằm trên ảnh). Trả về số trang được đảo lớp chữ. `lang`: mã OCR của ngôn ngữ nguồn (`eng`, `jpn`; xem `source_lang.OCR_CODES`).
+    """OCR src thành dst (lớp chữ nằm trên ảnh). Trả về số trang được đảo lớp chữ. `lang`: mã OCR của ngôn ngữ nguồn (`eng`, `jpn`; xem
+    `source_lang.OCR_CODES`).
 
     `deskew`, nếu truyền, được điền {số trang từ 1: góc đã xoay thẳng ảnh trang (độ, theo Pillow `rotate`)} của các trang vừa OCR;
     trang đã có lớp chữ (bị --skip-text bỏ qua) không có mặt."""

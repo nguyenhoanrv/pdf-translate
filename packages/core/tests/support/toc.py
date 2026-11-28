@@ -38,7 +38,9 @@ VI = {
     "Derivatives": "Đạo hàm",
     "Derivatives in Multiple Dimensions": "Đạo hàm trong không gian nhiều chiều",
     "Contents": "Mục lục",
-    "Wrapped: a very long entry title that does not fit on a single line of the contents page": "Mục có tên rất dài, không thể nằm gọn trên một dòng của trang mục lục, nên phải xuống dòng",
+    "Wrapped: a very long entry title that does not fit on a single line of the contents page": (
+        "Mục có tên rất dài, không thể nằm gọn trên một dòng của trang mục lục, nên phải xuống dòng"
+    ),
     "Short": "Ngắn",
     "contents": "nội dung",
 }

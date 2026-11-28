@@ -53,7 +53,8 @@ def secret_values() -> list[str]:
 
 
 def redact(text: str, patterns: bool = True) -> str:
-    """Che mọi giá trị `*_API_KEY` và (khi `patterns`) chuỗi giống key (`sk-...`, `Bearer ...`) trong `text`: lỗi 401 hay 402 của nhà cung cấp có thể chứa một phần key.
+    """Che mọi giá trị `*_API_KEY` và (khi `patterns`) chuỗi giống key (`sk-...`, `Bearer ...`) trong `text`: lỗi 401 hay 402 của nhà cung
+    cấp có thể chứa một phần key.
 
     Dạng đã thoát JSON của key cũng bị che, vì `text` có thể là một dòng JSON. `patterns=False` cho chữ hợp lệ như câu trả lời của trợ lý
     (giải thích một đoạn mã có `sk-...` không được biến thành `***`)."""

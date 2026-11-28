@@ -1,4 +1,5 @@
-"""Bước đầu của lần dịch: đếm trang, mở phần dở dang, tìm trang chỉ có ảnh và đọc chữ của chúng, OCR PDF scan, chọn PDF nguồn (`ctx.source`)."""
+"""Bước đầu của lần dịch: đếm trang, mở phần dở dang, tìm trang chỉ có ảnh và đọc chữ của chúng, OCR PDF scan, chọn PDF nguồn
+(`ctx.source`)."""
 
 import time
 from pathlib import Path
@@ -54,7 +55,8 @@ def count_pages(ctx: RunContext) -> list[int]:
 
 
 def find_image_pages(ctx: RunContext, counts: list[int]) -> None:
-    """Trang chỉ có ảnh (`ctx.image_pages`) đi đường vẽ lại; chỉ tài liệu có trang ít chữ mới phải xét (tài liệu toàn trang có chữ đi thẳng đường cũ)."""
+    """Trang chỉ có ảnh (`ctx.image_pages`) đi đường vẽ lại; chỉ tài liệu có trang ít chữ mới phải xét (tài liệu toàn trang có chữ đi thẳng
+    đường cũ)."""
     opts, selected = ctx.opts, ctx.selected
     if opts.image_mode != "babeldoc" and opts.ocr != "force" and any(c < MIN_CHARS_PER_PAGE for c in counts):
         from ...imagepage import detect_pages
@@ -83,9 +85,11 @@ def read_image_pages(ctx: RunContext) -> bool:
     ctx.lines, dense = read_lines(ctx.pdf, image_pages, ctx.progress.callback("ocr"), _lang.vision_languages(opts.source_lang))
     ctx.timing["vision_s"] = round(time.monotonic() - vision_start, 1)
     if opts.image_mode == "auto" and len(dense) * 2 >= len(image_pages):
-        # scan sách hoặc bài báo (chữ nhỏ dày đặc, công thức): đường BabelDOC bố cục tốt hơn đường vẽ lại, xem plans/reports/eval-261120-trang-anh-ve-lai-chu.md
+        # scan sách hoặc bài báo (chữ nhỏ dày đặc, công thức): đường BabelDOC bố cục tốt hơn đường vẽ lại, xem
+        # plans/reports/eval-261120-trang-anh-ve-lai-chu.md
         log(
-            f"== {len(dense)}/{len(image_pages)} trang ảnh là trang tài liệu dày chữ: dùng đường OCR + BabelDOC (ép vẽ lại bằng --image-mode overlay)"
+            f"== {len(dense)}/{len(image_pages)} trang ảnh là trang tài liệu dày "
+            f"chữ: dùng đường OCR + BabelDOC (ép vẽ lại bằng --image-mode overlay)"
         )
         ctx.image_pages, ctx.lines = [], {}
         force_ocr = True  # trang ảnh không có lớp chữ: BabelDOC cần OCR dù tài liệu chưa đủ 80% trang ảnh để được coi là scan
@@ -110,8 +114,8 @@ def ocr_scan(ctx: RunContext, force_ocr: bool) -> None:
     log(f"== PDF scan: OCR RapidOCR ({_lang.ocr_code(opts.source_lang)}) -> {source}")
     moved = ocr_pdf(ctx.pdf, source, lang=_lang.ocr_code(opts.source_lang), deskew=ctx.deskew)
     log(f"   lớp chữ đã đưa lên trên ảnh ở {moved} trang")
-    # Bật thẳng: cờ tự bật (--auto-enable-ocr-workaround) không nhận ra PDF đã qua OCR của ta ở BabelDOC 0.7, chữ Việt bị vẽ chồng lên chữ gốc còn nguyên.
-    # Ta đã quyết định đây là scan ở trên, nên không cần BabelDOC đoán lại.
+    # Bật thẳng: cờ tự bật (--auto-enable-ocr-workaround) không nhận ra PDF đã qua OCR của ta ở BabelDOC 0.7, chữ Việt bị vẽ chồng lên chữ
+    # gốc còn nguyên. Ta đã quyết định đây là scan ở trên, nên không cần BabelDOC đoán lại.
     ctx.flags += ["--ocr-workaround", "--enhance-compatibility"]
     ctx.result.ocr = str(source)
     ctx.timing["ocr_s"] = round(time.monotonic() - ocr_start, 1)

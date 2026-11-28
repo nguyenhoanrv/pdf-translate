@@ -205,8 +205,8 @@ class _Containers:
     def _seeds(self, box) -> tuple[list[tuple[int, int]], np.ndarray]:
         """Điểm xuất phát loang màu và màu nền ước lượng của dòng.
 
-        Màu nền là cụm màu đông nhất trong khung Vision (đúng cả khi nút ôm sát chữ và vòng quanh khung đã nằm ngoài nút). Điểm xuất phát lấy ở góc và giữa các cạnh trong khung, rồi ngay ngoài khung, và
-        chỉ giữ điểm có màu gần màu nền đó."""
+        Màu nền là cụm màu đông nhất trong khung Vision (đúng cả khi nút ôm sát chữ và vòng quanh khung đã nằm ngoài nút). Điểm xuất phát
+        lấy ở góc và giữa các cạnh trong khung, rồi ngay ngoài khung, và chỉ giữ điểm có màu gần màu nền đó."""
         x0, y0, x1, y1 = box
         ix0, iy0, ix1, iy1 = max(0, int(x0)), max(0, int(y0)), min(self.w, int(x1) + 1), min(self.h, int(y1) + 1)
         crop = self.img[iy0:iy1, ix0:ix1].reshape(-1, 3)
@@ -223,7 +223,8 @@ class _Containers:
             pts += [(x0 - d, cy), (x1 + d, cy), (cx, y0 - d), (cx, y1 + d)]
         pts = [(int(x), int(y)) for x, y in pts if 0 <= x < self.w and 0 <= y < self.h]
         limit = max(2 * self.tol, 10)
-        # loang màu so với đúng màu của điểm xuất phát nên phải chọn điểm có màu sát màu nền nhất trong lân cận 5x5 (không phải điểm nhiễu JPEG)
+        # loang màu so với đúng màu của điểm xuất phát nên phải chọn điểm có màu sát màu nền nhất trong lân cận 5x5 (không phải điểm nhiễu
+        # JPEG)
         best: list[tuple[float, tuple[int, int]]] = []
         for x, y in pts:
             patch = self.img[max(0, y - 2) : y + 3, max(0, x - 2) : x + 3]
@@ -290,8 +291,8 @@ def _ring(img: np.ndarray, box, pad: int) -> np.ndarray:
 def _drop_intruders(alpha: np.ndarray, top_zone: int, bottom_zone: int) -> np.ndarray:
     """Xoá mực của dòng kề nằm lấn vào khung (đuôi chữ g, y, p của dòng trên; chân chữ b, d, l của dòng dưới).
 
-    Khung Vision của hai dòng sát nhau có khi chồng nhau vài pixel. Mực lấn vào là dải hàng liền ở mép khung, nằm trọn trong vùng chồng, rồi tới
-    hàng trống và sau đó còn mực khác (chữ thật của dòng). Dải duy nhất thì là chữ thật, giữ nguyên."""
+    Khung Vision của hai dòng sát nhau có khi chồng nhau vài pixel. Mực lấn vào là dải hàng liền ở mép khung, nằm trọn trong vùng chồng, rồi
+    tới hàng trống và sau đó còn mực khác (chữ thật của dòng). Dải duy nhất thì là chữ thật, giữ nguyên."""
     rows = (alpha > 0.4).any(axis=1)
     bands, start = [], None
     for r, on in enumerate(rows):
@@ -375,7 +376,8 @@ def _render(text: str, key, size: float) -> tuple[np.ndarray, float] | None:
 
 
 def _fit_region(text: str, tight: np.ndarray) -> dict:
-    """Với mỗi font Noto: vẽ `text` khớp chiều cao mực rồi so với mực gốc. Trả về {(họ, đậm): (điểm, cỡ em px, tỉ lệ rộng, hàng đường cơ sở)}."""
+    """Với mỗi font Noto: vẽ `text` khớp chiều cao mực rồi so với mực gốc. Trả về {(họ, đậm): (điểm, cỡ em px, tỉ lệ rộng, hàng đường cơ
+    sở)}."""
     ih, iw = tight.shape
     sigma = max(0.8, 0.02 * ih)
     ref = cv2.GaussianBlur(tight, (0, 0), sigma)
@@ -405,7 +407,8 @@ def _fit_region(text: str, tight: np.ndarray) -> dict:
 
 
 def stroke_px(tight: np.ndarray) -> float:
-    """Độ dày nét chữ theo pixel: trung vị khoảng cách tới biên dọc theo xương chữ, nhân 2 (lệch cố định khoảng +1 px, đã tính vào các ngưỡng)."""
+    """Độ dày nét chữ theo pixel: trung vị khoảng cách tới biên dọc theo xương chữ, nhân 2 (lệch cố định khoảng +1 px, đã tính vào các
+    ngưỡng)."""
     binary = (tight > 0.5).astype(np.uint8)
     dist = cv2.distanceTransform(binary, cv2.DIST_L2, 5)
     ridge = (dist >= cv2.dilate(dist, np.ones((3, 3), np.uint8)) - 1e-6) & (binary > 0) & (dist > 0.9)
@@ -539,7 +542,8 @@ def _cjk_paragraph_step(
     group: list[_Info], mode: str | None, li: _Info, size: float, tol: float, pitch: float
 ) -> tuple[bool, str | None, float] | None:
     """Đoạn chữ Nhật: dòng đầu thụt lề một chữ, các dòng giữa căn đều hai bên, dòng cuối ngắn và sát lề trái thân đoạn.
-    Luật chung (căn theo dòng đầu) cắt đoạn ở dòng thứ hai vì lề trái lệch, và cắt dòng cuối vì lề phải ngắn hơn. None: để luật chung quyết."""
+    Luật chung (căn theo dòng đầu) cắt đoạn ở dòng thứ hai vì lề trái lệch, và cắt dòng cuối vì lề phải ngắn hơn. None: để luật chung
+    quyết."""
     ref = group[0]
     right = max(i.ink[2] for i in group)
     if len(group) == 1:
@@ -749,7 +753,8 @@ def _reading_order(blocks: list[Block]) -> list[Block]:
 
 
 def _grid_cells(containers: list[Container]) -> set[int]:
-    """Vật chứa nằm trong lưới: có ít nhất hai vật chứa khác sát cạnh và thẳng hàng hoặc thẳng cột với nó (ô bảng). Nút xếp hàng có khoảng cách nên không tính."""
+    """Vật chứa nằm trong lưới: có ít nhất hai vật chứa khác sát cạnh và thẳng hàng hoặc thẳng cột với nó (ô bảng). Nút xếp hàng có khoảng
+    cách nên không tính."""
     cells = [c for c in containers if c.flat and not c.is_page]
     touch = 4
 

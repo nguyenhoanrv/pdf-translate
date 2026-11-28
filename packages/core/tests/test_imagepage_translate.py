@@ -1,6 +1,7 @@
 """Kiểm đường dịch khối của trang ảnh (phase 3).
 
-  uv run pytest -q packages/core/tests/test_imagepage_translate.py                    # ngoại tuyến, qua stub LLM: cấu trúc, đủ id, bộ nhớ đệm
+  uv run pytest -q packages/core/tests/test_imagepage_translate.py
+      # ngoại tuyến, qua stub LLM: cấu trúc, đủ id, bộ nhớ đệm
   IMAGEPAGE_TRANSLATE_LIVE=1 uv run pytest -q -s packages/core/tests/test_imagepage_translate.py -k live
       # model thật theo file .env: in bảng nguồn → đích và chi phí (TỐN TIỀN, mặc định skip)
       # IMAGEPAGE_TRANSLATE_GLOSSARY=CSV dùng thuật ngữ có sẵn (bỏ lượt 0), IMAGEPAGE_TRANSLATE_SAVE_TABLE=JSON ghi bảng nguồn → đích

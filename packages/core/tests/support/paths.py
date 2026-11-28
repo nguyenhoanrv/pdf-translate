@@ -18,7 +18,8 @@ def _repo_root() -> Path:
 
 
 REPO = _repo_root()
-# Root of the Python core package (packages/core: pyproject.toml, packages/core/src/pdf_translate). Subprocesses of the core run with this as cwd.
+# Root of the Python core package (packages/core: pyproject.toml, packages/core/src/pdf_translate). Subprocesses of the core run with this
+# as cwd.
 CORE = REPO / "packages" / "core"
 TESTS = CORE / "tests"
 SUPPORT = TESTS / "support"

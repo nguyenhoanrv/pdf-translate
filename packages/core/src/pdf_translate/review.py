@@ -42,7 +42,7 @@ Nếu bản nháp đã đúng, chép lại nguyên văn bản nháp. Chỉ in b�
 
 === BẢN NHÁP ===
 {draft}
-"""
+"""  # noqa: E501 - LLM prompt text, its line breaks are part of the prompt
 
 BATCH_REVIEW_PROMPT = """Bạn là biên tập viên bản dịch kỹ thuật Anh→Việt. Dưới đây là yêu cầu dịch gốc (luật, glossary, và mảng JSON các đoạn nguồn) và bản dịch nháp dạng mảng JSON cùng id.
 
@@ -63,7 +63,7 @@ Trả về MỘT mảng JSON cùng độ dài và cùng "id", mỗi phần tử 
 
 === BẢN NHÁP (JSON) ===
 {draft}
-"""
+"""  # noqa: E501 - LLM prompt text, its line breaks are part of the prompt
 
 REVIEW_PROMPT_JA = """Bạn là biên tập viên bản dịch kỹ thuật Nhật→Việt. Dưới đây là yêu cầu dịch gốc (gồm luật, glossary và đoạn nguồn) và bản dịch nháp.
 
@@ -84,7 +84,7 @@ Nếu bản nháp đã đúng, chép lại nguyên văn bản nháp. Chỉ in b�
 
 === BẢN NHÁP ===
 {draft}
-"""
+"""  # noqa: E501 - LLM prompt text, its line breaks are part of the prompt
 
 BATCH_REVIEW_PROMPT_JA = """Bạn là biên tập viên bản dịch kỹ thuật Nhật→Việt. Dưới đây là yêu cầu dịch gốc (luật, glossary, và mảng JSON các đoạn nguồn) và bản dịch nháp dạng mảng JSON cùng id.
 
@@ -105,7 +105,7 @@ Trả về MỘT mảng JSON cùng độ dài và cùng "id", mỗi phần tử 
 
 === BẢN NHÁP (JSON) ===
 {draft}
-"""
+"""  # noqa: E501 - LLM prompt text, its line breaks are part of the prompt
 
 REVIEW_PROMPTS = {"en": (REVIEW_PROMPT, BATCH_REVIEW_PROMPT), "ja": (REVIEW_PROMPT_JA, BATCH_REVIEW_PROMPT_JA)}  # (một đoạn, theo lô)
 
@@ -152,9 +152,9 @@ def _nospace(text: str) -> str:
 
 
 def is_ja_reference_entry(text: str, plain: str, region: str | None) -> bool:
-    """Đoạn tiếng Nhật là mục tham khảo khi (1) nằm trong phần sau tiêu đề 参考文献/引用文献/文献 của chính tài liệu (`region`: chữ phần đó đã bỏ
-    khoảng trắng; đoạn thân bài không bao giờ trùng), hoặc (2) có năm và ít nhất hai tín hiệu mạnh: danh sách tác giả kèm năm, 巻/号/pp./Vol.,
-    tên hội nghị hay nơi xuất bản Latin. Dấu 「」 không phải tín hiệu (thân bài cũng trích câu ví dụ)."""
+    """Đoạn tiếng Nhật là mục tham khảo khi (1) nằm trong phần sau tiêu đề 参考文献/引用文献/文献 của chính tài liệu (`region`: chữ phần đó
+    đã bỏ khoảng trắng; đoạn thân bài không bao giờ trùng), hoặc (2) có năm và ít nhất hai tín hiệu mạnh: danh sách tác giả kèm năm,
+    巻/号/pp./Vol., tên hội nghị hay nơi xuất bản Latin. Dấu 「」 không phải tín hiệu (thân bài cũng trích câu ví dụ)."""
     squeezed = _nospace(plain)
     if region and len(squeezed) >= REGION_MIN_CHARS and squeezed in region and (JA_YEAR_RE.search(plain) or JA_ENTRY_NUMBER_RE.match(text)):
         return True  # chú thích cuối trang đứng sau tiêu đề trong chuỗi chữ không có năm hay số thứ tự nên không bị coi là mục tham khảo
@@ -202,8 +202,9 @@ def parse_json_array(text: str):
 def acceptable(source_text: str, draft_text: str, edited_text: str, source_lang: str = "en") -> str | None:
     """None nếu bản soát chấp nhận được, ngược lại là lý do từ chối. So với ĐOẠN NGUỒN, vì nháp có thể chứa chính lỗi cần sửa.
 
-    Tiếng Nhật: chữ số toàn chiều rộng (４) và thường (4) coi như một (NFKC); độ dài so với BẢN NHÁP chứ không với nguồn, vì bản Việt dài gấp 1,8 đến
-    2,4 lần chữ Nhật (đo ở spike) nên ngưỡng 0,5–1,7 so với nguồn chặn gần hết bản sửa đúng; nguồn chỉ còn cận dưới 0,5 để chặn bản sửa rỗng."""
+    Tiếng Nhật: chữ số toàn chiều rộng (４) và thường (4) coi như một (NFKC); độ dài so với BẢN NHÁP chứ không với nguồn, vì bản Việt dài
+    gấp 1,8 đến 2,4 lần chữ Nhật (đo ở spike) nên ngưỡng 0,5–1,7 so với nguồn chặn gần hết bản sửa đúng; nguồn chỉ còn cận dưới 0,5 để chặn
+    bản sửa rỗng."""
     ja = source_lang == "ja"
     fold = (lambda s: unicodedata.normalize("NFKC", s)) if ja else (lambda s: s)
     if sorted(STRICT_RE.findall(edited_text)) != sorted(STRICT_RE.findall(draft_text)):
@@ -230,7 +231,8 @@ def override_problem(source: str | None, text: str) -> str | None:
     """Chốt chặn cho bản sửa tay: None nếu dùng được, ngược lại là lý do.
 
     Placeholder và thẻ (`{v1}`, `<style id='2'>`) phải giữ đúng như chữ nguồn, vì BabelDOC dùng chúng để dựng công thức và kiểu chữ.
-    Số phải giữ nguyên chữ số (dấu phân cách thập phân hay hàng nghìn được đổi tự do: 3.5 hay 3,5; chữ số toàn chiều rộng như ４ tính bằng 4)."""
+    Số phải giữ nguyên chữ số (dấu phân cách thập phân hay hàng nghìn được đổi tự do: 3.5 hay 3,5; chữ số toàn chiều rộng như ４ tính bằng
+    4)."""
     if not text.strip():
         return "bản dịch rỗng"
     if source is None:
@@ -305,10 +307,11 @@ GLOSSARY_RULE = (
 
 
 def _inject_terms(content: str, terms: dict[str, str], source_text: str) -> str:
-    """Thêm vào mục glossary của request những thuật ngữ khớp với nguồn (đã bỏ dấu cách lạc) mà BabelDOC bỏ sót vì thuật ngữ vắt qua chỗ xuống dòng.
+    """Thêm vào mục glossary của request những thuật ngữ khớp với nguồn (đã bỏ dấu cách lạc) mà BabelDOC bỏ sót vì thuật ngữ vắt qua chỗ
+    xuống dòng.
 
-    BabelDOC dựng mục này là bảng Markdown (`| Source Term | Target Term |`): lô ở `## Glossary Tables`, request đơn ở `## Glossary`; khi không khớp
-    thuật ngữ nào thì không có mục. Chỉ chèn thuật ngữ có chữ CJK (thuật ngữ Latin BabelDOC khớp được)."""
+    BabelDOC dựng mục này là bảng Markdown (`| Source Term | Target Term |`): lô ở `## Glossary Tables`, request đơn ở `## Glossary`; khi
+    không khớp thuật ngữ nào thì không có mục. Chỉ chèn thuật ngữ có chữ CJK (thuật ngữ Latin BabelDOC khớp được)."""
     present = {m.group(1) for m in GLOSSARY_ROW_RE.finditer(content)}
     missing = {s: t for s, t in terms.items() if s in source_text and s not in present}
     if not missing:
@@ -326,8 +329,9 @@ def _inject_terms(content: str, terms: dict[str, str], source_text: str) -> str:
 
 
 def cjk_message(content: str, terms: dict[str, str] | None = None) -> str:
-    """Chữ gửi LLM của một message theo nguồn tiếng Nhật: xóa dấu cách lạc giữa hai chữ CJK trong phần đoạn nguồn (giá trị `input` của mảng JSON của lô,
-    hoặc phần sau SINGLE_MARKER của request đơn) và bổ sung glossary. Chỉ phần gửi đi bị sửa: khóa bộ nhớ, `review.jsonl` và bản đồ đoạn vẫn theo chữ BabelDOC gửi."""
+    """Chữ gửi LLM của một message theo nguồn tiếng Nhật: xóa dấu cách lạc giữa hai chữ CJK trong phần đoạn nguồn (giá trị `input` của mảng
+    JSON của lô, hoặc phần sau SINGLE_MARKER của request đơn) và bổ sung glossary. Chỉ phần gửi đi bị sửa: khóa bộ nhớ, `review.jsonl` và
+    bản đồ đoạn vẫn theo chữ BabelDOC gửi."""
     parts = split_batch(content)
     if parts is not None:
         head, items, tail = parts
@@ -368,8 +372,9 @@ class ProxyState:
         (`overrides`) luôn thắng; bộ nhớ dịch chỉ được dùng khi `replay` bật (dựng lại và lượt lấy bản đồ đoạn); còn
         lại mới gọi LLM. `token` khác None thì mọi request phải mang `Authorization: Bearer <token>`.
 
-        `resume` (ResumeStore) là phần dở dang của lần chạy trước bị lỗi hay hủy cùng dấu vân tay: được tra sau chỗ sửa và bộ nhớ dịch, kể cả
-        khi không `replay`, và mọi bản dịch mới được ghi thêm vào đó cùng các dòng changed/rejected của đoạn. Đoạn lấy từ phần dở dang thì các
+        `resume` (ResumeStore) là phần dở dang của lần chạy trước bị lỗi hay hủy cùng dấu vân tay: được tra sau chỗ sửa và bộ nhớ dịch, kể
+        cả khi không `replay`, và mọi bản dịch mới được ghi thêm vào đó cùng các dòng changed/rejected của đoạn. Đoạn lấy từ phần dở dang
+        thì các
     dòng soát đã lưu được ghi lại vào `review.jsonl` dưới `run_id` của lần này (mỗi đoạn một lần), nên Báo cáo không mất phần soát của
     lần bị ngắt; các bộ đếm (reviewed_items, changed_items, dòng `items`) chỉ tính phần lần này thật sự soát. `run_id` được ghi vào mọi dòng
     của `review.jsonl`."""
@@ -433,7 +438,8 @@ class ProxyState:
     def lookup(self, key: str, source_text: str | None = None) -> tuple[str, str] | None:
         """(bản dịch, nguồn) nếu đã có chỗ sửa, (khi `replay`) bộ nhớ dịch, hoặc phần dở dang; nguồn là "override", "memory" hoặc "resume".
 
-        Chỗ sửa qua được chốt chặn (placeholder, số) so với `source_text` thì mới dùng; không thì bị ghi vào `rejected` và coi như không có."""
+        Chỗ sửa qua được chốt chặn (placeholder, số) so với `source_text` thì mới dùng; không thì bị ghi vào `rejected` và coi như không
+        có."""
         if key in self.overrides:
             reason = override_problem(source_text, self.overrides[key])
             if not reason:
@@ -477,7 +483,8 @@ class ProxyState:
                 f.write(line + "\n")
 
     def _replay_reviews(self, key: str) -> None:
-        """Ghi lại các dòng soát đã lưu của đoạn lấy từ phần dở dang, dưới run_id của lần này; mỗi đoạn chỉ một lần dù được tra nhiều lần."""
+        """Ghi lại các dòng soát đã lưu của đoạn lấy từ phần dở dang, dưới run_id của lần này; mỗi đoạn chỉ một lần dù được tra nhiều
+        lần."""
         assert self.resume is not None
         with self.lock:
             if key in self._replayed:
@@ -495,7 +502,8 @@ class ProxyState:
     def review_batch(self, request_text: str, draft: str, llm_request: str | None = None) -> tuple[str, str]:
         """Soát mảng JSON nhiều đoạn. Trả về (JSON cuối, trạng thái): kept | changed:N | rejected.
 
-        `request_text` là chữ BabelDOC gửi (khóa, nguồn của chốt chặn); `llm_request` là chữ đã chuẩn hóa gửi cho người soát (mặc định như `request_text`)."""
+        `request_text` là chữ BabelDOC gửi (khóa, nguồn của chốt chặn); `llm_request` là chữ đã chuẩn hóa gửi cho người soát (mặc định như
+        `request_text`)."""
         draft_items = parse_json_array(draft)
         if not draft_items or not all(isinstance(it, dict) and "id" in it and "output" in it for it in draft_items):
             return draft, "rejected"
@@ -640,8 +648,8 @@ class ProxyState:
         return final, status, usage
 
     def _restore_placeholders(self, messages: list[dict], req: dict, kind: str, llm_text: str, draft: str, usage: dict) -> tuple[str, dict]:
-        """Model đôi khi bỏ mất placeholder {vN} (số mũ, công thức, dấu chú thích, cả chữ số của "2.1"), và chữ sau đó mất hẳn khỏi bản dịch.
-        Gặp vậy thì dịch lại riêng các đoạn đó một lần, nhắc giữ placeholder; chỉ nhận bản mới khi nó đủ placeholder."""
+        """Model đôi khi bỏ mất placeholder {vN} (số mũ, công thức, dấu chú thích, cả chữ số của "2.1"), và chữ sau đó mất hẳn khỏi bản
+        dịch. Gặp vậy thì dịch lại riêng các đoạn đó một lần, nhắc giữ placeholder; chỉ nhận bản mới khi nó đủ placeholder."""
 
         def lost_of(src: str, out: str) -> list[str]:
             return sorted((Counter(PLACEHOLDER_RE.findall(src)) - Counter(PLACEHOLDER_RE.findall(out))).elements())
@@ -789,7 +797,8 @@ class ProxyState:
             if resolved and all(str(it["id"]) in by_id for it in missing):
                 merged = [{"id": it["id"], "output": resolved.get(str(it["id"]), by_id.get(str(it["id"]), ""))} for it in items]
                 final = json.dumps(merged, ensure_ascii=False)
-            # LLM bỏ sót id: không ghép (sẽ có đoạn rỗng). Trả nguyên câu trả lời thiếu để BabelDOC thử lại từng đoạn, đường đó cũng tra bộ nhớ
+            # LLM bỏ sót id: không ghép (sẽ có đoạn rỗng). Trả nguyên câu trả lời thiếu để BabelDOC thử lại từng đoạn, đường đó cũng tra bộ
+            # nhớ
         return self._answer(final, status, usage)
 
     def handle(self, req: dict) -> tuple[int, dict]:

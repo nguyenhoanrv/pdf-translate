@@ -85,7 +85,8 @@ def sha(path: Path) -> str:
 
 
 def snapshot(out: Path) -> dict[str, str]:
-    """Băm mọi file của thư mục kết quả (trừ run.log, last-run.json, sổ runs.jsonl và phần dở dang .resume.json mà lần hỏng được phép ghi)."""
+    """Băm mọi file của thư mục kết quả (trừ run.log, last-run.json, sổ runs.jsonl và phần dở dang .resume.json mà lần hỏng được phép
+    ghi)."""
     return {
         p.name: sha(p)
         for p in sorted(out.iterdir())
@@ -191,7 +192,8 @@ def test_book(check, stub_llm, book, tag, tmp_path):
     res = result_of(out)
     check(
         res["pages"] == "1-4" and res.get("book_rev") == 1 and [s["pages"] for s in res["segments"]] == ["1-2", "3-4"],
-        f"result.json: pages, book_rev, hai segments ({res.get('pages')}, {res.get('book_rev')}, {[s.get('pages') for s in res.get('segments', [])]})",
+        f"result.json: pages, book_rev, hai segments ({res.get('pages')}, {res.get('book_rev')}, "
+        f"{[s.get('pages') for s in res.get('segments', [])]})",
     )
     check(
         res["status"] == "ok"

@@ -1,7 +1,8 @@
 """Kiểm đường vẽ lại trang ảnh (phase 4) trên 3 slide mẫu, không gọi LLM.
 
   uv run pytest -q packages/core/tests/test_imagepage_render.py
-  IMAGEPAGE_RENDER_COMPARE=DIR uv run pytest -q packages/core/tests/test_imagepage_render.py   # ghi ảnh gốc | bản dịch cạnh nhau để duyệt bằng mắt
+  IMAGEPAGE_RENDER_COMPARE=DIR uv run pytest -q packages/core/tests/test_imagepage_render.py
+      # ghi ảnh gốc | bản dịch cạnh nhau để duyệt bằng mắt
 
 Dùng bản dịch đã lưu trong packages/core/tests/fixtures/slides-opus-effort-vi.json (khóa theo số trang và chữ nguồn). Đạt khi:
   - không có cảnh báo vẽ nào (chữ không ra ngoài vật chứa, không đè khối khác, cỡ chữ ≥ 70% cỡ gốc);
@@ -37,8 +38,8 @@ def outputs_for(layout, table: dict[str, str]) -> dict[int, str]:
             continue
         value = table.get(re.sub(r"</?b>", "", b.marked))
         if value is None:
-            # Apple Vision đổi cách đọc giữa các bản macOS (biểu tượng thành "00", "Pass rate" dính liền), nên khối có thể không có trong fixture.
-            # Khối đó vẫn được vẽ lại bằng chính chữ đọc được: bài này kiểm hình dựng lại, không kiểm bản dịch.
+            # Apple Vision đổi cách đọc giữa các bản macOS (biểu tượng thành "00", "Pass rate" dính liền), nên khối có thể không có trong
+            # fixture. Khối đó vẫn được vẽ lại bằng chính chữ đọc được: bài này kiểm hình dựng lại, không kiểm bản dịch.
             print(f"  không có bản dịch trong fixture cho {b.text!r}: vẽ lại bằng chữ gốc")
             value = re.sub(r"</?b>", "", b.marked)
         outs[b.id] = value if "<b>" in b.marked else re.sub(r"</?b>", "", value)
@@ -82,14 +83,16 @@ def test_render(check, sample, tmp_path):
         mono_text = [normalize(p.get_text()) for p in m]
     ratio = mono.stat().st_size / pdf.stat().st_size
     print(
-        f"dung lượng: gốc {pdf.stat().st_size / 1e3:.0f} KB, mono {mono.stat().st_size / 1e3:.0f} KB ({ratio:.2f}x), dual {dual.stat().st_size / 1e3:.0f} KB"
+        f"dung lượng: gốc {pdf.stat().st_size / 1e3:.0f} KB, mono {mono.stat().st_size / 1e3:.0f} KB ({ratio:.2f}x), dual "
+        f"{dual.stat().st_size / 1e3:.0f} KB"
     )
     check(ratio <= MAX_MONO_RATIO, f"mono nặng {ratio:.2f} lần bản gốc (≤ 1,5)")
 
     for i, (scan, layout, outs) in inputs.items():
         report = reports[i]
         print(
-            f"trang {i + 1}: vẽ {len(report.drawn)} khối, xóa {report.erased} mảng, cỡ chữ nhỏ nhất {min(d.scale for d in report.drawn):.0%}, cảnh báo {len(report.warnings)}"
+            f"trang {i + 1}: vẽ {len(report.drawn)} khối, xóa {report.erased} mảng, cỡ chữ nhỏ nhất "
+            f"{min(d.scale for d in report.drawn):.0%}, cảnh báo {len(report.warnings)}"
         )
         check(not report.warnings, f"trang {i + 1}: không có cảnh báo vẽ {report.warnings}")
         for b in layout.blocks:

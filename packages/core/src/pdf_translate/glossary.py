@@ -33,7 +33,8 @@ BASE_CHUNK_TOKENS = 600  # cỡ khối mà giới hạn 30 thuật ngữ mỗi k
 CHARS_PER_TOKEN = 4
 REVIEW_BATCH = 60
 MAX_TRIMMED_SHARE = 0.3  # cắt phần tham khảo mà bỏ quá 30% văn bản thì coi là nhận nhầm tiêu đề, không cắt
-# Bài báo tiếng Nhật ngắn (JXIV, 4–7 trang) có danh sách tham khảo chiếm 33–56% chữ (đo ở spike): ngưỡng rộng hơn; tiêu đề 文献/参考文献 đứng riêng một dòng đã đủ chắc
+# Bài báo tiếng Nhật ngắn (JXIV, 4–7 trang) có danh sách tham khảo chiếm 33–56% chữ (đo ở spike): ngưỡng rộng hơn; tiêu đề 文献/参考文献
+# đứng riêng một dòng đã đủ chắc
 MAX_TRIMMED_SHARE_BY_LANG = {"en": MAX_TRIMMED_SHARE, "ja": 0.7}
 
 EXTRACT_PROMPT = """You are an expert terminologist for the field: {domain}. Extract key terms from the text below and translate them into Vietnamese.
@@ -59,7 +60,7 @@ Text:
 ```
 {text}
 ```
-"""
+"""  # noqa: E501 - LLM prompt text, its line breaks are part of the prompt
 
 SUMMARY_PROMPT = """Đọc phần đầu của một tài liệu dưới đây. Trả về JSON với hai trường:
 - "domain": ngành của tài liệu, ngắn gọn bằng tiếng Việt (ví dụ "trí tuệ nhân tạo / xử lý ngôn ngữ tự nhiên").
@@ -92,7 +93,7 @@ Bảng cần soát (JSON):
 {entries}
 
 Trả về ONLY một JSON array, mỗi phần tử {{"src": "...", "tgt": "...", "action": "keep|fix|drop", "note": "lý do ngắn nếu fix hoặc drop"}}. Giữ đúng src như đầu vào, không thêm mục mới, không bỏ sót mục nào.
-"""
+"""  # noqa: E501 - LLM prompt text, its line breaks are part of the prompt
 
 EXTRACT_PROMPT_JA = """You are an expert terminologist for the field: {domain}. Extract key terms from the Japanese text below and translate them into Vietnamese.
 
@@ -118,7 +119,7 @@ Text:
 ```
 {text}
 ```
-"""
+"""  # noqa: E501 - LLM prompt text, its line breaks are part of the prompt
 
 REVIEW_PROMPT_JA = """Bạn là chuyên gia thuật ngữ ngành {domain}, đang soát bảng thuật ngữ Nhật→Việt rút tự động từ tài liệu sau: {summary}
 
@@ -140,7 +141,7 @@ Bảng cần soát (JSON):
 {entries}
 
 Trả về ONLY một JSON array, mỗi phần tử {{"src": "...", "tgt": "...", "action": "keep|fix|drop", "note": "lý do ngắn nếu fix hoặc drop"}}. Giữ đúng src như đầu vào, không thêm mục mới, không bỏ sót mục nào.
-"""
+"""  # noqa: E501 - LLM prompt text, its line breaks are part of the prompt
 
 EXTRACT_PROMPTS = {"en": EXTRACT_PROMPT, "ja": EXTRACT_PROMPT_JA}
 REVIEW_PROMPTS = {"en": REVIEW_PROMPT, "ja": REVIEW_PROMPT_JA}
@@ -165,7 +166,8 @@ def raw_page_texts(pdf: Path) -> list[str]:
 
 
 def flatten(raw: str) -> str:
-    """Một dòng liền: khoảng trắng gộp thành một dấu cách, riêng giữa hai ký tự CJK không còn dấu cách (xuống dòng giữa chữ Nhật không phải ranh giới từ)."""
+    """Một dòng liền: khoảng trắng gộp thành một dấu cách, riêng giữa hai ký tự CJK không còn dấu cách (xuống dòng giữa chữ Nhật không phải
+    ranh giới từ)."""
     return strip_cjk_spaces(re.sub(r"\s+", " ", raw.replace("\n", " ")).strip())
 
 
@@ -183,9 +185,9 @@ APPENDIX_HEADING = re.compile(
 
 
 def split_references(raw_pages: list[str], source_lang: str = "en") -> tuple[list[str], str]:
-    """Bỏ phần danh sách tham khảo: từ tiêu đề References/Bibliography (hay 参考文献, 引用文献, 文献) đứng riêng một dòng (lần xuất hiện cuối cùng) tới hết
-    tài liệu, trừ phần phụ lục (tiêu đề Appendix, 付録 hoặc "A Tên mục") nếu có sau đó. Trả về (các trang đã cắt, chữ phần đã bỏ; rỗng nếu không cắt).
-    Không cắt khi phần bỏ quá `MAX_TRIMMED_SHARE_BY_LANG` văn bản (tiêu đề nằm giữa thân bài)."""
+    """Bỏ phần danh sách tham khảo: từ tiêu đề References/Bibliography (hay 参考文献, 引用文献, 文献) đứng riêng một dòng (lần xuất hiện
+    cuối cùng) tới hết tài liệu, trừ phần phụ lục (tiêu đề Appendix, 付録 hoặc "A Tên mục") nếu có sau đó. Trả về (các trang đã cắt, chữ
+    phần đã bỏ; rỗng nếu không cắt). Không cắt khi phần bỏ quá `MAX_TRIMMED_SHARE_BY_LANG` văn bản (tiêu đề nằm giữa thân bài)."""
     joined = PAGE_SEP.join(raw_pages)  # dấu ngắt trang nằm giữa hai xuống dòng để tiêu đề đầu trang vẫn nằm ở đầu dòng
     found = list(REFERENCES_HEADING.finditer(joined))
     if not found:
@@ -213,8 +215,8 @@ TERM_MAX_CHARS = 60
 
 
 def glossary_terms(path: Path | None) -> dict[str, str]:
-    """Thuật ngữ có chữ CJK của bảng thuật ngữ `path` ở dạng an toàn để chèn vào bảng Markdown trong request: bỏ mục có `|`, `#` hay xuống dòng ở
-    chữ nguồn, bản dịch cũng bỏ các ký tự đó và cắt ở 60 ký tự."""
+    """Thuật ngữ có chữ CJK của bảng thuật ngữ `path` ở dạng an toàn để chèn vào bảng Markdown trong request: bỏ mục có `|`, `#` hay xuống
+    dòng ở chữ nguồn, bản dịch cũng bỏ các ký tự đó và cắt ở 60 ký tự."""
     from .cjk import has_cjk
 
     out: dict[str, str] = {}
@@ -339,8 +341,8 @@ def _read_rows(path: Path | None) -> list[tuple[str, str]]:
 
 
 def merge_book_glossary(book_csv: Path | None, new_csv: Path, out_csv: Path) -> int:
-    """Gộp bảng thuật ngữ của các trang mới vào bảng của cuốn sách: hàng đã có trong `book_csv` giữ nguyên bản dịch, hàng mới (theo `norm`) được thêm.
-    Ghi `out_csv` (được phép trùng `new_csv`). Trả về số dòng."""
+    """Gộp bảng thuật ngữ của các trang mới vào bảng của cuốn sách: hàng đã có trong `book_csv` giữ nguyên bản dịch, hàng mới (theo `norm`)
+    được thêm. Ghi `out_csv` (được phép trùng `new_csv`). Trả về số dòng."""
     rows: dict[str, tuple[str, str]] = {}
     for src, tgt in [*_read_rows(book_csv), *_read_rows(new_csv)]:
         if src and tgt:
@@ -452,7 +454,8 @@ class GlossaryJob:
         `pages` là chỉ số trang (từ 0) sẽ được dịch; chỉ các trang đó, và không kể phần tham khảo, được dùng để rút thuật ngữ.
         Tóm tắt và đoán ngành vẫn đọc phần đầu tài liệu để có ngữ cảnh.
         `identity` là PDF gốc dùng để tính dấu vân tay khi `pdf` là bản đã qua OCR (bản OCR có thể khác byte giữa các lần chạy).
-        `resume` (ResumeStore): tóm tắt và các khối đã rút xong ở lần chạy trước bị lỗi hay hủy được dùng lại, không gọi LLM; khối mới rút xong được ghi vào đó."""
+        `resume` (ResumeStore): tóm tắt và các khối đã rút xong ở lần chạy trước bị lỗi hay hủy được dùng lại, không gọi LLM; khối mới rút
+        xong được ghi vào đó."""
         log = self.log
         raw_pages = raw_page_texts(self.pdf)
         all_pages = [flatten(r) for r in raw_pages]
@@ -465,7 +468,8 @@ class GlossaryJob:
         chunks = chunks_of(kept, self.chunk_tokens, CHARS_PER_TOKEN_BY_LANG[self.source_lang])
         core = load_core(self.core_csv)
         log(
-            f"{self.pdf.name}: {len(all_pages)} trang ({len(kept)} trang dùng để rút), {len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục"
+            f"{self.pdf.name}: {len(all_pages)} trang ({len(kept)} trang dùng để rút), "
+            f"{len(full_text)} ký tự, {len(chunks)} khối, bảng ngành {len(core)} mục"
         )
 
         domain, summary = self._summarize(summary_text)
@@ -510,7 +514,8 @@ class GlossaryJob:
         report_path = self.out_csv.with_suffix(".report.json")
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         log(
-            f"ghi {self.out_csv} ({rows} dòng) và {report_path} | tokens vào={llm.usage['prompt_tokens']} ra={llm.usage['completion_tokens']} gọi={llm.usage['calls']}{cost_text(llm)}"
+            f"ghi {self.out_csv} ({rows} dòng) và {report_path} | tokens vào={llm.usage['prompt_tokens']} "
+            f"ra={llm.usage['completion_tokens']} gọi={llm.usage['calls']}{cost_text(llm)}"
         )
         return report
 

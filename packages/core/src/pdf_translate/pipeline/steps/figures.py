@@ -47,7 +47,8 @@ def run(ctx: RunContext, outputs: list[Path], page_indexes: list[int] | None) ->
         result.figures = report
         if report["drawn"]:
             log(
-                f"   đã vẽ lại nhãn dịch trong {len(report['drawn'])} hình (trang {', '.join(sorted({str(d['page']) for d in report['drawn']}, key=int))})"
+                f"   đã vẽ lại nhãn dịch trong {len(report['drawn'])} hình (trang "
+                f"{', '.join(sorted({str(d['page']) for d in report['drawn']}, key=int))})"
             )
     except KeyboardInterrupt:
         raise

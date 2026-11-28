@@ -182,7 +182,8 @@ class _Placer:
         self._obstacles: dict[int, np.ndarray] = {}
         self._blur = cv2.GaussianBlur(scan.image, (0, 0), 1.0)
         self._wide_blur = cv2.GaussianBlur(scan.image, (0, 0), 12.0)
-        # vùng nội dung của trang: chữ trên nền trang không được nới vào lề, lề phải và lề dưới bằng lề trái của chữ gốc (không hẹp hơn chữ gốc đang chiếm)
+        # vùng nội dung của trang: chữ trên nền trang không được nới vào lề, lề phải và lề dưới bằng lề trái của chữ gốc (không hẹp hơn chữ
+        # gốc đang chiếm)
         left = min((b.bbox_px[0] for b in layout.blocks), default=0)
         right = max((b.bbox_px[2] for b in layout.blocks), default=self.width)
         bottom = max((b.bbox_px[3] for b in layout.blocks), default=self.height)
@@ -238,7 +239,8 @@ class _Placer:
                     min(oy1, container.bbox_px[3]) - max(oy0, container.bbox_px[1])
                 )
                 if inter > 0.25 * (container.bbox_px[2] - container.bbox_px[0]) * (container.bbox_px[3] - container.bbox_px[1]):
-                    continue  # hai vùng phẳng chồng lên nhau nhiều (ô bảng cùng màu loang qua nhau): cùng một vùng nhìn thấy, không phải vật cản
+                    # hai vùng phẳng chồng lên nhau nhiều (ô bảng cùng màu loang qua nhau): cùng một vùng nhìn thấy, không phải vật cản
+                    continue
                 if _intersects(rect, other.bbox_px):
                     return False
             ix0, iy0 = max(0, int(np.floor(x0 - gap))), max(0, int(np.floor(y0 - gap)))

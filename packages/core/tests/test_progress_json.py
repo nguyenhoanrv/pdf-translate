@@ -7,7 +7,8 @@ cần samples/ và macOS có Apple Vision):
   1. chạy trọn vẹn: mọi dòng stdout là JSON, có progress của giai đoạn translate với percent không giảm,
      kết thúc bằng `done` có `outputs` tồn tại và result.json có status ok; mọi stage và progress có `cost_usd` không giảm,
      sự kiện cuối trước `done` bằng `result.cost_usd`, runs.jsonl có một dòng ok cùng run_id và tiền; PDF có chữ không gọi Vision;
-  2. SIGTERM giữa giai đoạn rút thuật ngữ: thoát mã 130 trong 10 giây, không còn tiến trình con, status cancelled, runs.jsonl có dòng cancelled;
+  2. SIGTERM giữa giai đoạn rút thuật ngữ: thoát mã 130 trong 10 giây, không còn tiến trình con, status cancelled, runs.jsonl có dòng
+     cancelled;
   3. SIGTERM giữa giai đoạn dịch: như trên;
   4. dịch lại vào thư mục đã có bản dịch tốt rồi hủy: result.json vẫn là bản tốt, lần hủy ghi vào last-run.json;
   5. PDF chỉ có ảnh (slide) và tài liệu trộn (2 trang BERT + 1 slide): đường vẽ lại, đủ ba giai đoạn ocr, glossary, translate,

@@ -43,7 +43,8 @@ SYSTEM_PROMPTS = {"en": "system-vi.txt", "ja": "system-vi.ja.txt"}
 
 
 def system_prompt(lang: str) -> str:
-    """Prompt hệ thống cho BabelDOC, trang mục lục và trang ảnh theo ngôn ngữ nguồn; giá trị lạ là lỗi, không âm thầm dùng prompt tiếng Anh."""
+    """Prompt hệ thống cho BabelDOC, trang mục lục và trang ảnh theo ngôn ngữ nguồn; giá trị lạ là lỗi, không âm thầm dùng prompt tiếng
+    Anh."""
     from . import resource_path
 
     try:
@@ -95,7 +96,8 @@ def sample_indexes(total: int, pages: list[int] | None) -> list[int]:
 
 
 def detect_pdf(pdf: Path, pages: list[int] | None = None, min_chars: int = 50) -> Detection:
-    """Nhận ngôn ngữ từ lớp chữ của các trang có chữ trong dải `pages` (chỉ số từ 0; None là cả tài liệu), tới khi đủ 200 chữ hoặc hết 10 trang."""
+    """Nhận ngôn ngữ từ lớp chữ của các trang có chữ trong dải `pages` (chỉ số từ 0; None là cả tài liệu), tới khi đủ 200 chữ hoặc hết 10
+    trang."""
     import pypdfium2 as pdfium
 
     doc = pdfium.PdfDocument(str(pdf))
@@ -136,8 +138,8 @@ def detect_scan(pdf: Path, pages: list[int] | None = None) -> Detection:
 def resolve(requested: str, pdf: Path, pages_spec: str | None = None, ocr: str = "auto", log=print) -> tuple[str, str]:
     """Ngôn ngữ nguồn đã giải: (`en` hay `ja`, nguồn gốc "chọn tay" hay "tự nhận"). `requested` là một trong `CHOICES`.
 
-    Có lớp chữ: đọc chữ của PDF. Trang chỉ có ảnh mà chưa đủ chữ: OCR nhanh các trang đó. Không đủ căn cứ ở PDF có lớp chữ (quá ít chữ): `en`,
-    có ghi log; ở bản scan: dừng và yêu cầu chọn tay, không âm thầm đoán."""
+    Có lớp chữ: đọc chữ của PDF. Trang chỉ có ảnh mà chưa đủ chữ: OCR nhanh các trang đó. Không đủ căn cứ ở PDF có lớp chữ (quá ít chữ):
+    `en`, có ghi log; ở bản scan: dừng và yêu cầu chọn tay, không âm thầm đoán."""
     if requested in SOURCE_LANGS:
         return requested, "chọn tay"
     if requested != "auto":
@@ -160,7 +162,8 @@ def resolve(requested: str, pdf: Path, pages_spec: str | None = None, ocr: str =
         return found.lang, "tự nhận"
     if found.ambiguous_cjk:
         raise SourceLangError(
-            "PDF có nhiều chữ Hán nhưng gần như không có kana: có thể là tiếng Trung hay ngôn ngữ khác, chưa hỗ trợ. Nếu đúng là tiếng Nhật, chọn --source-lang ja"
+            "PDF có nhiều chữ Hán nhưng gần như không có kana: có thể là tiếng Trung "
+            "hay ngôn ngữ khác, chưa hỗ trợ. Nếu đúng là tiếng Nhật, chọn --source-lang ja"
         )
     if scanned or not any(counts[i] >= MIN_CHARS_PER_PAGE for i in indexes):
         raise SourceLangError("không nhận ra ngôn ngữ nguồn của bản scan (quá ít chữ đọc được): hãy chọn --source-lang en hoặc ja")

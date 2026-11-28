@@ -13,7 +13,8 @@ from .translate import BabeldocPass, babeldoc_cache_dir, babeldoc_run
 
 
 class _QuietProgress(Progress):
-    """Progress cho lượt phụ (lấy bản đồ đoạn): không phát sự kiện tiến độ và không in log, để thanh tiến độ của lượt chính không chạy lại."""
+    """Progress cho lượt phụ (lấy bản đồ đoạn): không phát sự kiện tiến độ và không in log, để thanh tiến độ của lượt chính không chạy
+    lại."""
 
     def __init__(self):
         super().__init__(jsonl=False)
@@ -87,7 +88,8 @@ def _merge_rows(ctx: RunContext, records: list[dict]) -> list[dict]:
 
 
 def run(ctx: RunContext) -> list[dict]:
-    """Ghi `paragraphs.json` và trả về các đoạn của nó. Lỗi ở bước này chỉ là cảnh báo (trả về danh sách rỗng): bản dịch đã xong không được hỏng vì bản đồ."""
+    """Ghi `paragraphs.json` và trả về các đoạn của nó. Lỗi ở bước này chỉ là cảnh báo (trả về danh sách rỗng): bản dịch đã xong không được
+    hỏng vì bản đồ."""
     log, out_dir, result = ctx.progress.log, ctx.out_dir, ctx.result
     image_pages = ctx.image_pages
     text_pages = ctx.text_pages if image_pages else None  # trang ảnh dày chữ đã chuyển sang đường OCR: trang có chữ không còn tách riêng

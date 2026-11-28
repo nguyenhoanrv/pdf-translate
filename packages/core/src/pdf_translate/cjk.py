@@ -36,14 +36,16 @@ def has_cjk(text: str) -> bool:
 
 
 def strip_cjk_spaces(text: str) -> str:
-    """Xóa khoảng trắng nằm giữa hai ký tự CJK ("API の 設計" thành "API の設計", "我 々" thành "我々"); chỗ giáp chữ Latin hay số giữ nguyên.
+    """Xóa khoảng trắng nằm giữa hai ký tự CJK ("API の 設計" thành "API の設計", "我 々" thành "我々"); chỗ giáp chữ Latin hay số giữ
+    nguyên.
 
     PDF Nhật ngắt dòng không có dấu cách, nhưng BabelDOC chèn một dấu cách ở mỗi chỗ xuống dòng, kể cả giữa hai chữ Nhật."""
     return _BETWEEN_RE.sub("", text)
 
 
 def join_cjk(parts: list[str]) -> str:
-    """Nối các mảnh chữ (ví dụ các dòng của một đoạn): không dấu cách khi chỗ nối có ký tự CJK ở một bên, một dấu cách giữa hai mảnh Latin hay số."""
+    """Nối các mảnh chữ (ví dụ các dòng của một đoạn): không dấu cách khi chỗ nối có ký tự CJK ở một bên, một dấu cách giữa hai mảnh Latin
+    hay số."""
     out = ""
     for part in parts:
         part = part.strip()

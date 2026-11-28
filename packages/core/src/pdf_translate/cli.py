@@ -9,7 +9,7 @@
   pdf-translate check     --env-file FILE [--model M]   (kiểm cấu hình và kết nối tới model: in một dòng JSON {ok, model, latency_s, price_known, error})
 
 Key và model đọc từ biến môi trường hoặc file .env trong thư mục hiện tại (xem .env.example).
-"""
+"""  # noqa: E501 - this docstring is the --help text (RawDescriptionHelpFormatter): one usage line per command, unwrapped
 
 import argparse
 import json
@@ -67,8 +67,9 @@ ONNX_TEMP = re.compile(r"^onnxruntime-[0-9A-Fa-f-]{36}-(\d+)-")
 
 
 def sweep_onnx_temp(own_pid: int | None = None) -> int:
-    """onnxruntime (CoreML) để lại ~13 MB mỗi lần chạy trong thư mục tạm của hệ thống và không tự xóa; macOS bỏ qua TMPDIR đổi giữa chừng nên không gom được vào thư mục riêng.
-    Tên file mang pid của tiến trình tạo ra: xóa file của tiến trình đã chết hoặc của chính tiến trình này, giữ file của tiến trình khác còn sống. Trả về số mục đã xóa."""
+    """onnxruntime (CoreML) để lại ~13 MB mỗi lần chạy trong thư mục tạm của hệ thống và không tự xóa; macOS bỏ qua TMPDIR đổi giữa chừng
+    nên không gom được vào thư mục riêng. Tên file mang pid của tiến trình tạo ra: xóa file của tiến trình đã chết hoặc của chính tiến trình
+    này, giữ file của tiến trình khác còn sống. Trả về số mục đã xóa."""
     own_pid = os.getpid() if own_pid is None else own_pid
     removed = 0
     for entry in Path(tempfile.gettempdir()).glob("onnxruntime-*"):
@@ -272,14 +273,17 @@ def _add_translate(sub) -> None:
         "--source-lang",
         choices=source_lang.CHOICES,
         default="auto",
-        help="ngôn ngữ của tài liệu: auto = tự nhận từ chữ của PDF (bản scan: OCR nhanh vài trang đầu), en tiếng Anh, ja tiếng Nhật (chữ ngang). Dựng lại và dịch thêm dùng ngôn ngữ của bản dịch đã có",
+        help="ngôn ngữ của tài liệu: auto = tự nhận từ chữ của PDF (bản scan: OCR nhanh vài trang đầu), en tiếng Anh, ja tiếng Nhật (chữ "
+        "ngang). Dựng lại và dịch thêm dùng ngôn ngữ của bản dịch đã có",
     )
     t.add_argument("--ocr-lang", default=None, type=_ocr_lang, help=argparse.SUPPRESS)  # bí danh cũ của --source-lang: eng là en, jpn là ja
     t.add_argument(
         "--image-mode",
         choices=["auto", "overlay", "babeldoc"],
         default="auto",
-        help="trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan): auto = Apple Vision (macOS) hoặc RapidOCR (nơi khác, hay ép bằng PDF_TRANSLATE_IMAGE_OCR=rapid) đọc chữ rồi vẽ lại chữ dịch với màu, font, cỡ lấy từ ảnh; overlay = luôn vẽ lại (lỗi nếu không có engine nào); babeldoc = luôn OCR RapidOCR rồi BabelDOC (ô trắng chữ đen)",
+        help="trang chỉ có ảnh (slide xuất ảnh, ảnh chụp, scan): auto = Apple Vision (macOS) hoặc RapidOCR (nơi khác, hay ép bằng "
+        "PDF_TRANSLATE_IMAGE_OCR=rapid) đọc chữ rồi vẽ lại chữ dịch với màu, font, cỡ lấy từ ảnh; overlay = luôn vẽ lại (lỗi nếu "
+        "không có engine nào); babeldoc = luôn OCR RapidOCR rồi BabelDOC (ô trắng chữ đen)",
     )
     t.add_argument("--pages", help="trang cần dịch, cú pháp pdf2zh_next: 1,2,5-8")
     t.add_argument("--no-dual", action="store_true", help="không xuất PDF song ngữ")
@@ -288,12 +292,14 @@ def _add_translate(sub) -> None:
     t.add_argument(
         "--rebuild",
         action="store_true",
-        help="dựng lại bản dịch đã có trong --out từ bộ nhớ dịch (translations.json) cộng chỗ sửa tay (overrides.json, glossary-user.csv); chỉ các đoạn thiếu hoặc bị sửa thuật ngữ mới gọi LLM; hỏng thì bản cũ còn nguyên",
+        help="dựng lại bản dịch đã có trong --out từ bộ nhớ dịch (translations.json) cộng chỗ sửa tay (overrides.json, glossary-user.csv); "
+        "chỉ các đoạn thiếu hoặc bị sửa thuật ngữ mới gọi LLM; hỏng thì bản cũ còn nguyên",
     )
     t.add_argument(
         "--append",
         action="store_true",
-        help="dịch thêm các trang của --pages chưa dịch vào bản dịch của cuốn sách đã có trong --out (cần --out và --pages): chỉ trang mới gọi LLM, bản dịch, highlight, ghi chú và chỗ sửa cũ giữ nguyên; hỏng thì bản cũ còn nguyên",
+        help="dịch thêm các trang của --pages chưa dịch vào bản dịch của cuốn sách đã có trong --out (cần --out và --pages): chỉ trang mới "
+        "gọi LLM, bản dịch, highlight, ghi chú và chỗ sửa cũ giữ nguyên; hỏng thì bản cũ còn nguyên",
     )
     t.add_argument(
         "--no-toc", action="store_true", help="không dựng lại trang mục lục theo cột của trang gốc (giữ nguyên kết quả BabelDOC)"
@@ -301,7 +307,8 @@ def _add_translate(sub) -> None:
     t.add_argument(
         "--no-figure-labels",
         action="store_true",
-        help="không dịch chữ trong hình dạng ảnh của trang có chữ (sơ đồ, nhãn trục, bảng chụp); mặc định đọc bằng OCR rồi vẽ lại nhãn dịch lên hình",
+        help="không dịch chữ trong hình dạng ảnh của trang có chữ (sơ đồ, nhãn trục, bảng chụp); "
+        "mặc định đọc bằng OCR rồi vẽ lại nhãn dịch lên hình",
     )
     t.add_argument("--port", type=int, default=8765, help="cổng proxy soát (mặc định 8765)")
     t.add_argument("--timeout", type=int, default=600, help="timeout mỗi request dịch, giây")
@@ -373,7 +380,8 @@ def _add_assist(sub) -> None:
 def _add_check(sub) -> None:
     c = sub.add_parser(
         "check",
-        help="kiểm file cấu hình và kết nối tới model bằng một yêu cầu rẻ nhất; in một dòng JSON {ok, model, latency_s, price_known, error}",
+        help="kiểm file cấu hình và kết nối tới model bằng một yêu cầu rẻ nhất; "
+        "in một dòng JSON {ok, model, latency_s, price_known, error}",
     )
     c.add_argument("--env-file", type=Path, required=True, help="file biến môi trường chứa key")
     c.add_argument("--model", help="model cần kiểm (mặc định PDF_TRANSLATE_MODEL trong file, rồi model mặc định)")

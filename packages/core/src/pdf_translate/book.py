@@ -115,7 +115,8 @@ def segment_of(result: dict, pages: str | None) -> dict:
 
 
 def first_run_of(old: dict) -> dict:
-    """`first_run` của bản dịch mới từ result.json cũ: của bản cũ nếu có, không thì các khóa `FIRST_RUN_KEYS` mà bản cũ (lần dịch đầu) có."""
+    """`first_run` của bản dịch mới từ result.json cũ: của bản cũ nếu có, không thì các khóa `FIRST_RUN_KEYS` mà bản cũ (lần dịch đầu)
+    có."""
     return old.get("first_run") or {k: old[k] for k in FIRST_RUN_KEYS if k in old}
 
 
@@ -145,7 +146,9 @@ def check_not_overwriting(out_dir: Path, pdf_total: int, pages_spec: str | None)
     missing = covered(old.get("pages"), old.get("total_pages") or pdf_total) - covered(pages_spec, pdf_total)
     if missing:
         raise BookError(
-            f"{out_dir} đã có bản dịch của {len(segments)} phần (trang {canonical(covered(old.get('pages'), pdf_total), pdf_total) or 'cả cuốn'}); lần dịch này không phủ trang {to_spec(missing)} nên sẽ làm chúng trở lại tiếng Anh. Dùng --append để dịch thêm trang mới, hoặc đặt --pages phủ mọi trang đã dịch"
+            f"{out_dir} đã có bản dịch của {len(segments)} phần (trang "
+            f"{canonical(covered(old.get('pages'), pdf_total), pdf_total) or 'cả cuốn'}); lần dịch này không phủ trang {to_spec(missing)} "
+            f"nên sẽ làm chúng trở lại tiếng Anh. Dùng --append để dịch thêm trang mới, hoặc đặt --pages phủ mọi trang đã dịch"
         )
 
 
@@ -225,13 +228,15 @@ def open_book(pdf: Path, out_dir: Path, pages_spec: str | None) -> Book:
     map_rev = (parmap.read_map(out_dir) or {}).get("book_rev", 0)
     if map_rev != old.get("book_rev", 0):
         raise BookError(
-            f"paragraphs.json (lần commit {map_rev}) và result.json (lần commit {old.get('book_rev', 0)}) không cùng một lần dịch, có thể do app bị tắt cứng lúc đang ghi: hãy dựng lại bản dịch trước"
+            f"paragraphs.json (lần commit {map_rev}) và result.json (lần commit {old.get('book_rev', 0)}) không cùng một lần dịch, có thể "
+            f"do app bị tắt cứng lúc đang ghi: hãy dựng lại bản dịch trước"
         )
     return Book(out_dir, name, total, old, sha, fresh, int(old.get("book_rev", 0)) + 1)
 
 
 def _merge_cache(old: Path, work: Path) -> None:
-    """Cache vẽ lại trang ảnh: mục cũ giữ, mục mới của lần chạy thắng. Lần chạy con không đọc cache (nó bỏ qua cache) nên file của nó chỉ có mục mới."""
+    """Cache vẽ lại trang ảnh: mục cũ giữ, mục mới của lần chạy thắng. Lần chạy con không đọc cache (nó bỏ qua cache) nên file của nó chỉ có
+    mục mới."""
     try:
         base = json.loads(old.read_text(encoding="utf-8"))
         extra = json.loads(work.read_text(encoding="utf-8")) if work.is_file() else {"version": base.get("version"), "entries": {}}
@@ -298,7 +303,8 @@ def run_append(pdf: Path, settings: Settings, opts: TranslateOptions, progress: 
             dual=old_dual,
         )
         log(
-            f"== Dịch thêm trang {new_spec} vào cuốn sách ({total} trang; đã dịch: {canonical(covered(old.get('pages'), total), total) or 'cả cuốn'}) trong thư mục tạm {work}"
+            f"== Dịch thêm trang {new_spec} vào cuốn sách ({total} trang; đã dịch: "
+            f"{canonical(covered(old.get('pages'), total), total) or 'cả cuốn'}) trong thư mục tạm {work}"
         )
         try:
             result = P._run(pdf, settings, run_opts, progress)
@@ -411,8 +417,9 @@ def _commit(job: BookJob, book: Book, work: Path, result: RunResult, mode: str =
 
 
 def rebuild_pages(job: BookJob) -> RunResult:
-    """Dựng lại chỉ các trang `job.pages` (chỉ số từ 0) của cuốn sách đã dịch: chạy chúng trong thư mục tạm với bộ nhớ dịch phát lại và chỗ người dùng
-    sửa, ghép vào PDF của cuốn (thay đúng các trang đó), gộp bản đồ đoạn theo trang rồi đổi chỗ. Các trang khác giữ nguyên file. Người gọi phát sự kiện `done`."""
+    """Dựng lại chỉ các trang `job.pages` (chỉ số từ 0) của cuốn sách đã dịch: chạy chúng trong thư mục tạm với bộ nhớ dịch phát lại và chỗ
+    người dùng sửa, ghép vào PDF của cuốn (thay đúng các trang đó), gộp bản đồ đoạn theo trang rồi đổi chỗ. Các trang khác giữ nguyên file.
+    Người gọi phát sự kiện `done`."""
     from . import pipeline as P
 
     pdf, out_dir, old, pages, glossary, progress = job.pdf, job.out_dir, job.old, job.pages, job.glossary, job.progress
@@ -442,7 +449,8 @@ def rebuild_pages(job: BookJob) -> RunResult:
             dual=old_dual,
         )
         progress.log(
-            f"== Dựng lại trang {spec} ({len(pages)}/{len(covered(old.get('pages'), total))} trang đã dịch) từ bộ nhớ dịch trong thư mục tạm {work}"
+            f"== Dựng lại trang {spec} ({len(pages)}/{len(covered(old.get('pages'), total))} "
+            f"trang đã dịch) từ bộ nhớ dịch trong thư mục tạm {work}"
         )
         book = Book(out_dir, name, total, old, old.get("source_sha256") or sha256_of(pdf) or "", pages, int(old.get("book_rev", 0)) + 1)
         try:

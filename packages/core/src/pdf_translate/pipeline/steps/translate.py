@@ -44,7 +44,8 @@ def build_pdf2zh_settings(args: list[str]):
 async def run_pdf2zh(settings, source: Path, progress: Progress, log, base: float = 0.0, span: float = 100.0) -> dict:
     """Chạy `do_translate_async_stream`, chuyển `progress_update` thành sự kiện tiến độ. Trả về sự kiện `finish`.
 
-    `base` và `span` đặt đoạn [base, base + span] của thanh tiến độ giai đoạn translate cho lượt này (tài liệu trộn trang ảnh và trang chữ)."""
+    `base` và `span` đặt đoạn [base, base + span] của thanh tiến độ giai đoạn translate cho lượt này (tài liệu trộn trang ảnh và trang
+    chữ)."""
     from pdf2zh_next.high_level import do_translate_async_stream
 
     label = None
@@ -162,7 +163,8 @@ def _overlay_base(ctx: RunContext, share: float) -> Path | None:
     log = ctx.progress.log
     mono_path = ctx.out_dir / f"{ctx.name}.vi.mono.pdf"
     log(
-        f"== {len(ctx.text_pages)} trang có chữ đi đường BabelDOC (trang {pages_spec(ctx.text_pages)}), {len(ctx.image_pages)} trang ảnh vẽ lại sau"
+        f"== {len(ctx.text_pages)} trang có chữ đi đường BabelDOC (trang "
+        f"{pages_spec(ctx.text_pages)}), {len(ctx.image_pages)} trang ảnh vẽ lại sau"
     )
     # BabelDOC làm nền (cả mono, bỏ bản song ngữ của nó: bản song ngữ dựng lại từ PDF gốc và kết quả cuối)
     babeldoc_run(
@@ -200,7 +202,8 @@ def overlay(ctx: RunContext) -> None:
     if not ctx.text_pages:  # có trang chữ thì giai đoạn translate đã được báo ở bước BabelDOC
         ctx.progress.stage("translate", "Dịch và vẽ lại trang ảnh")
     log(f"== Dịch {len(ctx.image_pages)} trang ảnh rồi vẽ lại (soát: {'bật' if opts.review else 'tắt'}, model: {settings.model})")
-    # đường này gọi LLM trực tiếp (không qua pdf2zh_next vốn tự giới hạn --qps): giới hạn tốc độ ở đây, và giữ vài trang cùng lúc để bộ nhớ không phình
+    # đường này gọi LLM trực tiếp (không qua pdf2zh_next vốn tự giới hạn --qps): giới hạn tốc độ ở đây, và giữ vài trang cùng lúc để bộ nhớ
+    # không phình
     for llm in (state.llm, state.review_llm):
         llm.min_interval = 1.0 / settings.qps if settings.qps > 0 else 0.0
     parallel = max(1, min(int(settings.qps), 4))
@@ -251,7 +254,8 @@ def overlay(ctx: RunContext) -> None:
 
 
 def run(ctx: RunContext, overrides: dict[str, str]) -> None:
-    """Dựng proxy soát (`ctx.state`) rồi dịch: vẽ lại nếu có trang ảnh, không thì một lượt BabelDOC. `proxy_stats` được ghi kể cả khi lỗi."""
+    """Dựng proxy soát (`ctx.state`) rồi dịch: vẽ lại nếu có trang ảnh, không thì một lượt BabelDOC. `proxy_stats` được ghi kể cả khi
+    lỗi."""
     assert ctx.glossary is not None and ctx.memory is not None
     opts, out_dir, result, run_ = ctx.opts, ctx.out_dir, ctx.result, ctx.run
     translate_start = time.monotonic()

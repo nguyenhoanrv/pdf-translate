@@ -58,7 +58,8 @@ class Raster:
         return np.array([(x * self.k, y * self.k) for x, y in pts], np.float32)
 
     def cell_quad(self, c: Cell) -> np.ndarray:
-        """Khung chữ tính từ đường cơ sở và cỡ chữ (nét nhô lên, nét thòng xuống), không dùng chiều cao hộp OCR vì hộp OCR thường thấp hơn mực."""
+        """Khung chữ tính từ đường cơ sở và cỡ chữ (nét nhô lên, nét thòng xuống), không dùng chiều cao hộp OCR vì hộp OCR thường thấp hơn
+        mực."""
         return self.quad(c.x0 - H_PAD * c.size, c.base - ASCENT * c.size, c.x1 + H_PAD * c.size, c.base + DESCENT * c.size)
 
     def window(self, quad: np.ndarray) -> tuple[int, int, int, int, np.ndarray]:
@@ -94,7 +95,8 @@ def _slant_of(ink: np.ndarray) -> tuple[float, float]:
 
 
 def measure(page, toc: TocPage, fonts) -> None:
-    """Đo từ ảnh: cỡ chữ (khớp bề rộng mực), chữ nghiêng, màu mực. Ghi thẳng vào các ô của `toc`; số trang dùng cỡ chữ của tên mục cùng cấp."""
+    """Đo từ ảnh: cỡ chữ (khớp bề rộng mực), chữ nghiêng, màu mực. Ghi thẳng vào các ô của `toc`; số trang dùng cỡ chữ của tên mục cùng
+    cấp."""
     raster = Raster(page, toc.frame)
     cache: dict[int, tuple[float | None, bool | None]] = {}
 
@@ -163,7 +165,8 @@ def _donor(raster: Raster, ink_page: np.ndarray, box: tuple[int, int, int, int])
 
 
 def _fill(raster: Raster, ink_page: np.ndarray, box: tuple[int, int, int, int], mask: np.ndarray, inside: np.ndarray) -> np.ndarray:
-    """Mảng ảnh đã xóa chữ cho `box`. Chép giấy sạch cùng hàng (chỉnh lệch màu theo giấy quanh chỗ chữ) rồi hòa viền; không có thì inpaint."""
+    """Mảng ảnh đã xóa chữ cho `box`. Chép giấy sạch cùng hàng (chỉnh lệch màu theo giấy quanh chỗ chữ) rồi hòa viền; không có thì
+    inpaint."""
     x0, y0, x1, y1 = box
     crop = raster.img[y0:y1, x0:x1]
     donor_x = _donor(raster, ink_page, box)

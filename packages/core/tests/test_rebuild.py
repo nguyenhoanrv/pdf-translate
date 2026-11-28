@@ -6,11 +6,13 @@ Trên 3 trang đầu của cuốn thử (tổng hợp, và BERT khi có samples/
   - sửa tay một đoạn rồi dựng lại: không có request nào tới LLM, `proxy_stats.llm_items` bằng 0, chữ đã sửa nằm trong PDF và trong bản đồ;
   - sửa một hàng mục lục rồi dựng lại: hàng giữ chữ đã sửa, vẫn không gọi LLM;
   - bản sửa làm mất placeholder hoặc đổi số bị chốt chặn từ chối và có lý do trong result.json;
-  - sửa thuật ngữ: `llm_items` bằng đúng số mục của bộ nhớ có chữ nguồn chứa thuật ngữ; dựng lại lần nữa không đổi gì thì 0; đổi tiếp hay xóa thuật ngữ thì lại tính;
+  - sửa thuật ngữ: `llm_items` bằng đúng số mục của bộ nhớ có chữ nguồn chứa thuật ngữ; dựng lại lần nữa không đổi gì thì 0; đổi tiếp hay
+    xóa thuật ngữ thì lại tính;
   - "Dịch lại" thường với --ignore-cache: chỗ sửa đoạn và thuật ngữ vẫn còn;
   - hủy hoặc làm hỏng giữa lúc dựng lại: bản cũ còn nguyên, không còn thư mục tạm;
   - dựng lại khi chưa có bản dịch hoặc bộ nhớ: báo lỗi rõ ràng, không đụng gì;
-  - các ca dùng chung với app (packages/contracts/fixtures/pending-changes-cases.json): quy tắc trang bị ảnh hưởng của lõi khớp `pendingChanges` của app;
+  - các ca dùng chung với app (packages/contracts/fixtures/pending-changes-cases.json): quy tắc trang bị ảnh hưởng của lõi khớp
+    `pendingChanges` của app;
   - dựng lại theo trang trên cuốn sách hai phần (trang 1–2 rồi 3–4): chỉ trang bị ảnh hưởng chạy lại, trang khác giữ nguyên file.
 Trang ảnh (slide) và tài liệu trộn cần samples/ và Apple Vision.
 """
@@ -317,8 +319,8 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
     write_overrides(out, {target["id"]: {"source_key": target["source_key"], "src_text": target["src_text"], "translation": edited}})
 
     print("== có chỗ sửa thì cache BabelDOC không được che chỗ sửa")
-    # chuẩn bị: một lần dịch thường bằng model openai/stub-khac (bộ nhớ và bảng thuật ngữ của lần này mang model đó); sau đó cùng model và không
-    # --ignore-cache thì cache BabelDOC sẽ trúng nếu không bị bỏ qua
+    # chuẩn bị: một lần dịch thường bằng model openai/stub-khac (bộ nhớ và bảng thuật ngữ của lần này mang model đó); sau đó cùng model và
+    # không --ignore-cache thì cache BabelDOC sẽ trúng nếu không bị bỏ qua
     cli(pdf, out, "--pages", "1-3", "--no-toc", "--ignore-cache", "--model", "openai/stub-khac")
     n = stub_count(log)
     mem_items_before = len(json.loads((out / "translations.json").read_text(encoding="utf-8"))["items"])
@@ -331,7 +333,10 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
     )
     check(
         res["proxy_stats"]["llm_items"] == 0 and res["proxy_stats"]["memory"] > book.min_items_p123 and stub_count(log) == n,
-        f"bộ nhớ cùng model thay cho cache BabelDOC: không gọi LLM ({res['proxy_stats']}, request mới tới stub: {stub_count(log) - n}, model trong bộ nhớ: {json.loads((out / 'translations.json').read_text(encoding='utf-8')).get('model')}, glossary_reused: {res.get('glossary_reused')}, bộ nhớ trước: {mem_items_before} mục, failed_calls lượt 0 trước: {glossary_failed_before}, thuật ngữ đổi: {res.get('glossary_terms_changed')}, stderr: {proc.stderr[-300:]!r})",
+        f"bộ nhớ cùng model thay cho cache BabelDOC: không gọi LLM ({res['proxy_stats']}, request mới tới stub: {stub_count(log) - n}, "
+        f"model trong bộ nhớ: {json.loads((out / 'translations.json').read_text(encoding='utf-8')).get('model')}, glossary_reused: "
+        f"{res.get('glossary_reused')}, bộ nhớ trước: {mem_items_before} mục, failed_calls lượt 0 trước: {glossary_failed_before}, thuật "
+        f"ngữ đổi: {res.get('glossary_terms_changed')}, stderr: {proc.stderr[-300:]!r})",
     )
     check(
         json.loads((out / "translations.json").read_text(encoding="utf-8")).get("model") == "openai/stub-khac",
@@ -621,7 +626,8 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
     want_pages = pages_with(p1["source_key"])
     check(
         proc.returncode == 0 and res.get("rebuilt_pages") == edits_pages_spec(want_pages),
-        f"chỉ trang chứa đoạn sửa và trang kề chạy lại (rebuilt_pages {res.get('rebuilt_pages')}, cần {want_pages}) {proc.stderr[-200:] if proc.returncode else ''}",
+        f"chỉ trang chứa đoạn sửa và trang kề chạy lại (rebuilt_pages {res.get('rebuilt_pages')}, cần {want_pages}) "
+        f"{proc.stderr[-200:] if proc.returncode else ''}",
     )
     t1 = texts()
     check("SUATAY" in t1[0], "trang 1 mang chữ đã sửa")
@@ -763,7 +769,8 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
 
 
 def edits_pages_spec(pages: list[int], translated: tuple[int, ...] = (1, 2, 3, 4)) -> str:
-    """Chuỗi trang chuẩn hóa của các trang dựng lại: trang bị ảnh hưởng cộng hai trang liền kề đã dịch (chữ nguồn của đoạn vắt trang phụ thuộc trang kề)."""
+    """Chuỗi trang chuẩn hóa của các trang dựng lại: trang bị ảnh hưởng cộng hai trang liền kề đã dịch (chữ nguồn của đoạn vắt trang phụ
+    thuộc trang kề)."""
     from pdf_translate.pages import to_spec
 
     return to_spec(sorted({q - 1 for p in pages for q in (p - 1, p, p + 1) if q in translated}))

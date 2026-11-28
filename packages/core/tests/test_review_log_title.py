@@ -1,12 +1,13 @@
-"""Kiểm không cần mạng: nhật ký soát (review.jsonl), bộ đếm theo đoạn, phần dở dang, tên bài, nhãn bố cục, chi phí trong sự kiện, sổ lần chạy.
+"""Kiểm không cần mạng: nhật ký soát (review.jsonl), bộ đếm theo đoạn, phần dở dang, tên bài, nhãn bố cục, chi phí trong sự kiện, sổ lần
+chạy.
 
 uv run pytest -q packages/core/tests/test_review_log_title.py
 
 - năm chỗ ghi dòng changed/rejected của review.jsonl (lô: tham khảo giữ nguyên văn, bản soát nhận, bản soát bị chốt chặn; một đoạn: bị chốt
   chặn, được nhận, kể cả mục tham khảo) đều có run_id và source_key của đoạn nguồn; đường một đoạn ghi reason như đường theo lô;
 - proxy_stats.reviewed_items và changed_items đếm theo đoạn, các trường cũ giữ nguyên nghĩa;
-- ResumeStore: dùng lại khi cùng dấu vân tay, bỏ khi khác hoặc khi "dịch lại từ đầu"; proxy tra nó sau chỗ sửa và bộ nhớ, ghi bản dịch mới vào đó;
-  lượt 0 dùng lại tóm tắt và khối đã rút, không gọi LLM;
+- ResumeStore: dùng lại khi cùng dấu vân tay, bỏ khi khác hoặc khi "dịch lại từ đầu"; proxy tra nó sau chỗ sửa và bộ nhớ, ghi bản dịch mới
+  vào đó; lượt 0 dùng lại tóm tắt và khối đã rút, không gọi LLM;
 - đoạn lấy từ phần dở dang ghi lại dòng changed/rejected của lần bị ngắt dưới run_id mới (mỗi đoạn một lần), không gọi LLM;
 - dịch thường xong chỉ giữ dòng review.jsonl của run_ids mới (chỉ dọn sau khi thành công);
 - result.json thiếu status (hay finished_at) không phải bản dịch tốt: không được giữ khi dịch lại hỏng, không dịch thêm vào được;
@@ -31,7 +32,10 @@ from pdf_translate.resume import ResumeStore
 from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, ProxyState
 from pdf_translate.runs import LEDGER_FILE, Run
 
-REFERENCE = "Jacob Devlin, Ming-Wei Chang, and Kenton Lee. 2019. BERT: Pre-training of deep bidirectional transformers. In Proceedings of NAACL, pages 4171–4186."
+REFERENCE = (
+    "Jacob Devlin, Ming-Wei Chang, and Kenton Lee. 2019. BERT: Pre-training of "
+    "deep bidirectional transformers. In Proceedings of NAACL, pages 4171–4186."
+)
 
 
 class ScriptedLLM:
@@ -119,7 +123,8 @@ def test_review_log(check, tmp_path: Path) -> None:
     got = {(m["status"], m.get("source_key"), m.get("reason")) for m in marked}
     check(
         expect <= got,
-        f"đủ năm chỗ ghi, mỗi dòng có source_key đúng của đoạn nguồn ({sorted(map(str, got - expect))} thừa, {sorted(map(str, expect - got))} thiếu)",
+        f"đủ năm chỗ ghi, mỗi dòng có source_key đúng của đoạn nguồn ({sorted(map(str, got - expect))} thừa, "
+        f"{sorted(map(str, expect - got))} thiếu)",
     )
     single_ref = [m for m in marked if m.get("source_key") == source_key(REFERENCE)]
     check(
@@ -210,8 +215,8 @@ def test_resume(check, tmp_path: Path) -> None:
         page.insert_textbox(
             pymupdf.Rect(50, 50, 550, 750),
             (
-                f"Section {n}. The masked language model objective trains a deep bidirectional Transformer encoder on large unlabeled corpora. "
-                * 6
+                f"Section {n}. The masked language model objective trains a deep "
+                f"bidirectional Transformer encoder on large unlabeled corpora. " * 6
             ),
             fontsize=10,
         )

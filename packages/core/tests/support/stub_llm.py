@@ -6,14 +6,16 @@ Nhận diện từng loại prompt của pdf-translate và trả về câu trả
   - lượt 0 (tóm tắt / rút thuật ngữ / soát bảng): JSON rỗng hoặc tóm tắt cố định
   - `--tag-file FILE`: mỗi request đọc lại file này; có chữ thì bản dịch là "[VI] <tag> <nguồn>" và bản dịch thuật ngữ gắn thêm "-<tag>",
     để test biết một đoạn hay một thuật ngữ do lần chạy nào tạo ra (test ghi tag mới trước mỗi lần chạy; chỉ dùng chữ, không dùng số)
-  - `--terms a,b,c`: khi lượt 0 rút thuật ngữ từ một khối chữ, trả về mọi thuật ngữ trong danh sách có trong khối đó ("[VI] a" hoặc "a-<tag>")
+  - `--terms a,b,c`: khi lượt 0 rút thuật ngữ từ một khối chữ, trả về mọi thuật ngữ trong danh sách có trong khối đó ("[VI] a" hoặc
+    "a-<tag>")
   - `--no-cost`: không ghi `cost` trong usage (nhà cung cấp không báo giá)
   - `--delay S`: chờ S giây trước khi trả lời mỗi request (để test kịp hủy giữa chừng)
   - `--fail401-after N`: N request đầu trả lời bình thường, từ request thứ N+1 trả 401 (lỗi giữa chừng có tốn tiền)
 
 Dùng:  uv run python packages/core/tests/support/stub_llm.py --port 9911
 Rồi:   OPENAI_API_KEY=stub uv run pdf-translate translate <pdf> --model openai/stub --api-base http://127.0.0.1:9911/v1
-`--port 0` lets the OS pick a free port; the first stdout line always carries the real URL (packages/core/tests/support/pytest_plugin.py reads it).
+`--port 0` lets the OS pick a free port; the first stdout line always carries the real URL (packages/core/tests/support/pytest_plugin.py
+reads it).
 """
 
 import argparse

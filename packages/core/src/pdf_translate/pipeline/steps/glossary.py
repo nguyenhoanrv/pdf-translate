@@ -8,7 +8,8 @@ from ..context import RunContext
 
 
 def run(ctx: RunContext) -> None:
-    """Lượt 0: dùng bảng thuật ngữ có sẵn, dùng lại bản cũ, hoặc rút và soát từ `ctx.source` (PDF có lớp chữ). Gán đường dẫn CSV vào `ctx.glossary`."""
+    """Lượt 0: dùng bảng thuật ngữ có sẵn, dùng lại bản cũ, hoặc rút và soát từ `ctx.source` (PDF có lớp chữ). Gán đường dẫn CSV vào
+    `ctx.glossary`."""
     log, opts, settings, progress, result = ctx.progress.log, ctx.opts, ctx.settings, ctx.progress, ctx.result
     glossary = opts.glossary
     if glossary is None:

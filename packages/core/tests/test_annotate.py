@@ -2,9 +2,10 @@
 
   uv run pytest -q packages/core/tests/test_annotate.py
 
-Highlight đúng bên được vẽ theo hình chữ nhật đã lưu; highlight bên kia và highlight "cần xem lại" thành cả đoạn; ghi chú thành nội dung annotation;
-màu của highlight (notes.json phiên bản 2) thành màu annotation đúng RGB của token hl-*; phiên bản khác bị từ chối;
-trang xoay; mục sai dạng, thiếu màu hay màu lạ, trang ngoài tài liệu, đoạn không có trong bản đồ bị bỏ qua có lý do; file ghi chú hỏng; tham số sai; ghi nguyên tử.
+Highlight đúng bên được vẽ theo hình chữ nhật đã lưu; highlight bên kia và highlight "cần xem lại" thành cả đoạn; ghi chú thành nội dung
+annotation; màu của highlight (notes.json phiên bản 2) thành màu annotation đúng RGB của token hl-*; phiên bản khác bị từ chối; trang xoay;
+mục sai dạng, thiếu màu hay màu lạ, trang ngoài tài liệu, đoạn không có trong bản đồ bị bỏ qua có lý do; file ghi chú hỏng; tham số sai; ghi
+nguyên tử.
 """
 
 import json

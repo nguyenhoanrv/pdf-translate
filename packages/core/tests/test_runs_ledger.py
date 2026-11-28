@@ -6,7 +6,8 @@ Ba stub: thường (có log), trả 401 sau vài request (lỗi giữa chừng),
 (tổng hợp, và BERT khi có samples/):
   - mọi sự kiện stage và progress có cost_usd, không giảm, sự kiện cuối trước done bằng result.cost_usd (dịch thường, dựng lại cả bản,
     dịch thêm, dựng lại theo trang);
-  - runs.jsonl có đúng một dòng cho mỗi lần chạy (ok, error, cancelled), khớp run_id, tiền và usage của result.json hay last-run.json; không bị viết lại;
+  - runs.jsonl có đúng một dòng cho mỗi lần chạy (ok, error, cancelled), khớp run_id, tiền và usage của result.json hay last-run.json; không
+    bị viết lại;
   - result.json có run_id và run_ids: dịch thường đặt lại, dịch thêm và dựng lại nối thêm; title, title_vi từ trang 1;
   - review.jsonl: mọi dòng có run_id; dựng lại (cả bản và theo trang) và dịch thêm nối vào log cũ; dịch thường xong mới bỏ dòng của bản cũ,
     dịch thường lại mà hỏng giữa chừng thì result.json và review.jsonl của bản dịch tốt còn nguyên;
@@ -292,7 +293,8 @@ def test_book_ledger(check, stub_llm, book, tmp_path):
     extract = sum(EXTRACT_MARKER in r for r in stub_requests(log)[n0:])
     check(
         stats["resume"] > 0 and stats["llm_items"] + stats["resume"] == ref["proxy_stats"]["llm_items"],
-        f"số đoạn gọi LLM giảm đúng bằng phần đã xong: {stats['llm_items']} + {stats['resume']} dùng lại = {ref['proxy_stats']['llm_items']} của lần trọn vẹn",
+        f"số đoạn gọi LLM giảm đúng bằng phần đã xong: {stats['llm_items']} + {stats['resume']} dùng lại = "
+        f"{ref['proxy_stats']['llm_items']} của lần trọn vẹn",
     )
     check(extract == 0, f"không rút lại khối thuật ngữ nào ({extract} request rút, lần trọn vẹn {ref_extract})")
     check(not partial.exists(), "chạy xong thì phần dở dang bị xóa")

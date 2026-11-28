@@ -135,7 +135,8 @@ def _coverage(page) -> float:
 
 
 def image_only_pages(pdf: Path, counts: list[int] | None = None) -> list[int]:
-    """Chỉ số các trang chỉ có ảnh: dưới 50 ký tự lớp chữ và ảnh phủ ít nhất 60% diện tích. Theo từng trang, khác `is_scanned` theo cả tài liệu.
+    """Chỉ số các trang chỉ có ảnh: dưới 50 ký tự lớp chữ và ảnh phủ ít nhất 60% diện tích. Theo từng trang, khác `is_scanned` theo cả tài
+    liệu.
 
     `counts` là số ký tự lớp chữ từng trang nếu đã đo (`ocr.chars_per_page`)."""
     import pymupdf
@@ -333,8 +334,8 @@ def read_page(pdf: Path, index: int, languages: tuple[str, ...] = ("en-US",)) ->
 
 
 def layer_font(source_lang: str = "en") -> Path:
-    """Font của lớp chữ ẩn. Tiếng Anh: NotoSans đóng gói. Tiếng Nhật: font có kana và kanji của BabelDOC (GoNotoKurrent), vì NotoSans không có chúng
-    và chữ Nhật thành NUL, làm lượt 0 đọc ra chuỗi rỗng."""
+    """Font của lớp chữ ẩn. Tiếng Anh: NotoSans đóng gói. Tiếng Nhật: font có kana và kanji của BabelDOC (GoNotoKurrent), vì NotoSans không
+    có chúng và chữ Nhật thành NUL, làm lượt 0 đọc ra chuỗi rỗng."""
     if source_lang == "en":
         return resource_path("data", "fonts", "NotoSans-Regular.ttf")
     from babeldoc.assets.assets import get_font_and_metadata

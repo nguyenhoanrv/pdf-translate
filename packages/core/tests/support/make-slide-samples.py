@@ -53,7 +53,7 @@ th{background:#26364a;color:#f6d38b;text-align:left;padding:16px 24px;font-weigh
 td{padding:16px 24px;border-bottom:1px solid #223144;color:#d4deea}
 tr.hot td{background:#134e4a;color:#d9fff7;font-weight:600}
 .foot{color:#7c8da1;font-size:22px}
-"""
+"""  # noqa: E501 - sample slide HTML, its line breaks are part of the page source
 
 DARK = [
     (
@@ -66,7 +66,7 @@ DARK = [
 <div class="abs card" style="left:482px;top:250px;width:370px;height:250px"><h3 style="color:#fb923c">Tag the build</h3><p>Version the commit so a rollback always has a target.</p></div>
 <div class="abs card" style="left:874px;top:250px;width:370px;height:250px"><h3 style="color:#fbbf24">Watch the canary</h3><p>Send five percent of traffic and compare error rates.</p></div>
 <div class="abs term" style="left:90px;top:540px;width:1154px"><div><span class="dim">$</span> git tag v2.4.0 &amp;&amp; git push --tags</div><div><span class="dim">$</span> make release CANARY=5</div></div>
-""",
+""",  # noqa: E501 - sample slide HTML, its line breaks are part of the page source
         ),
         [
             "RELEASE ENGINEERING",
@@ -94,7 +94,7 @@ DARK = [
 <li style="--c:#5eead4">Canary releases catch regressions before customers do</li>
 <li style="--c:#fb923c">Rollbacks finish in under two minutes</li>
 <li style="--c:#fbbf24">On-call load dropped by half</li></ul>
-""",
+""",  # noqa: E501 - sample slide HTML, its line breaks are part of the page source
         ),
         [
             "QUARTERLY RESULTS",
@@ -179,15 +179,19 @@ table{border-collapse:collapse;width:100%;font-size:27px}
 th{background:#14532d;color:#fff;text-align:left;padding:16px 22px}
 td{background:rgba(255,255,255,.86);color:#14281b;padding:15px 22px;border-bottom:1px solid #c6dccb}
 .cap{font-size:30px;font-weight:700;text-shadow:0 2px 6px rgba(0,0,0,.6)}
-"""
+"""  # noqa: E501 - sample slide HTML, its line breaks are part of the page source
 
-GRAIN = '<svg class="grain" width="100%" height="100%"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>'
+GRAIN = (
+    '<svg class="grain" width="100%" height="100%"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" '
+    'numOctaves="3"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>'
+)
 
 
 def bars() -> str:
     data = [("Mon", 120, "#6366f1"), ("Tue", 190, "#6366f1"), ("Wed", 260, "#6366f1"), ("Thu", 210, "#6366f1"), ("Fri", 330, "#f97316")]
     out = [
-        '<div class="abs" style="left:110px;top:230px;width:760px;height:380px;border-left:3px solid #94a3b8;border-bottom:3px solid #94a3b8">'
+        '<div class="abs" style="left:110px;top:230px;width:760px;height:380px;border-left:3px solid #94a3b8;border-bottom:3px solid '
+        '#94a3b8">'
     ]
     for i, (day, h, color) in enumerate(data):
         x = 40 + i * 145
@@ -209,7 +213,7 @@ GRAD = [
 <div class="abs glass" style="left:90px;top:300px;width:360px;height:330px;color:#fff"><div class="dot" style="background:#fbbf24"></div><h3>Explore</h3><p>Slice any metric by team, region or product line.</p></div>
 <div class="abs glass" style="left:487px;top:300px;width:360px;height:330px;color:#fff"><div class="dot" style="background:#34d399"></div><h3>Share</h3><p>Send a live dashboard link instead of a screenshot.</p></div>
 <div class="abs glass" style="left:884px;top:300px;width:360px;height:330px;color:#fff"><div class="dot" style="background:#f472b6"></div><h3>Alert</h3><p>Get notified the moment a number leaves its range.</p></div>
-""",
+""",  # noqa: E501 - sample slide HTML, its line breaks are part of the page source
         ),
         [
             "Meet your new analytics workspace",
@@ -234,7 +238,7 @@ GRAD = [
             + """
 <div class="abs callout" style="left:930px;top:230px;width:320px"><h3>Friday spike</h3><p>The new export feature drove the biggest weekly peak so far.</p></div>
 <div class="abs legend" style="left:90px;top:670px">Source: product analytics, week 14</div>
-""",
+""",  # noqa: E501 - sample slide HTML, its line breaks are part of the page source
         ),
         [
             "Weekly active users",

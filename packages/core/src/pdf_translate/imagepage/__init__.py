@@ -33,7 +33,8 @@ def detect_pages(pdf: Path, selected: list[int], counts: list[int], mode: str) -
     if not ocr_available():
         if mode == "overlay":
             raise RuntimeError(
-                "--image-mode overlay cần Apple Vision (macOS, pyobjc-framework-Vision) hoặc RapidOCR; dùng --image-mode babeldoc trên máy này"
+                "--image-mode overlay cần Apple Vision (macOS, pyobjc-framework-Vision) "
+                "hoặc RapidOCR; dùng --image-mode babeldoc trên máy này"
             )
         return []
     chosen = set(selected)
@@ -62,7 +63,8 @@ def read_lines(
 ) -> tuple[dict[int, list[Line]], list[int]]:
     """Dòng chữ đọc được ở từng trang, và các trang là trang tài liệu dày chữ nhỏ (scan sách, bài báo).
 
-    `languages`: ngôn ngữ nhận diện theo ngôn ngữ nguồn (`source_lang.vision_languages`). Chỉ giữ chữ và khung, không giữ ảnh, để bộ nhớ không phình theo số trang."""
+    `languages`: ngôn ngữ nhận diện theo ngôn ngữ nguồn (`source_lang.vision_languages`). Chỉ giữ chữ và khung, không giữ ảnh, để bộ nhớ
+    không phình theo số trang."""
     out: dict[int, list[Line]] = {}
     dense: list[int] = []
     for n, index in enumerate(pages, 1):
@@ -90,7 +92,8 @@ def translate_and_render(  # noqa: PLR0913 - interface that the pipeline calls (
 ) -> dict:
     """Với từng trang ảnh: dựng khối, dịch, rồi vẽ lên `writer`. Các trang trong một lượt dịch song song; chỉ vẽ ở luồng chính.
 
-    Mỗi lượt giữ tối đa `parallel` trang (ảnh và vật chứa) trong bộ nhớ. Trả về {"warnings", "untranslated", "unchanged", "render_s", "pages"}."""
+    Mỗi lượt giữ tối đa `parallel` trang (ảnh và vật chứa) trong bộ nhớ. Trả về {"warnings", "untranslated", "unchanged", "render_s",
+    "pages"}."""
     debug = debug_dir_for(out_dir) if out_dir else None
     report: dict = {"warnings": [], "untranslated": [], "unchanged": [], "render_s": 0.0, "pages": {}, "blocks": []}
 

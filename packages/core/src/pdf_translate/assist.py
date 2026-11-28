@@ -1,7 +1,8 @@
 """Trợ lý đọc tài liệu: `pdf-translate assist --stdio`, tiến trình thường trực nhận câu hỏi và stream câu trả lời tiếng Việt.
 
 Hợp đồng JSONL (mỗi dòng một JSON):
-  stdin:  {"id", "type": "ask", "mode": "explain|chat", "model", "out_dir", "selection", "paragraph_id", "side": "src|dst", "messages": [{"role", "content"}]}
+  stdin:  {"id", "type": "ask", "mode": "explain|chat", "model", "out_dir", "selection", "paragraph_id", "side": "src|dst",
+           "messages": [{"role", "content"}]}
           {"id", "type": "cancel"}
   stdout: {"type": "ready", "version"}
           {"id", "type": "delta", "text"}
@@ -10,7 +11,8 @@ Hợp đồng JSONL (mỗi dòng một JSON):
           {"id", "type": "cancelled"}   (xác nhận đã dừng theo `cancel`)
 Log cho người đọc đi stderr. Tiến trình thoát khi stdin đóng hoặc khi ghi stdout báo BrokenPipe, nên không mồ côi khi app chết.
 
-Chữ lấy từ tài liệu (đoạn, vùng chọn, tóm tắt, thuật ngữ) được bọc trong dấu phân cách có mã ngẫu nhiên và prompt nói rõ đó là dữ liệu, không phải lệnh.
+Chữ lấy từ tài liệu (đoạn, vùng chọn, tóm tắt, thuật ngữ) được bọc trong dấu phân cách có mã ngẫu nhiên và prompt nói rõ đó là dữ liệu,
+không phải lệnh.
 """
 
 import asyncio
@@ -127,11 +129,13 @@ def build_context(out_dir: Path, paragraph_id: str | None, selection: str, nonce
         parts.append(f"Tên tài liệu:\n{fence(str(name), nonce)}")
     if report.get("domain") or report.get("summary"):
         parts.append(
-            f"Ngành và tóm tắt tài liệu:\n{fence(clip(' — '.join(filter(None, [str(report.get('domain') or ''), str(report.get('summary') or '')])), 1500), nonce)}"
+            "Ngành và tóm tắt tài liệu:\n"
+            f"{fence(clip(' — '.join(filter(None, [str(report.get('domain') or ''), str(report.get('summary') or '')])), 1500), nonce)}"
         )
     if paragraph:
         parts.append(
-            f"Đoạn đang xem, bản gốc {SOURCE_NAMES[source_lang_of(out_dir)]}:\n{fence(clip(str(paragraph.get('src_text', '')), MAX_PARAGRAPH), nonce)}"
+            f"Đoạn đang xem, bản gốc {SOURCE_NAMES[source_lang_of(out_dir)]}:\n"
+            f"{fence(clip(str(paragraph.get('src_text', '')), MAX_PARAGRAPH), nonce)}"
         )
         parts.append(f"Đoạn đang xem, bản dịch tiếng Việt:\n{fence(clip(str(paragraph.get('dst_text', '')), MAX_PARAGRAPH), nonce)}")
     if terms:
@@ -173,7 +177,10 @@ def build_messages(req: dict) -> list[dict]:
         system += JA_NOTE
     context = build_context(Path(out_dir), paragraph_id, selection, nonce)
     if selection.strip():
-        context += f"\n\nPhần người đọc đang chọn ({'bản gốc' if req.get('side') == 'src' else 'bản dịch'}):\n{fence(clip(selection, MAX_SELECTION), nonce)}"
+        context += (
+            f"\n\nPhần người đọc đang chọn ({'bản gốc' if req.get('side') == 'src' else 'bản dịch'}):\n"
+            f"{fence(clip(selection, MAX_SELECTION), nonce)}"
+        )
     system = f"{system}\n\nNgữ cảnh (dấu phân cách có mã {nonce}):\n\n{context.strip()}"
     if mode == "explain":
         if not selection.strip():

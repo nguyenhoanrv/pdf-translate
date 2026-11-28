@@ -204,7 +204,8 @@ def fix_rotation(rows: list[dict], kind: str, pdf: Path) -> list[dict]:
 
 
 def unrotate_box(box: list[float], degrees: float, width: float, height: float) -> list[float]:
-    """Ô chuẩn hoá (0..1, gốc trên trái) trong ảnh trang đã xoay thẳng bằng Pillow `rotate(degrees)` → hộp bao của nó trong ảnh trước khi xoay.
+    """Ô chuẩn hoá (0..1, gốc trên trái) trong ảnh trang đã xoay thẳng bằng Pillow `rotate(degrees)` → hộp bao của nó trong ảnh trước khi
+    xoay.
 
     Pillow xoay ngược chiều kim đồng hồ quanh tâm ảnh, giữ nguyên kích thước; trục y hướng xuống nên điểm (x, y) tính từ tâm đi tới
     (x cos + y sin, -x sin + y cos), và phép ngược là (x' cos - y' sin, x' sin + y' cos). `width`, `height`: cỡ trang theo điểm."""
@@ -244,10 +245,10 @@ def unrotate_src_boxes(records: list[dict], angles: dict[int, float], pdf: Path)
 def records_from_rows(kind: str, rows: list[dict], after: list[dict] | None = None) -> list[dict]:
     """Đoạn `toc` hoặc `image` từ các hàng do `tocpage` và `imagepage` cung cấp.
 
-    Mỗi hàng: {"page": chỉ số từ 0, "box": [x0, y0, x1, y1] theo điểm PDF gốc trên trái, "page_w", "page_h", "src", "dst", "source_key", "src_raw", "dst_raw"}
-    (`src_raw`, `dst_raw`: chữ proxy nhận và bản dịch thô của nó; thiếu thì lấy `src`, `dst`).
-    Hai bên dùng cùng một khung, vì chữ dịch được vẽ lại đúng chỗ chữ gốc.
-    `after`: các đoạn đã có (ví dụ đoạn BabelDOC của cùng trang); thứ tự trong trang đánh tiếp sau chúng để mã đoạn không trùng."""
+    Mỗi hàng: {"page": chỉ số từ 0, "box": [x0, y0, x1, y1] theo điểm PDF gốc trên trái, "page_w", "page_h", "src", "dst", "source_key",
+    "src_raw", "dst_raw"} (`src_raw`, `dst_raw`: chữ proxy nhận và bản dịch thô của nó; thiếu thì lấy `src`, `dst`). Hai bên dùng cùng một
+    khung, vì chữ dịch được vẽ lại đúng chỗ chữ gốc. `after`: các đoạn đã có (ví dụ đoạn BabelDOC của cùng trang); thứ tự trong trang đánh
+    tiếp sau chúng để mã đoạn không trùng."""
     records: list[dict] = []
     counters: collections.Counter = collections.Counter()
     for r in after or []:
@@ -318,13 +319,15 @@ def write_map(out_dir: Path, source_pdf: str, records: list[dict], run_started_a
         payload["book_rev"] = book_rev
     path = out_dir / FILE_NAME
     # Hình dạng: packages/contracts/schema/paragraphs.schema.json. Ghi tay, không qua `contracts_io.dump`: dịch thêm gộp các đoạn của bản đồ
-    # cũ mà `read_map` không kiểm từng đoạn, nên kiểm ở đây thì một bản đồ cũ có đoạn lạ (đang được chuyển nguyên) sẽ làm hỏng lần dịch thêm.
+    # cũ mà `read_map` không kiểm từng đoạn, nên kiểm ở đây thì một bản đồ cũ có đoạn lạ (đang được chuyển nguyên) sẽ làm hỏng lần dịch
+    # thêm.
     atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=1))
     return path
 
 
 def read_map(out_dir: Path) -> dict | None:
-    """Bản đồ đoạn nếu có `version` 1 và mảng `paragraphs`; các đoạn không được kiểm ở đây (như Rust): ai dùng trường nào thì kiểm trường đó."""
+    """Bản đồ đoạn nếu có `version` 1 và mảng `paragraphs`; các đoạn không được kiểm ở đây (như Rust): ai dùng trường nào thì kiểm trường
+    đó."""
     try:
         data = json.loads((out_dir / FILE_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):

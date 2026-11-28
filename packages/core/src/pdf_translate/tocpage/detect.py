@@ -184,7 +184,8 @@ def dot_count(text: str) -> int:
 
 
 def _pieces(span: dict, words) -> list[tuple[str, float, float, bool]]:
-    """Một đoạn chữ thành các mảnh (chữ, x0, x1, là chấm dẫn). Chấm dẫn dính trong đoạn (sau tên mục, trước số trang) được tách ra bằng vị trí từng từ."""
+    """Một đoạn chữ thành các mảnh (chữ, x0, x1, là chấm dẫn). Chấm dẫn dính trong đoạn (sau tên mục, trước số trang) được tách ra bằng vị
+    trí từng từ."""
     text = span["text"]
     x0, y0, x1, y1 = span["bbox"]
     if LEADER_RE.match(text) and dot_count(text) >= 3:
@@ -465,8 +466,8 @@ def _columns(cells: list[Cell], width: float) -> list[tuple[list[Cell], float]]:
 
 
 def _right_limit(cells: list[Cell], width: float, left_margin: float) -> float:
-    """Mép phải tối đa của chữ: đối xứng với lề trái. Mục lục tiếng Nhật (Word) có số trang nằm ngoài lề đối xứng, nên với chữ CJK không hẹp hơn chữ thật;
-    tiếng Anh giữ mép đối xứng (chữ đầu trang canh phải không được đè số trang)."""
+    """Mép phải tối đa của chữ: đối xứng với lề trái. Mục lục tiếng Nhật (Word) có số trang nằm ngoài lề đối xứng, nên với chữ CJK không hẹp
+    hơn chữ thật; tiếng Anh giữ mép đối xứng (chữ đầu trang canh phải không được đè số trang)."""
     limit = width - left_margin
     return max(limit, max(c.x1 for c in cells)) if any(has_cjk(c.text) for c in cells) else limit
 

@@ -7,9 +7,11 @@ thẳng, còn app mở PDF gốc còn nghiêng: ô đoạn cách tâm trang 300 
 về khung gốc bằng góc `ocr_pdf` ghi lại (`deskew=`).
 
 Không cần model (đơn vị): phép xoay ngược đúng dấu và đúng tâm so với Pillow thật; chỉ `src_box` của trang có góc đổi.
-Cần model RapidOCR (không có thì skip kèm lý do) và samples/bert/bert.pdf: trang 2 của samples/bert/bert.pdf render 150 dpi, xoay ±1° và 0°, OCR bằng `ocr_pdf`:
+Cần model RapidOCR (không có thì skip kèm lý do) và samples/bert/bert.pdf: trang 2 của samples/bert/bert.pdf render 150 dpi, xoay ±1° và 0°,
+OCR bằng `ocr_pdf`:
   - góc được ghi cho trang 1 (bắt việc OCRmyPDF đổi tên file ảnh trang) và ngược dấu với độ nghiêng;
-  - tâm từng từ của lớp chữ sau xoay ngược lệch ≤ 1 pt (trung vị) so với vị trí thật của từ trên ảnh nghiêng, trong khi chưa xoay ngược thì lệch ≥ 2 pt;
+  - tâm từng từ của lớp chữ sau xoay ngược lệch ≤ 1 pt (trung vị) so với vị trí thật của từ trên ảnh nghiêng, trong khi chưa xoay ngược thì
+    lệch ≥ 2 pt;
   - cả pipeline với LLM giả: ô góc trên trái của đoạn gần từ đầu đoạn trên ảnh nghiêng hơn so với ô chưa xoay ngược.
 """
 
@@ -151,7 +153,8 @@ def test_word_offsets(check, bert, tmp_path):
         med_fixed, med_raw = statistics.median(fixed), statistics.median(raw)
         check(
             med_fixed <= 1.0,
-            f"{degrees:+.1f}°: sau xoay ngược lệch trung vị {med_fixed:.2f} pt, 90% dưới {sorted(fixed)[int(0.9 * len(fixed))]:.2f} pt (≤ 1 pt, {len(fixed)} từ)",
+            f"{degrees:+.1f}°: sau xoay ngược lệch trung vị {med_fixed:.2f} pt, 90% dưới "
+            f"{sorted(fixed)[int(0.9 * len(fixed))]:.2f} pt (≤ 1 pt, {len(fixed)} từ)",
         )
         check(med_raw >= 2.0, f"{degrees:+.1f}°: trước khi xoay ngược lệch trung vị {med_raw:.2f} pt (≥ 2 pt, để bài kiểm có giá trị)")
 
@@ -233,5 +236,6 @@ def test_pipeline(check, bert, tmp_path, stub_llm, monkeypatch):
         mf, mr = statistics.median(fixed), statistics.median(raw)
         check(
             mf > mr and mf >= 0.85,
-            f"độ chồng (IoU) của ô với hộp bao chữ thật trên ảnh nghiêng: trung vị {mf:.2f} sau xoay ngược so với {mr:.2f} trước đó (cần hơn và ≥ 0,85)",
+            f"độ chồng (IoU) của ô với hộp bao chữ thật trên ảnh nghiêng: trung vị "
+            f"{mf:.2f} sau xoay ngược so với {mr:.2f} trước đó (cần hơn và ≥ 0,85)",
         )

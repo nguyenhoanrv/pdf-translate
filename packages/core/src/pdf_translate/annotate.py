@@ -8,9 +8,9 @@
 Màu annotation là màu highlight của app (token `hl-*`, bỏ độ trong: trình xem PDF tự trộn highlight với chữ bên dưới):
 vàng là ý chính, xanh dương là cần xem lại, đỏ là dịch sai, xanh lá là ghi nhớ. Highlight thiếu màu hay màu lạ bị bỏ qua kèm lý do.
 
-Highlight làm ở đúng bên `--side` được vẽ theo từng hình chữ nhật đã lưu, trừ highlight "cần xem lại" (chữ không còn tìm thấy sau khi dựng lại)
-thì vẽ cả đoạn. Highlight làm ở bên kia được quy đổi thành highlight cả đoạn tương ứng (khung lấy từ `paragraphs.json`).
-Ghi chú (`note`) thành nội dung của annotation.
+Highlight làm ở đúng bên `--side` được vẽ theo từng hình chữ nhật đã lưu, trừ highlight "cần xem lại" (chữ không còn tìm thấy sau khi dựng
+lại) thì vẽ cả đoạn. Highlight làm ở bên kia được quy đổi thành highlight cả đoạn tương ứng (khung lấy từ `paragraphs.json`). Ghi chú
+(`note`) thành nội dung của annotation.
 """
 
 import json
@@ -69,7 +69,8 @@ def _load_highlights(notes_path: Path) -> list:
     notes = _load(notes_path, "file ghi chú")
     if notes.get("version") != NOTES_VERSION:
         raise AnnotateError(
-            f"file ghi chú {notes_path} có phiên bản {notes.get('version')!r}, lệnh này chỉ đọc phiên bản {NOTES_VERSION} (highlight có màu)"
+            f"file ghi chú {notes_path} có phiên bản {notes.get('version')!r}, "
+            f"lệnh này chỉ đọc phiên bản {NOTES_VERSION} (highlight có màu)"
         )
     highlights = notes.get("highlights")
     if not isinstance(highlights, list):

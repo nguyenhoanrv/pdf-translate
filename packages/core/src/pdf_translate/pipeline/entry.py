@@ -62,7 +62,8 @@ def _resolve_source_lang(pdf: Path, home: Path | None, opts: TranslateOptions, p
             return old_lang or (_lang.DEFAULT if opts.source_lang == "auto" else opts.source_lang)
         if opts.source_lang != old_lang:
             raise RuntimeError(
-                f"bản dịch trong {home} có nguồn {_lang.NAMES[old_lang]}, không dịch thêm hay dựng lại bằng --source-lang {opts.source_lang} được"
+                f"bản dịch trong {home} có nguồn {_lang.NAMES[old_lang]}, không "
+                f"dịch thêm hay dựng lại bằng --source-lang {opts.source_lang} được"
             )
         return old_lang
     lang, how = _lang.resolve(opts.source_lang, pdf, opts.pages, opts.ocr, progress.log)

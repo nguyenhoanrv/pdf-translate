@@ -1,7 +1,8 @@
 """Sửa các lỗi lặp lại của bản dịch từ nguồn tiếng Nhật mà model và lượt soát hay bỏ qua (chỉ áp cho nguồn `ja`).
 
 Mỗi luật chỉ chạm vào chỗ đã biết là sai và có chứng cứ trong nguồn:
-  - số thập phân bị đổi (2.1 thành 2.0): nguồn có đúng một số thập phân mà bản dịch thiếu, bản dịch có đúng một số thập phân lạ cùng phần nguyên;
+  - số thập phân bị đổi (2.1 thành 2.0): nguồn có đúng một số thập phân mà bản dịch thiếu, bản dịch có đúng một số thập phân lạ cùng phần
+    nguyên;
   - "năm", "Chú thích", "mục"... dính liền với số vì BabelDOC tách chữ và số thành hai đoạn style (`năm</style>2022`);
   - mục liệt kê "(1) ... (2) ..." dính vào chữ trước vì PDF Nhật xuống dòng không có dấu cách và BabelDOC không chèn lại.
 """
@@ -30,8 +31,9 @@ def _decimals(text: str) -> list[str]:
 def repair_decimals(source: str, output: str) -> tuple[str, str | None]:
     """Sửa số thập phân bị đổi. Trả về (bản dịch, lý do) với lý do None khi không sửa.
 
-    So khớp có đếm: nguồn thiếu đúng một số trong bản dịch, bản dịch thừa đúng một số cùng phần nguyên. Số thừa có thể cũng là một số đúng ở chỗ khác
-    (2.0 trong "Apache-2.0"), nên chỉ sửa chỗ có ba ký tự đứng trước không xuất hiện trước số đó trong nguồn, và chỉ khi có đúng một chỗ như vậy."""
+    So khớp có đếm: nguồn thiếu đúng một số trong bản dịch, bản dịch thừa đúng một số cùng phần nguyên. Số thừa có thể cũng là một số đúng ở
+    chỗ khác (2.0 trong "Apache-2.0"), nên chỉ sửa chỗ có ba ký tự đứng trước không xuất hiện trước số đó trong nguồn, và chỉ khi có đúng
+    một chỗ như vậy."""
     src, out = Counter(_decimals(source)), Counter(_decimals(output))
     missing = [d for d in (src - out) if d.replace(".", ",") not in output]  # "2,1" là cách viết khác của 2.1, không phải lỗi
     extra = list(out - src)

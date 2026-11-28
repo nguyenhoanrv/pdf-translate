@@ -106,7 +106,8 @@ def glossary_hash(entries: list[tuple[str, str]]) -> str:
 def relevant_terms(entries: list[tuple[str, str]], text: str) -> list[tuple[str, str]]:
     """Các mục thuật ngữ có xuất hiện trong chữ của trang (như BabelDOC chỉ đưa mục liên quan vào prompt).
 
-    Thuật ngữ có chữ CJK khớp chuỗi con (chữ Nhật không có ranh giới từ: 機械学習 nằm trong 機械学習の手法); thuật ngữ Latin giữ ranh giới từ."""
+    Thuật ngữ có chữ CJK khớp chuỗi con (chữ Nhật không có ranh giới từ: 機械学習 nằm trong 機械学習の手法); thuật ngữ Latin giữ ranh giới
+    từ."""
     text = strip_cjk_spaces(text)
     found = []
     for src, tgt in entries:
@@ -233,7 +234,8 @@ class PageTranslator:
         title = next((b.text for b in todo if b.label == "title"), None)
         hints = [
             hint
-            or f"This is page {index + 1} of {total} of a document made of images (a slide or a scanned page); each item is one text block of that page, in reading order."
+            or f"This is page {index + 1} of {total} of a document made of images (a slide or a scanned page); each item is one text block "
+            f"of that page, in reading order."
         ]
         if title:
             hints.append(f"Title of this page: {title}")

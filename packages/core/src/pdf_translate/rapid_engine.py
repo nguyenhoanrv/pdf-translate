@@ -107,9 +107,10 @@ Box = tuple[float, float, float, float]
 def raw_lines(image, engine, lang: str = "en") -> list[tuple[str, float, Box, list[tuple[str, Box]], bool]]:
     """(chữ, độ tin, khung dòng, [(từ, khung từ)], khung từ có từ model) theo pixel của ảnh BGR, theo thứ tự engine trả.
 
-    `lang` "en" (mặc định) bỏ dòng có chữ Hán, kana, Hangul (`cjk.FOREIGN_SCRIPT_RE`): model đa ngôn ngữ có lúc đọc biểu tượng thành chữ Hán, mà
-    nguồn tiếng Anh không có chữ đó. `lang` "ja" giữ chúng và gom các khung một ký tự mà model trả cho dòng có kanji thành "từ" theo hệ chữ
-    (`group_words`), để lớp chữ không ra "A P I". Không có khung từ của model thì chia khung dòng theo số ký tự (cờ cuối là False)."""
+    `lang` "en" (mặc định) bỏ dòng có chữ Hán, kana, Hangul (`cjk.FOREIGN_SCRIPT_RE`): model đa ngôn ngữ có lúc đọc biểu tượng thành chữ
+    Hán, mà nguồn tiếng Anh không có chữ đó. `lang` "ja" giữ chúng và gom các khung một ký tự mà model trả cho dòng có kanji thành "từ" theo
+    hệ chữ (`group_words`), để lớp chữ không ra "A P I". Không có khung từ của model thì chia khung dòng theo số ký tự (cờ cuối là
+    False)."""
     import numpy as np
 
     from .cjk import FOREIGN_SCRIPT_RE as cjk
@@ -154,9 +155,9 @@ def script_runs(text: str) -> list[str]:
 
 
 def group_words(text: str, words: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
-    """Gom các "từ" RapidOCR trả cho dòng có chữ Nhật (mỗi ký tự một khung) thành từ theo hệ chữ: chuỗi CJK liền nhau là một từ, chuỗi Latin hay số
-    liền nhau (không có dấu cách giữa chúng trong chữ của dòng) là một từ; khung từ là hợp các khung ký tự. Hai từ Latin cách nhau dấu cách thật
-    vẫn là hai từ. "APIの設計" ra "API" và "の設計"."""
+    """Gom các "từ" RapidOCR trả cho dòng có chữ Nhật (mỗi ký tự một khung) thành từ theo hệ chữ: chuỗi CJK liền nhau là một từ, chuỗi Latin
+    hay số liền nhau (không có dấu cách giữa chúng trong chữ của dòng) là một từ; khung từ là hợp các khung ký tự. Hai từ Latin cách nhau
+    dấu cách thật vẫn là hai từ. "APIの設計" ra "API" và "の設計"."""
     from .cjk import has_cjk
 
     out: list[tuple[str, Box, bool]] = []

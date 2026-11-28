@@ -15,8 +15,8 @@ def run(ctx: RunContext) -> dict[str, str]:
     memory_final = out_dir / MEMORY_FILE
     memory = TranslationMemory(memory_final, source_lang=ctx.opts.source_lang)
     has_overrides = bool(edits.load_overrides(out_dir)[0])
-    # Cache của BabelDOC khóa theo prompt nên không thấy chỗ sửa: có chỗ sửa thì bỏ qua nó và dùng bộ nhớ dịch (cùng model) thay vào chỗ của nó.
-    # Đổi model thì bộ nhớ không dùng được (như cache), các đoạn được dịch lại bằng model mới và chỗ sửa vẫn được áp.
+    # Cache của BabelDOC khóa theo prompt nên không thấy chỗ sửa: có chỗ sửa thì bỏ qua nó và dùng bộ nhớ dịch (cùng model) thay vào chỗ của
+    # nó. Đổi model thì bộ nhớ không dùng được (như cache), các đoạn được dịch lại bằng model mới và chỗ sửa vẫn được áp.
     bypass = has_overrides and not ctx.opts.ignore_cache and not ctx.opts.replay_memory
     if bypass:
         ctx.opts = dataclasses.replace(ctx.opts, bypass_cache=True)

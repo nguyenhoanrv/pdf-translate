@@ -49,7 +49,8 @@ def run(ctx: RunContext, records: list[dict]) -> None:
     log, opts, result, memory = ctx.progress.log, ctx.opts, ctx.result, ctx.memory
     title = document_title(ctx.pdf, records)
     result.title, result.title_vi = title["title"], title["title_vi"]
-    # Sau bản đồ đoạn (lượt đó có thể gọi LLM cho đoạn thiếu): tiền của mọi lời gọi của lần chạy. Lượt bị bỏ qua không có lời gọi nên không tính.
+    # Sau bản đồ đoạn (lượt đó có thể gọi LLM cho đoạn thiếu): tiền của mọi lời gọi của lần chạy. Lượt bị bỏ qua không có lời gọi nên không
+    # tính.
     usage, cost = usage_of(ctx.run.llms)
     result.usage, result.cost_usd = usage, cost
     if result.cost_usd is None:

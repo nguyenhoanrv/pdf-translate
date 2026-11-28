@@ -8,7 +8,8 @@ from ..context import RunContext
 
 
 def run(ctx: RunContext, pdf: Path, outputs: list[Path], page_indexes: list[int] | None, ocr: Path | None = None) -> None:
-    """Dựng lại trang mục lục theo cột của trang gốc trong `outputs` (PDF mono hoặc song ngữ của BabelDOC); lỗi không làm mất bản dịch đã có.
+    """Dựng lại trang mục lục theo cột của trang gốc trong `outputs` (PDF mono hoặc song ngữ của BabelDOC); lỗi không làm mất bản dịch đã
+    có.
 
     `pdf` là PDF mà trang được dựng từ đó (bản đã OCR của PDF scan); `ocr` là bản đã OCR, nếu có."""
     assert ctx.glossary is not None and ctx.state is not None

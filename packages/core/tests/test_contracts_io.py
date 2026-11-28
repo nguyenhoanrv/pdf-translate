@@ -134,7 +134,8 @@ def test_run_result(check) -> None:
             },
             ensure_ascii=False,
         ),
-        "RunResult: khóa theo thứ tự gán như dict, gán lại giữ chỗ, discard bỏ khóa, None là null, số nguyên giữ, timing giữ cùng đối tượng",
+        "RunResult: khóa theo thứ tự gán như dict, gán lại giữ chỗ, discard "
+        "bỏ khóa, None là null, số nguyên giữ, timing giữ cùng đối tượng",
     )
     check(
         "review_model" in r and "pages" not in r and r.pages is None and "foo" not in r and r.figures is None,

@@ -43,7 +43,9 @@ class TranslateOptions:
         False  # nội bộ: có chỗ sửa của người dùng nên cache BabelDOC (không thấy chỗ sửa) bị bỏ qua, bộ nhớ dịch thay vào chỗ của nó
     )
     append: bool = False  # dịch thêm `pages` chưa dịch vào bản dịch của cuốn sách đã có trong out_dir (xem book.py)
-    appending: bool = False  # nội bộ: lần chạy con của `append` (hoặc dựng lại theo trang): rút thuật ngữ cho các trang này rồi gộp vào bảng của cuốn, không dùng hết chỗ sửa thuật ngữ đang chờ
+    # nội bộ: lần chạy con của `append` (hoặc dựng lại theo trang): rút thuật ngữ cho các trang này rồi gộp vào bảng của cuốn, không dùng
+    # hết chỗ sửa thuật ngữ đang chờ
+    appending: bool = False
     book_glossary: Path | None = None  # nội bộ: bảng thuật ngữ hiện có của cuốn sách; hàng của nó thắng hàng mới
     run: Run | None = None  # nội bộ: lần chạy đang làm (sổ runs.jsonl, chi phí trực tiếp, phần dở dang); `translate` tạo
     port: int = 8765
