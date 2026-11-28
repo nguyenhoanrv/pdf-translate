@@ -242,14 +242,9 @@ class _Placer:
             own[max(0, y0 - pad):y1 + pad, max(0, x0 - pad):x1 + pad] = True
         return own
 
-    def place(self, b: Block, text: str) -> Placement | None:
-        """Chọn cách xếp chữ cho khối `b`; None khi bản dịch không có từ nào."""
-        style = b.style
-        words = parse_words(text, style.bold)
-        if not words:
-            return None
-        family = style.font
-        size0 = style.size_px
+    def _fit_for(self, b: Block, words: list[tuple[str, bool]]) -> "_Fit":
+        """Số đo của khối `b` dùng chung cho mọi lần thử xếp chữ: vùng được nới tới, các bề rộng cần thử, mặt nạ chữ gốc."""
+        size0 = b.style.size_px
         x0, y0, x1, y1 = b.bbox_px
         w0 = max(1.0, x1 - x0)
         cx = (x0 + x1) / 2
@@ -268,59 +263,91 @@ class _Placer:
             max_w = area[2] - x0 - margin
         max_w = max(w0, max_w)
         widths_to_try = sorted(set(float(w) for w in np.linspace(w0, max_w, WIDTH_STEPS)))
+        return _Fit(words, size0, n0, cx, middle, own, margin, gap, max_w, widths_to_try)
 
-        def attempt(scale: float, max_lines: int | None):
-            size = size0 * scale
-            pitch = b.pitch_px * scale if n0 > 1 else 1.25 * size
-            for W in widths_to_try:
-                lines, line_w, too_wide = wrap(words, W, size, family, self.fonts)
-                if too_wide or (max_lines is not None and len(lines) > max_lines):
-                    continue
-                n = len(lines)
-                first = b.baseline_px - (n - 1) * pitch / 2 if middle else b.baseline_px
-                w = max(line_w)
-                if b.align == "center":
-                    rx0, rx1 = cx - w / 2, cx + w / 2
-                elif b.align == "right":
-                    rx0, rx1 = x1 - w, x1
-                else:
-                    rx0, rx1 = x0, x0 + w
-                rect = (rx0, first - ASCENT * size, rx1, first + (n - 1) * pitch + DESCENT * size)
-                if self._clear(b, rect, own, margin, gap):
-                    return size, lines, line_w, first, pitch, rect
-            return None
+    def _attempt(self, b: Block, fit: "_Fit", scale: float, max_lines: int | None):
+        """Cách xếp đầu tiên (theo bề rộng tăng dần) ở cỡ `scale` mà khung chữ không chạm vật cản, hoặc None."""
+        x0, x1 = b.bbox_px[0], b.bbox_px[2]
+        size = fit.size0 * scale
+        pitch = b.pitch_px * scale if fit.n0 > 1 else 1.25 * size
+        for W in fit.widths:
+            lines, line_w, too_wide = wrap(fit.words, W, size, b.style.font, self.fonts)
+            if too_wide or (max_lines is not None and len(lines) > max_lines):
+                continue
+            n = len(lines)
+            first = b.baseline_px - (n - 1) * pitch / 2 if fit.middle else b.baseline_px
+            w = max(line_w)
+            if b.align == "center":
+                rx0, rx1 = fit.cx - w / 2, fit.cx + w / 2
+            elif b.align == "right":
+                rx0, rx1 = x1 - w, x1
+            else:
+                rx0, rx1 = x0, x0 + w
+            rect = (rx0, first - ASCENT * size, rx1, first + (n - 1) * pitch + DESCENT * size)
+            if self._clear(b, rect, fit.own, fit.margin, fit.gap):
+                return size, lines, line_w, first, pitch, rect
+        return None
 
+    def _first_fit(self, b: Block, fit: "_Fit"):
         scales = [1.0 - SCALE_STEP * k for k in range(int((1 - MIN_SCALE) / SCALE_STEP) + 1)]
-        found = None
-        for max_lines in (n0, None):  # trước hết giữ số dòng gốc (giảm cỡ chữ nếu cần), rồi mới cho thêm dòng
+        for max_lines in (fit.n0, None):  # trước hết giữ số dòng gốc (giảm cỡ chữ nếu cần), rồi mới cho thêm dòng
             for scale in scales:
-                found = attempt(scale, max_lines)
+                found = self._attempt(b, fit, scale, max_lines)
                 if found:
-                    break
-            if found:
-                break
+                    return found
+        return None
+
+    def _overflow(self, b: Block, fit: "_Fit"):
+        """Cách xếp khi không vừa dù ở 70%: cỡ 70%, bề rộng tối đa, ngắt dòng."""
+        x0, x1 = b.bbox_px[0], b.bbox_px[2]
+        scale = MIN_SCALE
+        size = fit.size0 * scale
+        pitch = b.pitch_px * scale if fit.n0 > 1 else 1.25 * size
+        lines, line_w, _ = wrap(fit.words, fit.max_w, size, b.style.font, self.fonts)
+        n = len(lines)
+        first = b.baseline_px - (n - 1) * pitch / 2 if fit.middle else b.baseline_px
+        w = max(line_w)
+        rx0 = fit.cx - w / 2 if b.align == "center" else (x1 - w if b.align == "right" else x0)
+        return size, lines, line_w, first, pitch, (rx0, first - ASCENT * size, rx0 + w, first + (n - 1) * pitch + DESCENT * size)
+
+    def place(self, b: Block, text: str) -> Placement | None:
+        """Chọn cách xếp chữ cho khối `b`; None khi bản dịch không có từ nào."""
+        words = parse_words(text, b.style.bold)
+        if not words:
+            return None
+        fit = self._fit_for(b, words)
+        found = self._first_fit(b, fit)
         warning = None
         if not found:  # không vừa dù ở 70%: vẽ ở 70% với bề rộng tối đa và ngắt dòng, ghi cảnh báo
-            scale = MIN_SCALE
-            size = size0 * scale
-            pitch = b.pitch_px * scale if n0 > 1 else 1.25 * size
-            lines, line_w, _ = wrap(words, max_w, size, family, self.fonts)
-            n = len(lines)
-            first = b.baseline_px - (n - 1) * pitch / 2 if middle else b.baseline_px
-            w = max(line_w)
-            rx0 = cx - w / 2 if b.align == "center" else (x1 - w if b.align == "right" else x0)
-            found = (size, lines, line_w, first, pitch, (rx0, first - ASCENT * size, rx0 + w, first + (n - 1) * pitch + DESCENT * size))
+            found = self._overflow(b, fit)
             warning = "overflow"
         size, lines, line_w, first, pitch, rect = found
+        x0, x1 = b.bbox_px[0], b.bbox_px[2]
         if b.align == "center":
-            starts = [cx - lw / 2 for lw in line_w]
+            starts = [fit.cx - lw / 2 for lw in line_w]
         elif b.align == "right":
             starts = [x1 - lw for lw in line_w]
         else:
             starts = [x0] * len(lines)
-        drawn = DrawnBlock(b.id, rect, size, size / size0, len(lines), " ".join(w for line in lines for w, _ in line))
+        drawn = DrawnBlock(b.id, rect, size, size / fit.size0, len(lines), " ".join(w for line in lines for w, _ in line))
         self.occupied.append(rect)
         return Placement(drawn, lines, starts, first, pitch, size, warning)
+
+
+@dataclass
+class _Fit:
+    """Số đo của một khối dùng chung cho mọi lần thử xếp chữ (xem `_Placer.place`)."""
+
+    words: list[tuple[str, bool]]
+    size0: float
+    n0: int
+    cx: float
+    middle: bool
+    own: np.ndarray | None
+    margin: float
+    gap: float
+    max_w: float
+    widths: list[float]
 
 
 def verify(scan: PageScan, layout: PageLayout, render: PageRender) -> None:
