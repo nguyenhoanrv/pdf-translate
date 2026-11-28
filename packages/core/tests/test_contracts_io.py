@@ -120,6 +120,74 @@ def test_dump(check) -> None:
     )
 
 
+def test_run_result(check) -> None:
+    r = contracts_io.RunResult.from_data(
+        {"version": "v", "status": "error", "pages": None, "foo": 1}
+    )
+    timing: dict[str, float] = {}
+    r.timing = timing
+    r.cost_usd = 0
+    r.status = "ok"
+    r.discard("pages")
+    r.discard("figures")  # chưa có: không làm gì
+    r.discard("foo")
+    r.review_model = None
+    timing["map_s"] = 1.5  # bước ghi thêm vào timing sau khi đã gán
+    check(
+        contracts_io.dump_result(r)
+        == json.dumps(
+            {
+                "version": "v",
+                "status": "ok",
+                "timing": {"map_s": 1.5},
+                "cost_usd": 0,
+                "review_model": None,
+            },
+            ensure_ascii=False,
+        ),
+        "RunResult: khóa theo thứ tự gán như dict, gán lại giữ chỗ, discard bỏ khóa, None là null, số nguyên giữ, timing giữ cùng đối tượng",
+    )
+    check(
+        "review_model" in r
+        and "pages" not in r
+        and r.pages is None
+        and "foo" not in r
+        and r.figures is None,
+        "RunResult: `in` theo khóa của file, khóa đã bỏ đọc lại là mặc định",
+    )
+    r.pages = "1-2"
+    check(
+        list(contracts_io.result_data(r))[-1] == "pages"
+        and contracts_io.result_data(r)["timing"] is timing,
+        "RunResult: gán lại khóa đã bỏ thì ra cuối (như dict.pop rồi gán), result_data không chép giá trị",
+    )
+    files = sorted(CORPUS.glob("result/**/*.json")) + sorted(
+        (REPO / "tools" / "golden").glob("baseline-*/*/*/out/*.json")
+    )
+    files = [
+        p for p in files if p.name in ("result.json", "last-run.json") or "result" in p.parts
+    ]
+    for path in files:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        rr = contracts_io.RunResult.from_data(data)
+        check(
+            contracts_io.dump_result(rr, indent=2)
+            == json.dumps(data, ensure_ascii=False, indent=2),
+            f"{path.relative_to(REPO)}: đọc vào RunResult rồi ghi lại đúng từng byte",
+        )
+    ok = json.loads((CORPUS / "result" / "ok.json").read_text(encoding="utf-8"))
+    by_model, by_dict = io.StringIO(), io.StringIO()
+    Progress(jsonl=True, out=by_model).done(contracts_io.RunResult.from_data(ok))
+    Progress(jsonl=True, out=by_dict).done(ok)
+    check(
+        by_model.getvalue() == by_dict.getvalue()
+        and contracts_io.valid(
+            progress_event.TranslateEvent, json.loads(by_model.getvalue())
+        ),
+        "sự kiện done của RunResult cùng byte với result.json, đúng hình dạng của schema",
+    )
+
+
 def test_corpus_read_without_loss(check) -> None:
     for name, model in MODELS.items():
         for path in sorted((CORPUS / name).glob("*.json*")):
