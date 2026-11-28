@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 from pdf_translate import edits, parmap
+from pdf_translate.book import FIRST_RUN_KEYS
 from pdf_translate.memory import TranslationMemory
 from support.paths import CORE, FIXTURES, REPO
 
@@ -173,6 +174,7 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
     proc = cli(pdf, out, "--rebuild")
     res = result_of(out)
     check(res["proxy_stats"]["llm_items"] == 0 and stub_count(log) == n and "glossary_terms_changed" not in res, "dựng lại lần nữa không đổi gì thì không gọi LLM")
+    check(list(res["first_run"].items()) == [(k, base[k]) for k in FIRST_RUN_KEYS if k in base], "dựng lại không đổi gì: first_run vẫn là các khóa của lần dịch đầu, cùng giá trị và thứ tự")
     write_user_glossary(out, [(term, "hai chiều thật")])
     proc = cli(pdf, out, "--rebuild")
     res = result_of(out)
@@ -454,6 +456,7 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
     res = result_of(out)
     check(proc.returncode == 0 and res.get("rebuilt_pages") == "" and res["proxy_stats"]["llm_items"] == 0 and stub_count(log) == n, f"không còn thay đổi chờ: dựng lại không chạy BabelDOC ({res.get('rebuilt_pages')!r})")
     check({p.name: sha(p) for p in out.glob("*.pdf")} == before and res["rebuild"] is True and res["pages"] == "1-4", "PDF giữ nguyên khi không có gì để dựng lại")
+    check(list(res["first_run"].items()) == list(base["first_run"].items()), "không có gì để dựng lại: first_run của cuốn sách giữ nguyên, cùng thứ tự khóa")
 
     # thuật ngữ chỉ có ở trang 3–4: chỉ các trang đó chạy lại
     write_user_glossary(out, [(book.late_term, "mảnh từ")])
