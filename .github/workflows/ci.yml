@@ -1,7 +1,9 @@
 # Kiểm ở mọi push và PR, trên Ubuntu (rẻ nhất cho repo private):
 # - core: một job cho mỗi shard ở bố cục [ci] của packages/core/tests/shards.toml (pytest của lõi trừ `samples` và
 #   `macos`, chia để mỗi job dưới 15 phút; golden Linux là một shard), chặn dữ liệu cá nhân ở job golden.
-# - desktop: typecheck, test giao diện, build giao diện, test Rust. Job này có uv vì test Rust gọi lõi trong repo qua `uv run`.
+# - desktop: typecheck, test giao diện, build giao diện, test Rust, test của packages/contracts, và kiểm mã sinh từ schema
+#   khớp với file đã commit (`gen -- --check`). Job này có uv vì test Rust gọi lõi trong repo qua `uv run`, và vì
+#   `gen` chạy datamodel-code-generator (nhóm uv `codegen`).
 # Cả hai job gọi qua turbo (`npx turbo run ...`), cùng lệnh như ở máy dev; xem turbo.json và package.json của từng gói.
 name: ci
 
@@ -134,6 +136,19 @@ jobs:
       - name: Cài gói npm
         run: npm ci
 
-      # typecheck (tsc), build giao diện, rồi test: vitest và cargo test (cargo test cần giao diện đã build, xem turbo.json).
-      - name: Typecheck, test giao diện và test Rust
-        run: npx turbo run typecheck test --filter=@pdf-translate/desktop --log-order=stream
+      # typecheck (tsc), build giao diện, rồi test: vitest và cargo test (cargo test cần giao diện đã build, xem turbo.json);
+      # cùng typecheck và test của packages/contracts (corpus qua schema, validator zod khớp ajv).
+      - name: Typecheck, test giao diện, test Rust và test contracts
+        run: npx turbo run typecheck test --filter=@pdf-translate/desktop --filter=@pdf-translate/contracts --log-order=stream
+
+      # cargo-typify do scripts/gen.mjs cài vào packages/contracts/.tools (cargo install --locked, khoảng 2 phút khi chưa có cache).
+      - uses: actions/cache@v6
+        with:
+          path: packages/contracts/.tools
+          key: contracts-tools-${{ runner.os }}-${{ hashFiles('packages/contracts/scripts/gen.mjs') }}
+          restore-keys: contracts-tools-${{ runner.os }}-
+
+      # Sinh lại Python, Rust, TS vào thư mục tạm và so với file đã commit; khác thì in diff và thoát 1. rustfmt lấy từ
+      # toolchain ghim trong gen.mjs (script tự cài bản minimal), không phải toolchain stable của job.
+      - name: Mã sinh từ schema khớp với file đã commit
+        run: npm run gen --workspace @pdf-translate/contracts -- --check
