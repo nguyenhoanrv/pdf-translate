@@ -184,10 +184,10 @@ def overlay(ctx: RunContext) -> None:
                 base_pdf.replace(mono_path)
     ctx.timing["render_s"] = report["render_s"]
     ctx.map_rows["image"] = report.pop("blocks", [])
-    result["layout_warnings"] = report["warnings"]
+    result.layout_warnings = report["warnings"]
     if report["untranslated"]:
-        result["image_untranslated"] = report["untranslated"]
-    result["image_unchanged"] = report["unchanged"]
+        result.image_untranslated = report["untranslated"]
+    result.image_unchanged = report["unchanged"]
     for w in report["warnings"]:
         log(f"   cảnh báo bố cục: trang {w['page']}, {w['type']}: {w['text']!r}")
     if report["unchanged"]:
@@ -210,10 +210,10 @@ def run(ctx: RunContext, overrides: dict[str, str]) -> None:
         else:
             babeldoc_run(BabeldocPass(ctx.source, out_dir, ctx.flags, opts.pages, opts.dual, opts.mono), ctx.settings, opts, ctx.glossary, state, ctx.progress)
     finally:
-        result["proxy_stats"] = dict(state.stats)
+        result.proxy_stats = dict(state.stats)
         if state.rejected:  # chốt chặn của proxy từ chối bản sửa: ghi kèm lý do, đoạn đó dùng bản dịch của máy
-            known = {r["id"] for r in result.get("override_rejected", [])}
+            known = {r["id"] for r in result.override_rejected or []}
             ids = edits.ids_by_key(out_dir)
-            result["override_rejected"] = result.get("override_rejected", []) + [{"id": ids.get(k, k), "reason": v} for k, v in state.rejected.items() if ids.get(k, k) not in known]
+            result.override_rejected = (result.override_rejected or []) + [{"id": ids.get(k, k), "reason": v} for k, v in state.rejected.items() if ids.get(k, k) not in known]
         ctx.timing["translate_s"] = round(time.monotonic() - translate_start, 1)
         state.close()

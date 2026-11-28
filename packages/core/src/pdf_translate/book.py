@@ -11,6 +11,8 @@ mọi file của cuốn sách còn nguyên.
   source_sha256  sha256 của PDF gốc, để lần dịch thêm sau kiểm đúng cuốn sách
   book_rev       tăng một mỗi lần commit; cũng nằm trong paragraphs.json để biết hai file thuộc cùng một lần commit
 """
+from __future__ import annotations
+
 import dataclasses
 import json
 import os
@@ -19,12 +21,19 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import edits, parmap, splice
+from .contracts_io import RunResult, dump_result, result_data
 from .glossary import merge_book_glossary, merge_book_reports, norm, sha256_of
 from .events import cancel_deferred
 from .memory import TranslationMemory, atomic_write_text
 from .pages import canonical, covered, parse_pages, to_spec
+
+if TYPE_CHECKING:
+    from .config import Settings
+    from .events import Progress
+    from .pipeline import TranslateOptions
 
 MEMORY_FILE = "translations.json"
 MEMORY_TMP = ".translations.new.json"
@@ -81,6 +90,11 @@ def segment_of(result: dict, pages: str | None) -> dict:
         "translate_s": round(measured, 1), "setup_s": round(max(0.0, elapsed - measured), 1),
         "glossary_usd": usd("glossary"), "translate_usd": usd("draft", "review"),
     }
+
+
+def first_run_of(old: dict) -> dict:
+    """`first_run` của bản dịch mới từ result.json cũ: của bản cũ nếu có, không thì các khóa `FIRST_RUN_KEYS` mà bản cũ (lần dịch đầu) có."""
+    return old.get("first_run") or {k: old[k] for k in FIRST_RUN_KEYS if k in old}
 
 
 def segments_of(result: dict, total: int) -> list[dict]:
@@ -180,7 +194,20 @@ def _merge_cache(old: Path, work: Path) -> None:
     atomic_write_text(work, json.dumps({"version": base["version"], "entries": {**base.get("entries", {}), **extra.get("entries", {})}}, ensure_ascii=False))
 
 
-def run_append(pdf: Path, settings, opts, progress) -> dict:
+def fail_on_request_errors(result: RunResult, work: Path, action: str) -> None:
+    """BabelDOC nuốt lỗi của từng request và để nguyên chữ Anh: lần chạy con (`action`: "dịch thêm", "dựng lại") có request lỗi thì trang
+    của nó không được coi là đã dịch, và không được thay bản tốt bằng bản thiếu đoạn. Ghi result.json lỗi vào `work` (người gọi chép
+    thành last-run.json) rồi ném lỗi."""
+    assert result.proxy_stats is not None  # `_run` xong là đã có (bước dịch ghi trong `finally`)
+    errors = result.proxy_stats["errors"]
+    if errors:
+        result.status = "error"
+        result.error = f"{errors} request tới nhà cung cấp bị lỗi trong lúc {action}; giữ nguyên bản dịch cũ"
+        (work / "result.json").write_text(dump_result(result, indent=2), encoding="utf-8")
+        raise RuntimeError(result.error)
+
+
+def run_append(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress) -> RunResult:
     """Dịch thêm `opts.pages` vào cuốn sách ở `opts.out_dir`. Người gọi (`pipeline.translate`) phát sự kiện `done`."""
     from . import pipeline as P
 
@@ -211,14 +238,9 @@ def run_append(pdf: Path, settings, opts, progress) -> dict:
         log(f"== Dịch thêm trang {new_spec} vào cuốn sách ({total} trang; đã dịch: {canonical(covered(old.get('pages'), total), total) or 'cả cuốn'}) trong thư mục tạm {work}")
         try:
             result = P._run(pdf, settings, run_opts, progress)
-            errors = result["proxy_stats"]["errors"]
-            if errors:  # BabelDOC nuốt lỗi của từng request và để nguyên chữ Anh: trang đó không được coi là đã dịch
-                result["status"] = "error"
-                result["error"] = f"{errors} request tới nhà cung cấp bị lỗi trong lúc dịch thêm; giữ nguyên bản dịch cũ"
-                (work / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-                raise RuntimeError(result["error"])
-            if result.get("paragraph_map_error"):
-                raise RuntimeError(f"không dựng được bản đồ đoạn của các trang mới ({result['paragraph_map_error']}); giữ nguyên bản dịch cũ")
+            fail_on_request_errors(result, work, "dịch thêm")
+            if result.paragraph_map_error:
+                raise RuntimeError(f"không dựng được bản đồ đoạn của các trang mới ({result.paragraph_map_error}); giữ nguyên bản dịch cũ")
             progress.progress("translate", 100.0, message="Ghép trang mới vào cuốn sách")
             _merge_into_work(pdf, book, work)
         except BaseException:
@@ -283,7 +305,7 @@ def _load_json(path: Path) -> dict:
         return {}
 
 
-def _commit(book: Book, work: Path, result: dict, start: float, mode: str = "append") -> dict:
+def _commit(book: Book, work: Path, result: RunResult, start: float, mode: str = "append") -> RunResult:
     """Đổi chỗ thư mục tạm vào `out_dir`: trong vùng chặn SIGTERM chỉ còn `os.replace`, `result.json` đổi sau cùng.
 
     `mode` "append": các trang mới thêm một phần vào `segments`. "rebuild": các trang dựng lại đã nằm trong cuốn sách; `segments` không đổi
@@ -291,26 +313,28 @@ def _commit(book: Book, work: Path, result: dict, start: float, mode: str = "app
     from . import pipeline as P
 
     out_dir, total, old = book.out_dir, book.total, book.old
-    final = json.loads(json.dumps(result, ensure_ascii=False).replace(str(work), str(out_dir)))
+    final = RunResult.from_data(json.loads(dump_result(result).replace(str(work), str(out_dir))))
+    assert final.run_id is not None  # `_run` ghi lúc tạo result
     if mode == "append":
-        final["segments"] = [*segments_of(old, total), segment_of(final, to_spec(book.new_pages))]
-        final["appended"] = to_spec(book.new_pages)
+        final.segments = [*segments_of(old, total), segment_of(result_data(final), to_spec(book.new_pages))]
+        final.appended = to_spec(book.new_pages)
     else:
-        final["segments"] = segments_of(old, total)
-        final["rebuild"] = True
-        final["rebuilt_pages"] = to_spec(book.new_pages)
-    final["pages"] = canonical(covered(old.get("pages"), total) | set(book.new_pages), total)
-    final["out_dir"] = str(out_dir)
-    final["total_pages"] = total
-    final["source_sha256"] = book.sha
-    final["source_lang"] = old.get("source_lang") or "en"  # như source_sha256: của cuốn sách, không đổi theo lần dịch thêm
-    final["book_rev"] = book.book_rev
-    final["first_run"] = old.get("first_run") or {k: old[k] for k in FIRST_RUN_KEYS if k in old}
-    final["run_ids"] = [*(old.get("run_ids") or []), final["run_id"]]  # nhật ký soát của mọi lần chạy còn góp vào bản dịch này
+        final.segments = segments_of(old, total)
+        final.rebuild = True
+        final.rebuilt_pages = to_spec(book.new_pages)
+    final.pages = canonical(covered(old.get("pages"), total) | set(book.new_pages), total)
+    final.out_dir = str(out_dir)
+    final.total_pages = total
+    final.source_sha256 = book.sha
+    final.source_lang = old.get("source_lang") or "en"  # như source_sha256: của cuốn sách, không đổi theo lần dịch thêm
+    final.book_rev = book.book_rev
+    final.first_run = first_run_of(old)
+    final.run_ids = [*(old.get("run_ids") or []), final.run_id]  # nhật ký soát của mọi lần chạy còn góp vào bản dịch này
     merged_map = parmap.read_map(work)  # bản đồ đã gộp: trang 1 có thể không nằm trong lần chạy này
-    final.update(P.document_title(Path(final["input"]), merged_map["paragraphs"] if merged_map else []))
-    final["elapsed_s"] = round(time.monotonic() - start)
-    final["finished_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    title = P.document_title(Path(final.input), merged_map["paragraphs"] if merged_map else [])
+    final.title, final.title_vi = title["title"], title["title_vi"]
+    final.elapsed_s = round(time.monotonic() - start)
+    final.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
     with cancel_deferred():
         skip = NOT_COMMITTED if mode == "append" else NOT_COMMITTED_REBUILD
         for src in sorted(work.iterdir()):
@@ -318,11 +342,11 @@ def _commit(book: Book, work: Path, result: dict, start: float, mode: str = "app
                 os.replace(src, out_dir / src.name)
         with open(out_dir / "run.log", "a", encoding="utf-8") as f:
             f.write((work / "run.log").read_text(encoding="utf-8") if (work / "run.log").is_file() else "")
-        atomic_write_text(out_dir / "result.json", json.dumps(final, ensure_ascii=False, indent=2))
+        atomic_write_text(out_dir / "result.json", dump_result(final, indent=2))
     return final
 
 
-def rebuild_pages(pdf: Path, settings, opts, progress, out_dir: Path, old: dict, pages: list[int], glossary: Path, start: float) -> dict:
+def rebuild_pages(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress, out_dir: Path, old: dict, pages: list[int], glossary: Path, start: float) -> RunResult:
     """Dựng lại chỉ các trang `pages` (chỉ số từ 0) của cuốn sách đã dịch: chạy chúng trong thư mục tạm với bộ nhớ dịch phát lại và chỗ người dùng
     sửa, ghép vào PDF của cuốn (thay đúng các trang đó), gộp bản đồ đoạn theo trang rồi đổi chỗ. Các trang khác giữ nguyên file. Người gọi phát sự kiện `done`."""
     from . import pipeline as P
@@ -345,14 +369,9 @@ def rebuild_pages(pdf: Path, settings, opts, progress, out_dir: Path, old: dict,
         book = Book(out_dir, name, total, old, old.get("source_sha256") or sha256_of(pdf) or "", pages, int(old.get("book_rev", 0)) + 1)
         try:
             result = P._run(pdf, settings, run_opts, progress)
-            errors = result["proxy_stats"]["errors"]
-            if errors:
-                result["status"] = "error"
-                result["error"] = f"{errors} request tới nhà cung cấp bị lỗi trong lúc dựng lại; giữ nguyên bản dịch cũ"
-                (work / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-                raise RuntimeError(result["error"])
-            if result.get("paragraph_map_error"):
-                raise RuntimeError(f"không dựng được bản đồ đoạn của các trang dựng lại ({result['paragraph_map_error']}); giữ nguyên bản dịch cũ")
+            fail_on_request_errors(result, work, "dựng lại")
+            if result.paragraph_map_error:
+                raise RuntimeError(f"không dựng được bản đồ đoạn của các trang dựng lại ({result.paragraph_map_error}); giữ nguyên bản dịch cũ")
             progress.progress("translate", 100.0, message="Ghép các trang dựng lại vào cuốn sách")
             _merge_into_work(pdf, book, work, "rebuild")
         except BaseException:

@@ -32,16 +32,16 @@ def run(ctx: RunContext) -> dict[str, str]:
     changed = [] if opts.appending else edits.changed_terms(user_terms, edits.load_applied(out_dir))  # dịch thêm không dựng lại trang cũ nên không dùng hết chỗ sửa đang chờ
     if changed and use_memory:
         dropped = memory.drop_matching(changed)
-        result["glossary_terms_changed"] = changed
+        result.glossary_terms_changed = changed
         log(f"== Thuật ngữ đã sửa ({len(changed)}): bỏ {dropped} đoạn khỏi bộ nhớ dịch, các đoạn đó sẽ được dịch lại")
     if user_terms:
         effective = out_dir / f"{ctx.name}.glossary.effective.csv"
         edits.merge_glossary(ctx.glossary, user_terms, effective)
-        result["glossary_effective"] = str(effective)
+        result.glossary_effective = str(effective)
         ctx.glossary = effective
     overrides, rejected = edits.load_overrides(out_dir, memory.sources() if use_memory else None)
     if rejected:
-        result["override_rejected"] = rejected
+        result.override_rejected = rejected
         for r in rejected:
             log(f"   bỏ qua bản sửa của đoạn {r['id']}: {r['reason']}")
     ctx.memory, ctx.user_terms, ctx.use_memory = memory, user_terms, use_memory

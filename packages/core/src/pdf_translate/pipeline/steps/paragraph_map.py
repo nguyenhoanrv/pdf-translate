@@ -48,7 +48,7 @@ def map_pass(ctx: RunContext, pages: str | None) -> list[dict]:
         state.replay = False
         shutil.rmtree(work, ignore_errors=True)
         shutil.rmtree(babel_dir, ignore_errors=True)
-    ctx.result["paragraph_map_llm_items"] = state.stats["llm_items"] - llm_before
+    ctx.result.paragraph_map_llm_items = state.stats["llm_items"] - llm_before
     return records
 
 
@@ -87,12 +87,12 @@ def run(ctx: RunContext) -> list[dict]:
             records = map_pass(ctx, pages)
         records = _merge_rows(ctx, records)
         path = parmap.write_map(out_dir, ctx.pdf.name, records, ctx.started_at)
-        result["paragraph_map"] = str(path)
-        result["paragraph_count"] = len(records)
+        result.paragraph_map = str(path)
+        result.paragraph_count = len(records)
         log(f"   {len(records)} đoạn -> {path}")
     except Exception as e:  # noqa: BLE001 - lỗi bản đồ không làm hỏng bản dịch
         (out_dir / parmap.FILE_NAME).unlink(missing_ok=True)  # bản đồ của lần chạy trước không còn khớp với PDF vừa tạo
-        result["paragraph_map_error"] = str(e)
+        result.paragraph_map_error = str(e)
         log(f"   cảnh báo: không dựng được bản đồ đoạn: {e}")
         records = []
     ctx.timing["map_s"] = round(time.monotonic() - map_start, 1)

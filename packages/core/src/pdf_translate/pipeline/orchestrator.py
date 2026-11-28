@@ -9,6 +9,7 @@ from pathlib import Path
 from .. import __version__
 from .. import book as _book
 from ..config import Settings, redact
+from ..contracts_io import RunResult, dump_result
 from ..events import Progress
 from ..llm import LLM
 from ..memory import atomic_write_text
@@ -80,23 +81,23 @@ def translate_steps(ctx: RunContext) -> None:
     finalize.run(ctx, records)
 
 
-def _new_result(pdf: Path, out_dir: Path, settings: Settings, opts: TranslateOptions, run: Run) -> dict:
-    return {
+def _new_result(pdf: Path, out_dir: Path, settings: Settings, opts: TranslateOptions, run: Run) -> RunResult:
+    return RunResult.from_data({
         "version": __version__, "status": "error", "input": str(pdf), "out_dir": str(out_dir), "pages": opts.pages,
         "model": settings.model, "review_model": settings.review_model if opts.review else None,
         "qps": settings.qps, "workers": settings.workers,
         "source_lang": opts.source_lang,
         "run_id": run.run_id, "run_ids": [run.run_id],  # dịch thêm và dựng lại nối run_ids của bản cũ lúc commit (book._commit, _rebuild)
-    }
+    })
 
 
-def _write_result(result: dict, out_dir: Path, start: float) -> None:
-    result["elapsed_s"] = round(time.monotonic() - start)
-    result["finished_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+def _write_result(result: RunResult, out_dir: Path, start: float) -> None:
+    result.elapsed_s = round(time.monotonic() - start)
+    result.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
     target = out_dir / "result.json"
-    if result["status"] != "ok" and previous_ok(target):
+    if result.status != "ok" and previous_ok(target):
         target = out_dir / "last-run.json"  # lần dịch lại hỏng hoặc bị hủy không được che mất bản dịch tốt đã có
-    target.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    target.write_text(dump_result(result, indent=2), encoding="utf-8")
 
 
 def _finish(ctx: RunContext, file_handler: logging.FileHandler, saved_level: int) -> None:
@@ -104,7 +105,7 @@ def _finish(ctx: RunContext, file_handler: logging.FileHandler, saved_level: int
     log, out_dir, run, result = ctx.progress.log, ctx.out_dir, ctx.run, ctx.result
     (out_dir / MEMORY_TMP).unlink(missing_ok=True)  # bản chép làm việc của bộ nhớ; phần dở dang để chạy lại nằm ở run.resume
     if "usage" not in result and run.llms:  # lần chạy lỗi hay bị hủy vẫn ghi số tiền đã tốn
-        result["usage"], result["cost_usd"] = usage_of(run.llms)
+        result.usage, result.cost_usd = usage_of(run.llms)
     if run.resume is not None:
         try:
             run.resume.save(force=True)
@@ -112,15 +113,15 @@ def _finish(ctx: RunContext, file_handler: logging.FileHandler, saved_level: int
             log(f"   cảnh báo: không ghi được phần dở dang {run.resume.path}: {e}")
     close_run_log(file_handler, saved_level)
     _write_result(result, out_dir, ctx.start)
-    if run.kind == "translate" and result["status"] == "ok":
+    if run.kind == "translate" and result.status == "ok":
         # dịch thường xong là bản dịch mới: bỏ nhật ký soát của bản cũ. Lần hỏng hay bị hủy không đụng tới, vì bản cũ vẫn là bản hiện hành
         try:
-            prune_review_log(out_dir, result["run_ids"])
+            prune_review_log(out_dir, result.run_ids or [])
         except OSError as e:  # app đã lọc theo run_ids, dọn không được chỉ để file lớn hơn
             log(f"   cảnh báo: không dọn được nhật ký soát cũ {out_dir / REVIEW_FILE}: {e}")
 
 
-def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress) -> dict:
+def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress) -> RunResult:
     """Một lần chạy đầy đủ vào `opts.out_dir`; không phát sự kiện `done` (người gọi phát)."""
     from ..bundled_assets import link_babeldoc_assets
 
@@ -143,12 +144,12 @@ def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progre
     ctx = RunContext(run=run, pdf=pdf, name=name, out_dir=out_dir, run_log=run_log, settings=settings, opts=opts, progress=progress, source=pdf, start=start)
     try:
         translate_steps(ctx)
-        result["status"] = "ok"
+        result.status = "ok"
     except KeyboardInterrupt:
-        result["status"] = "cancelled"
+        result.status = "cancelled"
         raise
     except BaseException as e:
-        result["error"] = redact(str(e))
+        result.error = redact(str(e))
         raise
     finally:
         _finish(ctx, file_handler, saved_level)

@@ -5,6 +5,7 @@ from pathlib import Path
 from .. import book as _book
 from .. import source_lang as _lang
 from ..config import Settings
+from ..contracts_io import RunResult
 from ..events import Progress
 from ..runs import Run
 from .context import TranslateOptions
@@ -12,7 +13,7 @@ from .orchestrator import _run
 from .rebuild import _rebuild
 
 
-def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress | None = None) -> dict:
+def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress | None = None) -> RunResult:
     """Dịch một PDF (hoặc dựng lại nếu `opts.rebuild`, dịch thêm nếu `opts.append`). Luôn ghi `result.json` (kể cả khi lỗi hoặc bị hủy, với
     `status` tương ứng) rồi mới ném lỗi. Mỗi lần gọi ghi đúng một dòng vào `runs.jsonl` (xem runs.py), trước sự kiện `done`."""
     progress = progress or Progress()

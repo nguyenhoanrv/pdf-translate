@@ -10,8 +10,8 @@ Hợp đồng sự kiện (app đọc, xem plans/261119-1547-trinh-doc-song-song
   {"type": "done", "result": <nội dung result.json>}
   {"type": "error", "message": str, "log_path": str|null, "cancelled": bool}
 Trường mới chỉ được thêm, không đổi nghĩa trường cũ. Hình dạng: packages/contracts/schema/progress-event.schema.json. Sự kiện được
-dựng tay, không qua `contracts_io.dump`: `cost_usd` có thể là số nguyên `0` (chưa gọi LLM) và `done.result` là `result.json` với thứ
-tự khóa theo từng đường chạy, model sẽ đổi cả hai.
+dựng tay, không qua `contracts_io.dump`: `cost_usd` có thể là số nguyên `0` (chưa gọi LLM), model sẽ ghi thành `0.0`. `done.result`
+là `result.json` (`contracts_io.result_data` của `RunResult`, cùng thứ tự khóa và cùng giá trị với file).
 
 `cost_usd` là tiền (USD) lần chạy này đã tốn tới lúc phát sự kiện: không giảm qua các sự kiện, sự kiện cuối trước `done` bằng
 `result.cost_usd`; null khi có lời gọi mà nhà cung cấp không báo giá (và LiteLLM không có bảng giá của model).
@@ -28,6 +28,7 @@ from typing import Any, Callable
 CostSource = Callable[[], float | None]
 
 from .config import redact
+from .contracts_io import RunResult, result_data
 
 STAGES = ("ocr", "glossary", "translate")
 
@@ -124,8 +125,9 @@ class Progress:
     def progress(self, stage: str, percent: float, current: int | None = None, total: int | None = None, message: str = "") -> None:
         self._emit({"type": "progress", "stage": stage, "percent": round(min(max(percent, 0.0), 100.0), 1), "current": current, "total": total, "message": message, "cost_usd": self.cost_usd()})
 
-    def done(self, result: dict) -> None:
-        self._emit({"type": "done", "result": result})
+    def done(self, result: RunResult | dict[str, Any]) -> None:
+        """`result` là `RunResult` của lần chạy; dict được chuyển nguyên (test dựng sự kiện từ file mẫu)."""
+        self._emit({"type": "done", "result": result_data(result) if isinstance(result, RunResult) else result})
 
     def error(self, message: str, log_path: object = None, cancelled: bool = False) -> None:
         self._emit({"type": "error", "message": message, "log_path": str(log_path) if log_path else None, "cancelled": cancelled})

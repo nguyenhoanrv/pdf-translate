@@ -19,6 +19,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .contracts_io import RunResult, result_data
+
 LEDGER_FILE = "runs.jsonl"
 KINDS = ("translate", "append", "rebuild")
 PASSES = ("glossary", "draft", "review")
@@ -55,7 +57,7 @@ class Run:
     run_id: str = field(default_factory=new_run_id)
     started_at: str = field(default_factory=now_iso)
     llms: dict[str, Any] = field(default_factory=dict)  # glossary, draft, review: gán khi lần chạy bên trong tạo LLM
-    result: dict | None = None  # result của lần chạy bên trong (timing, proxy_stats)
+    result: RunResult | dict[str, Any] | None = None  # result của lần chạy bên trong (timing, proxy_stats); test gán thẳng một dict
     pages: str = ""
     page_count: int = 0
     chars: int = 0
@@ -68,7 +70,7 @@ class Run:
     def record(self, status: str) -> dict:
         usage, cost = usage_of(self.llms)
         zero = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0.0}
-        result = self.result or {}
+        result = result_data(self.result) if isinstance(self.result, RunResult) else self.result or {}
         timing = {k: v for k, v in (result.get("timing") or {}).items() if isinstance(v, (int, float))}
         for key in TIMING_KEYS:
             timing.setdefault(key, None)

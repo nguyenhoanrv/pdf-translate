@@ -31,9 +31,9 @@ def count_pages(ctx: RunContext) -> list[int]:
     counts = chars_per_page(ctx.pdf)
     total_pages = len(counts)
     ctx.total_pages = total_pages
-    result["total_pages"] = total_pages
-    result["image_mode"] = ctx.opts.image_mode
-    result["timing"] = ctx.timing
+    result.total_pages = total_pages
+    result.image_mode = ctx.opts.image_mode
+    result.timing = ctx.timing
     ctx.selected = selected = parse_pages(ctx.opts.pages, total_pages)
     run_pages = list(range(total_pages)) if selected is None else selected
     run.pages, run.page_count, run.chars = to_spec(run_pages), len(run_pages), sum(counts[i] for i in run_pages)
@@ -68,7 +68,7 @@ def read_image_pages(ctx: RunContext) -> bool:
     log, opts, result, image_pages = ctx.progress.log, ctx.opts, ctx.result, ctx.image_pages
     force_ocr = False
     ctx.text_pages = [p for p in (range(ctx.total_pages) if ctx.selected is None else ctx.selected) if p not in set(image_pages)]
-    result["image_pages"] = [p + 1 for p in image_pages]
+    result.image_pages = [p + 1 for p in image_pages]
     vision_start = time.monotonic()
     ctx.progress.stage("ocr", f"Đọc chữ trong ảnh bằng {backend_name()}")
     log(f"== {len(image_pages)} trang chỉ có ảnh: đọc chữ bằng {backend_name()}")
@@ -79,11 +79,11 @@ def read_image_pages(ctx: RunContext) -> bool:
         log(f"== {len(dense)}/{len(image_pages)} trang ảnh là trang tài liệu dày chữ: dùng đường OCR + BabelDOC (ép vẽ lại bằng --image-mode overlay)")
         ctx.image_pages, ctx.lines = [], {}
         force_ocr = True  # trang ảnh không có lớp chữ: BabelDOC cần OCR dù tài liệu chưa đủ 80% trang ảnh để được coi là scan
-        result.pop("image_pages", None)
+        result.discard("image_pages")
     if ctx.image_pages and opts.glossary is None:  # lượt 0 đọc chữ từ PDF: dựng bản có lớp chữ ẩn của engine đọc ảnh trên các trang ảnh
         ctx.source = ctx.out_dir / f"{ctx.name}.vision.pdf"
         write_text_layer_pdf(ctx.pdf, ctx.lines, ctx.source, opts.source_lang)
-        result["vision_layer"] = str(ctx.source)
+        result.vision_layer = str(ctx.source)
     return force_ocr
 
 
@@ -103,5 +103,5 @@ def ocr_scan(ctx: RunContext, force_ocr: bool) -> None:
     # Bật thẳng: cờ tự bật (--auto-enable-ocr-workaround) không nhận ra PDF đã qua OCR của ta ở BabelDOC 0.7, chữ Việt bị vẽ chồng lên chữ gốc còn nguyên.
     # Ta đã quyết định đây là scan ở trên, nên không cần BabelDOC đoán lại.
     ctx.flags += ["--ocr-workaround", "--enhance-compatibility"]
-    ctx.result["ocr"] = str(source)
+    ctx.result.ocr = str(source)
     ctx.timing["ocr_s"] = round(time.monotonic() - ocr_start, 1)

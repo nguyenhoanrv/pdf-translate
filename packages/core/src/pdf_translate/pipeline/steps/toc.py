@@ -17,11 +17,11 @@ def run(ctx: RunContext, pdf: Path, outputs: list[Path], page_indexes: list[int]
         try:  # không phát sự kiện stage riêng: hợp đồng giai đoạn của app là ocr, glossary, translate
             from ...tocpage import retouch_contents
 
-            result["toc"] = retouch_contents(pdf, outputs, page_indexes, state, ctx.glossary, _lang.system_prompt(state.source_lang), log, ocr, ctx.settings.workers)
-            ctx.map_rows["toc"] = result["toc"].pop("rows", [])  # hàng cho bản đồ đoạn, không ghi vào result.json
-            if result["toc"]["pages"]:
-                log(f"== Mục lục: đã dựng lại trang {', '.join(map(str, result['toc']['pages']))}")
+            result.toc = report = retouch_contents(pdf, outputs, page_indexes, state, ctx.glossary, _lang.system_prompt(state.source_lang), log, ocr, ctx.settings.workers)
+            ctx.map_rows["toc"] = report.pop("rows", [])  # hàng cho bản đồ đoạn, không ghi vào result.json
+            if report["pages"]:
+                log(f"== Mục lục: đã dựng lại trang {', '.join(map(str, report['pages']))}")
         except Exception as e:  # noqa: BLE001 - lỗi ở bước này không được làm mất bản dịch BabelDOC đã có
-            result["toc"] = {"error": str(e)}
+            result.toc = {"error": str(e)}
             log(f"   bỏ qua bước dựng lại mục lục: {e}")
     ctx.timing["toc_s"] = round(time.monotonic() - toc_start, 1)

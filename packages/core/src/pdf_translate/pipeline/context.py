@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .. import edits
 from ..config import Settings
+from ..contracts_io import RunResult
 from ..events import Progress
 from ..memory import TranslationMemory
 from ..review import ProxyState
@@ -74,7 +75,7 @@ class RunContext:
     use_memory: bool = False
 
     @property
-    def result(self) -> dict:
+    def result(self) -> RunResult:
         """`result` của lần chạy (`run.result`), do `_run` tạo trước mọi bước."""
-        assert self.run.result is not None
+        assert isinstance(self.run.result, RunResult)
         return self.run.result

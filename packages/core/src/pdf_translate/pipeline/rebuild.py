@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .. import book as _book, edits, parmap
 from ..config import Settings
+from ..contracts_io import RunResult, dump_result
 from ..events import Progress, cancel_deferred
 from ..memory import TranslationMemory, atomic_write_text
 from ..pages import covered
@@ -58,7 +59,7 @@ def _affected_pages(pdf: Path, out_dir: Path, old: dict, memory: TranslationMemo
     return affected, translated
 
 
-def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress) -> dict:
+def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress) -> RunResult:
     """Dựng lại một bản dịch đã có từ bộ nhớ dịch cộng chỗ người dùng sửa; chỉ đoạn thiếu mới gọi LLM.
 
     Chạy trong một thư mục tạm cạnh thư mục kết quả rồi mới đổi chỗ với bản cũ khi thành công: dựng lại hỏng hoặc bị hủy thì
@@ -84,7 +85,7 @@ def _rebuild(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Pr
     return _rebuild_all(_Rebuild(pdf, out_dir, old_path, old, memory, glossary), settings, opts, progress)
 
 
-def _rebuild_all(job: _Rebuild, settings: Settings, opts: TranslateOptions, progress: Progress) -> dict:
+def _rebuild_all(job: _Rebuild, settings: Settings, opts: TranslateOptions, progress: Progress) -> RunResult:
     """Dựng lại mọi trang đã dịch trong một thư mục tạm rồi đổi chỗ vào `out_dir`."""
     out_dir, glossary = job.out_dir, job.glossary
     work = out_dir.parent / f".{out_dir.name}.rebuild-{uuid.uuid4().hex[:8]}"
@@ -106,16 +107,11 @@ def _rebuild_all(job: _Rebuild, settings: Settings, opts: TranslateOptions, prog
     return result
 
 
-def _replay(job: _Rebuild, settings: Settings, opts: TranslateOptions, progress: Progress, work: Path) -> dict:
+def _replay(job: _Rebuild, settings: Settings, opts: TranslateOptions, progress: Progress, work: Path) -> RunResult:
     """Lần chạy phát lại trong `work`; lỗi hoặc hủy thì result.json của nó thành last-run.json của `out_dir`."""
     try:
         result = _run(job.pdf, settings, opts, progress)
-        errors = result["proxy_stats"]["errors"]
-        if errors:  # BabelDOC nuốt lỗi của từng request và để nguyên chữ Anh: dựng lại không được thay bản tốt bằng bản thiếu đoạn
-            result["status"] = "error"
-            result["error"] = f"{errors} request tới nhà cung cấp bị lỗi trong lúc dựng lại; giữ nguyên bản dịch cũ"
-            (work / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-            raise RuntimeError(result["error"])
+        _book.fail_on_request_errors(result, work, "dựng lại")
     except BaseException:
         failed = work / "result.json"
         if failed.is_file():
@@ -124,10 +120,10 @@ def _replay(job: _Rebuild, settings: Settings, opts: TranslateOptions, progress:
     return result
 
 
-def _commit(job: _Rebuild, work: Path, result: dict) -> dict:
+def _commit(job: _Rebuild, work: Path, result: RunResult) -> RunResult:
     """Đổi chỗ file của `work` vào `out_dir` và ghi result.json cuối; người gọi chặn SIGTERM quanh bước này (`cancel_deferred`)."""
     out_dir, old = job.out_dir, job.old
-    if result.get("paragraph_map_error"):
+    if result.paragraph_map_error:
         (out_dir / parmap.FILE_NAME).unlink(missing_ok=True)  # bản đồ cũ không còn khớp với PDF mới
     for src in sorted(work.iterdir()):
         if not src.is_file() or src.name in REBUILD_KEEP:
@@ -145,20 +141,21 @@ def _commit(job: _Rebuild, work: Path, result: dict) -> dict:
         stamped = json.loads((out_dir / parmap.FILE_NAME).read_text(encoding="utf-8"))
         stamped["book_rev"] = rev
         atomic_write_text(out_dir / parmap.FILE_NAME, json.dumps(stamped, ensure_ascii=False, indent=1))
-    result = json.loads(json.dumps(result, ensure_ascii=False).replace(str(work), str(out_dir)))
-    result["book_rev"] = rev
-    result["rebuild"] = True
-    result["run_ids"] = [*(old.get("run_ids") or []), result["run_id"]]
-    result["segments"] = _book.segments_of(old, result["total_pages"])  # chi phí của lần đầu không bị thay bằng chi phí phát lại gần 0
+    result = RunResult.from_data(json.loads(dump_result(result).replace(str(work), str(out_dir))))
+    assert result.run_id is not None and result.total_pages is not None  # `_run` ghi cả hai (lúc tạo result và lúc đếm trang)
+    result.book_rev = rev
+    result.rebuild = True
+    result.run_ids = [*(old.get("run_ids") or []), result.run_id]
+    result.segments = _book.segments_of(old, result.total_pages)  # chi phí của lần đầu không bị thay bằng chi phí phát lại gần 0
     if "source_sha256" in old:
-        result["source_sha256"] = old["source_sha256"]
-    result["out_dir"] = str(out_dir)
-    result["first_run"] = old.get("first_run") or {k: old[k] for k in ("model", "review_model", "glossary_report", "glossary_usage", "usage", "cost_usd", "elapsed_s", "finished_at", "proxy_stats", "timing") if k in old}
-    atomic_write_text(job.old_path, json.dumps(result, ensure_ascii=False, indent=2))
+        result.source_sha256 = old["source_sha256"]
+    result.out_dir = str(out_dir)
+    result.first_run = _book.first_run_of(old)
+    atomic_write_text(job.old_path, dump_result(result, indent=2))
     return result
 
 
-def _rebuild_nothing(pdf: Path, out_dir: Path, old: dict, progress: Progress, memory: TranslationMemory, run: Run) -> dict:
+def _rebuild_nothing(pdf: Path, out_dir: Path, old: dict, progress: Progress, memory: TranslationMemory, run: Run) -> RunResult:
     """Không trang nào bị ảnh hưởng: không chạy BabelDOC, không gọi LLM. Chỉ ghi nhận chỗ sửa thuật ngữ đã áp (không trang nào chứa chúng)
     và ghi lại result.json."""
     start = time.monotonic()
@@ -166,7 +163,7 @@ def _rebuild_nothing(pdf: Path, out_dir: Path, old: dict, progress: Progress, me
     progress.log("== Không có thay đổi nào cần dựng lại: các trang giữ nguyên")
     edits.save_applied(out_dir, edits.load_user_glossary(out_dir))
     zero = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0.0}
-    result = {
+    result = RunResult.from_data({
         **old, "rebuild": True, "status": "ok", "rebuilt_pages": "", "elapsed_s": round(time.monotonic() - start),
         "finished_at": datetime.now().astimezone().isoformat(timespec="seconds"), "cost_usd": 0.0,
         "proxy_stats": {"requests": 0, "reviewed": 0, "changed": 0, "rejected": 0, "passthrough": 0, "errors": 0, "override": 0, "memory": 0, "resume": 0, "llm_items": 0,
@@ -174,13 +171,13 @@ def _rebuild_nothing(pdf: Path, out_dir: Path, old: dict, progress: Progress, me
         "run_id": run.run_id, "run_ids": [*(old.get("run_ids") or []), run.run_id],
         "usage": {"glossary": dict(zero), "draft": dict(zero), "review": dict(zero)}, "paragraph_map_llm_items": 0,
         "segments": _book.segments_of(old, old.get("total_pages") or _book.page_count(pdf)),
-    }
-    result["first_run"] = old.get("first_run") or {k: old[k] for k in ("model", "review_model", "glossary_report", "glossary_usage", "usage", "cost_usd", "elapsed_s", "finished_at", "proxy_stats", "timing") if k in old}
-    result.pop("glossary_terms_changed", None)  # của lần chạy trước, không phải của lần không làm gì này
+    })
+    result.first_run = _book.first_run_of(old)
+    result.discard("glossary_terms_changed")  # của lần chạy trước, không phải của lần không làm gì này
     _, rejected = edits.load_overrides(out_dir, memory.sources())  # bản sửa bị chốt chặn từ chối vẫn được báo dù không trang nào chạy lại
     if rejected:
-        result["override_rejected"] = rejected
+        result.override_rejected = rejected
     else:
-        result.pop("override_rejected", None)
-    atomic_write_text(out_dir / "result.json", json.dumps(result, ensure_ascii=False, indent=2))
+        result.discard("override_rejected")
+    atomic_write_text(out_dir / "result.json", dump_result(result, indent=2))
     return result
