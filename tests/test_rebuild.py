@@ -395,7 +395,7 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
     pdf = book.pdf
     out = tmp / "book-vi"
     run = lambda *extra: cli(pdf, out, *extra)  # noqa: E731
-    check(run("--pages", "1-2", "--no-toc").returncode == 1, "dịch trang 1–2")
+    check(run("--pages", "1-2", "--no-toc").returncode == 0, "dịch trang 1–2")
     tag("ZBETA")
     check(run("--append", "--pages", "3-4", "--no-toc").returncode == 0, "dịch thêm trang 3–4")
     mono, dual = out / book.out_name("mono"), out / book.out_name("dual")
