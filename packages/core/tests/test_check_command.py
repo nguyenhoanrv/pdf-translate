@@ -1,6 +1,6 @@
 """Kiểm lệnh `pdf-translate check` qua ba máy chủ LLM giả (báo giá, không báo giá, luôn trả 401 kèm key), không tốn API.
 
-  uv run pytest -q tests/test_check_command.py
+  uv run pytest -q packages/core/tests/test_check_command.py
 
   - cấu hình đúng: stdout đúng một dòng JSON {ok, model, latency_s, price_known, error}, mã thoát 0; --model thay model của file;
   - nhà cung cấp không báo giá (và LiteLLM không có bảng giá): price_known false;

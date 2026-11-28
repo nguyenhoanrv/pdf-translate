@@ -42,7 +42,7 @@ def line(text: str, conf: float, box, words: list[dict] | None) -> dict:
 
 # ------------------------------------------------------------------------------------------------ engines
 def make_vision(args):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "core" / "src"))
     from pdf_translate.imagepage.vision import recognize
 
     def run(img):
@@ -128,7 +128,7 @@ def make_rapid(args, server=False, medium=False):
 
 def make_prod_rapid(args):
     """Mã sản phẩm (`imagepage/rapid.py`), để chốt chặn so với Vision đo đúng cái app dùng; chạy bằng `uv run` trong repo."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "core" / "src"))
     from pdf_translate.imagepage.rapid import recognize
 
     if os.environ.get("RAPID_PARAMS"):  # thử tham số khác của RapidOCR mà không sửa mã sản phẩm
@@ -188,7 +188,7 @@ def shrink_lines(img: np.ndarray, lines: list[dict], margin: float = 0.06) -> li
 def shrink_lines_ink(img: np.ndarray, lines: list[dict], margin: float = 0.06, vertical_only: bool = False) -> list[dict]:
     """Như `shrink_lines` nhưng đo mực bằng chính hàm của phần vẽ lại (`imagepage/layout.py`: `_ring` lấy màu nền quanh dòng,
     `_ink` tách mực theo khoảng cách màu tới nền), chịu được nền ảnh chụp và gradient tốt hơn Otsu."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "core" / "src"))
     from pdf_translate.imagepage.layout import _ink, _ring
     from pdf_translate.imagepage.vision import Word
 

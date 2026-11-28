@@ -1,4 +1,4 @@
-// Ngôn ngữ nguồn của tài liệu (en, ja) trong app: cùng luật với `src/pdf_translate/source_lang.py` của lõi, cùng chạy ca kiểm
+// Ngôn ngữ nguồn của tài liệu (en, ja) trong app: cùng luật với `packages/core/src/pdf_translate/source_lang.py` của lõi, cùng chạy ca kiểm
 // `fixtures/source-lang-cases.json`. App chỉ ĐOÁN từ chữ pdf.js đã đọc để hiện trong hộp thoại Dịch; lõi tự nhận lại lúc chạy và kết quả của
 // lõi (`result.source_lang`) là cuối cùng.
 

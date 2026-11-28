@@ -1,14 +1,14 @@
-"""Kiểm đường riêng cho trang mục lục (src/pdf_translate/tocpage) bằng PDF tự dựng, không gọi LLM thật.
+"""Kiểm đường riêng cho trang mục lục (packages/core/src/pdf_translate/tocpage) bằng PDF tự dựng, không gọi LLM thật.
 
-  uv run pytest -q tests/test_toc_page.py
-  TOC_CHECK_PDF=sach.pdf TOC_CHECK_PAGES=7 uv run pytest -q tests/test_toc_page.py -k real_pdf -s   # PDF thật
-  TOC_CHECK_KEEP=thu-muc uv run pytest -q tests/test_toc_page.py -k scenario                       # lưu ảnh trang đã vẽ lại
+  uv run pytest -q packages/core/tests/test_toc_page.py
+  TOC_CHECK_PDF=sach.pdf TOC_CHECK_PAGES=7 uv run pytest -q packages/core/tests/test_toc_page.py -k real_pdf -s   # PDF thật
+  TOC_CHECK_KEEP=thu-muc uv run pytest -q packages/core/tests/test_toc_page.py -k scenario                       # lưu ảnh trang đã vẽ lại
 
 Kịch bản trên PDF tự dựng: mục lục số trang liền sau tên (như sách mẫu), mục lục số trang canh lề phải, mục lục có tên
 xuống dòng. Mỗi kịch bản phải: nhận ra là mục lục, dựng lại với tên tiếng Việt dài hơn mà số mục không đổi, số trang không
 đè lên tên, mọi chữ nằm trong trang; sau đó thay vào PDF mono và song ngữ giả. Trang văn xuôi và trang bảng số liệu không
 được nhận nhầm. Nếu đặt `TOC_CHECK_PDF`, in thêm các trang được nhận ra của PDF đó (và kiểm các trang trong `TOC_CHECK_PAGES`,
-từ 1, cách nhau bằng dấu phẩy). PDF dựng sẵn nằm trong tests/support/toc.py; phần trên sách hướng dẫn thật cần samples/ja (marker `samples`).
+từ 1, cách nhau bằng dấu phẩy). PDF dựng sẵn nằm trong packages/core/tests/support/toc.py; phần trên sách hướng dẫn thật cần samples/ja (marker `samples`).
 """
 import json
 import math
@@ -474,7 +474,7 @@ JA_SHA = "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2"
 
 
 def build_ja_page(lines: list[str]) -> pymupdf.Document:
-    """Trang 目次 dựng từ dòng của lớp chữ thật (tests/fixtures/ja): số mục toàn chiều rộng, chấm dẫn, mục xuống dòng quay về lề trái."""
+    """Trang 目次 dựng từ dòng của lớp chữ thật (packages/core/tests/fixtures/ja): số mục toàn chiều rộng, chấm dẫn, mục xuống dòng quay về lề trái."""
     import re
 
     doc = pymupdf.open()

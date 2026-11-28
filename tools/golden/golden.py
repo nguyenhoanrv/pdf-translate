@@ -3,7 +3,7 @@
   uv run python tools/golden/golden.py record  [--baseline DIR] [--only text,toc]
   uv run python tools/golden/golden.py compare [--baseline DIR] [--only text,toc] [--keep DIR]
 
-No real LLM is called. Every run goes to the fake OpenAI-compatible server (tests/support/stub_llm.py, `--stub` to point
+No real LLM is called. Every run goes to the fake OpenAI-compatible server (packages/core/tests/support/stub_llm.py, `--stub` to point
 elsewhere), which logs each request body, so the golden sees the prompts, the glossary block and the review requests
 even though the stub's answers only echo the source text.
 
@@ -50,7 +50,7 @@ from typing import Any, Iterator
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 FIXTURES = HERE / "fixtures"
-DEFAULT_STUB = ROOT / "tests" / "support" / "stub_llm.py"
+DEFAULT_STUB = ROOT / "packages" / "core" / "tests" / "support" / "stub_llm.py"
 
 ALL_FIXTURES = ("text", "scan", "slides", "toc", "ja")
 IMAGE_FIXTURES = {"scan", "slides"}  # pages that are only an image: OCR engine differs per platform

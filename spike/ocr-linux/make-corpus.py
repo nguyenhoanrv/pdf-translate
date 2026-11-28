@@ -418,13 +418,13 @@ def main() -> int:
             print(f"doc-{name}-p{p + 1}: {len(words)} từ")
 
     # 3. bộ cũ: slide có chữ chép tay, Attention scan thật
-    for name, pdf, fixture in (("opus", "samples/slides/opus-effort-levels.pdf", "tests/fixtures/slides-opus-effort.txt"),
-                               ("dark", "samples/slides/dark-deck.pdf", "tests/fixtures/slides-dark-deck.txt"),
-                               ("grad", "samples/slides/gradient-deck.pdf", "tests/fixtures/slides-gradient-deck.txt")):
+    for name, pdf, fixture in (("opus", "samples/slides/opus-effort-levels.pdf", "packages/core/tests/fixtures/slides-opus-effort.txt"),
+                               ("dark", "samples/slides/dark-deck.pdf", "packages/core/tests/fixtures/slides-dark-deck.txt"),
+                               ("grad", "samples/slides/gradient-deck.pdf", "packages/core/tests/fixtures/slides-gradient-deck.txt")):
         texts = [p.strip() for p in re.split(r"^## page \d+\s*$", (ROOT / fixture).read_text(encoding="utf-8"), flags=re.M)[1:]]
         for p, text in enumerate(texts):
             import sys
-            sys.path.insert(0, str(ROOT / "src"))
+            sys.path.insert(0, str(ROOT / "packages" / "core" / "src"))
             from pdf_translate.imagepage.vision import page_image
             scan = page_image(ROOT / pdf, p)
             manifest.append(save(args.out, f"old-{name}-p{p + 1}", "old-slide", scan.image, None, text, [name], 95))

@@ -1,7 +1,7 @@
 """Chuẩn bị chấm mù theo trang cho đường vẽ lại trang ảnh (phase 6): đường cũ (Tesseract + BabelDOC) và đường mới (Apple Vision, vẽ lại).
 
-  uv run python eval/blind-image-pages.py prepare --runs DIR --out DIR [--seed 7]
-  uv run python eval/blind-image-pages.py score --out DIR
+  uv run python tools/eval/blind-image-pages.py prepare --runs DIR --out DIR [--seed 7]
+  uv run python tools/eval/blind-image-pages.py score --out DIR
 
 `--runs` chứa các cặp thư mục `<bộ>-new` và `<bộ>-old` do `pdf-translate translate` tạo. `prepare` dựng với mỗi trang ảnh gốc,
 ảnh A và ảnh B (thứ tự xáo ngẫu nhiên) vào `--out/blind/`, và ghi khóa vào `--out/key.json` (người chấm không được xem file này).

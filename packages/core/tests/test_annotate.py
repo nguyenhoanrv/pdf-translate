@@ -1,6 +1,6 @@
-"""Kiểm `pdf-translate annotate` (src/pdf_translate/annotate.py) trên PDF tự dựng, không cần mạng.
+"""Kiểm `pdf-translate annotate` (packages/core/src/pdf_translate/annotate.py) trên PDF tự dựng, không cần mạng.
 
-  uv run pytest -q tests/test_annotate.py
+  uv run pytest -q packages/core/tests/test_annotate.py
 
 Highlight đúng bên được vẽ theo hình chữ nhật đã lưu; highlight bên kia và highlight "cần xem lại" thành cả đoạn; ghi chú thành nội dung annotation;
 màu của highlight (notes.json phiên bản 2) thành màu annotation đúng RGB của token hl-*; phiên bản khác bị từ chối;

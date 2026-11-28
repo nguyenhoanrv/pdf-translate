@@ -1,6 +1,6 @@
 """Smoke test cho `pdf-translate assist --stdio` qua máy chủ LLM giả lập (fixture `stub_llm`, cổng trống, không tốn API).
 
-  uv run pytest -q tests/test_assist.py
+  uv run pytest -q packages/core/tests/test_assist.py
 
 Kiểm: sự kiện ready; Explain và chat trả delta rồi done kèm usage; ngữ cảnh gửi đi (đoạn gốc và dịch, thuật ngữ chỉ khi có trong đoạn,
 tóm tắt, tên tài liệu, dấu phân cách chống lệnh lẫn trong tài liệu); hai câu hỏi chạy song song; cancel dừng delta trong 1 giây và

@@ -1,6 +1,6 @@
 """Kiểm backend RapidOCR của đường trang ảnh (`imagepage/rapid.py`) và việc chọn engine đọc ảnh.
 
-  uv run pytest -q tests/test_imagepage_rapid.py
+  uv run pytest -q packages/core/tests/test_imagepage_rapid.py
 
 Không cần model: chọn engine theo nền tảng và theo PDF_TRANSLATE_IMAGE_OCR (giá trị lạ là lỗi, engine bị ép mà không chạy được thì
 không lặng lẽ đổi engine), lọc dòng chữ Hán/kana/Hangul, khung từ chia theo số ký tự khi model không có khung từ, ngưỡng trang dày chữ

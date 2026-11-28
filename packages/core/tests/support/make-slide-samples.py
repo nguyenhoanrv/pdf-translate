@@ -1,20 +1,21 @@
 """Dựng hai bộ slide mẫu thành PDF chỉ có ảnh để đo đường vẽ lại trang ảnh (phase 6).
 
-  uv run python tests/support/make-slide-samples.py [--out samples/slides]
+  uv run python packages/core/tests/support/make-slide-samples.py [--out samples/slides]
 
 Mỗi slide là một trang HTML chụp bằng Chrome không giao diện ở 2x (2668×1500) rồi nén JPEG 90, mỗi PDF là một ảnh phủ kín mỗi trang
 (960×540 pt, giống slide xuất ảnh thật). Hai bộ cố ý khác kiểu với slide Opus (nền sáng, thẻ trắng, chữ serif):
   - dark-deck: nền tối, chữ màu, khối mã đơn cách, số liệu lớn, bảng trên nền tối;
   - gradient-deck: nền gradient, thẻ kính mờ, biểu đồ cột, bảng đè lên nền có vân như ảnh chụp.
-Chữ nguồn của từng slide (bản chép tay theo thứ tự đọc) ghi ra tests/fixtures/slides-<tên>.txt, dùng cho
-kiểm độ đúng OCR của `tests/test_imagepage_vision.py` (đặt `IMAGEPAGE_VISION_PDF` và `IMAGEPAGE_VISION_FIXTURE`).
+Chữ nguồn của từng slide (bản chép tay theo thứ tự đọc) ghi ra packages/core/tests/fixtures/slides-<tên>.txt, dùng cho
+kiểm độ đúng OCR của `packages/core/tests/test_imagepage_vision.py` (đặt `IMAGEPAGE_VISION_PDF` và `IMAGEPAGE_VISION_FIXTURE`).
 """
 import argparse
 import subprocess
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]  # tests/support/ -> repository root
+TESTS = Path(__file__).resolve().parents[1]  # packages/core/tests
+ROOT = next(p for p in TESTS.parents if (p / "uv.lock").is_file())  # repository root
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 W, H = 1334, 750
 
@@ -205,7 +206,7 @@ def build(name: str, slides: list, out_dir: Path) -> Path:
             doc.new_page(width=960, height=540).insert_image(pymupdf.Rect(0, 0, 960, 540), stream=jpg.tobytes())
     pdf = out_dir / f"{name}.pdf"
     doc.save(str(pdf), deflate=True)
-    fixture = ROOT / "tests" / "fixtures" / f"slides-{name}.txt"
+    fixture = TESTS / "fixtures" / f"slides-{name}.txt"
     fixture.write_text("".join(f"## page {i}\n" + "\n".join(lines) + "\n" for i, (_, lines) in enumerate(slides, 1)), encoding="utf-8")
     return pdf
 

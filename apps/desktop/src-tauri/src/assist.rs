@@ -1,6 +1,6 @@
 //! Giữ tiến trình trợ lý `pdf-translate assist --stdio` và chuyển câu hỏi, câu trả lời giữa giao diện và lõi.
 //!
-//! Hợp đồng với giao diện: `app/src/translate/assist.ts`. Hợp đồng với lõi: `src/pdf_translate/assist.py` (JSONL qua
+//! Hợp đồng với giao diện: `apps/desktop/src/translate/assist.ts`. Hợp đồng với lõi: `packages/core/src/pdf_translate/assist.py` (JSONL qua
 //! stdin/stdout). Webview không bao giờ gửi chuỗi thô xuống stdin: `assist_ask` nhận `AskRequest` có kiểu, kiểm từng
 //! giới hạn, kiểm `out_dir` là thư mục bản dịch đã biết (`sidecar_files::known_out_dir`), rồi Rust tự serialize thành
 //! đúng một dòng JSON.

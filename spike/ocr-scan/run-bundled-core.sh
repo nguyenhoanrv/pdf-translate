@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Chạy lõi đóng gói (app/src-tauri/resources/core) trong môi trường sạch: PATH tối thiểu, HOME rỗng (không cache nào), mạng bị chặn
+# Chạy lõi đóng gói (apps/desktop/src-tauri/resources/core) trong môi trường sạch: PATH tối thiểu, HOME rỗng (không cache nào), mạng bị chặn
 # (proxy trỏ vào cổng đóng; chỉ LLM giả cục bộ nối được). Bằng chứng lõi tự chứa: không uv, không repo, không tải gì.
 #   zsh spike/ocr-scan/run-bundled-core.sh [thư mục làm việc]
 set -u
@@ -7,7 +7,7 @@ ROOT=${0:A:h:h:h}
 CORE=${CORE:-$ROOT/app/src-tauri/resources/core}  # CORE=…/PDF\ Translate.app/Contents/Resources/core để thử bản đã vào gói app
 T=${1:-$ROOT/spike/out/bundled-core}
 mkdir -p $T/home
-(cd $ROOT && uv run python tests/support/stub_llm.py --port 9963 >/dev/null 2>&1 &)
+(cd $ROOT && uv run python packages/core/tests/support/stub_llm.py --port 9963 >/dev/null 2>&1 &)
 sleep 3
 runclean() { env -i PATH=/usr/bin:/bin HOME=$T/home OPENAI_API_KEY=stub HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1,localhost HF_HUB_OFFLINE=1 "$@"; }
 runclean $CORE/bin/pdf-translate translate --help 2>&1 | grep -q -- --progress-json && echo "ok  --help nhắc --progress-json" || echo "LỖI --help"

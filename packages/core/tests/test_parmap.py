@@ -1,7 +1,7 @@
 """Kiểm bản đồ đoạn (`parmap.py`), bộ nhớ dịch (`memory.py`) và tra cứu của proxy (`review.ProxyState`).
 
-  uv run pytest -q tests/test_parmap.py                  # cả bộ
-  uv run pytest -q tests/test_parmap.py -m "not slow"    # bỏ phần chạy pipeline thật
+  uv run pytest -q packages/core/tests/test_parmap.py                  # cả bộ
+  uv run pytest -q packages/core/tests/test_parmap.py -m "not slow"    # bỏ phần chạy pipeline thật
 
 Phần 1 đến 4 chạy với IL tự dựng và LLM giả, không cần mạng: chuẩn hóa khung, nối mục dịch với đoạn IL (chữ lặp, đoạn vắt
 cột, CropBox lệch gốc), file IL cũ hoặc đổi cấu trúc, bộ nhớ dịch (ghi nguyên tử, file hỏng), tra cứu theo ghi đè, bộ nhớ, lô con,

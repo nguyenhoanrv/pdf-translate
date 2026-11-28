@@ -1,6 +1,6 @@
 """Kiểm cách LLM.complete thử lại khi nhà cung cấp trả 429 (tạm hết lượt), không gọi mạng.
 
-  uv run pytest -q tests/test_llm_retry.py
+  uv run pytest -q packages/core/tests/test_llm_retry.py
 
 - 429 được thử lại tới 6 lần với thời gian chờ tăng dần (2, 4, 8, 16, 30 s), nên vài lần 429 liền nhau không làm mất bản dịch của đoạn;
 - lỗi khác vẫn thử 3 lần (chờ 2, 4 s) như trước; lỗi xác thực không thử lại; LLM tạo với retries=1 (lệnh check) không thử lại;

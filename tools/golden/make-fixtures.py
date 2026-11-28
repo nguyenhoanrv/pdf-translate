@@ -6,11 +6,11 @@ The PDF bytes are committed and golden.py never rebuilds them: another PyMuPDF v
 and the golden baselines are only valid for the exact files they were recorded from. Run this script only when a
 fixture must change on purpose, then re-record every baseline.
 
-  - text.pdf:   two text pages. Page 1 is the two-column paper of tests/support/make-ci-samples.py, page 2 is a second
+  - text.pdf:   two text pages. Page 1 is the two-column paper of packages/core/tests/support/make-ci-samples.py, page 2 is a second
                 text page, so the append case can translate page 1 and then append page 2.
   - scan.pdf:   page 1 of text.pdf rasterised and slightly skewed, with no text layer (OCR path), JPEG quality 75.
   - slides.pdf: two image-only dark slides (image-page path).
-  - toc.pdf:    one contents page with a page-number column, `build_source("ragged")` of tests/support/toc.py.
+  - toc.pdf:    one contents page with a page-number column, `build_source("ragged")` of packages/core/tests/support/toc.py.
   - ja.pdf:     two pages of horizontal Japanese technical text, fonts subset so the file stays small.
 
 All text is written for this project; nothing is copied from third-party documents.
@@ -24,6 +24,7 @@ import pymupdf
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
+SUPPORT = ROOT / "packages" / "core" / "tests" / "support"
 LIMIT = 200 * 1024
 
 PAGE2 = [
@@ -102,8 +103,8 @@ def ja_pdf() -> pymupdf.Document:
 def main() -> None:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent / "fixtures"
     out.mkdir(parents=True, exist_ok=True)
-    ci = load("make_ci_samples", ROOT / "tests" / "support" / "make-ci-samples.py")
-    toc = load("toc_fixtures", ROOT / "tests" / "support" / "toc.py")
+    ci = load("make_ci_samples", SUPPORT / "make-ci-samples.py")
+    toc = load("toc_fixtures", SUPPORT / "toc.py")
     text = text_pdf(ci)
     docs = {"text.pdf": text, "scan.pdf": scan_pdf(text), "slides.pdf": ci.slides_pdf(), "toc.pdf": toc.build_source("ragged"), "ja.pdf": ja_pdf()}
     for name, doc in docs.items():

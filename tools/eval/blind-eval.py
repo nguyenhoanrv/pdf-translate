@@ -1,10 +1,10 @@
 """Bộ chấm mù cho bản dịch Anh→Việt.
 
 Lệnh:
-  build                         rút các đoạn mẫu từ PDF nguồn vào eval/passages.json
-  translate --system TÊN        dịch mọi đoạn bằng prompt eval/prompts/TÊN.txt, ghi eval/outputs/TÊN.json
-  render --round N --systems a,b   tạo eval/rounds/round-N.html (A/B xáo ngẫu nhiên) và round-N.key.json
-  score --round N               đọc eval/rounds/round-N.answers.json và tính tỷ lệ thắng
+  build                         rút các đoạn mẫu từ PDF nguồn vào tools/eval/passages.json
+  translate --system TÊN        dịch mọi đoạn bằng prompt tools/eval/prompts/TÊN.txt, ghi tools/eval/outputs/TÊN.json
+  render --round N --systems a,b   tạo tools/eval/rounds/round-N.html (A/B xáo ngẫu nhiên) và round-N.key.json
+  score --round N               đọc tools/eval/rounds/round-N.answers.json và tính tỷ lệ thắng
 
 Prompt file: phần system, rồi dòng ---USER--- , rồi mẫu user message có {text}. Không có ---USER--- thì user message là {text}.
 Key và endpoint lấy từ biến môi trường OPENROUTER_API_KEY, LLM_BASE_URL, LLM_MODEL (chạy qua spike/with-env.sh).
@@ -17,8 +17,8 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-EVAL = ROOT / "eval"
+ROOT = Path(__file__).resolve().parents[2]  # repository root (tools/eval/ -> root)
+EVAL = ROOT / "tools" / "eval"
 
 # Đoạn mẫu: (id, lĩnh vực, pdf, trang 1-based, cụm mở đầu, cụm kết thúc)
 PASSAGES = [
@@ -32,7 +32,7 @@ PASSAGES = [
     ("bert-argue", "AI", "samples/bert/bert.pdf", 1, "We argue that current techniques restrict", "context from both directions."),
     ("bert-arch", "AI", "samples/bert/bert.pdf", 3, "BERT’s model architecture is a multi-layer", "The Annotated Transformer."),
     ("bert-sizes", "AI", "samples/bert/bert.pdf", 3, "In this work, we denote the number of layers", "Total Parameters=340M)."),
-    # Đoạn có câu rào đón, hai nghĩa của "we" và tham chiếu Hình/Bảng; nhãn kiểm nằm trong eval/style-check.py
+    # Đoạn có câu rào đón, hai nghĩa của "we" và tham chiếu Hình/Bảng; nhãn kiểm nằm trong tools/eval/style-check.py
     ("att-observe", "AI", "samples/attention/attention-is-all-you-need.pdf", 9, "In Table 3 rows (B), we observe", "may be beneficial."),
     ("st-abs-concl", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 2, "Screen-time differs across age and race", "may negatively impact sleep."),
     ("st-intro-light", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 2, "Light in the blue spectrum", "counter-productive to sleep preparation."),
@@ -83,7 +83,7 @@ def cmd_build(_args):
     (EVAL / "passages.json").write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     for it in items:
         print(f"{it['id']:16s} {it['words']:4d} từ  {it['text'][:70]}...")
-    print(f"ghi {len(items)} đoạn vào eval/passages.json")
+    print(f"ghi {len(items)} đoạn vào tools/eval/passages.json")
 
 
 def load_prompt(name: str):
@@ -114,7 +114,7 @@ def cmd_translate(args):
     (EVAL / "outputs" / f"{args.system}.json").write_text(
         json.dumps({"system": args.system, "model": model, "usage": usage, "translations": out}, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(f"ghi eval/outputs/{args.system}.json | model={model} | tokens vào={usage["prompt_tokens"]} ra={usage["completion_tokens"]} USD={usage["cost_usd"]}")
+    print(f"ghi tools/eval/outputs/{args.system}.json | model={model} | tokens vào={usage["prompt_tokens"]} ra={usage["completion_tokens"]} USD={usage["cost_usd"]}")
 
 
 def normalized_with_map(raw: str):
@@ -187,7 +187,7 @@ def cmd_import_pdf(args):
     (EVAL / "outputs" / f"{args.system}.json").write_text(
         json.dumps({"system": args.system, "source": "pdf", "map": mapping, "translations": out}, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(f"ghi eval/outputs/{args.system}.json ({len(out)} đoạn)")
+    print(f"ghi tools/eval/outputs/{args.system}.json ({len(out)} đoạn)")
 
 
 def load_output(name: str) -> dict:
@@ -241,7 +241,7 @@ textarea {{ width:100%; height:120px; margin-top:8px; background:var(--box); col
 button {{ padding:8px 14px; font-size:1rem }}
 </style></head><body>
 <h1>Chấm mù vòng {args.round}: bên nào tiếng Việt tốt hơn?</h1>
-<p>Đọc đoạn gốc rồi chọn A hoặc B. Bạn không biết bên nào là hệ thống nào; chìa khóa nằm trong round-{args.round}.key.json. Xong bấm Xuất kết quả, lưu nội dung vào <code>eval/rounds/round-{args.round}.answers.json</code>.</p>
+<p>Đọc đoạn gốc rồi chọn A hoặc B. Bạn không biết bên nào là hệ thống nào; chìa khóa nằm trong round-{args.round}.key.json. Xong bấm Xuất kết quả, lưu nội dung vào <code>tools/eval/rounds/round-{args.round}.answers.json</code>.</p>
 {''.join(cards)}
 <p><button onclick="exportAnswers()">Xuất kết quả</button> <button onclick="downloadAnswers()">Tải file answers.json</button></p>
 <textarea id="out" readonly></textarea>
@@ -265,7 +265,7 @@ function downloadAnswers() {{
     (EVAL / "rounds").mkdir(exist_ok=True)
     (EVAL / "rounds" / f"round-{args.round}.html").write_text(page, encoding="utf-8")
     (EVAL / "rounds" / f"round-{args.round}.key.json").write_text(json.dumps(key, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"ghi eval/rounds/round-{args.round}.html và round-{args.round}.key.json ({len(passages)} mục, hệ thống: {systems})")
+    print(f"ghi tools/eval/rounds/round-{args.round}.html và round-{args.round}.key.json ({len(passages)} mục, hệ thống: {systems})")
 
 
 def cmd_score(args):

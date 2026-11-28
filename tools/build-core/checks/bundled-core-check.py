@@ -8,7 +8,7 @@ macOS và Windows.
   uv run python tools/build-core/checks/bundled-core-check.py --samples <thư mục>   # PDF mẫu khác (text.pdf, scan.pdf, slides.pdf)
 
 PDF mẫu mặc định là ba file thật trong samples/ khi có đủ (bert, attention bản scan, dark-deck); không có (máy build của CI) thì
-dựng ba PDF tổng hợp bằng tests/support/make-ci-samples.py.
+dựng ba PDF tổng hợp bằng packages/core/tests/support/make-ci-samples.py.
 Các đường: translate (PDF có chữ, PDF scan --ocr force, slide ảnh), glossary, ocr, annotate, assist (explain và chat), check.
 Chạy lại sau mỗi lần đổi build-core.py hay nâng pdf2zh_next, BabelDOC, litellm-core: danh sách gói bị cắt dựa vào bài này.
 """
@@ -36,6 +36,7 @@ def repo_root() -> Path:
 
 
 ROOT = repo_root()
+SUPPORT = ROOT / "packages" / "core" / "tests" / "support"
 REAL_SAMPLES = {"text.pdf": "samples/bert/bert.pdf", "scan.pdf": "samples/scan/attention-scanned.pdf",
                 "slides.pdf": "samples/slides/dark-deck.pdf"}
 MB = 1 << 20
@@ -81,14 +82,14 @@ def samples_dir(arg: str | None, work: Path) -> Path:
             shutil.copyfile(ROOT / src, out / name)
         print(f"== PDF mẫu: samples/ thật ({', '.join(REAL_SAMPLES.values())})", flush=True)
     else:
-        subprocess.run([sys.executable, str(ROOT / "tests" / "support" / "make-ci-samples.py"), str(out)], check=True, stdout=subprocess.DEVNULL)
-        print(f"== PDF mẫu: tổng hợp (tests/support/make-ci-samples.py) trong {out}", flush=True)
+        subprocess.run([sys.executable, str(SUPPORT / "make-ci-samples.py"), str(out)], check=True, stdout=subprocess.DEVNULL)
+        print(f"== PDF mẫu: tổng hợp (packages/core/tests/support/make-ci-samples.py) trong {out}", flush=True)
     return out
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--core", default=str(ROOT / "app" / "src-tauri" / "resources" / "core"))
+    ap.add_argument("--core", default=str(ROOT / "apps" / "desktop" / "src-tauri" / "resources" / "core"))
     ap.add_argument("--samples", help="thư mục có text.pdf, scan.pdf, slides.pdf; nếu thư mục chưa có thì dựng PDF tổng hợp vào đó")
     ap.add_argument("--port", type=int, default=9971)
     ap.add_argument("--trace", action="store_true", help="ghi module mọi tiến trình đã nạp và liệt kê gói không được nạp")
@@ -97,7 +98,7 @@ def main() -> None:
     core = Path(args.core).resolve()
     python = core / "python" / ("python.exe" if sys.platform == "win32" else "bin/python3")
     if not (core / "launch.py").is_file() or not python.is_file():
-        sys.exit(f"Lỗi: không thấy {core / 'launch.py'} hoặc {python}; chạy app/scripts/build-core.py trước.")
+        sys.exit(f"Lỗi: không thấy {core / 'launch.py'} hoặc {python}; chạy tools/build-core/build-core.py trước.")
     # Cổng đã có người nghe (một lần chạy khác của bài này?) thì dừng: lõi sẽ nói chuyện với stub của người khác.
     if port_open(args.port):
         sys.exit(f"Lỗi: cổng {args.port} đang bận; đặt --port <cổng trống>.")
@@ -105,7 +106,7 @@ def main() -> None:
     samples = samples_dir(args.samples, work)
 
     stub_log = open(work / "stub-llm.log", "w", encoding="utf-8")
-    stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(args.port)], cwd=ROOT,
+    stub = subprocess.Popen([sys.executable, str(SUPPORT / "stub_llm.py"), "--port", str(args.port)], cwd=ROOT,
                             stdout=stub_log, stderr=subprocess.STDOUT)
     try:
         for _ in range(450):  # máy mới (CI) nạp thư viện lần đầu chậm, có khi quá chục giây

@@ -11,9 +11,9 @@ Nhận diện từng loại prompt của pdf-translate và trả về câu trả
   - `--delay S`: chờ S giây trước khi trả lời mỗi request (để test kịp hủy giữa chừng)
   - `--fail401-after N`: N request đầu trả lời bình thường, từ request thứ N+1 trả 401 (lỗi giữa chừng có tốn tiền)
 
-Dùng:  uv run python tests/support/stub_llm.py --port 9911
+Dùng:  uv run python packages/core/tests/support/stub_llm.py --port 9911
 Rồi:   OPENAI_API_KEY=stub uv run pdf-translate translate <pdf> --model openai/stub --api-base http://127.0.0.1:9911/v1
-`--port 0` lets the OS pick a free port; the first stdout line always carries the real URL (tests/conftest.py reads it).
+`--port 0` lets the OS pick a free port; the first stdout line always carries the real URL (packages/core/tests/support/pytest_plugin.py reads it).
 """
 import argparse
 import json

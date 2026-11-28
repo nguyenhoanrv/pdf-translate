@@ -1,9 +1,9 @@
-"""Sinh bộ ca đối chiếu cho chốt chặn bản sửa tay của app (`app/src/state/edits.ts`, hàm `overrideProblem`).
+"""Sinh bộ ca đối chiếu cho chốt chặn bản sửa tay của app (`apps/desktop/src/state/edits.ts`, hàm `overrideProblem`).
 
-Chạy chính `override_problem` của lõi (src/pdf_translate/review.py) trên từng ca rồi ghi kết quả ra
-`app/src/state/fixtures/override-guard-cases.json`; test của app đọc file này và đòi bản TS trả đúng như vậy.
+Chạy chính `override_problem` của lõi (packages/core/src/pdf_translate/review.py) trên từng ca rồi ghi kết quả ra
+`apps/desktop/src/state/fixtures/override-guard-cases.json`; test của app đọc file này và đòi bản TS trả đúng như vậy.
 
-  uv run python app/scripts/gen-override-guard-cases.py
+  uv run python apps/desktop/scripts/gen-override-guard-cases.py
 
 Ghi chú: lõi kiểm bản dịch SAU khi `strip()` (`edits.load_overrides`), nên mỗi ca được kiểm cả với chữ thô lẫn chữ đã strip.
 """
@@ -11,19 +11,19 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+ROOT = Path(__file__).resolve().parents[3]  # apps/desktop/scripts/ -> repository root
+sys.path.insert(0, str(ROOT / "packages" / "core" / "src"))
 from pdf_translate.review import override_problem  # noqa: E402
 
 SRC_PH = "{v1}Value is 3.5 <style id='2'>here</style>"
 
 CASES: list[tuple[str | None, str, str]] = [
     # (chữ nguồn, bản sửa, mô tả)
-    (SRC_PH, "{v1}Giá trị 3,5 <style id='2'>đây</style>", "giữ placeholder, đổi dấu thập phân (tests/test_parmap.py)"),
-    (SRC_PH, "Giá trị 3,5 <style id='2'>đây</style>", "mất placeholder (tests/test_parmap.py)"),
-    (SRC_PH, "{v1}Giá trị 4 <style id='2'>đây</style>", "đổi chữ số (tests/test_parmap.py)"),
-    ("Giá 3.5 và 1,000", "Giá 3,5 và 1.000", "đổi dấu phân cách (tests/test_rebuild.py)"),
-    ("a 3 b", "a 4 b", "đổi chữ số (tests/test_rebuild.py)"),
+    (SRC_PH, "{v1}Giá trị 3,5 <style id='2'>đây</style>", "giữ placeholder, đổi dấu thập phân (packages/core/tests/test_parmap.py)"),
+    (SRC_PH, "Giá trị 3,5 <style id='2'>đây</style>", "mất placeholder (packages/core/tests/test_parmap.py)"),
+    (SRC_PH, "{v1}Giá trị 4 <style id='2'>đây</style>", "đổi chữ số (packages/core/tests/test_parmap.py)"),
+    ("Giá 3.5 và 1,000", "Giá 3,5 và 1.000", "đổi dấu phân cách (packages/core/tests/test_rebuild.py)"),
+    ("a 3 b", "a 4 b", "đổi chữ số (packages/core/tests/test_rebuild.py)"),
     ("Hello world", "   ", "bản dịch chỉ có khoảng trắng"),
     ("Hello world", "", "bản dịch rỗng"),
     (None, "", "không có chữ nguồn, bản dịch rỗng"),
@@ -93,9 +93,9 @@ def run_cases() -> list[dict]:
 
 
 def main() -> None:
-    target = ROOT / "app/src/state/fixtures/override-guard-cases.json"
+    target = ROOT / "apps/desktop/src/state/fixtures/override-guard-cases.json"
     target.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"generated_by": "app/scripts/gen-override-guard-cases.py", "cases": run_cases()}
+    payload = {"generated_by": "apps/desktop/scripts/gen-override-guard-cases.py", "cases": run_cases()}
     target.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{len(payload['cases'])} ca -> {target}")
 

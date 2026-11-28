@@ -1,7 +1,7 @@
 // Dựng src/pdf/fixtures/cjk-cmap.pdf: PDF một trang viết tay, font Nhật KHÔNG nhúng (HeiseiKakuGo-W5), mã hóa bằng CMap Adobe `UniJIS-UCS2-H`.
 // pdf.js chỉ ra được chữ khi tìm thấy CMap (`cMapUrl`); đây là ca nhỏ nhất chứng minh `PDFJS_ASSETS` có tác dụng (src/pdf/cjk-cmap.test.ts).
 //
-//   node app/scripts/make-cjk-cmap-pdf.mjs
+//   node apps/desktop/scripts/make-cjk-cmap-pdf.mjs
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

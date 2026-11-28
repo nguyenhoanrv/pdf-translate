@@ -6,13 +6,13 @@ readme = "README.md"
 requires-python = ">=3.12,<3.14"
 license = "AGPL-3.0-or-later"
 dependencies = [
-    # pipeline.py dựng settings qua ConfigManager và gọi do_translate_async_stream: API này chưa ổn định giữa các bản, nâng cấp phải chạy lại tests/test_progress_json.py
+    # pipeline.py dựng settings qua ConfigManager và gọi do_translate_async_stream: API này chưa ổn định giữa các bản, nâng cấp phải chạy lại packages/core/tests/test_progress_json.py
     "pdf2zh-next>=2.10.2,<2.11",
     # litellm-core: cùng SDK và namespace `litellm`, bỏ giao diện quản trị và các phụ thuộc bắt buộc boto3, tokenizers, huggingface-hub; không cài chung với `litellm`
     "litellm-core>=1.110,<1.111",
     "pypdfium2>=4.30",
     "pikepdf>=9",
-    # ocr_rapid.py thay check_options của plugin Tesseract trong OCRmyPDF 17 (chi tiết bên trong, không phải API công khai): nâng lên 18 phải chạy lại tests/test_ocr_rapid.py
+    # ocr_rapid.py thay check_options của plugin Tesseract trong OCRmyPDF 17 (chi tiết bên trong, không phải API công khai): nâng lên 18 phải chạy lại packages/core/tests/test_ocr_rapid.py
     "ocrmypdf>=17,<18",
     "rapidocr>=3.10,<3.11",
     "onnxruntime>=1.20",
@@ -38,20 +38,4 @@ packages = ["src/pdf_translate"]
 [dependency-groups]
 dev = [
     "pytest==9.2.0",
-]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-# tests/support (stub LLM, paths, synthetic PDFs) is imported as the top-level package `support`.
-pythonpath = ["tests"]
-addopts = ["--import-mode=importlib", "-ra"]
-# Noise from dependencies (litellm's pydantic models, PyMuPDF's SWIG types), not from this project.
-filterwarnings = [
-    "ignore::UserWarning:pydantic.*",
-    "ignore:builtin type .* has no __module__ attribute:DeprecationWarning",
-]
-markers = [
-    "samples: needs the real documents in samples/ (gitignored); skipped when a file is missing",
-    "macos: needs macOS (Apple Vision); skipped on other platforms",
-    "slow: runs the full translation pipeline (BabelDOC), minutes rather than seconds",
 ]

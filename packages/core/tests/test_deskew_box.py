@@ -1,6 +1,6 @@
 """Kiểm ô đoạn (`src_box` của paragraphs.json) của trang scan nghiêng khớp với PDF gốc mà app hiển thị bên trái.
 
-  uv run pytest -q tests/test_deskew_box.py
+  uv run pytest -q packages/core/tests/test_deskew_box.py
 
 OCRmyPDF `--deskew` xoay ảnh trang quanh tâm bằng Pillow `rotate(góc)` rồi mới OCR, nên bản dịch và lớp chữ nằm trong khung ảnh đã
 thẳng, còn app mở PDF gốc còn nghiêng: ô đoạn cách tâm trang 300 pt lệch 300 × sin 1° ≈ 5 pt. `parmap.unrotate_src_boxes` đưa `src_box`

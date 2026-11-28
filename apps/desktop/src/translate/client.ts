@@ -1,5 +1,5 @@
 // Nơi duy nhất định nghĩa hợp đồng giữa app và lõi `pdf-translate translate --progress-json`.
-// Khi đổi hợp đồng, sửa đồng thời README gốc (mục --progress-json) và src/pdf_translate/events.py.
+// Khi đổi hợp đồng, sửa đồng thời README gốc (mục --progress-json) và packages/core/src/pdf_translate/events.py.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { SourceChoice, SourceLang } from "./source-lang";

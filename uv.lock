@@ -6,6 +6,11 @@ resolution-markers = [
     "python_full_version < '3.13'",
 ]
 
+[manifest]
+members = [
+    "pdf-translate",
+]
+
 [[package]]
 name = "aiofiles"
 version = "23.2.1"
@@ -1787,7 +1792,7 @@ wheels = [
 [[package]]
 name = "pdf-translate"
 version = "0.1.0"
-source = { editable = "." }
+source = { editable = "packages/core" }
 dependencies = [
     { name = "filelock" },
     { name = "litellm-core" },

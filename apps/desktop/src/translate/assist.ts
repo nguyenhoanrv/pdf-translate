@@ -1,6 +1,6 @@
 // Hợp đồng giữa giao diện và trợ lý `pdf-translate assist --stdio` (qua lệnh Rust `assist_*`).
 // Webview không bao giờ gửi chuỗi thô xuống stdin của lõi: Rust nhận request có kiểu, kiểm kích thước rồi tự dựng dòng JSON.
-// Khi đổi hợp đồng, sửa đồng thời src/pdf_translate/assist.py, README gốc (mục `assist`) và app/src-tauri/src/assist.rs.
+// Khi đổi hợp đồng, sửa đồng thời packages/core/src/pdf_translate/assist.py, README gốc (mục `assist`) và apps/desktop/src-tauri/src/assist.rs.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 

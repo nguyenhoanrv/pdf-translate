@@ -1,8 +1,8 @@
 """Kiểm phần tiếng Nhật của prompt, thuật ngữ, chốt chặn và proxy (không gọi LLM thật, không tốn API).
 
-  uv run pytest -q tests/test_japanese_text.py
+  uv run pytest -q packages/core/tests/test_japanese_text.py
 
-Dùng chuỗi trích từ các PDF mẫu giấy phép mở (tests/fixtures/ja/*.json, mỗi file ghi nguồn và giấy phép); các phép kiểm trên chính PDF mẫu
+Dùng chuỗi trích từ các PDF mẫu giấy phép mở (packages/core/tests/fixtures/ja/*.json, mỗi file ghi nguồn và giấy phép); các phép kiểm trên chính PDF mẫu
 trong samples/ja/ chạy khi có file và sha256 đúng, không thì bỏ qua (marker `samples`).
 """
 import hashlib

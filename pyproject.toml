@@ -1,0 +1,21 @@
+# uv virtual workspace: no [project] here, so uv.lock and .venv stay at the repository root and cover every member.
+[tool.uv.workspace]
+members = ["packages/core"]
+
+# pytest config lives at the root so `uv run pytest` works both from here (both test paths) and from packages/core
+# (its cwd becomes the only path collected, so only the core tests run).
+[tool.pytest.ini_options]
+testpaths = ["packages/core/tests", "tools/build-core/checks"]
+# packages/core/tests/support (stub LLM, paths, synthetic PDFs, the shared pytest plugin) is imported as the top-level package `support`.
+pythonpath = ["packages/core/tests"]
+addopts = ["--import-mode=importlib", "-ra"]
+# Noise from dependencies (litellm's pydantic models, PyMuPDF's SWIG types), not from this project.
+filterwarnings = [
+    "ignore::UserWarning:pydantic.*",
+    "ignore:builtin type .* has no __module__ attribute:DeprecationWarning",
+]
+markers = [
+    "samples: needs the real documents in samples/ (gitignored); skipped when a file is missing",
+    "macos: needs macOS (Apple Vision); skipped on other platforms",
+    "slow: runs the full translation pipeline (BabelDOC), minutes rather than seconds",
+]

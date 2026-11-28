@@ -3,7 +3,7 @@
 Đọc các dòng `status: items` trong review.jsonl (mỗi đoạn đã soát có độ dài nguồn, cờ có chữ số thật sự và cờ có được sửa),
 nên chạy trên log của một lần dịch thật (hoặc lần chạy stub để lấy phân bố độ dài, khi đó cột "sửa" luôn bằng 0).
 
-Dùng:  uv run python eval/review-selectivity.py /tmp/cost/final-bert/review.jsonl [...]
+Dùng:  uv run python tools/eval/review-selectivity.py /tmp/cost/final-bert/review.jsonl [...]
 Mỗi hàng là một ngưỡng độ dài T: đoạn KHÔNG có chữ số và ngắn hơn T ký tự sẽ không được soát.
 Cột "tiết kiệm" là phần ký tự nguồn không phải soát (xấp xỉ phần token vào của lượt soát); "bỏ lỡ" là số sửa đã được chấp nhận
 nằm trong các đoạn bị bỏ qua. Plan chọn ngưỡng khi tiết kiệm trên 20% mà bỏ lỡ tối đa 10%.

@@ -1,6 +1,6 @@
 """Kiểm sổ lần chạy, chi phí trực tiếp, nhật ký soát theo lần chạy và dịch tiếp sau hủy, qua máy chủ LLM giả (không tốn API).
 
-  uv run pytest -q tests/test_runs_ledger.py
+  uv run pytest -q packages/core/tests/test_runs_ledger.py
 
 Ba stub: thường (có log), trả 401 sau vài request (lỗi giữa chừng), chậm 1 s mỗi request (kịp hủy). Trên một cuốn thử dịch dần
 (tổng hợp, và BERT khi có samples/):

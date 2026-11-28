@@ -1,9 +1,9 @@
 """Kiểm cách gộp khối và nhận dạng kiểu chữ (phase 2) trên 3 slide mẫu.
 
-  uv run pytest -q tests/test_imagepage_layout.py
-  IMAGEPAGE_LAYOUT_DEBUG=DIR uv run pytest -q tests/test_imagepage_layout.py   # ghi ảnh gỡ lỗi (khung khối, vật chứa, nhãn kiểu chữ)
+  uv run pytest -q packages/core/tests/test_imagepage_layout.py
+  IMAGEPAGE_LAYOUT_DEBUG=DIR uv run pytest -q packages/core/tests/test_imagepage_layout.py   # ghi ảnh gỡ lỗi (khung khối, vật chứa, nhãn kiểu chữ)
 
-Fixture (tests/fixtures/slides-opus-effort-blocks.json) liệt kê các khối đúng của từng trang, viết tay từ ảnh: văn bản
+Fixture (packages/core/tests/fixtures/slides-opus-effort-blocks.json) liệt kê các khối đúng của từng trang, viết tay từ ảnh: văn bản
 khối, họ font, độ đậm (null: không kiểm). Đạt khi mọi khối trong fixture xuất hiện đúng ranh giới, không có khối dịch
 nào thừa, và ít nhất 90% khối đúng cả họ font lẫn độ đậm. Cần samples/slides/opus-effort-levels.pdf và Apple Vision.
 """

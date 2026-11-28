@@ -6,7 +6,7 @@
   render.py     xóa chữ gốc, vẽ chữ dịch, kiểm sau khi vẽ, xuất PDF mono và song ngữ
 
 Ngoài macOS, hoặc khi người dùng chọn `--image-mode babeldoc`, pipeline dùng đường cũ (OCRmyPDF với RapidOCR + BabelDOC).
-Hàm ở đây là phần điều phối mà `pipeline.py` gọi; mỗi bước tự dùng được riêng (xem tests/test_imagepage_*.py).
+Hàm ở đây là phần điều phối mà `pipeline.py` gọi; mỗi bước tự dùng được riêng (xem packages/core/tests/test_imagepage_*.py).
 """
 import time
 from collections.abc import Callable

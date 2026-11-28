@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 PLUGIN = "pdf_translate.ocr_rapid"
 CORPUS = ROOT / "spike/out/ocr-linux/corpus"
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "packages" / "core" / "src"))
 
 
 def _load(name: str, path: Path):

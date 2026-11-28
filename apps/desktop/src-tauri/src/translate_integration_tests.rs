@@ -39,7 +39,7 @@ pub(crate) fn start_stub(port: u16, extra: &[&str]) -> Stub {
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err(), "cổng {port} đang bị tiến trình khác giữ; dừng nó rồi chạy lại");
     let mut child = std::process::Command::new("uv")
         .process_group(0)
-        .args(["run", "python", "tests/support/stub_llm.py", "--port", &port.to_string()])
+        .args(["run", "python", "packages/core/tests/support/stub_llm.py", "--port", &port.to_string()])
         .args(extra)
         .env("PATH", core_locator::extended_path())
         .current_dir(repo())

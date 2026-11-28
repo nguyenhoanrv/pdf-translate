@@ -2,7 +2,7 @@
 // Logic thuần, không đụng DOM; reader.ts lo phần vẽ và sự kiện.
 //
 // Hai khung tọa độ, đều chuẩn hóa 0..1, gốc trên trái:
-// - khung của bản đồ: CropBox CHƯA xoay (như lõi ghi, xem src/pdf_translate/parmap.py `normalize_box`);
+// - khung của bản đồ: CropBox CHƯA xoay (như lõi ghi, xem packages/core/src/pdf_translate/parmap.py `normalize_box`);
 // - khung hiển thị: trang như PDF.js vẽ, đã áp /Rotate. Điểm bấm, vùng chọn và hình chữ nhật của highlight
 //   (notes.json, khớp với `annotate.py` `_to_page`) đều ở khung này.
 // `rotateBox`/`unrotateBox` đổi qua lại giữa hai khung.

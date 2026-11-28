@@ -2,13 +2,13 @@
 không có uv, không có repo và không cần mạng (trừ lời gọi LLM). Chạy trên macOS chip Apple và Windows x64; lõi dựng ra chỉ chạy
 trên đúng nền của máy dựng (thư viện nhị phân là bản của nền đó).
 
-  uv run python app/scripts/build-core.py [thư mục ra]      (mặc định app/src-tauri/resources/core)
+  uv run python tools/build-core/build-core.py [thư mục ra]      (mặc định apps/desktop/src-tauri/resources/core)
 
-Cần uv và mạng ở lúc dựng (tải thư viện và model); chạy lại thì dựng lại từ đầu, phần đã tải được giữ trong app/.build-cache.
+Cần uv và mạng ở lúc dựng (tải thư viện và model); chạy lại thì dựng lại từ đầu, phần đã tải được giữ trong apps/desktop/.build-cache.
 Kiểm lõi vừa dựng: `uv run python tools/build-core/checks/bundled-core-check.py` (mọi đường lệnh trong môi trường sạch, in kích thước).
 
 Kết quả (macOS khoảng 670 MB, nén gzip khoảng 290 MB):
-  launch.py              lệnh khởi chạy (app/scripts/core-launch.py): `python -B -s launch.py <lệnh>` đặt PYTHONPATH, đường tới
+  launch.py              lệnh khởi chạy (tools/build-core/core-launch.py): `python -B -s launch.py <lệnh>` đặt PYTHONPATH, đường tới
                          model và thư mục bytecode theo vị trí của chính nó rồi chạy `python -m pdf_translate.cli`
   bin/pdf-translate      (macOS) hay bin/pdf-translate.cmd (Windows): gọi launch.py, cho người dùng dòng lệnh; app không dùng
   python/                CPython di động của uv (python-build-standalone), bỏ pip, Tk, idle; Windows thêm DLL runtime Visual C++
@@ -28,8 +28,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
-CACHE = ROOT / "app" / ".build-cache"
+HERE = Path(__file__).resolve().parent
+ROOT = next(p for p in HERE.parents if (p / "uv.lock").is_file())  # repository root
+CORE = ROOT / "packages" / "core"
+CACHE = ROOT / "apps" / "desktop" / ".build-cache"
 PYVER = "3.12"
 WINDOWS = sys.platform == "win32"
 
@@ -46,7 +48,7 @@ PRUNE_PACKAGES = """gradio gradio_client gradio_pdf gradio_i18n langcodes langua
 rapidfuzz Levenshtein rtree typer pydub deepl ollama xinference_client tencentcloud huggingface_hub hf_xet fsspec joblib PyObjCTest
 bin""".split()
 # BabelDOC chỉ dùng skimage.metrics.structural_similarity (rust_scan_service.py); scikit-image kéo theo scipy, networkx, imageio,
-# tifffile. Thay bằng bản rút gọn trong core-shims (tests/test_ssim_shim.py so với bản thật).
+# tifffile. Thay bằng bản rút gọn trong core-shims (tools/build-core/checks/test_ssim_shim.py so với bản thật).
 SKIMAGE_STACK = "skimage scipy scipy.libs networkx imageio tifffile lazy_loader".split()
 
 
@@ -111,12 +113,12 @@ class Layout:
 def install_packages(layout: Layout, sp: Path) -> None:
     step("Cài thư viện theo uv.lock")
     req = CACHE / "requirements.txt"
-    run(["uv", "export", "--frozen", "--no-dev", "--no-editable", "--no-emit-project", "--no-hashes", "-o", req], cwd=ROOT,
+    run(["uv", "export", "--frozen", "--package", "pdf-translate", "--no-dev", "--no-editable", "--no-emit-project", "--no-hashes", "-o", req], cwd=ROOT,
         stdout=subprocess.DEVNULL)
     # --link-mode copy: bước strip và ký bên dưới sửa file tại chỗ, không được lan vào cache của uv nếu người dựng đặt UV_LINK_MODE=hardlink
     common = ["uv", "pip", "install", "--python", layout.exe, "--target", sp, "--no-deps", "--link-mode", "copy", "-q"]
     run([*common, "-r", req])
-    run([*common, ROOT])
+    run([*common, CORE])
 
 
 def prune(layout: Layout, sp: Path) -> None:
@@ -133,7 +135,7 @@ def prune(layout: Layout, sp: Path) -> None:
     rm(*(sp / "onnxruntime" / d for d in ("transformers", "tools", "quantization")), sp / "litellm" / "proxy" / "_experimental" / "out")
     rm(*(f for f in sp.rglob("*") if f.suffix in (".c", ".h", ".pyx", ".pxd") and f.is_file()))
     rm(*(sp / d for d in SKIMAGE_STACK))
-    shutil.copytree(ROOT / "app" / "scripts" / "core-shims", sp, dirs_exist_ok=True)
+    shutil.copytree(HERE / "core-shims", sp, dirs_exist_ok=True)
 
 
 def fetch_models(layout: Layout, out: Path, sp: Path) -> None:
@@ -164,7 +166,7 @@ def fetch_models(layout: Layout, out: Path, sp: Path) -> None:
 
 
 def write_launchers(out: Path) -> None:
-    shutil.copy2(ROOT / "app" / "scripts" / "core-launch.py", out / "launch.py")
+    shutil.copy2(HERE / "core-launch.py", out / "launch.py")
     (out / "bin").mkdir()
     if WINDOWS:
         (out / "bin" / "pdf-translate.cmd").write_text(
@@ -216,8 +218,8 @@ def tree_mb(path: Path) -> int:
 def main() -> None:
     if not shutil.which("uv"):
         die("không thấy uv. Cài từ https://docs.astral.sh/uv/.")
-    out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "app" / "src-tauri" / "resources" / "core"
-    if out == Path(out.anchor) or out == ROOT:
+    out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "apps" / "desktop" / "src-tauri" / "resources" / "core"
+    if out == Path(out.anchor) or out in (ROOT, CORE, HERE):
         die(f"thư mục ra không hợp lệ: {out}")
     py_home = portable_python()
     step(f"Python di động {py_home.name}")

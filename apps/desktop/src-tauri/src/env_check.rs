@@ -2,7 +2,7 @@
 //!
 //! Chỉ trả có hay không và tên biến: giá trị key không bao giờ rời khỏi hàm này, không đi qua webview. Tên các model
 //! (`PDF_TRANSLATE_MODEL`, `PDF_TRANSLATE_REVIEW_MODEL`, `PDF_TRANSLATE_GLOSSARY_MODEL`) được trả về để Cài đặt hiện ở
-//! dạng chỉ đọc. Luật đọc file và luật kiểm key bám theo lõi (`src/pdf_translate/config.py`: `load_env_file`,
+//! dạng chỉ đọc. Luật đọc file và luật kiểm key bám theo lõi (`packages/core/src/pdf_translate/config.py`: `load_env_file`,
 //! `ensure_provider_key`, `Settings.from_env`) để kết quả khớp với lúc lõi thật sự chạy.
 
 use crate::translate::normalize_model;

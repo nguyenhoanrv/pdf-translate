@@ -1,6 +1,6 @@
 """Kiểm offline (không gọi LLM) phần chọn trang và cắt phần tham khảo của lượt 0.
 
-Dùng:  uv run pytest -q tests/test_glossary_trim.py
+Dùng:  uv run pytest -q packages/core/tests/test_glossary_trim.py
 Các ca dùng chuỗi dựng sẵn; hai bài mẫu BERT và Attention (thư mục samples/, không có trong git) được kiểm thêm nếu có (marker `samples`).
 """
 import pytest

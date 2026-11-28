@@ -9,13 +9,6 @@ __pycache__/
 .venv/
 *.egg-info/
 dist/
-app/node_modules/
-app/dist/
-app/src-tauri/target/
-app/src-tauri/gen/
-app/src-tauri/resources/core/*
-!app/src-tauri/resources/core/.gitkeep
-app/.build-cache/
 apps/desktop/node_modules/
 apps/desktop/dist/
 apps/desktop/src-tauri/target/

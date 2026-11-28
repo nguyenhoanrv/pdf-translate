@@ -1,6 +1,6 @@
 """Kiểm cách lõi giữ lời hủy lại khi đang đổi chỗ một bộ file (`events.cancel_deferred`), không cần mạng hay LLM.
 
-  uv run pytest -q tests/test_cancel_deferred.py
+  uv run pytest -q packages/core/tests/test_cancel_deferred.py
 
 Lời hủy từ luồng phụ (`request_cancel`, đường của Windows: app đóng stdin) đến giữa khối thì KeyboardInterrupt chỉ tới sau khối; ngoài
 khối thì tới ngay. Trên Unix, SIGTERM đến giữa khối cũng chỉ được xử lý sau khối.

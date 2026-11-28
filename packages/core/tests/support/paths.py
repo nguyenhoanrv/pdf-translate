@@ -17,9 +17,9 @@ def _repo_root() -> Path:
 
 
 REPO = _repo_root()
-# Root of the Python core project (pyproject.toml, src/pdf_translate). Subprocesses of the core run with this as cwd.
-CORE = REPO
-TESTS = REPO / "tests"
+# Root of the Python core package (packages/core: pyproject.toml, packages/core/src/pdf_translate). Subprocesses of the core run with this as cwd.
+CORE = REPO / "packages" / "core"
+TESTS = CORE / "tests"
 SUPPORT = TESTS / "support"
 # Real documents (gitignored). Use the `sample` fixture, which skips when a file is missing.
 SAMPLES = REPO / "samples"

@@ -2,7 +2,7 @@
 
 Lõi nhận ngôn ngữ MỘT lần ở đầu lần dịch (`resolve`, kể cả bản scan) rồi truyền đi: `--lang-in` của BabelDOC, mã OCR, prompt, bảng
 thuật ngữ, khóa cache. Nhận diện bằng tỉ lệ kana và kanji trên chữ của PDF, không thêm thư viện; app (TypeScript) tính cùng luật từ
-chữ pdf.js, ca kiểm dùng chung ở `app/src/translate/fixtures/source-lang-cases.json`.
+chữ pdf.js, ca kiểm dùng chung ở `apps/desktop/src/translate/fixtures/source-lang-cases.json`.
 """
 from __future__ import annotations
 

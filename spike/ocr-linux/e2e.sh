@@ -1,5 +1,5 @@
 #!/bin/sh
-# Chạy đường vẽ lại trang ảnh trên 3 bộ slide với Apple Vision và một OCR khác, bằng LLM giả (tests/support/stub_llm.py, không tốn tiền).
+# Chạy đường vẽ lại trang ảnh trên 3 bộ slide với Apple Vision và một OCR khác, bằng LLM giả (packages/core/tests/support/stub_llm.py, không tốn tiền).
 # LLM giả trả "[VI] <chữ nguồn>", nên chữ vẽ lại chính là chữ OCR đọc được: so ảnh là so OCR cộng phần vẽ lại.
 #   sh spike/ocr-linux/e2e.sh <engine> [cổng stub, mặc định 9931]
 set -eu
@@ -11,7 +11,7 @@ mkdir -p "$OUT"
 cd "$ROOT"
 CFG=$OUT/stub.cfg
 printf 'OPENAI_API_KEY=stub\n' >| "$CFG"
-uv run python tests/support/stub_llm.py --port "$PORT" --log "$OUT/stub-requests.log" >/dev/null 2>&1 &
+uv run python packages/core/tests/support/stub_llm.py --port "$PORT" --log "$OUT/stub-requests.log" >/dev/null 2>&1 &
 STUB=$!
 trap 'kill $STUB 2>/dev/null' EXIT
 sleep 2

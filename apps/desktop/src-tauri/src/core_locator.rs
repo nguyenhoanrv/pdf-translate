@@ -5,8 +5,8 @@
 //! chỉ có trên GitHub, không có trên crates.io, nên không kéo dependency git cho việc này.)
 //!
 //! Thứ tự tìm: đường dẫn người dùng đặt; rồi lõi đóng gói trong app (`Resources/core`, tự chứa Python, thư viện và model, không
-//! cần uv hay mạng; do `app/scripts/build-core.py` dựng; chạy bằng `<python của lõi> -B -s core/launch.py`); rồi `uv run pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng
-//! `pyproject.toml` có `name = "pdf-translate"` ở thư mục cha của `app/`, đường dẫn biên dịch sẵn nên vẫn đúng khi app
+//! cần uv hay mạng; do `tools/build-core/build-core.py` dựng; chạy bằng `<python của lõi> -B -s core/launch.py`); rồi `uv run --package pdf-translate pdf-translate` với thư mục chạy là gốc repo (nhận ra bằng
+//! `packages/core/pyproject.toml` có `name = "pdf-translate"`, ba cấp trên `apps/desktop/src-tauri`, đường dẫn biên dịch sẵn nên vẫn đúng khi app
 //! chạy từ /Applications, miễn repo còn ở chỗ cũ); cuối cùng bản cài trên `~/.local/bin`, `/opt/homebrew/bin`,
 //! `/usr/local/bin`, PATH. Lõi đóng gói đứng trước repo vì nó là thứ app này được phát hành cùng; người phát triển muốn chạy mã repo
 //! đặt đường dẫn lõi trong Cài đặt. Repo đứng trước bản cài vì bản cài thường cũ hơn mã nguồn. Mỗi ứng viên phải qua kiểm tra
@@ -29,7 +29,7 @@ pub enum CoreSource {
     Custom,
     /// Lõi tự chứa nằm trong gói app (`Resources/core`).
     Bundled,
-    /// `uv run pdf-translate` trong repo mã nguồn.
+    /// `uv run --package pdf-translate pdf-translate` trong repo mã nguồn.
     Repo,
     /// Bản cài trên PATH (ví dụ `uv tool install`).
     Installed,
@@ -41,7 +41,7 @@ pub struct CoreCommand {
     pub program: PathBuf,
     /// Tham số đứng trước `translate` (ví dụ `run pdf-translate` khi gọi qua `uv`).
     pub prefix: Vec<String>,
-    /// Thư mục chạy; chế độ dev dùng gốc repo để `uv` thấy `pyproject.toml`.
+    /// Thư mục chạy; chế độ dev dùng gốc repo (gốc workspace uv) để `uv` thấy `pyproject.toml` và `uv.lock`.
     pub cwd: Option<PathBuf>,
     /// Chuỗi người đọc được, hiện trong màn hình lỗi và thông tin lõi.
     pub display: String,
@@ -125,10 +125,11 @@ fn path_dirs() -> Vec<PathBuf> {
     std::env::split_paths(&extended_path()).collect()
 }
 
-/// Gốc repo nếu app đang chạy từ mã nguồn của chính repo này (`app/src-tauri` nằm hai cấp dưới gốc).
+/// Gốc repo nếu app đang chạy từ mã nguồn của chính repo này (`apps/desktop/src-tauri` nằm ba cấp dưới gốc; lõi Python là
+/// `packages/core`).
 pub fn repo_root() -> Option<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?.to_path_buf();
-    let pyproject = std::fs::read_to_string(root.join("pyproject.toml")).ok()?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?.parent()?.to_path_buf();
+    let pyproject = std::fs::read_to_string(root.join("packages/core/pyproject.toml")).ok()?;
     pyproject
         .lines()
         .any(|l| l.replace(' ', "") == "name=\"pdf-translate\"")
@@ -217,9 +218,9 @@ fn candidates_from(custom: Option<&Path>, dirs: &[PathBuf], repo: Option<PathBuf
     if let (Some(root), Some(uv)) = (repo, find_in_dirs("uv", dirs)) {
         list.push(CoreCommand {
             source: CoreSource::Repo,
-            display: format!("uv run pdf-translate (repo {})", root.display()),
+            display: format!("uv run --package pdf-translate pdf-translate (repo {})", root.display()),
             program: uv,
-            prefix: vec!["run".into(), "pdf-translate".into()],
+            prefix: vec!["run".into(), "--package".into(), "pdf-translate".into(), "pdf-translate".into()],
             cwd: Some(root),
         });
     }
@@ -418,13 +419,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Lõi thật do `app/scripts/build-core.py` dựng (bỏ qua khi chưa dựng): được chọn là `Bundled`, qua `check_core`, và chạy với
+    /// Lõi thật do `tools/build-core/build-core.py` dựng (bỏ qua khi chưa dựng): được chọn là `Bundled`, qua `check_core`, và chạy với
     /// môi trường gần như rỗng như trên máy không có uv.
     #[test]
     fn built_bundled_core_is_chosen_and_passes_the_core_check() {
         let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources");
         if bundled_core(Some(&resources)).is_none() {
-            eprintln!("bỏ qua: chưa dựng lõi (app/scripts/build-core.py)");
+            eprintln!("bỏ qua: chưa dựng lõi (tools/build-core/build-core.py)");
             return;
         }
         let list = candidates_from(None, &[], None, Some(&resources));
@@ -456,7 +457,8 @@ mod tests {
     #[test]
     fn repo_root_found_when_built_from_this_repo() {
         let root = repo_root().expect("app nằm trong repo pdf-translate");
-        assert!(root.join("pyproject.toml").is_file());
+        assert!(root.join("packages/core/pyproject.toml").is_file());
+        assert!(root.join("uv.lock").is_file(), "gốc repo là gốc workspace uv");
     }
 
     #[test]

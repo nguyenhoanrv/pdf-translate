@@ -1,6 +1,6 @@
 """In bảng Markdown phút và USD theo lượt từ một hoặc nhiều result.json của pdf-translate.
 
-Dùng:  uv run python eval/cost-table.py /tmp/cost/base-bert/result.json /tmp/cost/base-att/result.json
+Dùng:  uv run python tools/eval/cost-table.py /tmp/cost/base-bert/result.json /tmp/cost/base-att/result.json
 Cột phút: OCR, lượt 0 (thuật ngữ), dịch (nháp và soát chạy đan xen nên chung một thời gian), tổng.
 Cột USD: từng lượt và tổng; "?" là lượt không biết giá, "-" là lượt không có lời gọi.
 """

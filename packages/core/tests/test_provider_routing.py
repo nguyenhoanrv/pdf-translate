@@ -1,6 +1,6 @@
 """Kiểm cách chọn nhà cung cấp OpenRouter (llm.provider_routing), không gọi LLM thật.
 
-  uv run pytest -q tests/test_provider_routing.py
+  uv run pytest -q packages/core/tests/test_provider_routing.py
 
 - model OpenRouter mặc định gửi provider.sort = throughput; PDF_TRANSLATE_PROVIDER_SORT đổi được (latency, price) hoặc tắt (default, rỗng);
 - giá trị lạ báo lỗi rõ ràng; model của nhà cung cấp khác hoặc máy chủ tự chọn (api_base) không có tham số thêm;

@@ -1,9 +1,9 @@
 """Kiểm đường vẽ lại trang ảnh (phase 4) trên 3 slide mẫu, không gọi LLM.
 
-  uv run pytest -q tests/test_imagepage_render.py
-  IMAGEPAGE_RENDER_COMPARE=DIR uv run pytest -q tests/test_imagepage_render.py   # ghi ảnh gốc | bản dịch cạnh nhau để duyệt bằng mắt
+  uv run pytest -q packages/core/tests/test_imagepage_render.py
+  IMAGEPAGE_RENDER_COMPARE=DIR uv run pytest -q packages/core/tests/test_imagepage_render.py   # ghi ảnh gốc | bản dịch cạnh nhau để duyệt bằng mắt
 
-Dùng bản dịch đã lưu trong tests/fixtures/slides-opus-effort-vi.json (khóa theo số trang và chữ nguồn). Đạt khi:
+Dùng bản dịch đã lưu trong packages/core/tests/fixtures/slides-opus-effort-vi.json (khóa theo số trang và chữ nguồn). Đạt khi:
   - không có cảnh báo vẽ nào (chữ không ra ngoài vật chứa, không đè khối khác, cỡ chữ ≥ 70% cỡ gốc);
   - mono có đúng số trang và khổ trang như bản gốc, dual rộng gấp đôi; mono không quá 1,5 lần dung lượng bản gốc;
   - `get_text()` của mono chứa chữ dịch;

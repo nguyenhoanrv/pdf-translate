@@ -1,6 +1,6 @@
 // Các file cạnh bản dịch do app ghi (`<tên>-vi/`). Webview không có quyền ghi file: mọi lần ghi đi qua các lệnh Rust có kiểu
-// (app/src-tauri/src/sidecar_files.rs) với tên file cố định, `out_dir` đã biết, ghi nguyên tử.
-// Hợp đồng định dạng nằm ở README gốc (bảng file trong thư mục kết quả) và src/pdf_translate/{edits,annotate}.py.
+// (apps/desktop/src-tauri/src/sidecar_files.rs) với tên file cố định, `out_dir` đã biết, ghi nguyên tử.
+// Hợp đồng định dạng nằm ở README gốc (bảng file trong thư mục kết quả) và packages/core/src/pdf_translate/{edits,annotate}.py.
 import { invoke } from "@tauri-apps/api/core";
 import type { Side } from "./assist";
 import type { PassName, PassUsage, RunTiming } from "./client";
@@ -142,7 +142,7 @@ export interface ReviewEntry {
 
 export const loadReview = (outDir: string) => invoke<ReviewEntry[]>("load_review", { outDir });
 
-/** Một dòng của `runs.jsonl` (src/pdf_translate/runs.py) kèm tài liệu của nó. */
+/** Một dòng của `runs.jsonl` (packages/core/src/pdf_translate/runs.py) kèm tài liệu của nó. */
 export interface RunRecord {
   pdf: string;
   /** Ngôn ngữ nguồn của lần chạy (`runs.jsonl`); thiếu ở dòng cũ, khi đó là tiếng Anh. */

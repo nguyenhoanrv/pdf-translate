@@ -1,8 +1,8 @@
 """Kiểm máy các luật văn khoa học trên bản dịch đoạn mẫu: giữ mức độ rào đón, hai nghĩa của "we", tham chiếu Hình/Bảng.
 
-  uv run python eval/style-check.py eval/outputs/<tên>.json [--source-lang en|ja]
+  uv run python tools/eval/style-check.py tools/eval/outputs/<tên>.json [--source-lang en|ja]
 
-Đọc `eval/passages.json` (chữ nguồn) và file kết quả của `blind-eval.py translate` (khóa `translations`). Chỉ đoạn có nhãn
+Đọc `tools/eval/passages.json` (chữ nguồn) và file kết quả của `blind-eval.py translate` (khóa `translations`). Chỉ đoạn có nhãn
 trong LABELS mới được kiểm. Luật kiểm bằng từ khóa nên có thể bắt nhầm: đoạn trượt phải được đọc tay trước khi coi là lỗi dịch.
 
 Nhãn:

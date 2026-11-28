@@ -1,6 +1,6 @@
-"""So `structural_similarity` rút gọn của lõi đóng gói (app/scripts/core-shims/skimage) với scikit-image thật, không cần mạng.
+"""So `structural_similarity` rút gọn của lõi đóng gói (tools/build-core/core-shims/skimage) với scikit-image thật, không cần mạng.
 
-  uv run pytest -q tests/test_ssim_shim.py
+  uv run pytest -q tools/build-core/checks/test_ssim_shim.py
 
 Bản rút gọn được nạp từ đường dẫn file để không đụng tên `skimage` thật. Kiểm: ảnh uint8 ngẫu nhiên nhiều kích thước (cạnh lẻ,
 cạnh đúng bằng cửa sổ); cặp giống hệt ra 1.0; cặp khác hẳn; ảnh xám một trang PDF thật so với chính nó sau khi vẽ thêm chữ, như
@@ -17,7 +17,7 @@ from skimage.metrics import structural_similarity as real
 
 from support.paths import REPO
 
-SHIM = REPO / "app" / "scripts" / "core-shims" / "skimage" / "metrics" / "__init__.py"
+SHIM = REPO / "tools" / "build-core" / "core-shims" / "skimage" / "metrics" / "__init__.py"
 spec = importlib.util.spec_from_file_location("core_shim_skimage_metrics", SHIM)
 shim_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shim_module)

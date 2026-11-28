@@ -2,8 +2,8 @@
 //!
 //! Webview không có quyền ghi file. Mỗi lệnh ở đây có tên file cố định (không bao giờ lấy từ webview), nhận dữ liệu
 //! dưới dạng struct có kiểu (Tauri đã từ chối JSON sai dạng trước khi vào hàm), tự serialize và ghi nguyên tử.
-//! Hợp đồng định dạng: `app/src/translate/sidecar.ts`, `src/pdf_translate/edits.py` (overrides, glossary-user) và
-//! `src/pdf_translate/annotate.py` (notes).
+//! Hợp đồng định dạng: `apps/desktop/src/translate/sidecar.ts`, `packages/core/src/pdf_translate/edits.py` (overrides, glossary-user) và
+//! `packages/core/src/pdf_translate/annotate.py` (notes).
 //!
 //! `out_dir` chỉ được nhận khi là thư mục bản dịch ĐÃ BIẾT (`check_out_dir`):
 //!   - đường dẫn tuyệt đối, tồn tại, là thư mục (so sánh sau `canonicalize`, nên symlink và `..` không lách được);
@@ -47,7 +47,7 @@ pub const MEMORY_FILE: &str = "translations.json";
 pub(crate) const RESULT_FILE: &str = "result.json";
 /// Nhật ký lượt soát của lõi (chỉ ghi nối; dịch thêm và dựng lại nối vào log cũ).
 pub const REVIEW_FILE: &str = "review.jsonl";
-/// Sổ lần chạy của lõi (`src/pdf_translate/runs.py`).
+/// Sổ lần chạy của lõi (`packages/core/src/pdf_translate/runs.py`).
 pub const RUNS_FILE: &str = "runs.jsonl";
 /// Hai file nhật ký trên lớn dần theo số lần chạy: cùng giới hạn rộng như bản đồ đoạn.
 const MAX_LOG_BYTES: u64 = MAX_MAP_BYTES;
@@ -231,7 +231,7 @@ fn write_atomic(dir: &Path, name: &str, bytes: &[u8], is_corrupt: impl Fn(&[u8])
     Ok(())
 }
 
-// ---------- Kiểu dữ liệu (khớp app/src/translate/sidecar.ts) ----------
+// ---------- Kiểu dữ liệu (khớp apps/desktop/src/translate/sidecar.ts) ----------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -699,7 +699,7 @@ pub struct PassUsage {
     pub cost_usd: Option<f64>,
 }
 
-/// Một dòng của `runs.jsonl` (định nghĩa ở `src/pdf_translate/runs.py`).
+/// Một dòng của `runs.jsonl` (định nghĩa ở `packages/core/src/pdf_translate/runs.py`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
     /// Ngôn ngữ nguồn của lần chạy; thiếu ở dòng cũ (khi đó là tiếng Anh).

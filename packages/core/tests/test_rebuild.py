@@ -1,8 +1,8 @@
 """Kiểm dựng lại (`--rebuild`), chỗ người dùng sửa (overrides.json, glossary-user.csv) và bộ nhớ dịch, qua máy chủ LLM giả (đếm request).
 
-  uv run pytest -q tests/test_rebuild.py
+  uv run pytest -q packages/core/tests/test_rebuild.py
 
-Trên 3 trang đầu của cuốn thử (tổng hợp, và BERT khi có samples/, xem tests/support/books.py) và một PDF có trang mục lục:
+Trên 3 trang đầu của cuốn thử (tổng hợp, và BERT khi có samples/, xem packages/core/tests/support/books.py) và một PDF có trang mục lục:
   - sửa tay một đoạn rồi dựng lại: không có request nào tới LLM, `proxy_stats.llm_items` bằng 0, chữ đã sửa nằm trong PDF và trong bản đồ;
   - sửa một hàng mục lục rồi dựng lại: hàng giữ chữ đã sửa, vẫn không gọi LLM;
   - bản sửa làm mất placeholder hoặc đổi số bị chốt chặn từ chối và có lý do trong result.json;
@@ -10,7 +10,7 @@ Trên 3 trang đầu của cuốn thử (tổng hợp, và BERT khi có samples/
   - "Dịch lại" thường với --ignore-cache: chỗ sửa đoạn và thuật ngữ vẫn còn;
   - hủy hoặc làm hỏng giữa lúc dựng lại: bản cũ còn nguyên, không còn thư mục tạm;
   - dựng lại khi chưa có bản dịch hoặc bộ nhớ: báo lỗi rõ ràng, không đụng gì;
-  - các ca dùng chung với app (app/src/state/fixtures/pending-changes-cases.json): quy tắc trang bị ảnh hưởng của lõi khớp `pendingChanges` của app;
+  - các ca dùng chung với app (apps/desktop/src/state/fixtures/pending-changes-cases.json): quy tắc trang bị ảnh hưởng của lõi khớp `pendingChanges` của app;
   - dựng lại theo trang trên cuốn sách hai phần (trang 1–2 rồi 3–4): chỉ trang bị ảnh hưởng chạy lại, trang khác giữ nguyên file.
 Trang ảnh (slide) và tài liệu trộn cần samples/ và Apple Vision.
 """
@@ -359,9 +359,9 @@ def test_image_pages(check, stub_llm, sample, tmp_path):
 
 
 def test_pending_cases(check, tmp_path):
-    """Quy tắc "trang bị ảnh hưởng" của lõi trên bộ ca dùng chung với `pendingChanges` của app (app/src/state/edits.test.ts)."""
+    """Quy tắc "trang bị ảnh hưởng" của lõi trên bộ ca dùng chung với `pendingChanges` của app (apps/desktop/src/state/edits.test.ts)."""
     tmp = tmp_path
-    data = json.loads((REPO / "app" / "src" / "state" / "fixtures" / "pending-changes-cases.json").read_text(encoding="utf-8"))
+    data = json.loads((REPO / "apps" / "desktop" / "src" / "state" / "fixtures" / "pending-changes-cases.json").read_text(encoding="utf-8"))
     for i, case in enumerate(data["cases"]):
         d = tmp / f"pending-{i}"
         d.mkdir()

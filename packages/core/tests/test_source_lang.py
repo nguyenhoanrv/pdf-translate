@@ -1,6 +1,6 @@
 """Kiểm ngôn ngữ nguồn của lõi: định nghĩa chữ CJK, nhận diện, giải ngôn ngữ, kế thừa ở dựng lại và dịch thêm, khóa cache, cờ CLI.
 
-  uv run pytest -q tests/test_source_lang.py
+  uv run pytest -q packages/core/tests/test_source_lang.py
 
 Phần cuối chạy một lần dịch thật qua máy chủ LLM giả (không tốn API) trên tools/golden/fixtures/ja.pdf, và trên samples/ja/jxiv-932.pdf
 khi có mẫu đúng sha256. PDF tiếng Anh là tools/golden/fixtures/text.pdf; bert.pdf chỉ còn ở ca nhận diện có marker `samples`.
@@ -19,7 +19,7 @@ from pdf_translate.glossary import fingerprint
 from pdf_translate.memory import TranslationMemory
 from support.paths import CORE, FIXTURES, REPO
 
-FIXTURE = REPO / "app" / "src" / "translate" / "fixtures" / "source-lang-cases.json"
+FIXTURE = REPO / "apps" / "desktop" / "src" / "translate" / "fixtures" / "source-lang-cases.json"
 EN_PDF = FIXTURES / "text.pdf"
 SHA256 = {
     "jxiv-932.pdf": "66fb49ca22e9171ef749a6b43f8c362bf8a7df06e9bf4b2155cdd9034f77a5d8",

@@ -1,6 +1,6 @@
-"""Kiểm engine OCR RapidOCR của đường PDF scan (src/pdf_translate/ocr_rapid.py), không cần Tesseract.
+"""Kiểm engine OCR RapidOCR của đường PDF scan (packages/core/src/pdf_translate/ocr_rapid.py), không cần Tesseract.
 
-  uv run pytest -q tests/test_ocr_rapid.py
+  uv run pytest -q packages/core/tests/test_ocr_rapid.py
 
 Phần đơn vị (không cần model): thứ tự đọc XY-cut, lọc dòng CJK, từ chối ngôn ngữ khác tiếng Anh.
 Phần tích hợp (cần model RapidOCR; lần đầu tải khoảng 31 MB, không tải được thì skip kèm lý do): dựng PDF scan hai cột

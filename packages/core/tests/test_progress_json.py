@@ -1,6 +1,6 @@
 """Kiểm `pdf-translate translate --progress-json` qua máy chủ LLM giả lập (không tốn API).
 
-Chạy:  uv run pytest -q tests/test_progress_json.py
+Chạy:  uv run pytest -q packages/core/tests/test_progress_json.py
 
 Sáu kịch bản (1 đến 4 trên 2 trang đầu của PDF có lớp chữ: cuốn tổng hợp, và BERT khi có samples/; 5 và 6 trên trang chỉ có ảnh,
 cần samples/ và macOS có Apple Vision):

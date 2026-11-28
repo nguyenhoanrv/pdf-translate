@@ -3,7 +3,7 @@
   uv run python spike/ghep-trang/splice-spike.py <optimization.pdf> --work DIR [--port 9916]
 
 `--work` chứa các lần dịch thử (mỗi lần là một thư mục như `pdf-translate translate --pages ... --out`); lần nào còn thiếu thì
-script tự chạy bằng stub LLM (tests/support/stub_llm.py ở `--port`, phải đang chạy). Các lần dịch:
+script tự chạy bằng stub LLM (packages/core/tests/support/stub_llm.py ở `--port`, phải đang chạy). Các lần dịch:
   ch1 (21-42), ch2 (43-62), ch12 (21-62 một lượt), ch3 (63-80), ch4 (81-96), ch5 (97-114),
   p22_30 + p31_42 (ranh giới giữa hai dải gõ tay) và p30 (một trang đứng riêng).
 
@@ -145,7 +145,7 @@ def check_splice(label: str, spliced: Path, base: Path, add: Path, joint: Path |
 
 def pdfjs_opens(path: Path) -> str:
     """Nạp file bằng pdfjs-dist của app (Node), trả "ok <số trang>" hoặc lỗi."""
-    app = ROOT / "app"
+    app = ROOT / "apps" / "desktop"
     script = ("const p=process.argv[1];(async()=>{const m=await import('pdfjs-dist/legacy/build/pdf.mjs');const fs=require('fs');"
               "const d=await m.getDocument({data:new Uint8Array(fs.readFileSync(p)),useSystemFonts:false}).promise;"
               "const pg=await d.getPage(30);await pg.getTextContent();const o=await d.getOutline();console.log('ok',d.numPages,o?o.length:0)})().catch(e=>{console.log('loi',e.message);process.exit(1)})")
@@ -214,7 +214,7 @@ def main() -> int:
             joint_pages = sum(len(span(RUNS[k])) for k in names[:n])
             print(f"  {kind} {n} lần: {mb(out):.1f}MB (ghép {dt:.1f}s); sau subset+garbage4: {mb(sub):.1f}MB ({ds:.1f}s); {joint_pages} trang đã dịch")
     print("== 4. gộp paragraphs.json (parmap.merge_records)")
-    sys.path.insert(0, str(ROOT / "src"))
+    sys.path.insert(0, str(ROOT / "packages" / "core" / "src"))
     from pdf_translate import parmap
     from pdf_translate.memory import TranslationMemory
 

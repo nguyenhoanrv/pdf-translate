@@ -60,7 +60,7 @@ describe("outline", () => {
   });
 });
 
-const attention = new URL("../../../spike/out/attention-is-all-you-need/attention-is-all-you-need.vi.mono.pdf", import.meta.url);
+const attention = new URL("../../../../spike/out/attention-is-all-you-need/attention-is-all-you-need.vi.mono.pdf", import.meta.url);
 describe.skipIf(!existsSync(attention))("outline of the translated Attention paper", () => {
   it("resolves all 22 entries to pages of the same document", async () => {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");

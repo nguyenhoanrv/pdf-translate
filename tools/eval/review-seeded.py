@@ -1,6 +1,6 @@
 """Bài test gieo lỗi cho lượt soát: biên tập viên có bắt được lỗi nghĩa không, và có sửa bậy đoạn đúng không.
 
-Lấy các đoạn trong eval/passages.json và bản dịch eval/outputs/<system>.json làm "bản đúng". Với mỗi đoạn tạo:
+Lấy các đoạn trong tools/eval/passages.json và bản dịch tools/eval/outputs/<system>.json làm "bản đúng". Với mỗi đoạn tạo:
   - clean:    giữ nguyên (đo tỷ lệ sửa bậy)
   - number:   đổi một con số (nếu đoạn có số)
   - word:     đổi một chữ làm đổi nghĩa ("máy"→"máu", "trái"→"phải", "tăng"→"giảm", "hai chiều"→"một chiều", "không"→bỏ)
@@ -8,8 +8,8 @@ Lấy các đoạn trong eval/passages.json và bản dịch eval/outputs/<syste
   - hedge:    bỏ một "có thể", hoặc đổi "cho thấy" thành "chứng minh" (làm câu khẳng định mạnh hơn nguồn)
 Mỗi ca chạy REVIEW_PROMPT của pdf_translate.review ở chế độ một đoạn, rồi kiểm tra lỗi đã được sửa chưa.
 
-Dùng: uv run python eval/review-seeded.py [--system vi-layer-v1] [--prompt vi-rules] [--workers 4]
-  --prompt TÊN: lấy luật từ phần system của eval/prompts/TÊN.txt thay cho src/pdf_translate/prompts/system-vi.txt   (key và model từ .env)
+Dùng: uv run python tools/eval/review-seeded.py [--system vi-layer-v1] [--prompt vi-rules] [--workers 4]
+  --prompt TÊN: lấy luật từ phần system của tools/eval/prompts/TÊN.txt thay cho packages/core/src/pdf_translate/prompts/system-vi.txt   (key và model từ .env)
 """
 import argparse
 import json
@@ -22,7 +22,7 @@ from pdf_translate.config import Settings
 from pdf_translate.llm import LLM
 from pdf_translate.review import REVIEW_PROMPT, acceptable
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]  # repository root (tools/eval/ -> root)
 
 WORD_SWAPS = [("dịch máy", "dịch máu"), ("hai chiều", "một chiều"), ("bên trái", "bên phải"), ("trái", "phải"), ("tăng", "giảm"), ("ít hơn", "nhiều hơn"), ("không ", "")]
 
@@ -61,16 +61,16 @@ def main():
     ap.add_argument("--system", default="vi-layer-v1")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--model")
-    ap.add_argument("--prompt", help="tên prompt trong eval/prompts; lấy phần system làm luật dịch")
+    ap.add_argument("--prompt", help="tên prompt trong tools/eval/prompts; lấy phần system làm luật dịch")
     args = ap.parse_args()
     s = Settings.from_env(Path(".env"), review_model=args.model)
     model = s.review_model
     llm = LLM(model, qps=s.qps, api_base=s.api_base)
-    passages = {p["id"]: p["text"] for p in json.loads((ROOT / "eval/passages.json").read_text(encoding="utf-8"))}
-    good = json.loads((ROOT / f"eval/outputs/{args.system}.json").read_text(encoding="utf-8"))["translations"]
+    passages = {p["id"]: p["text"] for p in json.loads((ROOT / "tools/eval/passages.json").read_text(encoding="utf-8"))}
+    good = json.loads((ROOT / f"tools/eval/outputs/{args.system}.json").read_text(encoding="utf-8"))["translations"]
     cases = [c for pid, src in passages.items() if pid in good for c in seed_cases(pid, src, good[pid])]
     if args.prompt:
-        sysprompt = (ROOT / "eval/prompts" / f"{args.prompt}.txt").read_text(encoding="utf-8").split("---USER---", 1)[0].strip()
+        sysprompt = (ROOT / "tools/eval/prompts" / f"{args.prompt}.txt").read_text(encoding="utf-8").split("---USER---", 1)[0].strip()
     else:
         sysprompt = resource_path("prompts", "system-vi.txt").read_text(encoding="utf-8")
 
@@ -105,7 +105,7 @@ def main():
             print(f"  [{c['kind']}] {c['id']} gieo={c.get('seeded','')!r} chốt={c['guard']} | ra: {c['out'][:140]!r}")
     usage = {k: llm.usage[k] for k in ("prompt_tokens", "completion_tokens", "cost_usd")}
     print(f"token vào {usage['prompt_tokens']}, ra {usage['completion_tokens']}, USD {usage['cost_usd']}")
-    (ROOT / "eval/rounds/review-seeded.json").write_text(json.dumps([{k: v for k, v in c.items() if k != "check"} for c in results], ensure_ascii=False, indent=1), encoding="utf-8")
+    (ROOT / "tools/eval/rounds/review-seeded.json").write_text(json.dumps([{k: v for k, v in c.items() if k != "check"} for c in results], ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

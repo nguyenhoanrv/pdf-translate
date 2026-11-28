@@ -1,5 +1,5 @@
 #!/bin/sh
-# Dịch bộ scan thử qua toàn pipeline (--ocr force) với ba cách OCR, bằng LLM giả (tests/support/stub_llm.py, không tốn tiền).
+# Dịch bộ scan thử qua toàn pipeline (--ocr force) với ba cách OCR, bằng LLM giả (packages/core/tests/support/stub_llm.py, không tốn tiền).
 # LLM giả trả "[VI] <chữ nguồn>", nên chữ trong bản mono là chữ BabelDOC nhận từ lớp OCR: chấm nó với đáp án là chấm cả đường.
 #   sh spike/ocr-scan/run-e2e.sh [cổng stub, mặc định 9941]; VARIANTS="tess plugin" để chạy một phần (lượt đã có result.json được bỏ qua)
 set -eu
@@ -9,7 +9,7 @@ O=$ROOT/spike/out/ocr-scan
 cd "$ROOT"
 CFG=$O/stub.cfg
 printf 'OPENAI_API_KEY=stub\n' >| "$CFG"
-uv run python tests/support/stub_llm.py --port "$PORT" --log "$O/stub-requests.log" >/dev/null 2>&1 &
+uv run python packages/core/tests/support/stub_llm.py --port "$PORT" --log "$O/stub-requests.log" >/dev/null 2>&1 &
 STUB=$!
 trap 'kill $STUB 2>/dev/null' EXIT
 sleep 2

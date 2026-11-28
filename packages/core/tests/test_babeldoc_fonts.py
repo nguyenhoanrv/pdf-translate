@@ -1,6 +1,6 @@
-"""Kiểm bảng font của BabelDOC chỉ còn font giữ lại (src/pdf_translate/babeldoc_fonts.py), ký hiệu vẫn vào PDF, và lần dịch chạy khi chỉ có các font đó.
+"""Kiểm bảng font của BabelDOC chỉ còn font giữ lại (packages/core/src/pdf_translate/babeldoc_fonts.py), ký hiệu vẫn vào PDF, và lần dịch chạy khi chỉ có các font đó.
 
-  uv run pytest -q tests/test_babeldoc_fonts.py
+  uv run pytest -q packages/core/tests/test_babeldoc_fonts.py
 
 Kiểm: bảng metadata đúng các font giữ lại; mọi danh sách của mọi họ chỉ chứa font giữ lại và không rỗng; font ký hiệu nằm trong
 danh sách fallback của "vi"; tám font Noto có glyph cho mọi chữ tiếng Việt dựng sẵn; các ký hiệu hay gặp (mũi tên, toán tử, dấu

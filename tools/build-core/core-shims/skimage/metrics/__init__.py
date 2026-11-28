@@ -3,7 +3,7 @@
 Lời gọi là `structural_similarity(before, after)`: hai ảnh xám uint8 hai chiều cùng kích thước, mọi tham số mặc định. Mặc định của
 scikit-image khi đó: cửa sổ 7x7 lọc trung bình (scipy.ndimage.uniform_filter, viền "reflect"), K1=0.01, K2=0.03, hiệp phương sai
 mẫu (nhân NP/(NP-1)), data_range theo kiểu dữ liệu, tính bằng float64, kết quả là trung bình bản đồ SSIM sau khi bỏ viền (win-1)//2.
-`cv2.boxFilter` với BORDER_REFLECT cho đúng phép lọc đó. tests/test_ssim_shim.py so với scikit-image thật (sai lệch ≤ 1e-9).
+`cv2.boxFilter` với BORDER_REFLECT cho đúng phép lọc đó. tools/build-core/checks/test_ssim_shim.py so với scikit-image thật (sai lệch ≤ 1e-9).
 
 Tham số khác hay ảnh nhiều kênh: ném NotImplementedError, để một bản BabelDOC mới gọi khác đi lộ ra ngay thay vì cho số sai.
 """

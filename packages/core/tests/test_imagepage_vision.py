@@ -1,13 +1,13 @@
 """Kiểm đường đọc chữ bằng Apple Vision (phase 1): tỉ lệ từ đúng so với bản chép tay, phát hiện trang chỉ có ảnh, lớp chữ ẩn.
 
-  uv run pytest -q tests/test_imagepage_vision.py
+  uv run pytest -q packages/core/tests/test_imagepage_vision.py
 
-Mặc định: samples/slides/opus-effort-levels.pdf với tests/fixtures/slides-opus-effort.txt (mỗi trang mở đầu bằng
+Mặc định: samples/slides/opus-effort-levels.pdf với packages/core/tests/fixtures/slides-opus-effort.txt (mỗi trang mở đầu bằng
 dòng "## page N"). Tỉ lệ là số từ trong bản chép tay mà Vision đọc đúng chia cho tổng số từ chép tay, không kể thứ tự;
 từ thừa Vision đọc thêm (biểu tượng, nét vẽ) chỉ được liệt kê.
 
-Biến môi trường (thay cho tham số dòng lệnh của script cũ), ví dụ để đo bộ slide của tests/support/make-slide-samples.py:
-  IMAGEPAGE_VISION_PDF=samples/slides/dark-deck.pdf IMAGEPAGE_VISION_FIXTURE=tests/fixtures/slides-dark-deck.txt
+Biến môi trường (thay cho tham số dòng lệnh của script cũ), ví dụ để đo bộ slide của packages/core/tests/support/make-slide-samples.py:
+  IMAGEPAGE_VISION_PDF=samples/slides/dark-deck.pdf IMAGEPAGE_VISION_FIXTURE=packages/core/tests/fixtures/slides-dark-deck.txt
   IMAGEPAGE_VISION_MIN=0.98 (tỉ lệ từ đúng tối thiểu), IMAGEPAGE_VISION_KEEP=DIR (giữ PDF lớp chữ ẩn).
 Phần phát hiện trang chỉ có ảnh trên BERT và bản scan Attention không cần Vision.
 """

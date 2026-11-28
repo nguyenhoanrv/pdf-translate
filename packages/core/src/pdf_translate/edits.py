@@ -114,7 +114,7 @@ def save_applied(out_dir: Path, current: dict[str, tuple[str, str]]) -> None:
 
 
 def pending_keys(out_dir: Path, records: list[dict], memory) -> set[str]:
-    """`source_key` của các đoạn mà bản dịch trong PDF khác bản dịch đáng có, theo đúng quy tắc `pendingChanges` của app (app/src/state/edits.ts):
+    """`source_key` của các đoạn mà bản dịch trong PDF khác bản dịch đáng có, theo đúng quy tắc `pendingChanges` của app (apps/desktop/src/state/edits.ts):
     - đoạn có bản sửa tay hợp lệ mà `dst_raw` của bản đồ khác bản sửa (bản sửa đã áp rồi thì không tính);
     - đoạn không còn bản sửa (đã khôi phục bản máy dịch) mà `dst_raw` khác bộ nhớ dịch;
     - đoạn có chữ nguồn chứa một thuật ngữ đã đổi so với lần chạy thành công gần nhất (cùng cách so với `TranslationMemory.drop_matching`).

@@ -1,6 +1,6 @@
-"""Kiểm bước dịch chữ trong hình dạng ảnh của trang có chữ (src/pdf_translate/imagepage/figures.py), không gọi LLM thật.
+"""Kiểm bước dịch chữ trong hình dạng ảnh của trang có chữ (packages/core/src/pdf_translate/imagepage/figures.py), không gọi LLM thật.
 
-  uv run pytest -q tests/test_figure_labels.py
+  uv run pytest -q packages/core/tests/test_figure_labels.py
 
 Dựng PDF: trang 1 có đoạn văn, một sơ đồ dạng ảnh có nhãn, một ảnh nhiễu không chữ, một logo nhỏ có chữ; trang 2 chỉ có
 một ảnh phủ kín (đường trang ảnh lo). Kiểm: chỉ sơ đồ có nhãn được vẽ lại; nhãn dịch (stub trả "[VI] ...") nằm trong khung ảnh

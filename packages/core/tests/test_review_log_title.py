@@ -1,6 +1,6 @@
 """Kiểm không cần mạng: nhật ký soát (review.jsonl), bộ đếm theo đoạn, phần dở dang, tên bài, nhãn bố cục, chi phí trong sự kiện, sổ lần chạy.
 
-  uv run pytest -q tests/test_review_log_title.py
+  uv run pytest -q packages/core/tests/test_review_log_title.py
 
   - năm chỗ ghi dòng changed/rejected của review.jsonl (lô: tham khảo giữ nguyên văn, bản soát nhận, bản soát bị chốt chặn; một đoạn: bị chốt
     chặn, được nhận, kể cả mục tham khảo) đều có run_id và source_key của đoạn nguồn; đường một đoạn ghi reason như đường theo lô;

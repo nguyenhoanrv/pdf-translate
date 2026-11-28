@@ -1,6 +1,6 @@
 """Kiểm đường trang ảnh với nguồn tiếng Nhật: lớp chữ ẩn có font Nhật, nối dòng và từ không dấu cách, nhãn ngắn, thuật ngữ khớp chuỗi con.
 
-  uv run pytest -q tests/test_imagepage_japanese.py
+  uv run pytest -q packages/core/tests/test_imagepage_japanese.py
 
 Không cần Apple Vision hay model OCR (chữ đã có sẵn trong ca kiểm).
 """

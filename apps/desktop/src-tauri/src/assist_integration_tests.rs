@@ -101,7 +101,7 @@ fn host() -> (AssistHost, Inbox) {
     (AssistHost::new(Arc::new(Chan(tx))), Inbox { rx, seen: vec![] })
 }
 
-/// Thư mục bản dịch mẫu (giống `tests/test_assist.py`): bản đồ đoạn, bảng thuật ngữ, report của lượt 0, result.json.
+/// Thư mục bản dịch mẫu (giống `packages/core/tests/test_assist.py`): bản đồ đoạn, bảng thuật ngữ, report của lượt 0, result.json.
 fn make_doc(root: &Path) -> PathBuf {
     let out = root.join("doc-vi");
     std::fs::create_dir_all(&out).unwrap();

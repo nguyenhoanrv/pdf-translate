@@ -45,7 +45,7 @@ const mapOf = (paragraphs: ParagraphRecord[]) => new ParagraphMap({ version: 1, 
 const term = (source: string, target: string): UserTerm => ({ source, target });
 
 describe("chốt chặn bản sửa: đối chiếu với override_problem của Python", () => {
-  it(`trả đúng như lõi trên ${guard.cases.length} ca sinh bằng app/scripts/gen-override-guard-cases.py`, () => {
+  it(`trả đúng như lõi trên ${guard.cases.length} ca sinh bằng apps/desktop/scripts/gen-override-guard-cases.py`, () => {
     expect(guard.cases.length).toBeGreaterThan(50);
     for (const c of guard.cases) {
       expect(overrideProblem(c.source, c.text), `${c.what} (thô)`).toBe(c.raw);
@@ -291,7 +291,7 @@ describe("UserGlossaryStore", () => {
   });
 });
 
-describe("pendingChanges: bộ ca dùng chung với lõi (tests/test_rebuild.py, edits.pending_keys)", () => {
+describe("pendingChanges: bộ ca dùng chung với lõi (packages/core/tests/test_rebuild.py, edits.pending_keys)", () => {
   const records = pendingCases.records;
   it.each(pendingCases.cases)("$name", (c) => {
     const paragraphs = records.map((r) => ({ ...para(), ...r, kind: "body" as const, dst_raw: (c as { records_override?: Record<string, string> }).records_override?.[r.id] ?? r.dst_raw, src_text: r.src_raw, dst_text: r.dst_raw }));

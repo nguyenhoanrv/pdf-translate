@@ -4,8 +4,8 @@
 # `build-core.py` dựng, nên app chạy được khi không có uv, không có repo và không có mạng (trừ lời gọi LLM); repo có thể dời hay xóa sau khi cài.
 # Muốn app chạy mã repo thay cho lõi trong gói, đặt đường dẫn lõi trong Cài đặt.
 #
-# Dùng: app/scripts/install-local.sh            (dựng lõi, build rồi cài)
-#       app/scripts/install-local.sh --no-build (chỉ chép bundle đã build)
+# Dùng: apps/desktop/scripts/install-local.sh            (dựng lõi, build rồi cài)
+#       apps/desktop/scripts/install-local.sh --no-build (chỉ chép bundle đã build)
 # Sau khi cài, bundle trong thư mục build bị xóa: Spotlight và Launchpad coi mỗi bản `.app` là một app riêng, nên để lại thì Launchpad hiện
 # nhiều biểu tượng "PDF Translate". Muốn cài lại thì build lại (không dùng --no-build).
 set -euo pipefail
@@ -39,7 +39,7 @@ if [[ $build -eq 1 ]]; then
   command -v uv >/dev/null || die "không thấy uv (cần ở lúc dựng lõi, không cần ở máy chạy app). Cài từ https://docs.astral.sh/uv/."
   cd "$APP_DIR"
   [[ -d "$APP_DIR/node_modules" ]] || npm install
-  (cd "$APP_DIR/.." && uv run python app/scripts/build-core.py)
+  (cd "$APP_DIR/../.." && uv run python tools/build-core/build-core.py)  # gốc repo
   echo "Đang build bản release (vài phút)..."
   npm run tauri build -- --bundles app
 fi

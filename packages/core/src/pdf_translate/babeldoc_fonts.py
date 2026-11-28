@@ -13,7 +13,7 @@ sách "fallback" của mọi họ: `FontMapper` chỉ dùng font "normal" khi kh
 bất kể kiểu. Ký hiệu có sẵn trong font của PDF gốc thì vẫn vẽ bằng font gốc như trước.
 
 Đánh đổi còn lại: ký hiệu và chữ Hán trong đoạn dựng lại luôn vẽ bằng Source Han Sans thường (trước là bản khớp đậm/nhạt, có chân);
-chữ nghiêng mất font LXGW WenKai. `app/scripts/build-core.py` chép font theo danh sách này. tests/test_babeldoc_fonts.py kiểm ký hiệu thật sự vào PDF.
+chữ nghiêng mất font LXGW WenKai. `tools/build-core/build-core.py` chép font theo danh sách này. packages/core/tests/test_babeldoc_fonts.py kiểm ký hiệu thật sự vào PDF.
 
 Nguồn tiếng Nhật: bản dịch ra tiếng Việt nên chữ Nhật còn lại chỉ là tên, câu trích và mục tham khảo giữ nguyên văn. `GoNotoKurrent`
 (Regular và Bold) đã có cả kana lẫn kanji nhưng vẽ kanji theo dáng Trung Quốc (直, 令, 刃, 骨). Theo lựa chọn của người dùng ở spike (plans/reports/spike-261127-babeldoc-tieng-nhat.md,

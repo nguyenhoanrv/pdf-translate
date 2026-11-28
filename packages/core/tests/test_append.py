@@ -1,6 +1,6 @@
 """Kiểm dịch thêm vào cuốn sách (`--append`), qua máy chủ LLM giả (có mã riêng của mỗi lần chạy và thuật ngữ).
 
-  uv run pytest -q tests/test_append.py
+  uv run pytest -q packages/core/tests/test_append.py
 
 Trên cuốn thử (tổng hợp 10 trang, và BERT 16 trang khi có samples/; dịch trang 1–2 rồi thêm 3–4, rồi 5–6), một tài liệu có trang mục lục
 nằm trong phần mới và một tài liệu trộn trang ảnh (cần samples/ và Apple Vision):
