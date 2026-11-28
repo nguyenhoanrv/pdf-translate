@@ -38,7 +38,7 @@ if [[ $build -eq 1 ]]; then
   command -v cargo >/dev/null || die "không thấy cargo. Cài Rust qua rustup."
   command -v uv >/dev/null || die "không thấy uv (cần ở lúc dựng lõi, không cần ở máy chạy app). Cài từ https://docs.astral.sh/uv/."
   cd "$APP_DIR"
-  [[ -d "$APP_DIR/node_modules" ]] || npm install
+  [[ -d "$APP_DIR/../../node_modules" ]] || npm install  # npm workspaces: gói cài ở gốc repo
   (cd "$APP_DIR/../.." && uv run python tools/build-core/build-core.py)  # gốc repo
   echo "Đang build bản release (vài phút)..."
   npm run tauri build -- --bundles app

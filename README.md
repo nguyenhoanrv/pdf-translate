@@ -109,7 +109,7 @@ Sau đó làm theo Màn chào: chọn hoặc tạo file cấu hình chứa key (
 
 ### Dựng file cài
 
-Workflow `.github/workflows/build.yml` dựng `.dmg` trên `macos-15` và trình cài NSIS trên `windows-latest` khi đẩy tag `v*` hoặc bấm Run workflow trong tab Actions. Mỗi nền dựng lõi bằng `tools/build-core/build-core.py`, chạy `tools/build-core/checks/bundled-core-check.py --trace`, `npm test`, `cargo test`, rồi `npm run tauri build -- --bundles dmg|nsis`; file cài nằm trong artifact của lần chạy (giữ 7 ngày). Lõi chỉ chạy trên đúng nền đã dựng nó, nên mỗi file cài phải dựng trên máy của nền đó.
+Workflow `.github/workflows/build.yml` dựng `.dmg` trên `macos-15` và trình cài NSIS trên `windows-latest` khi đẩy tag `v*` hoặc bấm Run workflow trong tab Actions. Mỗi nền dựng lõi bằng `tools/build-core/build-core.py`, chạy `tools/build-core/checks/bundled-core-check.py --trace`, cài riêng gói của desktop (`npm ci --workspace @pdf-translate/desktop`, không có turbo), `npm run build`, `npm test` (vitest và `cargo test`), rồi `npm run tauri build -- --bundles dmg|nsis`; file cài nằm trong artifact của lần chạy (giữ 7 ngày). Lõi chỉ chạy trên đúng nền đã dựng nó, nên mỗi file cài phải dựng trên máy của nền đó.
 
 Cần cài trước:
 
@@ -117,7 +117,7 @@ Cần cài trước:
 - Lõi dịch: chạy trong thư mục mã nguồn này (ứng dụng tự dùng `uv run --package pdf-translate pdf-translate`) hoặc cài toàn cục bằng `uv tool install --from /đường/dẫn/pdf-translate pdf-translate`. Ứng dụng từ chối lõi quá cũ không có `--progress-json`.
 
 ```bash
-cd apps/desktop && npm install && npm run tauri dev   # chạy thử từ mã nguồn
+npm install && cd apps/desktop && npm run tauri dev   # chạy thử từ mã nguồn (cài ở gốc repo: npm workspaces)
 apps/desktop/scripts/install-local.sh                         # hoặc build bản release và cài vào /Applications/PDF Translate.app
 ```
 
@@ -160,7 +160,7 @@ Hạn chế hiện tại:
 - Tìm kiếm chữ Việt có thể lệch vài kết quả so với đếm tay vì BabelDOC ngắt giữa từ (lỗi đã biết ở mục Trạng thái).
 - Cuộn thật nhanh trên tài liệu dài (300 trang) đẩy bộ nhớ của WebKit lên khoảng 0,7 GB; xem `plans/reports/spike-261120-tauri-pdfjs-sync-scroll.md`.
 
-Kiểm thử của ứng dụng: `cd apps/desktop && npm test` (logic giao diện), `cd apps/desktop/src-tauri && cargo test` (lõi Rust), và tích hợp với lõi thật qua máy chủ giả lập: `cargo test translate_integration -- --ignored --test-threads=1` (bắt buộc một luồng vì một test đặt biến môi trường; các stub dùng cổng 9931 đến 9935 và 9941 đến 9943, phải đang trống).
+Kiểm thử của ứng dụng: `cd apps/desktop && npm test` (vitest cho logic giao diện, rồi `cargo test` cho lõi Rust; cần build giao diện trước bằng `npm run build`, hoặc dùng `npx turbo run test --filter=@pdf-translate/desktop` ở gốc), và tích hợp với lõi thật qua máy chủ giả lập: `cargo test translate_integration -- --ignored --test-threads=1` (bắt buộc một luồng vì một test đặt biến môi trường; các stub dùng cổng 9931 đến 9935 và 9941 đến 9943, phải đang trống).
 
 ## Pipeline
 
@@ -176,6 +176,17 @@ Số liệu chấm mù và các quyết định nằm trong `plans/reports/`.
 Đang ở giai đoạn đầu, dùng được qua dòng lệnh và qua trình đọc song song chạy từ mã nguồn (chưa đóng gói). Đã thử trên hai bài báo học thuật (Attention Is All You Need, BERT) và một bản scan mẫu; sách scan thật chưa thử. Trang chỉ có ảnh (slide xuất ảnh, ảnh chụp) trên macOS được vẽ lại bằng Apple Vision: chấm mù 9/9 trang slide thắng đường OCR + BabelDOC, chi phí LLM khoảng 0,56 đến 0,77 lần, thời gian ngang nhau (3 trang mất khoảng 45 đến 75 s); chữ nghiêng được vẽ thẳng và ký tự ngoài font Noto thành ô vuông. Trang scan sách dày chữ nhỏ vẫn đi đường OCR vì đường vẽ lại thua 3/4 trang (chi tiết: `plans/reports/eval-261120-trang-anh-ve-lai-chu.md`). Lỗi ngắt dòng giữa từ và chữ co nhỏ ở một số đoạn là hạn chế của BabelDOC (font Noto Serif rộng hơn Times và cơ chế ngắt theo ký tự), không sửa được bằng prompt. Giấy phép AGPL-3.0-or-later (xem `LICENSE`) vì BabelDOC là AGPL; áp cho cả lõi Python lẫn ứng dụng trong `apps/desktop/`.
 
 ## Phát triển
+
+Repo là một npm workspace (`apps/*`, `packages/*`, một `package-lock.json` ở gốc) chạy bằng Turborepo. Mỗi gói có `package.json` riêng, mà script của nó bọc lệnh `uv`, `vitest` hay `cargo`; cấu hình task ở `turbo.json`. Cài một lần ở gốc bằng `npm install` (cần thêm uv và Rust), rồi:
+
+```bash
+npx turbo run lint typecheck test                                  # mọi gói: tsc, vitest, cargo test, rồi pytest (shard song song)
+npx turbo run typecheck test --filter=@pdf-translate/desktop       # chỉ app (build giao diện trước cargo test)
+npx turbo run test --filter=@pdf-translate/core --only             # chỉ lõi, như uv run python tools/run-test-shards.py
+npm run test:full --workspace @pdf-translate/core                  # lõi, uv run pytest tuần tự ở gốc repo
+```
+
+`turbo.json` xếp test của desktop chạy trước test lõi: các shard của lõi chiếm gần hết CPU trong khoảng 11 phút, chạy song song thì vitest quá hạn 5 giây. Vì thế chỉ chạy lõi thì thêm `--only`, không thì turbo kéo cả test của desktop vào. Không bật remote cache. Turborepo gửi telemetry ẩn danh nếu không tắt: đặt `export TURBO_TELEMETRY_DISABLED=1` trong shell (CI đã đặt), hoặc chạy `npx turbo telemetry disable` một lần cho máy.
 
 Chạy thử toàn pipeline không tốn API bằng máy chủ LLM giả lập:
 

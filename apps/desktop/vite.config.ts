@@ -1,10 +1,13 @@
-import { defineConfig } from "vite";
+import { defineConfig, normalizePath } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { viteStaticCopy } from "vite-plugin-static-copy";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
+const pdfjsDir = path.dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"));
 // Test so giờ hiển thị ("đọc lúc 09:00 hôm nay") theo giờ Việt Nam; máy CI chạy giờ UTC. Đặt trước khi vitest tạo worker.
 if (process.env.VITEST) process.env.TZ = "Asia/Ho_Chi_Minh";
 
@@ -15,7 +18,9 @@ export default defineConfig(() => ({
     tailwindcss(),
     // CMap, font chuẩn, wasm và hồ sơ màu của pdf.js (xem src/pdf/pdfjs-assets.ts): PDF tiếng Nhật không đọc được chữ nếu thiếu CMap
     viteStaticCopy({
-      targets: ["cmaps", "standard_fonts", "wasm", "iccs"].map((dir) => ({ src: `node_modules/pdfjs-dist/${dir}/*`, dest: `pdfjs/${dir}`, rename: { stripBase: 3 } })),
+      // npm workspaces đưa pdfjs-dist lên node_modules ở gốc repo, nên lấy thư mục gói bằng cách resolve thay vì đường dẫn cố định.
+      // Các thư mục này phẳng (không có thư mục con), nên chép phẳng vào pdfjs/<dir>.
+      targets: ["cmaps", "standard_fonts", "wasm", "iccs"].map((dir) => ({ src: normalizePath(path.join(pdfjsDir, dir, "*")), dest: `pdfjs/${dir}`, rename: { stripBase: true } })),
     }),
   ],
   resolve: {

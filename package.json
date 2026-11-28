@@ -1,0 +1,13 @@
+{
+  "name": "pdf-translate-monorepo",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "packageManager": "npm@11.19.1",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "devDependencies": {
+    "turbo": "2.11.13"
+  }
+}
