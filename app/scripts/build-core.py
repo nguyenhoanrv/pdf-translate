@@ -46,7 +46,7 @@ PRUNE_PACKAGES = """gradio gradio_client gradio_pdf gradio_i18n langcodes langua
 rapidfuzz Levenshtein rtree typer pydub deepl ollama xinference_client tencentcloud huggingface_hub hf_xet fsspec joblib PyObjCTest
 bin""".split()
 # BabelDOC chỉ dùng skimage.metrics.structural_similarity (rust_scan_service.py); scikit-image kéo theo scipy, networkx, imageio,
-# tifffile. Thay bằng bản rút gọn trong core-shims (tests/ssim-shim-check.py so với bản thật).
+# tifffile. Thay bằng bản rút gọn trong core-shims (tests/test_ssim_shim.py so với bản thật).
 SKIMAGE_STACK = "skimage scipy scipy.libs networkx imageio tifffile lazy_loader".split()
 
 

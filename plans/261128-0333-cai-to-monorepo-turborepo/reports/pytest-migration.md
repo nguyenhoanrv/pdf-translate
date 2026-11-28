@@ -120,3 +120,37 @@ Bốn script không có `check()` giờ dùng `check` cho từng điều kiện 
 Còn cần `samples/`: các ca OCR scan dựng từ trang 2 của BERT có ngưỡng riêng của bài đó, ví dụ ≥ 40 dòng, hơn 300 từ hai cột, hơn 200 từ ghép được, ≥ 6 đoạn thân, phủ chữ ≥ 95%. Muốn chạy chúng trên CI thì cần một trang hai cột tổng hợp và chọn ngưỡng mới. Việc đó là quyết định riêng, chưa làm.
 
 Tên cũ còn sót ở file ngoài phạm vi nhóm A: `pyproject.toml:15` (comment nhắc `tests/ocr-rapid-check.py`) và danh sách script trong `README.md`. Docstring của `tests/support/make-slide-samples.py` đã trỏ sang `tests/test_imagepage_vision.py`; cách đo một bộ slide khác là đặt các biến `IMAGEPAGE_VISION_*` ở trên.
+
+## Stage 2 group B
+
+Ngày 2026-11-28, macOS arm64, máy dev có đủ `samples/`, font và model BabelDOC trong `~/.cache/babeldoc`. Chín script đã chuyển bằng `git mv` rồi sửa. Số lượt của từng file giống nhau khi chạy riêng và khi chạy chung. Chạy chung cả chín file: 55 test đạt, 1 test skip (`test_real_pdf`, chẩn đoán tùy chọn), tổng 510 lượt ok, bằng tổng mốc, mất 50 giây. Với `-m "not samples and not macos"`: 44 test đạt, 11 test bị bỏ chọn, 489 lượt ok. Sau khi chạy không còn stub hay tiến trình lõi nào sống. Không ca nào FAIL.
+
+| Script cũ | File mới | Mốc | Lượt ok | Chạy được không cần samples/ | Cần samples/ hoặc macOS |
+|---|---|---:|---:|---|---|
+| annotate-check.py | test_annotate.py | 33 | 33 | cả bài (1 test) | không |
+| assist-smoke.py | test_assist.py | 58 | 58 | cả bài (1 test, `stub_llm` trên cổng trống) | không |
+| babeldoc-fonts-check.py | test_babeldoc_fonts.py | 27 | 27 | cả 5 test, xem ghi chú về cache BabelDOC | không |
+| figure-labels-check.py | test_figure_labels.py | 18 | 18 | `test_units` (3 lượt) ở mọi nơi. `test_figure_labels` (15 lượt) cần engine OCR, tức Vision trên macOS hoặc model RapidOCR trên Linux; thiếu thì skip kèm lý do | không |
+| glossary-trim-check.py | test_glossary_trim.py | 20 | 20 | `parse_pages`, `trim_references` trên chuỗi (12 lượt) | `samples`: BERT và Attention (8 lượt) |
+| japanese-text-check.py | test_japanese_text.py | 88 | 88 | 9 test, 79 lượt: prompt, bảng ngành, tách câu, nhận mục tham khảo trên fixture, tỉ lệ độ dài, proxy, sửa lỗi lặp, tra thuật ngữ, trợ lý | `samples` (kiểm sha256): `test_text_jxiv_932/936/1746` và `test_references_on_sample` cho 4 PDF (9 lượt) |
+| review-log-title-check.py | test_review_log_title.py | 50 | 50 | cả 6 test | không |
+| ssim-shim-check.py | test_ssim_shim.py | 14 | 14 | ảnh ngẫu nhiên, lỗi (12 lượt) | `samples`: trang 1 BERT (2 lượt) |
+| toc-page-check.py | test_toc_page.py | 202 | 202 | 16 test, 200 lượt: 9 kịch bản (`parametrize`), tràn chỗ, ca biên, scan, scan nghiêng (OCRmyPDF + RapidOCR), song song, 目次 từ fixture, trang không phải mục lục | `samples` (kiểm sha256): `test_japanese_guidebook` (2 lượt) |
+
+Đổi cách chạy:
+- Mỗi hàm `check_*` cũ thành một `test_*`. Phần cần `samples/` được tách thành test riêng có marker `samples` và dùng fixture `sample(...)`. Script cũ in "bỏ qua" rồi vẫn thoát 0 khi thiếu file; giờ test đó skip kèm lý do.
+- `glossary-trim-check.py` dùng `check(tên, ok)`. Giờ nó dùng `check(ok, tên)` như các file khác, với cùng điều kiện và cùng tên.
+- `assist`: stub qua `stub_llm(log=True)` (bỏ cổng 9912). Mọi tiến trình `assist --stdio` được ghi lại và bị dừng ở teardown, kể cả khi test hỏng giữa chừng. Tiến trình chạy ở thư mục có file cấu hình không còn đặt `PYTHONPATH`, vì gói đã cài editable.
+- `babeldoc-fonts`: stub qua `stub_llm(tag_file=...)` (bỏ cổng 9973). Lần dịch thật có marker `slow` và chạy với `cwd=CORE`.
+- `figure-labels`: stub chạy `Handler` trong luồng qua `stub_module`, trên cổng trống, trong fixture `settings`. `OPENAI_API_KEY` đặt qua monkeypatch. Việc thay `figures.translate_figures` dùng `monkeypatch.context()`. Ba kiểm đơn vị không cần OCR giờ chạy cả khi máy không có engine OCR, còn script cũ bỏ qua cả bài.
+- `japanese-text`: thư mục tạm `mkdtemp` (không được xóa) đổi thành `tmp_path`.
+- `toc-page`: tham số dòng lệnh thành biến môi trường. `TOC_CHECK_PDF` và `TOC_CHECK_PAGES` thay cho `pdf` và `--pages`, trong `test_real_pdf`; test này skip khi chưa đặt biến. `TOC_CHECK_KEEP=DIR` thay cho `--keep`, và ảnh được lưu vào `DIR` thay vì `tests/.toc-out`. File tạm cố định `toc-check-book.pdf` trong thư mục tạm hệ thống đổi thành `tmp_path`.
+- `build_source`, `CHAPTERS`, `VI` và `LEADER_KINDS` đã dời vào `tests/support/toc.py`. File này không còn nạp script cũ. `tools/golden/make-fixtures.py` nạp `tests/support/toc.py` theo đường dẫn, như với `make-ci-samples.py`. Chạy lại `make-fixtures.py` vào một thư mục tạm cho ra cả năm PDF giống bản đã commit từng byte, trừ `/ID` ngẫu nhiên của trailer. `tools/golden/fixtures/` không bị đụng tới.
+- Không có helper chung mới, và `conftest.py` không đổi.
+
+Ghi chú cho CI Linux (chưa chạy trên Linux):
+- `test_translate_with_kept_fonts_only` và các test bảng font dùng font và model BabelDOC trong `~/.cache/babeldoc`. Thiếu font thì `assets` của BabelDOC tự tải về. Lần dịch thì symlink `models`, `cmap` và `tiktoken` của cache thật vào một thư mục chặn mạng. Vì vậy trên máy sạch cần làm ấm cache trước, nếu không test sẽ FAIL chứ không skip. Hành vi này giống script cũ.
+- `test_scan_measure_and_tilt` của toc gọi `ocr_pdf` (OCRmyPDF + plugin RapidOCR), nên cần model RapidOCR và các công cụ mà OCRmyPDF đòi.
+- `test_real_pdf` (toc) và `test_translate_live` (nhóm A) skip với lý do không phải `samples` hay `macos`. Chúng là ca tùy chọn, nên bước kiểm `pytest -rs` của phase phải coi hai lý do này là hợp lệ.
+
+Tên cũ đã sửa ngoài `tests/`: `README.md` (danh sách các file test), `app/scripts/build-core.py`, `app/scripts/core-shims/skimage/metrics/__init__.py`, `app/src-tauri/src/assist_integration_tests.rs`, `src/pdf_translate/babeldoc_fonts.py`, `src/pdf_translate/imagepage/__init__.py`, `src/pdf_translate/ocr_rapid.py` (chỉ comment hoặc docstring), `tests/support/make-slide-samples.py` và `tools/golden/make-fixtures.py`. Còn đúng một chỗ: `pyproject.toml:15` nhắc `tests/ocr-rapid-check.py`. Chỗ này không được sửa trong giai đoạn này; khi sửa thì thay bằng `tests/test_ocr_rapid.py`.

@@ -93,7 +93,7 @@ def _record_deskew(input_file: Path, angle: float) -> None:
 
     OCRmyPDF xoay ảnh trang quanh tâm bằng đúng góc này, nên khung của lớp chữ khác khung của PDF gốc; bản đồ đoạn cần góc để
     đưa ô đoạn về khung PDF gốc mà app hiển thị. Số trang (từ 1) lấy từ tên file ảnh `000003_rasterize.png` của OCRmyPDF 17: bài kiểm
-    tests/deskew-box-check.py báo ngay khi tên đổi. Không có biến môi trường hay tên không khớp thì không ghi gì."""
+    tests/test_deskew_box.py báo ngay khi tên đổi. Không có biến môi trường hay tên không khớp thì không ghi gì."""
     path = os.environ.get(DESKEW_LOG_ENV)
     match = _PAGE_PREFIX.match(Path(input_file).name)
     if not path or not match:

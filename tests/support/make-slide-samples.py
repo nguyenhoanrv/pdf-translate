@@ -7,7 +7,7 @@ Mỗi slide là một trang HTML chụp bằng Chrome không giao diện ở 2x 
   - dark-deck: nền tối, chữ màu, khối mã đơn cách, số liệu lớn, bảng trên nền tối;
   - gradient-deck: nền gradient, thẻ kính mờ, biểu đồ cột, bảng đè lên nền có vân như ảnh chụp.
 Chữ nguồn của từng slide (bản chép tay theo thứ tự đọc) ghi ra tests/fixtures/slides-<tên>.txt, dùng cho
-`tests/imagepage-vision-check.py <pdf> <fixture>`.
+kiểm độ đúng OCR của `tests/test_imagepage_vision.py` (đặt `IMAGEPAGE_VISION_PDF` và `IMAGEPAGE_VISION_FIXTURE`).
 """
 import argparse
 import subprocess
