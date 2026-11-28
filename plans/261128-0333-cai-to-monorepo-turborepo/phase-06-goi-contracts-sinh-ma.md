@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "Gói contracts và sinh mã"
-status: in-progress
+status: completed
 priority: P1
 effort: "6d"
 dependencies: [5]
