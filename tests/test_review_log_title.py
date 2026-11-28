@@ -1,6 +1,6 @@
 """Kiểm không cần mạng: nhật ký soát (review.jsonl), bộ đếm theo đoạn, phần dở dang, tên bài, nhãn bố cục, chi phí trong sự kiện, sổ lần chạy.
 
-  uv run python tests/review-log-title-check.py
+  uv run pytest -q tests/test_review_log_title.py
 
   - năm chỗ ghi dòng changed/rejected của review.jsonl (lô: tham khảo giữ nguyên văn, bản soát nhận, bản soát bị chốt chặn; một đoạn: bị chốt
     chặn, được nhận, kể cả mục tham khảo) đều có run_id và source_key của đoạn nguồn; đường một đoạn ghi reason như đường theo lô;
@@ -16,32 +16,21 @@
 """
 import io
 import json
-import sys
-import tempfile
 from pathlib import Path
 
 import pymupdf
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pdf_translate import parmap  # noqa: E402
+from pdf_translate import parmap
 from pdf_translate.book import BookError, check_not_overwriting, open_book, result_ok
-from pdf_translate.events import Progress  # noqa: E402
-from pdf_translate.glossary import extract_glossary  # noqa: E402
-from pdf_translate.memory import TranslationMemory, source_key  # noqa: E402
-from pdf_translate.pipeline import document_title, previous_ok, prune_review_log  # noqa: E402
-from pdf_translate.resume import ResumeStore  # noqa: E402
-from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, ProxyState  # noqa: E402
-from pdf_translate.runs import LEDGER_FILE, Run  # noqa: E402
+from pdf_translate.events import Progress
+from pdf_translate.glossary import extract_glossary
+from pdf_translate.memory import TranslationMemory, source_key
+from pdf_translate.pipeline import document_title, previous_ok, prune_review_log
+from pdf_translate.resume import ResumeStore
+from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, ProxyState
+from pdf_translate.runs import LEDGER_FILE, Run
 
-FAILURES: list[str] = []
 REFERENCE = "Jacob Devlin, Ming-Wei Chang, and Kenton Lee. 2019. BERT: Pre-training of deep bidirectional transformers. In Proceedings of NAACL, pages 4171–4186."
-
-
-def check(ok: bool, what: str) -> None:
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        FAILURES.append(what)
 
 
 class ScriptedLLM:
@@ -78,7 +67,8 @@ def log_lines(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
 
 
-def check_review_log(tmp: Path) -> None:
+def test_review_log(check, tmp_path: Path) -> None:
+    tmp = tmp_path
     print("== review.jsonl: năm chỗ ghi, run_id, source_key, reason")
     log = tmp / "review.jsonl"
     body = "We train the model for 3 epochs with a batch size of 32 on the corpus."
@@ -121,7 +111,8 @@ def check_review_log(tmp: Path) -> None:
     check(review_llm.calls == 3, f"mục tham khảo một đoạn không gọi lượt soát ({review_llm.calls} lần gọi soát)")
 
 
-def check_resume(tmp: Path) -> None:
+def test_resume(check, tmp_path: Path) -> None:
+    tmp = tmp_path
     print("== phần dở dang")
     home = tmp / "book"
     home.mkdir()
@@ -177,7 +168,8 @@ def check_resume(tmp: Path) -> None:
     check(report2["domain"] == "AI" and [e["src"] for e in report2["entries"]] == [e["src"] for e in report["entries"]], "bảng thuật ngữ dựng từ phần dở dang giống lần đầu")
 
 
-def check_title(tmp: Path) -> None:
+def test_title(check, tmp_path: Path) -> None:
+    tmp = tmp_path
     print("== tên bài")
     recs = [
         {"id": "p1-01-a", "page": 1, "kind": "body", "layout_label": "text", "src_text": "arXiv:1810.04805v2 [cs.CL] 24 May 2019", "dst_text": "arXiv"},
@@ -220,7 +212,8 @@ def check_title(tmp: Path) -> None:
     check(rows[0]["layout_label"] is None, "đoạn mục lục và trang ảnh (không từ IL) có layout_label null")
 
 
-def check_events_and_ledger(tmp: Path) -> None:
+def test_events_and_ledger(check, tmp_path: Path) -> None:
+    tmp = tmp_path
     print("== cost_usd trong sự kiện")
     buf = io.StringIO()
     p = Progress(jsonl=True, out=buf)
@@ -265,7 +258,8 @@ def check_events_and_ledger(tmp: Path) -> None:
     check(rec2["cost_usd"] is None and rec2["kind"] == "append" and rec2["run_id"] != rec["run_id"], "lượt không biết giá: cost_usd null; run_id khác nhau")
 
 
-def check_resume_reviews(tmp: Path) -> None:
+def test_resume_reviews(check, tmp_path: Path) -> None:
+    tmp = tmp_path
     print("== phần dở dang giữ dòng soát, lần chạy lại ghi lại dưới run_id mới")
     home = tmp / "resume-review"
     home.mkdir()
@@ -312,7 +306,8 @@ def check_resume_reviews(tmp: Path) -> None:
     check(loaded.open() == 2 and loaded.reviews("k") == [] and loaded.reviews("j") == [{"status": "changed"}], "dòng soát hỏng trong file bị bỏ, đoạn vẫn dùng được; run_id lỡ có bị bỏ")
 
 
-def check_review_prune_and_status(tmp: Path) -> None:
+def test_review_prune_and_status(check, tmp_path: Path) -> None:
+    tmp = tmp_path
     print("== dọn nhật ký soát sau dịch thường, result.json thiếu status")
     home = tmp / "prune"
     home.mkdir()
@@ -358,19 +353,3 @@ def check_review_prune_and_status(tmp: Path) -> None:
     except BookError as e:
         check("chưa có bản dịch tốt" in str(e), f"dịch thêm vào thư mục bản cũ thiếu status bị từ chối ({e})")
 
-
-def main() -> int:
-    with tempfile.TemporaryDirectory() as t:
-        tmp = Path(t)
-        check_review_log(tmp)
-        check_resume(tmp)
-        check_resume_reviews(tmp)
-        check_review_prune_and_status(tmp)
-        check_title(tmp)
-        check_events_and_ledger(tmp)
-    print("ĐẠT" if not FAILURES else f"{len(FAILURES)} KIỂM TRA HỎNG: " + "; ".join(FAILURES))
-    return 1 if FAILURES else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -1,25 +1,23 @@
 """Kiểm phần tiếng Nhật của prompt, thuật ngữ, chốt chặn và proxy (không gọi LLM thật, không tốn API).
 
-  uv run python tests/japanese-text-check.py
+  uv run pytest -q tests/test_japanese_text.py
 
 Dùng chuỗi trích từ các PDF mẫu giấy phép mở (tests/fixtures/ja/*.json, mỗi file ghi nguồn và giấy phép); các phép kiểm trên chính PDF mẫu
-trong samples/ja/ chạy khi có file và sha256 đúng, không thì bỏ qua.
+trong samples/ja/ chạy khi có file và sha256 đúng, không thì bỏ qua (marker `samples`).
 """
 import hashlib
 import json
-import sys
-import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pdf_translate import assist, edits, glossary as G, parmap, resource_path, review as R, source_lang  # noqa: E402
-from pdf_translate.cjk import has_cjk  # noqa: E402
-from pdf_translate.imagepage.translate import relevant_terms  # noqa: E402
-from pdf_translate.memory import TranslationMemory, source_key  # noqa: E402
+import pytest
 
-FIX = ROOT / "tests" / "fixtures" / "ja"
-JA = ROOT / "samples" / "ja"
+from pdf_translate import assist, edits, glossary as G, parmap, resource_path, review as R, source_lang
+from pdf_translate.cjk import has_cjk
+from pdf_translate.imagepage.translate import relevant_terms
+from pdf_translate.memory import TranslationMemory, source_key
+from support.paths import TEST_FIXTURES
+
+FIX = TEST_FIXTURES / "ja"
 SHA256 = {
     "jxiv-932.pdf": "66fb49ca22e9171ef749a6b43f8c362bf8a7df06e9bf4b2155cdd9034f77a5d8",
     "jxiv-936.pdf": "9920821a203715890b870c1c1aedec38c02cdbbbc8992cdfe8f6f0ca8e54dda4",
@@ -38,14 +36,6 @@ EN_HASHES = {
     "chat": "2aa845c23d12d518d36629d9d52d2f102953f14d397025a1b1dce79624ab2946",
     "explain": "008cf6deda82ffb999dafe3e374988a4694b92df14e1c8e089d0bb92ec2c084e",
 }
-FAILURES: list[str] = []
-
-
-def check(ok: bool, what: str) -> None:
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        FAILURES.append(what)
-
 
 def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
@@ -57,15 +47,12 @@ def fixture(name: str) -> list[str]:
     return data["items"]
 
 
-def sample(name: str) -> Path | None:
-    path = JA / name
-    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != SHA256[name]:
-        print(f"  skip {name}: thiếu hoặc sai sha256")
-        return None
-    return path
+def ja_sample(sample, name: str) -> Path:
+    """samples/ja/<name> đúng sha256, không thì skip."""
+    return sample(f"ja/{name}", SHA256[name])
 
 
-def check_prompts() -> None:
+def test_prompts(check) -> None:
     print("prompt")
     got = {
         "extract": sha(G.EXTRACT_PROMPTS["en"].format(domain="D", summary="S", reference="R\n", text="T", max_terms=30)),
@@ -95,7 +82,7 @@ def check_prompts() -> None:
     check("Nhật→Việt" in R.REVIEW_PROMPTS["ja"][0] and "Nhật→Việt" in R.REVIEW_PROMPTS["ja"][1], "prompt soát ja nói Nhật→Việt")
 
 
-def check_core() -> None:
+def test_core(check) -> None:
     print("bảng ngành")
     path = G.core_table("ja")
     core = G.load_core(path)
@@ -111,25 +98,37 @@ def check_core() -> None:
     check(sum(has_cjk(r["source"]) for r in rows) >= 50, "các dòng nguồn là chữ Nhật")
 
 
-def check_text() -> None:
+@pytest.mark.samples
+def test_text_jxiv_932(check, sample) -> None:
     print("rút thuật ngữ: văn bản")
-    p932, p936, p1746 = sample("jxiv-932.pdf"), sample("jxiv-936.pdf"), sample("jxiv-1746.pdf")
-    if p932:
-        pages = G.raw_page_texts(p932)
-        flat = G.flatten(pages[0] + pages[1])
-        import regex
+    p932 = ja_sample(sample, "jxiv-932.pdf")
+    pages = G.raw_page_texts(p932)
+    flat = G.flatten(pages[0] + pages[1])
+    import regex
 
-        check(regex.search(rf"[{G.CJK_CLASS}] [{G.CJK_CLASS}]" if hasattr(G, "CJK_CLASS") else r"(?<=[\p{Han}\p{Hiragana}\p{Katakana}]) (?=[\p{Han}\p{Hiragana}\p{Katakana}])", flat) is None, "flatten trang 1–2 của jxiv-932 không còn dấu cách giữa hai chữ CJK")
-        check("機械翻訳" in flat and "大規模言語モデル" in flat, "thuật ngữ vắt dòng nối lại được (機械翻訳, 大規模言語モデル)")
-        _, removed = G.trim_references(pages, "ja")
-        check(removed > 0 and G.trim_references(pages)[1] == 0, f"trim_references cắt ở 文 献 của jxiv-932 ({removed} ký tự)")
-    if p936:
-        _, removed = G.trim_references(G.raw_page_texts(p936), "ja")
-        check(removed > 0, f"trim_references cắt phần tham khảo của jxiv-936 ({removed} ký tự)")
-    if p1746:
-        pages = G.raw_page_texts(p1746)
-        kept, removed = G.trim_references(pages, "ja")
-        check(removed > 0 and "Abadi, Martin" not in "\n".join(kept), f"trim_references cắt ở 参考文献 của jxiv-1746 ({removed} ký tự)")
+    check(regex.search(rf"[{G.CJK_CLASS}] [{G.CJK_CLASS}]" if hasattr(G, "CJK_CLASS") else r"(?<=[\p{Han}\p{Hiragana}\p{Katakana}]) (?=[\p{Han}\p{Hiragana}\p{Katakana}])", flat) is None, "flatten trang 1–2 của jxiv-932 không còn dấu cách giữa hai chữ CJK")
+    check("機械翻訳" in flat and "大規模言語モデル" in flat, "thuật ngữ vắt dòng nối lại được (機械翻訳, 大規模言語モデル)")
+    _, removed = G.trim_references(pages, "ja")
+    check(removed > 0 and G.trim_references(pages)[1] == 0, f"trim_references cắt ở 文 献 của jxiv-932 ({removed} ký tự)")
+
+
+@pytest.mark.samples
+def test_text_jxiv_936(check, sample) -> None:
+    p936 = ja_sample(sample, "jxiv-936.pdf")
+    _, removed = G.trim_references(G.raw_page_texts(p936), "ja")
+    check(removed > 0, f"trim_references cắt phần tham khảo của jxiv-936 ({removed} ký tự)")
+
+
+@pytest.mark.samples
+def test_text_jxiv_1746(check, sample) -> None:
+    p1746 = ja_sample(sample, "jxiv-1746.pdf")
+    pages = G.raw_page_texts(p1746)
+    kept, removed = G.trim_references(pages, "ja")
+    check(removed > 0 and "Abadi, Martin" not in "\n".join(kept), f"trim_references cắt ở 参考文献 của jxiv-1746 ({removed} ký tự)")
+
+
+def test_text(check) -> None:
+    print("rút thuật ngữ: văn bản")
     sentence = "本稿では，手法を述べる．次に実験を行う。さらに結果を示す！なぜか？最後にまとめる"
     parts = G.SENTENCE_END.split(sentence)
     check(parts[:4] == ["本稿では，手法を述べる．", "次に実験を行う。", "さらに結果を示す！", "なぜか？"], f"câu Nhật tách ở 。．！？ ({parts})")
@@ -142,7 +141,7 @@ def check_text() -> None:
     check(G.glossary_terms(None) == {}, "glossary_terms(None) rỗng")
 
 
-def check_references() -> None:
+def test_references(check) -> None:
     print("nhận mục tham khảo")
     bodies = [t for name in ("body-jxiv-932.json", "body-jxiv-936.json") for t in fixture(name)]
     check(len(bodies) >= 20, f"{len(bodies)} đoạn thân bài mẫu")
@@ -162,21 +161,24 @@ def check_references() -> None:
     quote = "例えば,「先発登板する」と訳す必要があることや,日本の法令文書では「(第1)項」を “paragraph (1)” と訳す必要がある(2023).本研究ではこれを扱う."
     check(not R.is_reference_entry(quote, "ja"), "「」 và năm trong thân bài không phải tín hiệu")
     check(not R.is_reference_entry("2023年に発表された手法である．我々の提案は pp. 10 にある．", "ja"), "thân bài có năm và pp. nhưng có từ thân bài Nhật")
-    for name in SHA256:
-        path = sample(name)
-        if not path:
-            continue
-        import pymupdf
-
-        doc = pymupdf.open(path)
-        region = G.reference_region(path)
-        squeeze = lambda t: "".join(t.split())  # noqa: E731
-        blocks = [b[4].replace("\n", " ") for pg in doc for b in pg.get_text("blocks") if has_cjk(b[4]) and len(b[4]) > 30 and squeeze(b[4]) not in region and not R.JA_ENTRY_NUMBER_RE.match(b[4])]  # khối nằm trong phần tham khảo thì khỏi xét
-        false_pos = [b[:50] for b in blocks if R.is_reference_entry(b, "ja", region)]
-        check(not false_pos, f"{name}: không khối chữ thân bài nào ({len(blocks)}) bị coi là tham khảo ({false_pos[:2]})")
 
 
-def check_acceptable() -> None:
+@pytest.mark.samples
+@pytest.mark.parametrize("name", list(SHA256))
+def test_references_on_sample(check, sample, name) -> None:
+    print("nhận mục tham khảo")
+    path = ja_sample(sample, name)
+    import pymupdf
+
+    doc = pymupdf.open(path)
+    region = G.reference_region(path)
+    squeeze = lambda t: "".join(t.split())  # noqa: E731
+    blocks = [b[4].replace("\n", " ") for pg in doc for b in pg.get_text("blocks") if has_cjk(b[4]) and len(b[4]) > 30 and squeeze(b[4]) not in region and not R.JA_ENTRY_NUMBER_RE.match(b[4])]  # khối nằm trong phần tham khảo thì khỏi xét
+    false_pos = [b[:50] for b in blocks if R.is_reference_entry(b, "ja", region)]
+    check(not false_pos, f"{name}: không khối chữ thân bài nào ({len(blocks)}) bị coi là tham khảo ({false_pos[:2]})")
+
+
+def test_acceptable(check) -> None:
     print("tỉ lệ độ dài")
     pairs = json.loads((FIX / "review-pairs.json").read_text(encoding="utf-8"))["items"]
     old = [R.acceptable(p["source"], p["draft"], p["edited"]) for p in pairs]
@@ -207,7 +209,7 @@ def batch_request(items: list[dict], table: str = "") -> dict:
     return {"messages": [{"role": "user", "content": head + json.dumps(items, ensure_ascii=False, indent=2)}]}
 
 
-def check_proxy() -> None:
+def test_proxy(check, tmp_path: Path) -> None:
     print("proxy")
     stray = "機械 翻訳は大規模 言語モデルを用いる."
     items = [{"id": 0, "input": stray, "layout_label": "text"}, {"id": 1, "input": "{v1}[1] 山田 (2020) 論文 pp. 1–10.", "layout_label": "text"}]
@@ -243,7 +245,7 @@ def check_proxy() -> None:
     llm4 = FakeLLM(draft)
     R.ProxyState(llm4, review=False, source_lang="en").handle(batch_request(items))
     check(llm4.seen[0][-1]["content"] == batch_request(items)["messages"][0]["content"], "nguồn en: request tới LLM không bị đổi một chữ")
-    dump_dir = Path(tempfile.mkdtemp(prefix="ja-proxy-"))
+    dump_dir = tmp_path
     log = dump_dir / "review.jsonl"
     edit_llm = FakeLLM(lambda m: json.dumps([{"id": 0, "output": "Dịch máy dùng mô hình ngôn ngữ quy mô lớn."}], ensure_ascii=False) if "=== BẢN NHÁP" in m[-1]["content"] else json.dumps([{"id": 0, "output": "Dịch máy dùng mô hình ngôn ngữ LLM."}], ensure_ascii=False))
     st = R.ProxyState(edit_llm, review=True, log_path=log, source_lang="ja")
@@ -254,7 +256,7 @@ def check_proxy() -> None:
     st.close()
 
 
-def check_polish() -> None:
+def test_polish(check) -> None:
     print("sửa lỗi lặp lại của bản dịch")
     from pdf_translate.polish import repair_ja_output
 
@@ -309,7 +311,8 @@ def check_polish() -> None:
     check(len(en_llm.seen) == 1, "nguồn en: không dịch lại (đường tiếng Anh giữ nguyên)")
 
 
-def check_lookups(tmp: Path) -> None:
+def test_lookups(check, tmp_path: Path) -> None:
+    tmp = tmp_path
     print("khớp thuật ngữ vắt dòng")
     memory = TranslationMemory()
     memory.put("k", "機械 翻訳は有用である.", "Dịch máy hữu ích.")
@@ -332,7 +335,8 @@ def check_lookups(tmp: Path) -> None:
     check(relevant_terms([("API", "API")], "RAPID") == [] and relevant_terms([("機械学習", "học máy")], "機械 学習の手法") != [], "Latin không khớp giữa từ; chữ Nhật khớp qua dấu cách lạc")
 
 
-def check_assist(tmp: Path) -> None:
+def test_assist(check, tmp_path: Path) -> None:
+    tmp = tmp_path
     print("trợ lý đọc")
     out = tmp / "assist"
     out.mkdir()
@@ -345,27 +349,3 @@ def check_assist(tmp: Path) -> None:
     chat = assist.build_messages({**base, "mode": "chat", "messages": [{"role": "user", "content": "x"}]})[0]["content"]
     check("bản gốc tiếng Nhật" in chat, "chat cũng theo ngôn ngữ nguồn")
 
-
-def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="ja-text-check-") as name:
-        tmp = Path(name)
-        check_prompts()
-        check_core()
-        check_text()
-        check_references()
-        check_acceptable()
-        check_proxy()
-        check_polish()
-        check_lookups(tmp)
-        check_assist(tmp)
-    print()
-    if FAILURES:
-        print(f"{len(FAILURES)} ca hỏng:")
-        for f in FAILURES:
-            print(" -", f)
-        sys.exit(1)
-    print("tất cả qua")
-
-
-if __name__ == "__main__":
-    main()

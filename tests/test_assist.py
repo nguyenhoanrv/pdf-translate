@@ -1,6 +1,6 @@
-"""Smoke test cho `pdf-translate assist --stdio` qua máy chủ LLM giả lập (tests/support/stub_llm.py, cổng 9912, không tốn API).
+"""Smoke test cho `pdf-translate assist --stdio` qua máy chủ LLM giả lập (fixture `stub_llm`, cổng trống, không tốn API).
 
-  uv run python tests/assist-smoke.py
+  uv run pytest -q tests/test_assist.py
 
 Kiểm: sự kiện ready; Explain và chat trả delta rồi done kèm usage; ngữ cảnh gửi đi (đoạn gốc và dịch, thuật ngữ chỉ khi có trong đoạn,
 tóm tắt, tên tài liệu, dấu phân cách chống lệnh lẫn trong tài liệu); hai câu hỏi chạy song song; cancel dừng delta trong 1 giây và
@@ -12,39 +12,37 @@ import json
 import os
 import queue
 import signal
-import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-PORT = 9912
-BASE = f"http://127.0.0.1:{PORT}/v1"
-FAILURES: list[str] = []
+import pytest
+
+from support.paths import CORE
+
 SECRET = "sk-or-v1-testsecretkey1234567890abcdef"
+_PROCS: list[subprocess.Popen] = []  # mọi tiến trình assist của test, bị dừng ở teardown dù test hỏng giữa chừng
 
 
-def check(ok: bool, what: str) -> None:
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        FAILURES.append(what)
-
-
-def port_open(port: int) -> bool:
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", port)) == 0
+@pytest.fixture(autouse=True)
+def _stop_assist_processes():
+    yield
+    while _PROCS:
+        proc = _PROCS.pop()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
 
 
 class Client:
-    def __init__(self, env_extra: dict | None = None, api_base: bool = True, clear_keys: bool = False):
+    def __init__(self, base: str | None, env_extra: dict | None = None, clear_keys: bool = False):
         env = {k: v for k, v in os.environ.items() if not (clear_keys and (k.endswith("_API_KEY") or k.startswith("PDF_TRANSLATE_")))}
         env.update(env_extra or {})
-        cmd = [sys.executable, "-m", "pdf_translate.cli", "assist", "--stdio", "--env-file", os.devnull] + (["--api-base", BASE] if api_base else [])
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=ROOT, bufsize=1)
+        cmd = [sys.executable, "-m", "pdf_translate.cli", "assist", "--stdio", "--env-file", os.devnull] + (["--api-base", base] if base else [])
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=CORE, bufsize=1)
+        _PROCS.append(self.proc)
         self.events: queue.Queue = queue.Queue()
         self.log: list[dict] = []
         self.stderr = ""
@@ -115,31 +113,12 @@ def stub_requests(log: Path, start: int = 0) -> list[dict]:
     return rows[start:]
 
 
-def main() -> int:
-    stub = None
-    with tempfile.TemporaryDirectory() as t:
-        tmp = Path(t)
-        stub_log = tmp / "stub.log"
-        if port_open(PORT):
-            print(f"cổng {PORT} đang bận: dừng tiến trình đang nghe rồi chạy lại")
-            return 2
-        stub = subprocess.Popen([sys.executable, str(ROOT / "tests" / "support" / "stub_llm.py"), "--port", str(PORT), "--log", str(stub_log)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            for _ in range(50):
-                if port_open(PORT):
-                    break
-                time.sleep(0.2)
-            run(tmp, stub_log)
-        finally:
-            stub.terminate()
-    print("ĐẠT" if not FAILURES else f"{len(FAILURES)} KIỂM TRA HỎNG: " + "; ".join(FAILURES))
-    return 1 if FAILURES else 0
-
-
-def run(tmp: Path, stub_log: Path) -> None:
+def test_assist(check, stub_llm, tmp_path: Path) -> None:
+    stub = stub_llm(log=True)
+    tmp, stub_log, base = tmp_path, stub.log, stub.url
     out = make_doc(tmp)
     env = {"OPENAI_API_KEY": SECRET}
-    c = Client(env)
+    c = Client(base, env)
     print("== khởi động và Explain")
     ready = c.wait_for(lambda e: e.get("type") == "ready", 30)
     check(bool(ready) and bool(ready.get("version")), "nhận sự kiện ready kèm version")
@@ -254,7 +233,7 @@ def run(tmp: Path, stub_log: Path) -> None:
     check(c.proc.returncode == 0, f"đóng stdin thì thoát mã 0 (được {c.proc.returncode})")
 
     print("== thiếu key")
-    nk = Client(api_base=False, clear_keys=True)
+    nk = Client(None, clear_keys=True)
     check(nk.wait_for(lambda e: e.get("type") == "ready", 30) is not None, "khởi động được dù chưa có key")
     nk.send({"id": "k1", "type": "ask", "mode": "explain", "model": "openrouter/deepseek/deepseek-chat", "out_dir": str(out), "selection": "abc"})
     err = nk.wait_for(lambda e: e.get("id") == "k1" and e.get("type") == "error")
@@ -272,7 +251,8 @@ def run(tmp: Path, stub_log: Path) -> None:
     (cwd / ("." + "env")).write_text("OPENROUTER_API_KEY=sk-or-tu-thu-muc-lam-viec-1234567890\nPDF_TRANSLATE_API_BASE=http://127.0.0.1:9/v1\n", encoding="utf-8")
     env_clean = {k: v for k, v in os.environ.items() if not (k.endswith("_API_KEY") or k.startswith(("PDF_TRANSLATE_", "LITELLM_")))}
     iso = subprocess.Popen([sys.executable, "-m", "pdf_translate.cli", "assist", "--stdio", "--env-file", os.devnull], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                           env={**env_clean, "PYTHONPATH": str(ROOT / "src")}, cwd=cwd, bufsize=1)
+                           env=env_clean, cwd=cwd, bufsize=1)
+    _PROCS.append(iso)
     iso.stdin.write(json.dumps({"id": "e1", "type": "ask", "mode": "explain", "model": "openrouter/deepseek/deepseek-chat", "out_dir": str(out), "selection": "abc"}) + "\n")
     iso.stdin.flush()
     seen = []
@@ -285,7 +265,7 @@ def run(tmp: Path, stub_log: Path) -> None:
     check(seen[-1].get("type") == "error" and "thiếu key" in seen[-1].get("message", ""), f"file cấu hình trong thư mục làm việc không được nạp (kết quả: {seen[-1]})")
 
     print("== vòng đời tiến trình")
-    c2 = Client(env)
+    c2 = Client(base, env)
     c2.wait_for(lambda e: e.get("type") == "ready", 30)
     t0 = time.monotonic()
     c2.proc.stdin.close()
@@ -294,7 +274,7 @@ def run(tmp: Path, stub_log: Path) -> None:
     except subprocess.TimeoutExpired:
         code = None
     check(code == 0 and time.monotonic() - t0 < 3, f"stdin đóng (EOF) thì thoát mã 0 trong 3 giây (mã {code})")
-    c3 = Client(env)
+    c3 = Client(base, env)
     c3.wait_for(lambda e: e.get("type") == "ready", 30)
     c3.send({"id": "t1", "type": "ask", "mode": "chat", "model": "openai/stub", "out_dir": str(out), "messages": [{"role": "user", "content": "[SLOW] dài dòng"}]})
     c3.wait_for(lambda e: e.get("id") == "t1" and e.get("type") == "delta")
@@ -304,7 +284,7 @@ def run(tmp: Path, stub_log: Path) -> None:
     except subprocess.TimeoutExpired:
         code = None
     check(code == 0, f"SIGTERM giữa lúc đang trả lời thì thoát êm (mã {code})")
-    c4 = Client(env)
+    c4 = Client(base, env)
     c4.wait_for(lambda e: e.get("type") == "ready", 30)
     c4.send({"id": "p1", "type": "ask", "mode": "chat", "model": "openai/stub", "out_dir": str(out), "messages": [{"role": "user", "content": "[SLOW] app chết"}]})
     c4.wait_for(lambda e: e.get("id") == "p1" and e.get("type") == "delta")
@@ -316,7 +296,3 @@ def run(tmp: Path, stub_log: Path) -> None:
         c4.proc.kill()
     check(code is not None, f"ghi stdout bị vỡ ống thì tiến trình tự thoát (mã {code})")
     time.sleep(0.5)
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -1,110 +1,34 @@
 """Kiểm đường riêng cho trang mục lục (src/pdf_translate/tocpage) bằng PDF tự dựng, không gọi LLM thật.
 
-  uv run python tests/toc-page-check.py [pdf-that] [--pages 7]
+  uv run pytest -q tests/test_toc_page.py
+  TOC_CHECK_PDF=sach.pdf TOC_CHECK_PAGES=7 uv run pytest -q tests/test_toc_page.py -k real_pdf -s   # PDF thật
+  TOC_CHECK_KEEP=thu-muc uv run pytest -q tests/test_toc_page.py -k scenario                       # lưu ảnh trang đã vẽ lại
 
 Kịch bản trên PDF tự dựng: mục lục số trang liền sau tên (như sách mẫu), mục lục số trang canh lề phải, mục lục có tên
 xuống dòng. Mỗi kịch bản phải: nhận ra là mục lục, dựng lại với tên tiếng Việt dài hơn mà số mục không đổi, số trang không
 đè lên tên, mọi chữ nằm trong trang; sau đó thay vào PDF mono và song ngữ giả. Trang văn xuôi và trang bảng số liệu không
-được nhận nhầm. Nếu có `pdf-that`, in thêm các trang được nhận ra (và kiểm các trang chỉ định bằng --pages).
+được nhận nhầm. Nếu đặt `TOC_CHECK_PDF`, in thêm các trang được nhận ra của PDF đó (và kiểm các trang trong `TOC_CHECK_PAGES`,
+từ 1, cách nhau bằng dấu phẩy). PDF dựng sẵn nằm trong tests/support/toc.py; phần trên sách hướng dẫn thật cần samples/ja (marker `samples`).
 """
-import argparse
-import hashlib
 import json
 import math
-import sys
+import os
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
 import pymupdf
+import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pdf_translate.review import ProxyState  # noqa: E402
-from pdf_translate.tocpage import find_toc_pages  # noqa: E402
-from pdf_translate.tocpage.detect import parse_page  # noqa: E402
-from pdf_translate.tocpage.render import apply_to_dual, apply_to_mono, build_pages  # noqa: E402
-from pdf_translate.tocpage.translate import translate_page  # noqa: E402
+from pdf_translate.review import ProxyState
+from pdf_translate.tocpage import find_toc_pages
+from pdf_translate.tocpage.detect import parse_page
+from pdf_translate.tocpage.render import apply_to_dual, apply_to_mono, build_pages
+from pdf_translate.tocpage.translate import translate_page
+from support.paths import TEST_FIXTURES
+from support.toc import CHAPTERS, LEADER_KINDS, VI, build_source
 
-FAILURES: list[str] = []
-
-
-def check(ok: bool, what: str) -> None:
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        FAILURES.append(what)
-
-
-LEADER_KINDS = ('leaders', 'leadersame', 'vdots', 'vdash')
-CHAPTERS = [("1", "Introduction", "1"), ("1.1", "A History", "2"), ("1.2", "Optimization Process", "4"), ("1.3", "Mathematical Formulation", "5"),
-            ("1.4", "Applications", "7"), ("1.5", "Minima", "10"), ("1.6", "Optimality Conditions", "10"), ("1.7", "Overview", "14"),
-            ("2", "Derivatives and Gradients", "23"), ("2.1", "Derivatives", "23"), ("2.2", "Derivatives in Multiple Dimensions", "25")]
-VI = {"Introduction": "Giới thiệu", "A History": "Lịch sử hình thành và phát triển", "Optimization Process": "Quy trình tối ưu hóa",
-      "Mathematical Formulation": "Biểu diễn toán học của bài toán", "Applications": "Các ứng dụng thực tế", "Minima": "Các điểm cực tiểu",
-      "Optimality Conditions": "Các điều kiện tối ưu", "Overview": "Tổng quan chung", "Derivatives and Gradients": "Đạo hàm và Gradient",
-      "Derivatives": "Đạo hàm", "Derivatives in Multiple Dimensions": "Đạo hàm trong không gian nhiều chiều", "Contents": "Mục lục",
-      "Wrapped: a very long entry title that does not fit on a single line of the contents page": "Mục có tên rất dài, không thể nằm gọn trên một dòng của trang mục lục, nên phải xuống dòng",
-      "Short": "Ngắn", "contents": "nội dung"}
-
-
-def build_source(kind: str) -> pymupdf.Document:
-    doc = pymupdf.open()
-    page = doc.new_page(width=576, height=648)
-    page.insert_text((60, 100), "Contents", fontname="tiit", fontsize=20)
-    page.insert_text((60, 40), "x", fontname="tiro", fontsize=8)  # chữ đầu trang: số trang x + "contents"
-    page.insert_text((75, 40), "contents", fontname="tiro", fontsize=8)
-    y = 435 if kind == "bottom" else 160  # bottom: mục cuối trang nằm sát lề dưới, không được tính là chữ cuối trang
-    entries = list(CHAPTERS)
-    if kind == "wrapped":
-        entries.insert(3, ("1.9", "Wrapped: a very long entry title that does not fit on a single line of the contents page", "6"))
-    for num, title, pg in entries:
-        sub = "." in num
-        size = 9 if sub else 10
-        x_num, x_title = (80 if sub else 60), (115 if sub else 78)
-        if kind == "merged" and not sub:  # số chương sát tên chương: một ô chữ "1 Introduction"
-            x_title = x_num + pymupdf.get_text_length(num, fontname="tiro", fontsize=size) + 3
-        font = "tiro" if sub else "tiit"
-        if not (kind == "merged" and not sub):
-            page.insert_text((x_num, y), num, fontname="tiro", fontsize=size)
-        width = pymupdf.get_text_length(title, fontname=font, fontsize=size)
-        if not (kind == "wrapped" and title.startswith("Wrapped")) and kind != "leadersame":
-            page.insert_text((x_title, y), f"{num} {title}" if kind == "merged" and not sub else title, fontname=font, fontsize=size)
-        if kind == "wrapped" and title.startswith("Wrapped"):
-            first, second = "Wrapped: a very long entry title that does not", "fit on a single line of the contents page"
-            page.insert_text((x_title, y), first, fontname=font, fontsize=size)
-            y += 11
-            page.insert_text((x_title, y), second, fontname=font, fontsize=size)
-            width = pymupdf.get_text_length(second, fontname=font, fontsize=size)
-        if kind in LEADER_KINDS:
-            pw = pymupdf.get_text_length(pg, fontname="tiro", fontsize=size)
-            start, stop = x_title + width + 6, 500 - pw - 6
-            pitch = pymupdf.get_text_length(". ", fontname="tiro", fontsize=size)
-            dots = ". " * int((stop - start) / pitch)
-            if kind == "leadersame":  # chấm dính cùng đoạn chữ với tên mục
-                page.insert_text((x_title, y), title + " " + dots, fontname=font, fontsize=size)
-            elif kind == "vdots":  # chấm dẫn là nhiều chấm tròn vẽ bằng hình
-                shape = page.new_shape()
-                x = start + 1
-                while x < stop:
-                    shape.draw_circle((x, y - 1.2), 0.7)
-                    x += 3.2
-                shape.finish(fill=(0, 0, 0), color=None)
-                shape.commit()
-            elif kind == "vdash":  # chấm dẫn là một nét đứt
-                shape = page.new_shape()
-                shape.draw_line((start, y - 1.2), (stop, y - 1.2))
-                shape.finish(color=(0, 0, 0), width=1.4, dashes="[0.1 3.3] 0", lineCap=1)
-                shape.commit()
-            else:
-                page.insert_text((start, y), dots, fontname="tiro", fontsize=size)
-            page.insert_text((500 - pw, y), pg, fontname="tiro", fontsize=size)
-        elif kind == "aligned":
-            pw = pymupdf.get_text_length(pg, fontname="tiro", fontsize=size)
-            page.insert_text((500 - pw, y), pg, fontname="tiro", fontsize=size)
-        else:
-            page.insert_text((x_title + width + 18, y), pg, fontname="tiro", fontsize=size)
-        y += 15
-    return doc
+KINDS = ("ragged", "aligned", "wrapped", "merged", "bottom", "leaders", "leadersame", "vdots", "vdash")
 
 
 def build_prose() -> pymupdf.Document:
@@ -138,7 +62,8 @@ def words(page) -> list[tuple]:
     return page.get_text("words")
 
 
-def check_scenario(kind: str) -> None:
+@pytest.mark.parametrize("kind", KINDS)
+def test_scenario(check, kind: str) -> None:
     print(f"kịch bản: {kind}")
     src = build_source(kind)
     toc = parse_page(src[0], 0)
@@ -192,9 +117,7 @@ def check_scenario(kind: str) -> None:
         check(any(abs(r - 500) <= 1 for r in rights), "số trang vẫn canh lề phải")
     with tempfile.TemporaryDirectory() as tmp:
         mono, dual = Path(tmp, "x.vi.mono.pdf"), Path(tmp, "x.vi.dual.pdf")
-        for i in range(3):  # PDF kết quả giả: 3 trang, trang 1 là trang mục lục (với song ngữ rộng gấp đôi)
-            pass
-        base = pymupdf.open()
+        base = pymupdf.open()  # PDF kết quả giả: 3 trang, trang 1 là trang mục lục (với song ngữ rộng gấp đôi)
         for _ in range(3):
             base.new_page(width=576, height=648).insert_text((60, 100), "English body", fontname="tiro", fontsize=10)
         base.save(str(mono))
@@ -212,13 +135,14 @@ def check_scenario(kind: str) -> None:
         check(len(m) == 3 and "Giới thiệu" in m[0].get_text() and "English body" in m[1].get_text(), "mono: thay đúng trang mục lục, giữ các trang khác")
         left, right = d[0].get_text(clip=pymupdf.Rect(0, 0, 576, 648)), d[0].get_text(clip=pymupdf.Rect(576, 0, 1152, 648))
         check(len(d) == 3 and d[0].rect.width == 1152 and "Introduction" in left and "Giới thiệu" in right and "English body" in d[1].get_text(), "song ngữ: trái gốc, phải tiếng Việt")
-    out = ROOT / "tests" / ".toc-out"
-    if "--keep" in sys.argv:
-        out.mkdir(exist_ok=True)
+    keep = os.environ.get("TOC_CHECK_KEEP")
+    if keep:
+        out = Path(keep)
+        out.mkdir(parents=True, exist_ok=True)
         page.get_pixmap(dpi=100).save(str(out / f"{kind}.png"))
 
 
-def check_overflow() -> None:
+def test_overflow(check) -> None:
     print("tên mục dài quá chỗ trống")
     src = build_source("aligned")
     toc = parse_page(src[0], 0)
@@ -261,7 +185,7 @@ def vi_state(mapping):
     return ProxyState(SimpleNamespace(complete=complete, model="fake"), review=False)
 
 
-def check_edge_cases() -> None:
+def test_edge_cases(check, tmp_path: Path) -> None:
     from pdf_translate.tocpage.detect import Cell, Entry, _style  # noqa: E402
     rows = [(str(i + 1), name, str(3 + 4 * i)) for i, name in enumerate(["Foundations", "Methods", "Gradients", "Descent", "Momentum", "Constraints", "Duality", "Algorithms"])]
     mapping = {"Foundations": "Nền tảng", "Methods": "Phương pháp", "Gradients": "Gradient", "Descent": "Xuống dốc", "Momentum": "Động lượng", "Constraints": "Ràng buộc", "Duality": "Đối ngẫu", "Algorithms": "Thuật toán"}
@@ -326,7 +250,7 @@ def check_edge_cases() -> None:
     book = pymupdf.open()
     book.insert_pdf(plain_toc(rows * 2, "Contents"))
     book.insert_pdf(plain_toc([(str(i), f"Tail {i}", str(60 + 3 * i)) for i in range(1, 4)]))
-    tmp_pdf = Path(tempfile.gettempdir()) / "toc-check-book.pdf"
+    tmp_pdf = tmp_path / "toc-check-book.pdf"
     book.save(str(tmp_pdf))
     check([t.index for t in find_toc_pages(tmp_pdf)] == [0, 1], "trang cuối 3 mục sát một trang mục lục thì nhận ra")
     tmp_pdf.unlink(missing_ok=True)
@@ -379,7 +303,7 @@ def check_edge_cases() -> None:
     check(mt is not None and all(e.lines[0].italic for e in mt.entries), "tên mục nghiêng gần hết thì giữ kiểu nghiêng (kiểu của đoạn dài nhất)")
 
 
-def check_scan() -> None:
+def test_scan(check) -> None:
     print("PDF scan (chữ gốc nằm trong ảnh, vị trí chữ lấy từ lớp OCR)")
     from pdf_translate.tocpage import retouch_contents
     text_pdf = build_source("ragged")
@@ -424,7 +348,7 @@ def check_scan() -> None:
     check(parse_page(plain_toc(ocr_rows, "Contents")[0], 0) is not None, "số mục bị OCR đọc sai không làm mất nhận diện")
 
 
-def check_scan_measure_and_tilt() -> None:
+def test_scan_measure_and_tilt(check) -> None:
     print("PDF scan: đo từ ảnh, nghiêng")
     import numpy as np
     from pdf_translate.tocpage import scan as scan_mod
@@ -476,7 +400,7 @@ def check_scan_measure_and_tilt() -> None:
         check(bool(out.get_images(full=True)) and not any(e.title in left for e in found[0].entries if len(e.title) > 3), "trang vẽ lại giữ ảnh scan và không còn lớp chữ OCR tiếng Anh ẩn")
 
 
-def check_parallel_pages() -> None:
+def test_parallel_pages(check) -> None:
     """Nhiều trang mục lục dịch song song cho đúng kết quả và đúng các request như khi dịch lần lượt từng trang."""
     import threading
     import time
@@ -545,8 +469,7 @@ def check_parallel_pages() -> None:
         check(sum(c.count("Exercises") for c in plain_calls) == 3, "không có phần dở dang (không tra lại được) thì mỗi trang tự gửi tên của mình, như khi dịch lần lượt")
 
 
-JA_TOC = ROOT / "tests" / "fixtures" / "ja" / "digital-guidebook-toc.json"
-JA_GUIDEBOOK = ROOT / "samples" / "ja" / "digital-guidebook.pdf"
+JA_TOC = TEST_FIXTURES / "ja" / "digital-guidebook-toc.json"
 JA_SHA = "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2"
 
 
@@ -573,7 +496,7 @@ def build_ja_page(lines: list[str]) -> pymupdf.Document:
     return doc
 
 
-def check_japanese() -> None:
+def test_japanese(check) -> None:
     print("trang 目次 tiếng Nhật")
     data = json.loads(JA_TOC.read_text(encoding="utf-8"))
     check(bool(data.get("source")) and "PDL" in data.get("license", ""), "fixture ghi nguồn và giấy phép PDL1.0")
@@ -607,41 +530,33 @@ def check_japanese() -> None:
 
     check(all(TITLE_RE.search(t) for t in ("目次", "図目次", "表目次", "目 次", "Contents", "List of Figures")), "TITLE_RE nhận 目次, 図目次, 表目次, '目 次'")
     check(NUMBER_RE.match("第3章") is not None and PAGE_RE.match(clean_page("２６")) is not None and clean_page("２６") == "26", "số trang toàn chiều rộng chuẩn hóa NFKC")
-    if JA_GUIDEBOOK.is_file() and hashlib.sha256(JA_GUIDEBOOK.read_bytes()).hexdigest() == JA_SHA:
-        hits = [t.index + 1 for t in find_toc_pages(JA_GUIDEBOOK, list(range(10)))]
-        check(hits == [4, 5, 6], f"sách hướng dẫn thật: nhận ra các trang 目次 4–6 ({hits})")
-        pages = find_toc_pages(JA_GUIDEBOOK, [4, 5])
-        check(len(pages[0].entries) >= 30 and pages[0].entries[0].title == "４.５ ４章 まとめ" and pages[0].entries[0].page.text == "26", "trang 5: mục đầu '４.５ ４章 まとめ' trang 26")
-    else:
-        print("  skip sách hướng dẫn thật: thiếu hoặc sai sha256")
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("pdf", nargs="?", type=Path, help="PDF thật để in danh sách trang mục lục được nhận ra")
-    ap.add_argument("--pages", help="các trang (từ 1, cách nhau bằng dấu phẩy) phải được nhận ra trong pdf thật")
-    ap.add_argument("--keep", action="store_true", help="lưu ảnh các trang đã vẽ lại vào tests/.toc-out")
-    args = ap.parse_args()
-    for kind in ("ragged", "aligned", "wrapped", "merged", "bottom", "leaders", "leadersame", "vdots", "vdash"):
-        check_scenario(kind)
-    check_overflow()
-    check_edge_cases()
-    check_scan()
-    check_scan_measure_and_tilt()
-    check_parallel_pages()
-    check_japanese()
+@pytest.mark.samples
+def test_japanese_guidebook(check, sample) -> None:
+    print("trang 目次 tiếng Nhật: sách hướng dẫn thật")
+    guidebook = sample("ja/digital-guidebook.pdf", JA_SHA)
+    hits = [t.index + 1 for t in find_toc_pages(guidebook, list(range(10)))]
+    check(hits == [4, 5, 6], f"sách hướng dẫn thật: nhận ra các trang 目次 4–6 ({hits})")
+    pages = find_toc_pages(guidebook, [4, 5])
+    check(len(pages[0].entries) >= 30 and pages[0].entries[0].title == "４.５ ４章 まとめ" and pages[0].entries[0].page.text == "26", "trang 5: mục đầu '４.５ ４章 まとめ' trang 26")
+
+
+def test_not_toc(check) -> None:
     print("trang không phải mục lục")
     check(parse_page(build_prose()[0], 0) is None, "trang văn xuôi không bị nhận nhầm")
     check(parse_page(build_table()[0], 0) is None, "trang bảng số liệu không bị nhận nhầm")
-    if args.pdf:
-        hits = [t.index + 1 for t in find_toc_pages(args.pdf)]
-        print(f"{args.pdf.name}: trang mục lục nhận ra = {hits}")
-        if args.pages:
-            want = [int(p) for p in args.pages.split(",")]
-            check(all(p in hits for p in want), f"các trang {want} có trong danh sách nhận ra")
-    print("ĐẠT" if not FAILURES else f"{len(FAILURES)} lỗi")
-    return 1 if FAILURES else 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+def test_real_pdf(check) -> None:
+    """Chẩn đoán trên một PDF thật do người chạy chỉ định, thay cho tham số dòng lệnh của script cũ."""
+    pdf = os.environ.get("TOC_CHECK_PDF")
+    if not pdf:
+        pytest.skip("chỉ chạy khi đặt TOC_CHECK_PDF")
+    path = Path(pdf)
+    hits = [t.index + 1 for t in find_toc_pages(path)]
+    print(f"{path.name}: trang mục lục nhận ra = {hits}")
+    pages = os.environ.get("TOC_CHECK_PAGES")
+    if pages:
+        want = [int(p) for p in pages.split(",")]
+        check(all(p in hits for p in want), f"các trang {want} có trong danh sách nhận ra")

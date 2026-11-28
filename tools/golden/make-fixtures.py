@@ -10,7 +10,7 @@ fixture must change on purpose, then re-record every baseline.
                 text page, so the append case can translate page 1 and then append page 2.
   - scan.pdf:   page 1 of text.pdf rasterised and slightly skewed, with no text layer (OCR path), JPEG quality 75.
   - slides.pdf: two image-only dark slides (image-page path).
-  - toc.pdf:    one contents page with a page-number column, as built by tests/toc-page-check.py ("ragged").
+  - toc.pdf:    one contents page with a page-number column, `build_source("ragged")` of tests/support/toc.py.
   - ja.pdf:     two pages of horizontal Japanese technical text, fonts subset so the file stays small.
 
 All text is written for this project; nothing is copied from third-party documents.
@@ -103,7 +103,7 @@ def main() -> None:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent / "fixtures"
     out.mkdir(parents=True, exist_ok=True)
     ci = load("make_ci_samples", ROOT / "tests" / "support" / "make-ci-samples.py")
-    toc = load("toc_page_check", ROOT / "tests" / "toc-page-check.py")
+    toc = load("toc_fixtures", ROOT / "tests" / "support" / "toc.py")
     text = text_pdf(ci)
     docs = {"text.pdf": text, "scan.pdf": scan_pdf(text), "slides.pdf": ci.slides_pdf(), "toc.pdf": toc.build_source("ragged"), "ja.pdf": ja_pdf()}
     for name, doc in docs.items():
