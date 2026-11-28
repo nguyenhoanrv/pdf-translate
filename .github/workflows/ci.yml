@@ -1,0 +1,115 @@
+# Kiểm ở mọi push và PR, trên Ubuntu (rẻ nhất cho repo private):
+# - core: test pytest của lõi (trừ `samples` và `macos`), golden Linux, chặn dữ liệu cá nhân trong dữ liệu test đã commit.
+# - desktop: test giao diện, build giao diện, test Rust. Job này có uv vì test Rust gọi lõi trong repo qua `uv run`.
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+  PYTHONUTF8: "1"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0  # cùng bản với build.yml
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Cài môi trường Python
+        run: uv sync --frozen
+
+      # Font, model bố cục, cmap, tiktoken của BabelDOC (khoảng 500 MB) và model RapidOCR (31 MB). Không cache
+      # ~/.cache/babeldoc/working (thư mục làm việc) hay ~/.cache/pdf2zh_next (cache dịch, làm test bỏ qua proxy soát).
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/babeldoc/models
+            ~/.cache/babeldoc/fonts
+            ~/.cache/babeldoc/cmap
+            ~/.cache/babeldoc/tiktoken
+            ~/.cache/pdf-translate/rapidocr
+          key: ci-models-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: ci-models-${{ runner.os }}-
+
+      # Tải đủ model khi cache trống (không làm gì khi cache đã có): test font của BabelDOC chạy trong thư mục chặn mạng
+      # nên sẽ FAIL nếu cache lạnh, và test RapidOCR sẽ skip nếu không có model.
+      - name: Làm ấm model BabelDOC và RapidOCR
+        run: |
+          uv run python -c "from babeldoc.assets.assets import warmup; warmup()"
+          uv run python -c "from pdf_translate import ocr_rapid; ocr_rapid._engine()"
+
+      - name: Test lõi
+        run: uv run pytest -m "not samples and not macos" -v --durations=20
+
+      - name: Golden Linux
+        run: uv run python tools/golden/golden.py compare --baseline tools/golden/baseline-linux
+
+      - name: Chặn dữ liệu cá nhân trong dữ liệu test
+        run: uv run python tools/check-no-personal-data.py
+
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      # Test Rust locate_finds_the_repo_core_via_uv chạy `uv run pdf-translate --help` trong repo.
+      - name: Cài môi trường Python
+        run: uv sync --frozen
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      # Danh sách gói theo https://v2.tauri.app/start/prerequisites/ (Debian/Ubuntu).
+      - name: Cài gói hệ thống của Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Cài gói giao diện
+        working-directory: app
+        run: npm ci
+
+      - name: Test giao diện
+        working-directory: app
+        run: npm test
+
+      # cargo test biên dịch app, mà app nhúng giao diện đã build (frontendDist).
+      - name: Build giao diện
+        working-directory: app
+        run: npm run build
+
+      - name: Test Rust
+        working-directory: app/src-tauri
+        run: cargo test
