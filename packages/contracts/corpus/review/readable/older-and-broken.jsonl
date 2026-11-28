@@ -1,0 +1,4 @@
+{"ts": 1795640410.5, "status": "changed", "source_key": "11aaaaaaaaaaaaaa", "draft": "Định tuyến thưa làm giảm chi phí.", "final": "Định tuyến thưa giảm chi phí.", "src_chars": 52}
+{"ts": 1795640412.0, "status": "changed", "reason": "reference kept verbatim", "draft": "[1] Vaswani và cộng sự", "final": "[1] Vaswani et al."}
+not json
+{"ts": 1795640411.0, "status": "rejected", "reason": "mất số 3", "source_key": "12aaaaaaaaaaaaaa", "draft": "Bảng 3", "edited": "Bảng", "run_id": "20261120T090010-a1b2c3"}

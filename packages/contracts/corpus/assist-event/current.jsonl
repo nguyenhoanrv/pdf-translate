@@ -1,0 +1,8 @@
+{"type": "ready", "version": "0.1.0"}
+{"id": "q1", "type": "delta", "text": "Định tuyến "}
+{"id": "q1", "type": "delta", "text": "thưa là…"}
+{"id": "q1", "type": "done", "usage": {"prompt_tokens": 812, "completion_tokens": 96, "cost_usd": 0.00031}}
+{"id": "q2", "type": "done", "usage": {"prompt_tokens": 812, "completion_tokens": 96, "cost_usd": null}}
+{"id": "q3", "type": "error", "message": "Explain cần selection"}
+{"type": "error", "message": "Dòng request không phải JSON"}
+{"id": "q4", "type": "cancelled"}

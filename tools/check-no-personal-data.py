@@ -2,8 +2,9 @@
 
   uv run python tools/check-no-personal-data.py [path ...]
 
-Default paths: tools/golden/ and packages/contracts/corpus/ (whichever exist). Every file is read as bytes, so
-PDFs and other binaries are checked too (their uncompressed parts: metadata, file names).
+Default paths (whichever exist): tools/golden/, the contracts package's schemas, corpora, fixtures and generated TS, and
+the generated Python and Rust types. Every file is read as bytes, so PDFs and other binaries are checked too (their
+uncompressed parts: metadata, file names).
 
 Blocked: the path prefixes `/Users/`, `/home/`, `/private/`, `C:\\Users` (any case, either slash), the login name
 of the current user and of $HOME, and git's user.name and user.email when they are set. Generic CI account names
@@ -22,7 +23,16 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_PATHS = ("tools/golden", "packages/contracts/corpus")
+DEFAULT_PATHS = (
+    "tools/golden",
+    "packages/contracts/schema",
+    "packages/contracts/corpus",
+    "packages/contracts/corpus-invalid",
+    "packages/contracts/fixtures",
+    "packages/contracts/gen",
+    "packages/core/src/pdf_translate/contracts",
+    "apps/desktop/src-tauri/src/contracts",
+)
 PATH_PATTERN = re.compile(rb"/Users/|/home/|/private/|C:[\\/]+Users", re.IGNORECASE)
 GENERIC_NAMES = {"runner", "root", "user", "admin", "ubuntu", "vscode", "codespace", "docker", "build"}
 SKIPPED_DIRS = {"__pycache__", ".pytest_cache"}

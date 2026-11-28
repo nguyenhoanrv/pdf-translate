@@ -1,0 +1,19 @@
+[
+  {
+    "date": "2026-11-18T09:00:00+07:00",
+    "model": "openai/gpt-5-mini",
+    "opened_at": "2026-11-18T09:00:00+07:00",
+    "out_dir": "/data/papers/sparse-routing-vi",
+    "pages": null,
+    "pdf": "/data/papers/sparse-routing.pdf",
+    "status": "ok",
+    "total_pages": 12
+  },
+  {
+    "date": "2026-11-18T10:00:00+07:00",
+    "opened_at": "2026-11-18T10:00:00+07:00",
+    "out_dir": "/data/papers/scan-vi",
+    "pdf": "/data/papers/scan.pdf",
+    "status": "new"
+  }
+]

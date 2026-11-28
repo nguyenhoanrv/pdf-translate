@@ -1,0 +1,13 @@
+{
+ "routing": {
+  "source": "routing",
+  "target": "định tuyến"
+ },
+ "sparse routing": {
+  "source": "Sparse routing",
+  "target": "định tuyến thưa"
+ },
+ "broken": {
+  "source": "x"
+ }
+}
