@@ -34,6 +34,8 @@ Markers: `samples` (needs samples/), `macos` (skipped automatically off macOS), 
 Environment: like the baseline run, every test starts without `*_API_KEY`, `PDF_TRANSLATE_*`, `LITELLM_*`,
 `ANTHROPIC_*`, `OPENAI_*` and `OPENROUTER_*` variables. Change the environment, PATH or cwd only through `monkeypatch`.
 Build subprocess environments inside the test (not at import time) so they see the cleaned environment.
+On macOS the session also puts support/cpu-provider on PYTHONPATH, so spawned CLI processes run the layout model on
+onnxruntime's CPU provider like Linux (set PDF_TRANSLATE_TEST_COREML=1 to keep CoreML).
 """
 from __future__ import annotations
 
@@ -52,7 +54,7 @@ from types import ModuleType
 import pytest
 
 from support.books import Book, bert_book, synthetic_book
-from support.paths import SAMPLES, STUB
+from support.paths import SAMPLES, STUB, SUPPORT
 
 _ENV_PREFIXES = ("PDF_TRANSLATE_", "LITELLM_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_")
 _STUB_START_TIMEOUT_S = 90  # a cold machine (CI) imports litellm and pdf_translate slowly
@@ -62,10 +64,14 @@ _TOTALS: dict[str, list[int]] = {}  # test file -> [checks run, checks passed]
 # ---------- environment ----------
 @pytest.fixture(scope="session", autouse=True)
 def _clean_env() -> Iterator[None]:
+    keep_coreml = bool(os.environ.get("PDF_TRANSLATE_TEST_COREML"))  # read before the prefix sweep below removes it
     with pytest.MonkeyPatch.context() as mp:
         for name in list(os.environ):
             if name.endswith("_API_KEY") or name.startswith(_ENV_PREFIXES):
                 mp.delenv(name)
+        if sys.platform == "darwin" and not keep_coreml:
+            # CLI processes spawned by the tests run the layout model on the CPU provider; see support/cpu-provider/sitecustomize.py.
+            mp.setenv("PYTHONPATH", os.pathsep.join(filter(None, [str(SUPPORT / "cpu-provider"), os.environ.get("PYTHONPATH")])))
         yield
 
 
