@@ -162,7 +162,9 @@ def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
                             "layout_label"
                         ),  # nhãn bố cục của BabelDOC: "title" (tên bài, tiêu đề mục), "text", "caption"...
                         "src_box": normalize_box(p["box"], crop),
-                        "dst_boxes": [normalize_box(dst_boxes.get((pi, p["debug_id"]), p["box"]), crop)],
+                        "dst_boxes": [
+                            normalize_box(dst_boxes[(pi, p["debug_id"])] if (pi, p["debug_id"]) in dst_boxes else p["box"], crop)
+                        ],
                         "src_text": src_text,
                         "dst_text": clean_translation(p["unicode"], item.get("placeholders") or []),
                         "source_key": source_key(str(item.get("input", ""))),

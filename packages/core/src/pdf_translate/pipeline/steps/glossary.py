@@ -1,6 +1,7 @@
 """Lượt 0: bảng thuật ngữ của lần chạy."""
 
 import time
+from typing import cast
 
 from ...glossary import core_table, extract_glossary, fingerprint, merge_book_glossary, reusable_glossary
 from ...pages import parse_pages
@@ -16,7 +17,8 @@ def run(ctx: RunContext) -> None:
         glossary = ctx.out_dir / f"{ctx.name}.glossary.csv"
         glossary_start = time.monotonic()
         core_csv = opts.core or core_table(opts.source_lang)
-        expected = fingerprint(ctx.pdf, opts.pages, core_csv, settings.glossary_model, opts.review, source_lang=opts.source_lang)
+        model = cast(str, settings.glossary_model)  # Settings.from_env sets review_model and glossary_model (falls back to model)
+        expected = fingerprint(ctx.pdf, opts.pages, core_csv, model, opts.review, source_lang=opts.source_lang)
         result.glossary_report = str(glossary.with_suffix(".report.json"))
         if not opts.ignore_cache and not opts.appending and reusable_glossary(glossary, expected):
             log(f"== Lượt 0: dùng lại bảng thuật ngữ {glossary} (cùng PDF, trang, bảng ngành, model và phiên bản)")

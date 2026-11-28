@@ -86,7 +86,8 @@ class RunResult(TranslateResult):
     Hình dạng vẫn là của schema: test kiểm đầu ra bằng `TranslateResult`. Kết quả đọc lại từ đĩa (`old`) vẫn là dict.
     """
 
-    # pyright: kiểu thật của giá trị đang giữ (xem docstring), hẹp hơn model lồng nhau của lớp cha theo cách pyright không nhận
+    # Kiểu thật của giá trị đang giữ (xem docstring), hẹp hơn model lồng nhau của lớp cha theo cách pyright không nhận nên mỗi dòng
+    # có ignore riêng
     timing: dict[str, float] | None = None  # pyright: ignore[reportIncompatibleVariableOverride]
     image_pages: list[int] | None = None  # pyright: ignore[reportIncompatibleVariableOverride]
     glossary_usage: dict[str, Any] | None = None  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -131,7 +132,7 @@ class RunResult(TranslateResult):
             (self.__pydantic_extra__ or {}).pop(name, None)
             return
         self.__pydantic_fields_set__.discard(name)
-        self.__dict__[name] = None if field.is_required() else field.get_default(call_default_factory=True)
+        vars(self)[name] = None if field.is_required() else field.get_default(call_default_factory=True)
 
     def value(self, name: str) -> Any:
         """Giá trị của khóa `name` đang có trong file (khóa thêm ngoài schema cũng được)."""

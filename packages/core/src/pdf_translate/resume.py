@@ -63,8 +63,10 @@ class ResumeStore:
         if not isinstance(data, dict) or data.get("version") != VERSION or data.get("fingerprint") != self.fingerprint:
             self.discard()
             return 0
-        items = data.get("items") if isinstance(data.get("items"), dict) else {}
-        chunks = data.get("chunks") if isinstance(data.get("chunks"), dict) else {}
+        items = data.get("items")
+        items = items if isinstance(items, dict) else {}
+        chunks = data.get("chunks")
+        chunks = chunks if isinstance(chunks, dict) else {}
         with self._lock:
             self._items = {
                 k: _clean_item(v)

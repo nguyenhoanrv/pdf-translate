@@ -6,6 +6,7 @@ import logging
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import cast
 
 from .. import __version__, book as _book
 from ..config import Settings, redact
@@ -52,10 +53,11 @@ def prune_review_log(out_dir: Path, run_ids: list[str]) -> None:
 def _open_llms(ctx: RunContext) -> None:
     """Ba LLM của lần chạy (lượt 0, nháp, soát) vào `ctx.run.llms`."""
     settings = ctx.settings
-    llm = LLM(settings.glossary_model, qps=settings.qps, api_base=settings.api_base)  # lượt 0 tự giới hạn tốc độ
+    # lượt 0 tự giới hạn tốc độ. Settings.from_env sets review_model and glossary_model (falls back to model)
+    llm = LLM(cast(str, settings.glossary_model), qps=settings.qps, api_base=settings.api_base)
     # pdf2zh_next đã giới hạn --qps ở phía nó, proxy không giới hạn thêm (mỗi request cần 2 lần gọi: nháp và soát)
     draft_llm = LLM(settings.model, qps=0, api_base=settings.api_base)
-    review_llm = LLM(settings.review_model, qps=0, api_base=settings.api_base)
+    review_llm = LLM(cast(str, settings.review_model), qps=0, api_base=settings.api_base)
     ctx.run.llms = {"glossary": llm, "draft": draft_llm, "review": review_llm}
     ctx.progress.set_cost_source(ctx.run.cost)  # mọi sự kiện từ đây mang tiền đã tốn của ba LLM này
 

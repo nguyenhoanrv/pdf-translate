@@ -11,6 +11,7 @@ import re
 import statistics
 import unicodedata
 from dataclasses import dataclass, field
+from typing import cast
 
 import regex
 
@@ -375,7 +376,7 @@ def vector_leader(drawings: list[dict], entry: "Entry") -> Cell | None:
         t.serif,
         t.bold,
         t.italic,
-        tuple(color),
+        cast(tuple[float, float, float], tuple(color)),  # RGB: three channels
         True,
         True,
         pitch,
@@ -507,16 +508,18 @@ def _scan(cells: list[Cell], page, limit: float, tolerant: bool = False):
             flush()
             bad += 1
             continue
+        # what is left is an "entry" or a "title" row: it has its title cell, and an "entry" its page cell (`_parse_row`)
+        title = cast(Cell, title)
         if pending and number is None and near(pending[-1][1], title):
             if kind == "entry":
-                entries.append(Entry(pending[0][0], [t for _, t in pending] + [title], page_cell, leader, limit))
+                entries.append(Entry(pending[0][0], [t for _, t in pending] + [title], cast(Cell, page_cell), leader, limit))
                 pending.clear()
             else:
                 pending.append((None, title))
             continue
         flush()
         if kind == "entry":
-            entries.append(Entry(number, [title], page_cell, leader, limit))
+            entries.append(Entry(number, [title], cast(Cell, page_cell), leader, limit))
         else:
             pending.append((number, title))
     flush()

@@ -3,6 +3,8 @@
 Mọi hàm nhận `total` (số trang của tài liệu) và giới hạn trang trong [1, total] trước khi duyệt, nên "1-999999999" không
 làm vòng lặp chạy hàng tỷ lần. Các hàm tập hợp làm việc trên chỉ số trang từ 0 (như `parse_pages`)."""
 
+from collections.abc import Iterable
+
 
 def _ranges(spec: str, total: int) -> list[tuple[int, int]]:
     """Các khoảng [first, last] (số trang từ 1, đã cắt vào [1, total], bỏ khoảng rỗng) của `spec`. Cú pháp sai thì ValueError."""
@@ -33,7 +35,7 @@ def parse_pages(spec: str | None, total: int) -> list[int] | None:
     return sorted(chosen)
 
 
-def to_spec(indexes: list[int] | set[int]) -> str:
+def to_spec(indexes: Iterable[int]) -> str:
     """Chuỗi chuẩn hóa từ chỉ số trang (từ 0): các khoảng liền nhau gộp lại, ví dụ [0,1,2,3] → "1-4", [0,2,3] → "1,3-4"."""
     pages = sorted(set(indexes))
     parts: list[str] = []

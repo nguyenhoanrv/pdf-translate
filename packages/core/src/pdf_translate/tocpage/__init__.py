@@ -49,8 +49,11 @@ def paragraph_rows(toc: TocPage) -> list[dict]:
         dst = toc.texts.get(key)
         if not dst:
             continue
-        item = toc.headings[int(key[1:])] if key[0] == "h" else toc.entries[int(key[1:])]
-        cells = [item.line] if key[0] == "h" else [c for c in (item.number, *item.lines, item.page) if c is not None]
+        if key[0] == "h":
+            cells = [toc.headings[int(key[1:])].line]
+        else:
+            entry = toc.entries[int(key[1:])]
+            cells = [c for c in (entry.number, *entry.lines, entry.page) if c is not None]
         prefix, name = split_prefix(text)
         rows.append(
             {

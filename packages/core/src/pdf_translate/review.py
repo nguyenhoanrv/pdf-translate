@@ -788,7 +788,7 @@ class ProxyState:
         final, status, usage = self._draft_and_review(sub_messages, req, sub_text, "batch")
         final_items = parse_json_array(final)
         valid = bool(final_items) and all(isinstance(it, dict) and "id" in it and "output" in it for it in final_items)
-        if valid:
+        if valid and final_items:
             by_id = {str(it["id"]): str(it["output"]) for it in final_items}
             for it in missing:
                 out = by_id.get(str(it["id"]))

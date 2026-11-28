@@ -10,6 +10,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 
@@ -146,7 +147,7 @@ def image_only_pages(pdf: Path, counts: list[int] | None = None) -> list[int]:
         # trang xoay (/Rotate) chưa hỗ trợ: toạ độ chèn chữ và ảnh của PyMuPDF không theo hướng nhìn thấy, nên để đường cũ lo
         return [
             i
-            for i, page in enumerate(doc)
+            for i, page in enumerate(doc)  # pyright: ignore[reportArgumentType] - pymupdf.Document iterates its pages (no __iter__ in its annotations)
             if i < len(counts) and counts[i] < MIN_CHARS_PER_PAGE and not page.rotation and _coverage(page) >= MIN_IMAGE_COVERAGE
         ]
 
@@ -197,7 +198,7 @@ def page_image(pdf: Path, index: int) -> PageScan:
     scale = min(RENDER_DPI / 72, MAX_RENDER_SIDE / max(w, h))
     pdoc = pdfium.PdfDocument(str(pdf))
     try:
-        img = np.ascontiguousarray(pdoc[index].render(scale=scale).to_numpy()[:, :, :3])  # BGR theo mặc định của pypdfium2
+        img = np.ascontiguousarray(pdoc[index].render(scale=scale).to_numpy()[:, :, :3])  # pyright: ignore[reportArgumentType] - pypdfium2 annotates scale as int; it takes any number; BGR theo mặc định của pypdfium2
     finally:
         pdoc.close()
     return PageScan(index, img, w, h, (0.0, 0.0), (w / img.shape[1], h / img.shape[0]))
@@ -252,8 +253,8 @@ def _recognize_vision(
     big = cv2.resize(image, None, fx=RETRY_SCALE, fy=RETRY_SCALE, interpolation=cv2.INTER_CUBIC)
     back = 1.0 / RETRY_SCALE
     for text, conf, box, words in _vision_pass(big, languages):
-        box = tuple(v * back for v in box)
-        words = [Word(w.text, tuple(v * back for v in w.bbox_px)) for w in words]
+        box = cast(tuple[float, float, float, float], tuple(v * back for v in box))
+        words = [Word(w.text, cast(tuple[float, float, float, float], tuple(v * back for v in w.bbox_px))) for w in words]
         hits = [i for i, line in enumerate(lines) if _overlap_share(box, line[2]) > 0.3 or _overlap_share(line[2], box) > 0.3]
         if not hits:
             lines.append((text, conf, box, words))
@@ -274,12 +275,12 @@ def _vision_pass(image: np.ndarray, languages: tuple[str, ...]) -> list[tuple[st
         raise RuntimeError("không mã hoá được ảnh trang để gửi cho Vision")
     out = []
     with objc.autorelease_pool():
-        request = Vision.VNRecognizeTextRequest.alloc().init()
-        request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
+        request = Vision.VNRecognizeTextRequest.alloc().init()  # pyright: ignore[reportAttributeAccessIssue] - pyobjc builds the Vision module at runtime
+        request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)  # pyright: ignore[reportAttributeAccessIssue] - pyobjc builds the Vision module at runtime
         request.setUsesLanguageCorrection_(True)
         request.setRecognitionLanguages_(list(languages))
-        data = Foundation.NSData.dataWithBytes_length_(png.tobytes(), len(png))
-        handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(data, None)
+        data = Foundation.NSData.dataWithBytes_length_(png.tobytes(), len(png))  # pyright: ignore[reportAttributeAccessIssue] - pyobjc builds the Foundation module at runtime
+        handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(data, None)  # pyright: ignore[reportAttributeAccessIssue] - pyobjc builds the Vision module at runtime
         ok, error = handler.performRequests_error_([request], None)
         if not ok:
             raise RuntimeError(f"Vision lỗi: {error}")
@@ -296,7 +297,7 @@ def _vision_pass(image: np.ndarray, languages: tuple[str, ...]) -> list[tuple[st
             for m in _WORD.finditer(text):
                 lo, length = _utf16_range(text, m.start(), m.end())
                 try:
-                    word_obs, _ = cand.boundingBoxForRange_error_(Foundation.NSMakeRange(lo, length), None)
+                    word_obs, _ = cand.boundingBoxForRange_error_(Foundation.NSMakeRange(lo, length), None)  # pyright: ignore[reportAttributeAccessIssue] - pyobjc builds the Foundation module at runtime
                     box = _rect_px(word_obs, width, height) if word_obs is not None else None
                 except Exception:  # noqa: BLE001 - Vision không phải lúc nào cũng cho khung từ; phase sau chịu được thiếu
                     box = None
@@ -340,7 +341,7 @@ def layer_font(source_lang: str = "en") -> Path:
         return resource_path("data", "fonts", "NotoSans-Regular.ttf")
     from babeldoc.assets.assets import get_font_and_metadata
 
-    path, _ = get_font_and_metadata("GoNotoKurrent-Regular.ttf")
+    path, _ = get_font_and_metadata("GoNotoKurrent-Regular.ttf")  # pyright: ignore[reportGeneralTypeIssues] - BabelDOC returns the font it downloads (or raises), annotated as optional
     return Path(path)
 
 
@@ -361,7 +362,7 @@ def write_text_layer_pdf(src: Path, lines_by_page: dict[int, list[Line]], dst: P
             for line in lines:
                 x0, y0, x1, y1 = line.bbox_pt
                 text = line.text
-                width = max(1.0, measure.text_length(text, fontsize=1.0))
+                width = max(1.0, measure.text_length(text, fontsize=1.0))  # pyright: ignore[reportArgumentType] - pymupdf annotates fontsize as int; it takes any number
                 size = min(max((x1 - x0) / width, 0.6 * (y1 - y0)), 1.1 * (y1 - y0))
                 page.insert_text((x0, y1 - 0.2 * size), text, fontsize=size, fontname="Layer", render_mode=3)
         try:

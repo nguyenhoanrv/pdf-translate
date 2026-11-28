@@ -3,6 +3,7 @@
 import os
 import time
 from pathlib import Path
+from typing import cast
 
 from ... import book as _book, edits, parmap
 from ...contracts_io import result_data
@@ -61,7 +62,8 @@ def run(ctx: RunContext, records: list[dict]) -> None:
     if not opts.appending:
         edits.save_applied(ctx.out_dir, ctx.user_terms)
     memory.save(force=True)
-    os.replace(memory.path, ctx.out_dir / MEMORY_FILE)  # lần chạy thành công: bộ nhớ mới thay bộ nhớ cũ
+    # lần chạy thành công: bộ nhớ mới thay bộ nhớ cũ (the run's memory always has a file)
+    os.replace(cast(Path, memory.path), ctx.out_dir / MEMORY_FILE)
     result.elapsed_s = round(time.monotonic() - ctx.start)
     result.segments = [_book.segment_of(result_data(result), canonical(covered(opts.pages, ctx.total_pages), ctx.total_pages))]
     total_in = sum(u["prompt_tokens"] for u in usage.values())

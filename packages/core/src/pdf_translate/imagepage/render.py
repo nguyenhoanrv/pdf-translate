@@ -39,7 +39,7 @@ class Fonts:
         self.measure = {k: pymupdf.Font(fontfile=p) for k, p in self.files.items()}
 
     def width(self, text: str, key: tuple[str, bool], size: float) -> float:
-        return self.measure[key].text_length(text, fontsize=size)
+        return self.measure[key].text_length(text, fontsize=size)  # pyright: ignore[reportArgumentType] - pymupdf annotates fontsize as int; it takes any number
 
     def install(self, page, keys) -> None:
         for k in keys:
@@ -151,7 +151,7 @@ def erase(scan: PageScan, layout: PageLayout, edited: set[int]) -> tuple[np.ndar
                 crop = img[py0:py1, px0:px1].astype(np.float32)
                 text_like = np.linalg.norm(crop - bg.astype(np.float32), axis=2) > 25
                 m = cv2.dilate((text_like & region).astype(np.uint8) * 255, np.ones((5, 5), np.uint8))
-                inpaint[py0:py1, px0:px1] |= m
+                inpaint[py0:py1, px0:px1] |= m  # pyright: ignore[reportOperatorIssue] - cv2 returns MatLike, an ndarray at runtime
             patches.append((px0, py0, px1, py1))
     if inpaint.any():
         cleaned = cv2.inpaint(cleaned, inpaint, 3, cv2.INPAINT_TELEA)
@@ -201,7 +201,7 @@ class _Placer:
         # đường kẻ mảnh: lệch so với vùng lân cận (nền dốc màu dần như gradient hay lớp mờ trên ảnh không tạo ra đường)
         local = cv2.absdiff(self._blur, self._wide_blur).max(axis=2)
         weak = ((outside & (diff > WEAK_DIST) & (local > WEAK_DIST // 2)).astype(np.uint8)) * 255
-        lines = cv2.morphologyEx(weak, cv2.MORPH_OPEN, np.ones((1, LINE_RUN), np.uint8)) | cv2.morphologyEx(
+        lines = cv2.morphologyEx(weak, cv2.MORPH_OPEN, np.ones((1, LINE_RUN), np.uint8)) | cv2.morphologyEx(  # pyright: ignore[reportOperatorIssue] - cv2 returns MatLike, an ndarray at runtime
             weak, cv2.MORPH_OPEN, np.ones((LINE_RUN, 1), np.uint8)
         )
         result = strong | (lines > 0)
@@ -248,7 +248,7 @@ class _Placer:
             sub = self._obstacle_map(container)[iy0:iy1, ix0:ix1]
             if own is not None:
                 sub = sub & ~own[iy0:iy1, ix0:ix1]
-            return sub.sum() <= BAD_SHARE * max(1, sub.size)
+            return sub.sum() <= BAD_SHARE * max(1, sub.size)  # pyright: ignore[reportReturnType] - numpy comparison gives numpy.bool_, used as a truth value
         # vật chứa không phẳng: không có bản đồ vật cản, chỉ kiểm khung mực của các khối khác
         return not any(_intersects(_inflate(rect, 1), box) for bid, box in self.fixed if bid != b.id)
 
@@ -346,6 +346,7 @@ class _Placer:
             warning = "overflow"
         size, lines, line_w, first, pitch, rect = found
         x0, x1 = b.bbox_px[0], b.bbox_px[2]
+        starts: list[float]
         if b.align == "center":
             starts = [fit.cx - lw / 2 for lw in line_w]
         elif b.align == "right":

@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import cast
 
 from . import __version__, source_lang
 from .config import DEFAULT_MODEL, Settings, install_redaction
@@ -173,7 +174,8 @@ def cmd_glossary(args):
     GlossaryJob(
         args.pdf,
         args.out,
-        LLM(s.glossary_model, qps=s.qps, api_base=s.api_base),
+        # Settings.from_env sets review_model and glossary_model (falls back to model)
+        LLM(cast(str, s.glossary_model), qps=s.qps, api_base=s.api_base),
         core_csv=args.core or core_table(lang),
         workers=s.workers,
         review=not args.no_review,
@@ -199,7 +201,8 @@ def cmd_proxy(args):
     state = ProxyState.from_config(
         ProxyConfig(
             LLM(s.model, qps=0, api_base=s.api_base),
-            LLM(s.review_model, qps=0, api_base=s.api_base),
+            # Settings.from_env sets review_model and glossary_model (falls back to model)
+            LLM(cast(str, s.review_model), qps=0, api_base=s.api_base),
             review=not args.no_review,
             log_path=args.log,
             dump_path=args.dump,

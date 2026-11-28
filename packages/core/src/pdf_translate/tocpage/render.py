@@ -113,12 +113,12 @@ def plan_entry(entry: Entry, text: str, toc: TocPage, fonts: Fonts, raster: bool
         return None
     limit = entry.limit or toc.right_limit
     font, page_font = fonts.get(first), fonts.get(page)
-    page_w = page_font.text_length(page.text.strip(), fontsize=page.size)
+    page_w = page_font.text_length(page.text.strip(), fontsize=page.size)  # pyright: ignore[reportArgumentType] - pymupdf annotates fontsize as int; it takes any number
     for factor in SHRINK_STEPS:
         size = first.size * factor
 
         def width(t: str, size=size) -> float:
-            return font.text_length(t, fontsize=size)
+            return font.text_length(t, fontsize=size)  # pyright: ignore[reportArgumentType] - pymupdf annotates fontsize as int; it takes any number
 
         gap = max(toc.gap, MIN_GAP * size)
         if entry.aligned:
@@ -185,7 +185,7 @@ def plan_heading(heading: Heading, text: str, toc: TocPage, fonts: Fonts) -> Pla
     left_bound = min(cell.x0, toc.width - limit) - 0.5
     for factor in SHRINK_STEPS:
         size = cell.size * factor
-        width = font.text_length(text, fontsize=size)
+        width = font.text_length(text, fontsize=size)  # pyright: ignore[reportArgumentType] - pymupdf annotates fontsize as int; it takes any number
         if right_anchored and cell.x1 - width >= left_bound:
             return Plan([cell], [Run(text, cell.x1 - width, cell.base, size, cell)], [])
         if not right_anchored and cell.x0 + width <= limit:
@@ -206,8 +206,10 @@ def redraw(page, toc: TocPage, raster: bool = False) -> list[str]:
         if not text:
             skipped.append(key)
             continue
-        item = (toc.headings if key[0] == "h" else toc.entries)[int(key[1:])]
-        plan = plan_heading(item, text, toc, fonts) if key[0] == "h" else plan_entry(item, text, toc, fonts, raster)
+        if key[0] == "h":
+            plan = plan_heading(toc.headings[int(key[1:])], text, toc, fonts)
+        else:
+            plan = plan_entry(toc.entries[int(key[1:])], text, toc, fonts, raster)
         if plan is None:
             skipped.append(key)
         else:
@@ -219,12 +221,12 @@ def redraw(page, toc: TocPage, raster: bool = False) -> list[str]:
             for cell in plan.erase:
                 x0, y0, x1, y1 = cell.rect
                 page.add_redact_annot(pymupdf.Rect(x0 - 0.3, y0 + 0.5, x1 + 0.3, y1 - 0.5), fill=False)
-        page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+        page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)  # pyright: ignore[reportAttributeAccessIssue] - pymupdf re-exports its C constants at runtime
     clears = [r for plan in plans for r in plan.clear]
     for x0, y0, x1, y1 in clears:  # chấm dẫn vẽ bằng hình: chỉ xóa hình nằm trọn trong khung này, không đụng nền hay đường kẻ lớn hơn
         page.add_redact_annot(pymupdf.Rect(x0 - 0.8, y0 - 0.8, x1 + 0.8, y1 + 0.8), fill=False)
     if clears and not raster:
-        page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED)
+        page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED)  # pyright: ignore[reportAttributeAccessIssue] - pymupdf re-exports its C constants at runtime
     registered: set[str] = set()
     for plan in plans:
         for run in plan.runs:
@@ -254,8 +256,8 @@ def build_pages(src: pymupdf.Document, tocs: list[TocPage], raster: bool = False
         work.insert_pdf(src, from_page=toc.index, to_page=toc.index)
     for j, toc in enumerate(tocs):
         if raster:  # `src` là PDF đã OCR: bỏ lớp chữ OCR ẩn (tiếng Anh), giữ ảnh và hình
-            work[j].add_redact_annot(work[j].rect, fill=False)
-            work[j].apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+            work[j].add_redact_annot(work[j].rect, fill=False)  # pyright: ignore[reportArgumentType] - pymupdf takes fill=False for no fill
+            work[j].apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)  # pyright: ignore[reportAttributeAccessIssue] - pymupdf re-exports its C constants at runtime
         toc.links = [{k: v for k, v in link.items() if k not in ("xref", "id")} for link in src[toc.index].get_links()]
         for key in redraw(work[j], toc, raster):
             log.warning(
@@ -330,10 +332,10 @@ def apply_to_dual(
     alternate = len(doc) == 2 * len(src)
     for j, toc in enumerate(tocs):
         w, h = toc.width, toc.height
-        native_text = bool(src[toc.index].get_text().strip())
+        native_text = bool(src[toc.index].get_text().strip())  # pyright: ignore[reportAttributeAccessIssue] - pymupdf get_text() with no option returns str
         source_text = (text_ref or src)[toc.index].get_text()  # PDF scan không có chữ: so với lớp chữ OCR
         if alternate:
-            first_is_source = _first_is_source(doc[2 * toc.index].get_text(), doc[2 * toc.index + 1].get_text(), source_text, native_text)
+            first_is_source = _first_is_source(doc[2 * toc.index].get_text(), doc[2 * toc.index + 1].get_text(), source_text, native_text)  # pyright: ignore[reportArgumentType] - pymupdf get_text() with no option returns str
             idx = 2 * toc.index + (1 if first_is_source else 0)
             doc.delete_page(idx)
             doc.insert_pdf(work, from_page=j, to_page=j, start_at=idx, links=False)
@@ -341,7 +343,7 @@ def apply_to_dual(
             continue
         old = doc[toc.index]
         left_text, right_text = old.get_text(clip=pymupdf.Rect(0, 0, w, h)), old.get_text(clip=pymupdf.Rect(w, 0, 2 * w, h))
-        source_left = _first_is_source(left_text, right_text, source_text, native_text)
+        source_left = _first_is_source(left_text, right_text, source_text, native_text)  # pyright: ignore[reportArgumentType] - pymupdf get_text() with no option returns str
         doc.delete_page(toc.index)
         page = doc.new_page(toc.index, width=2 * w, height=h)
         left, right = pymupdf.Rect(0, 0, w, h), pymupdf.Rect(w, 0, 2 * w, h)

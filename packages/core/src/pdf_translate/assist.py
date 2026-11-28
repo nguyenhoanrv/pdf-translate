@@ -245,7 +245,7 @@ class Assistant:
             await self.emit({"type": "error", "message": "Request phải là một đối tượng JSON"})
             return
         rid = req.get("id")
-        if not field_valid(AskRequest, "id", rid):  # chuỗi 1-100 ký tự, cùng luật cho ask và cancel
+        if not field_valid(AskRequest, "id", rid) or not isinstance(rid, str):  # chuỗi 1-100 ký tự, cùng luật cho ask và cancel
             await self.emit({"type": "error", "message": "Request thiếu id"})
             return
         kind = req.get("type")

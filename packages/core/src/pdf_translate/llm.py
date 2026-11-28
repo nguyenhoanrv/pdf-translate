@@ -103,7 +103,7 @@ class LLM:
                     **({"max_tokens": max_tokens} if max_tokens else {}),
                     **self.routing,
                 )
-                async for chunk in response:
+                async for chunk in response:  # pyright: ignore[reportGeneralTypeIssues] - litellm returns a stream wrapper when stream=True
                     if getattr(chunk, "usage", None):
                         usage_chunk = chunk
                     for choice in getattr(chunk, "choices", None) or []:
@@ -172,8 +172,8 @@ class LLM:
                 attempt += 1
                 continue
             usage = {
-                "prompt_tokens": getattr(resp.usage, "prompt_tokens", 0) or 0,
-                "completion_tokens": getattr(resp.usage, "completion_tokens", 0) or 0,
+                "prompt_tokens": getattr(resp.usage, "prompt_tokens", 0) or 0,  # pyright: ignore[reportAttributeAccessIssue] - litellm's ModelResponse carries usage at runtime
+                "completion_tokens": getattr(resp.usage, "completion_tokens", 0) or 0,  # pyright: ignore[reportAttributeAccessIssue] - litellm's ModelResponse carries usage at runtime
             }
             cost = self._cost_of(resp)
             with self._lock:
@@ -184,7 +184,7 @@ class LLM:
                     self.cost_known = False
                 else:
                     self.usage["cost_usd"] = round(self.usage["cost_usd"] + cost, 6)
-            return (resp.choices[0].message.content or ""), usage
+            return (resp.choices[0].message.content or ""), usage  # pyright: ignore[reportAttributeAccessIssue] - litellm returns a ModelResponse when stream is off
         raise LLMError(str(last_error))
 
     def _cost_of(self, resp) -> float | None:

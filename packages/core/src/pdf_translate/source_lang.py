@@ -127,7 +127,7 @@ def detect_scan(pdf: Path, pages: list[int] | None = None) -> Detection:
     for n, i in enumerate(sample_indexes(len(doc), pages)):
         if n >= SAMPLE_PAGES:
             break
-        image = np.asarray(doc[i].render(scale=150 / 72).to_pil().convert("RGB"))[:, :, ::-1].copy()  # BGR cho RapidOCR
+        image = np.asarray(doc[i].render(scale=150 / 72).to_pil().convert("RGB"))[:, :, ::-1].copy()  # pyright: ignore[reportArgumentType] - pypdfium2 annotates scale as int; it takes any number; BGR cho RapidOCR
         chunks.append("\n".join(t for t, *_ in rapid_engine.raw_lines(image, engine, lang="ja")))
         found = detection("\n".join(chunks))
         if found.letters >= MIN_LETTERS:

@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 
@@ -209,7 +210,8 @@ def translate_figures(  # noqa: PLR0913 - positional interface that the pipeline
                     continue
                 result.outputs = {k: ascii_punctuation(v) for k, v in result.outputs.items()}
                 for n, (_path, doc, fonts) in enumerate(docs):
-                    page_no, dx = _targets(doc, src, fig.page)
+                    # the result PDFs of this very run, in a layout `_targets` knows (None still fails on unpacking, as before)
+                    page_no, dx = cast(tuple[int, float], _targets(doc, src, fig.page))
                     ox, oy = scan.origin
                     drawn = render_page(dataclasses.replace(scan, origin=(ox + dx, oy)), layout, result.outputs, doc[page_no], fonts)
                     if n == 0:  # cùng một bố cục ở mọi file: cảnh báo ghi một lần

@@ -22,7 +22,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 
 from . import edits, parmap, splice
 from .contracts_io import RunResult, dump_result, result_data
@@ -69,7 +69,7 @@ class BookError(RuntimeError):
     """Lần dịch thêm bị từ chối trước khi chạy; thông báo dành cho người dùng."""
 
 
-def result_ok(result: dict | None) -> bool:
+def result_ok(result: dict | None) -> TypeGuard[dict]:
     """result.json của một lần chạy thành công theo định dạng hiện tại: có `status` "ok" và `finished_at`. Bản cũ chưa có
     `status` không được coi là tốt (app cũng xếp thư mục đó vào loại phải dịch lại)."""
     return isinstance(result, dict) and result.get("status") == "ok" and isinstance(result.get("finished_at"), str)

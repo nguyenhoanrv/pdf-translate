@@ -8,6 +8,7 @@ Mọi khung chữ ở đây là đa giác quay theo độ nghiêng của trang (
 
 import math
 import statistics
+from typing import cast
 
 import cv2
 import numpy as np
@@ -87,10 +88,10 @@ def _slant_of(ink: np.ndarray) -> tuple[float, float]:
     src = ink.astype(np.float32)
     scores = {}
     for s in SLANTS:
-        m = np.float32([[1, s, -s * 0.75 * h], [0, 1, 0]])  # kéo phần trên sang trái: chữ nghiêng phải thành chữ đứng
-        warped = cv2.warpAffine(src, m, (src.shape[1] + h, h))
+        m = np.float32([[1, s, -s * 0.75 * h], [0, 1, 0]])  # pyright: ignore[reportArgumentType] - numpy annotates float32() for scalars, a nested list gives an array; kéo phần trên sang trái: chữ nghiêng phải thành chữ đứng
+        warped = cv2.warpAffine(src, m, (src.shape[1] + h, h))  # pyright: ignore[reportCallIssue, reportArgumentType] - cv2's MatLike does not list numpy float32 arrays
         scores[s] = float((warped.sum(axis=0) ** 2).sum())
-    best = max(scores, key=scores.get)
+    best = max(scores, key=scores.__getitem__)
     return best, scores[best] / max(scores[0.0], 1e-6)
 
 
@@ -108,7 +109,7 @@ def measure(page, toc: TocPage, fonts) -> None:
         if ink.sum() < MIN_INK:
             return None, None
         dark = crop[ink][np.argsort(crop[ink].mean(axis=1))[: max(8, int(0.2 * ink.sum()))]]
-        cell.color = tuple(float(v) / 255 for v in dark.mean(axis=0))
+        cell.color = cast(tuple[float, float, float], tuple(float(v) / 255 for v in dark.mean(axis=0)))  # an RGB image: three channels
         cols = np.where(ink.any(axis=0))[0]
         width_pt = (cols.max() - cols.min() + 1) / raster.k
         em = fonts.get(cell).text_length(cell.text.strip(), fontsize=1)

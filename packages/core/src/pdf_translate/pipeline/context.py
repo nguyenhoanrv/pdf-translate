@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from .. import edits
 from ..config import Settings
@@ -25,9 +26,8 @@ class TranslateOptions:
     core: Path | None = None  # bảng ngành; mặc định data/ai-vi.csv
     review: bool = True
     ocr: str = "auto"  # auto | force | skip
-    image_mode: str = (
-        "auto"  # auto | overlay | babeldoc: trang chỉ có ảnh vẽ lại bằng Apple Vision hay RapidOCR (overlay) hay đi đường BabelDOC cũ
-    )
+    # auto | overlay | babeldoc: trang chỉ có ảnh vẽ lại bằng Apple Vision hay RapidOCR (overlay) hay đi đường BabelDOC cũ
+    image_mode: Literal["auto", "overlay", "babeldoc"] = "auto"
     source_lang: str = (
         "auto"  # auto | en | ja: `translate()` giải thành en hoặc ja trước mọi bước; dựng lại và dịch thêm lấy ngôn ngữ của bản đã có
     )

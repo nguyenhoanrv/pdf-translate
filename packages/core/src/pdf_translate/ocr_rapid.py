@@ -153,7 +153,7 @@ class RapidOcrEngine(OcrEngine):
             dpi = img.info.get("dpi", (300, 300))
             dpi = float(dpi[0] if isinstance(dpi, tuple) else dpi)
         image = cv2.imread(str(input_file), cv2.IMREAD_COLOR)
-        h, w = image.shape[:2]
+        h, w = image.shape[:2]  # pyright: ignore[reportOptionalMemberAccess] - cv2.imread is annotated optional; OCRmyPDF hands a page image it just wrote
         page = OcrElement(ocr_class=OcrClass.PAGE, bbox=BoundingBox(0, 0, w, h), dpi=dpi, page_number=page_number)
         texts = []
         code = (

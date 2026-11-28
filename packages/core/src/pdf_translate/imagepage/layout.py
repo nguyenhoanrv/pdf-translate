@@ -14,6 +14,7 @@ import threading
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import cast
 
 import cv2
 import numpy as np
@@ -117,7 +118,7 @@ class _Info:
             if any((f, b) in self.fits for b in (False, True))
         }
         score["sans"] = score.get("sans", -1.0) + FAMILY_PRIOR  # chữ ngắn khó phân biệt serif với sans: nghiêng về sans
-        return max(score, key=score.get)
+        return max(score, key=score.__getitem__)
 
     @property
     def bold_state(self) -> str:
@@ -349,7 +350,7 @@ def _ink(
         return None
     ink_box = (cx0 + int(xs.min()), cy0 + int(ys.min()), cx0 + int(xs.max()) + 1, cy0 + int(ys.max()) + 1)
     tight = alpha[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
-    return tight, ink_box, tuple(int(c) for c in fg[::-1])
+    return tight, ink_box, cast(tuple[int, int, int], tuple(int(c) for c in fg[::-1]))  # a BGR image: three channels
 
 
 @lru_cache(maxsize=64)
@@ -366,7 +367,7 @@ def _render(text: str, key, size: float) -> tuple[np.ndarray, float] | None:
         font = _font(key, size)
         left, top, right, bottom = font.getbbox(text, anchor="ls")
         pad = int(size * 0.5) + 2
-        im = Image.new("L", (right - left + 2 * pad, bottom - top + 2 * pad), 0)
+        im = Image.new("L", (right - left + 2 * pad, bottom - top + 2 * pad), 0)  # pyright: ignore[reportArgumentType] - Pillow annotates getbbox as floats; FreeType boxes are whole pixels
         ImageDraw.Draw(im).text((pad - left, pad - top), text, font=font, fill=255, anchor="ls")
     arr = np.asarray(im, np.float32) / 255.0
     ys, xs = np.where(arr > 0.4)
@@ -431,8 +432,9 @@ def classify_weight(words: list[Word], ratios: list[float | None], allow_mixed: 
         cut = (BOLD_DEFINITE + REGULAR_STROKE) / 2
         idx = [i for i, r in enumerate(ratios) if r is not None]
         flags = [
-            ratios[i] >= cut if ratios[i] is not None else ratios[min(idx, key=lambda k: abs(k - i))] >= cut for i in range(len(ratios))
-        ]  # type: ignore[operator]
+            ratios[i] >= cut if ratios[i] is not None else ratios[min(idx, key=lambda k: abs(k - i))] >= cut  # type: ignore[operator]
+            for i in range(len(ratios))
+        ]
         return "mixed", flags
     state = "bold" if mean >= BOLD_STROKE else "regular"
     return state, [state == "bold"] * len(ratios)
@@ -513,7 +515,9 @@ def _measure(
         bg = container.color
     else:
         ring = _ring(img, box, 4)
-        bg = tuple(int(v) for v in np.median(ring, axis=0)[::-1]) if len(ring) else (255, 255, 255)
+        bg = (
+            cast(tuple[int, int, int], tuple(int(v) for v in np.median(ring, axis=0)[::-1])) if len(ring) else (255, 255, 255)
+        )  # a BGR image: three channels
     cid = container.id if container is not None else -1
     ink = _ink(img, box, bg, line.words, clip)
     if ink is None:
@@ -785,7 +789,7 @@ def _group_style(group: list[_Info], page_size: float) -> tuple[tuple[str, bool]
         family_score["sans"] += SHORT_PRIOR * sum(
             len(i.line.text) for i in group
         )  # chữ ngắn cỡ thường: bằng chứng serif yếu, nghiêng về sans
-    family = max(family_score, key=family_score.get)
+    family = max(family_score, key=family_score.__getitem__)
     words = [w for i in group for w in i.line.words]
     ratios = [r for i in group for r in (i.ratios if len(i.ratios) == len(i.line.words) else [None] * len(i.line.words))]
     state, flags = classify_weight(words, ratios, allow_mixed=family == "sans")
@@ -827,7 +831,7 @@ def _group_block(scan: PageScan, group: list[_Info], by_id: dict[int, Container]
         scan.to_pt(bbox),
         container.id if container else -1,
         style,
-        "left" if symbol else _align(group, container, size),
+        "left" if symbol else _align(group, cast(Container, container), size),  # a text line always lies in a container (`find`)
         "symbol" if symbol else "text",
         bool(LETTER.search(text)) and not symbol,
         pitch,

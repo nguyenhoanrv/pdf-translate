@@ -74,7 +74,7 @@ class Run:
         usage, cost = usage_of(self.llms)
         zero = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0.0}
         result = result_data(self.result) if isinstance(self.result, RunResult) else self.result or {}
-        timing = {k: v for k, v in (result.get("timing") or {}).items() if isinstance(v, (int, float))}
+        timing: dict[str, float | None] = {k: v for k, v in (result.get("timing") or {}).items() if isinstance(v, (int, float))}
         for key in TIMING_KEYS:
             timing.setdefault(key, None)
         stats = result.get("proxy_stats") or {}

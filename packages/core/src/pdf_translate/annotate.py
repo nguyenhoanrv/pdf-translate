@@ -92,16 +92,18 @@ def _load_paragraphs(map_file: Path) -> dict[str, dict]:
 def _add_highlight(doc: pymupdf.Document, h: dict, side: str, paragraphs: dict[str, dict]) -> str | None:
     """Thêm annotation của một highlight vào `doc`. Trả về lý do bỏ qua, hoặc None khi đã thêm."""
     color = h.get("color")
-    if not field_valid(Highlight, "color", color):
+    if not field_valid(Highlight, "color", color) or not isinstance(color, str):
         return f"màu {color!r} không hợp lệ (cần {', '.join(COLORS)})"
     page_no = h.get("page")
-    if not field_valid(Highlight, "page", page_no) or not 1 <= page_no <= len(doc):
+    if not field_valid(Highlight, "page", page_no) or not isinstance(page_no, int) or not 1 <= page_no <= len(doc):
         return f"trang {page_no!r} ngoài tài liệu"
     rects = [r for r in (h.get("rects") or [])[:MAX_RECTS] if _valid_box(r)]
     whole = h.get("side") != side or bool(h.get("needs_review")) or not rects
     if whole:
         para = paragraphs.get(str(h.get("paragraph_id")))
-        boxes = (para or {}).get("src_box") and ([para["src_box"]] if side == "src" else para.get("dst_boxes") or [para["src_box"]])
+        boxes = (
+            (para.get("src_box") and ([para["src_box"]] if side == "src" else para.get("dst_boxes") or [para["src_box"]])) if para else None
+        )
         rects = [b for b in (boxes or []) if _valid_box(b)]
         if not rects:
             return "không có hình chữ nhật hay đoạn tương ứng"
