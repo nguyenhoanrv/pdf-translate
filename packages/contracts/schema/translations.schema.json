@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pdf-translate.invalid/contracts/translations.schema.json",
+  "title": "TranslationMemoryFile",
+  "description": "`<out>/translations.json`, the translation memory (`memory.TranslationMemory.save`): source text the proxy received to its final translation. Written by the core (atomic, compact); read by the core (`load`: whole file refused on another version, model or source language; items that are not two strings are dropped one by one) and by Rust (`load_rebuild_baseline`, read only: `version` 1, then `out` of each item, other items dropped).",
+  "type": "object",
+  "required": ["version", "model", "items"],
+  "properties": {
+    "version": { "description": "Always 1.", "type": "integer", "minimum": 0 },
+    "model": { "description": "Always written: model that produced the translations; may be null.", "type": ["string", "null"] },
+    "source_lang": { "description": "Always written since 2026-11-27; missing before (then English).", "type": "string", "enum": ["en", "ja"] },
+    "items": {
+      "description": "`source_key` to its entry.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/MemoryItem" }
+    }
+  },
+  "definitions": {
+    "MemoryItem": {
+      "type": "object",
+      "required": ["src", "out"],
+      "properties": {
+        "src": { "description": "Source text as received, stripped.", "type": "string" },
+        "out": { "description": "Final translation (after review and guards).", "type": "string" }
+      }
+    }
+  }
+}

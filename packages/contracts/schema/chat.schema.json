@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pdf-translate.invalid/contracts/chat.schema.json",
+  "title": "ChatFile",
+  "description": "`<out>/chat.json`: the \"Ask AI\" conversation of one translation. Written by the app (Rust `save_chat`, compact JSON plus a newline); read by Rust (strict) and the web UI (`sanitizeChat`, field by field). The core never reads it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "messages"],
+  "properties": {
+    "version": { "description": "Format version, always 1.", "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "messages": { "type": "array", "items": { "$ref": "#/definitions/ChatEntry" } }
+  },
+  "definitions": {
+    "ChatEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role", "content", "created_at"],
+      "properties": {
+        "id": { "description": "Non-empty (checked by Rust `check_items`).", "type": "string" },
+        "role": { "$ref": "#/definitions/ChatRole" },
+        "content": { "type": "string" },
+        "paragraph_id": { "description": "May be absent: paragraph used as context of a user message.", "type": "string" },
+        "quote": { "description": "May be absent: selection quoted at the top of a user message.", "type": "string" },
+        "created_at": { "description": "ISO 8601.", "type": "string" }
+      }
+    },
+    "ChatRole": { "type": "string", "enum": ["user", "assistant"] }
+  }
+}

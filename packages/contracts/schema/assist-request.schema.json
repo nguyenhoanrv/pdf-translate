@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pdf-translate.invalid/contracts/assist-request.schema.json",
+  "title": "AssistRequest",
+  "description": "One stdin line of `pdf-translate assist --stdio`. Written only by Rust (`assist.rs` `prepare_ask`, `cancel_line`) after its own checks, never by the web UI; read by the core (`assist.Assistant.handle_line`, key by key: unknown keys are ignored, a bad request gets an `error` event and the session goes on). Lines are under 4 MB.",
+  "type": "object",
+  "discriminator": { "propertyName": "type" },
+  "oneOf": [
+    {
+      "title": "AskRequest",
+      "type": "object",
+      "required": ["id", "type", "mode", "out_dir", "selection", "messages"],
+      "properties": {
+        "id": { "description": "1 to 100 characters, unique among the pending requests.", "type": "string", "minLength": 1, "maxLength": 100 },
+        "type": { "type": "string", "const": "ask" },
+        "mode": { "type": "string", "enum": ["explain", "chat"] },
+        "model": { "description": "May be absent: then `PDF_TRANSLATE_MODEL` of the env file, then the default model.", "type": "string" },
+        "out_dir": { "description": "Canonical path of a known translation directory.", "type": "string" },
+        "selection": { "description": "Always written by Rust (empty when none); explain needs it non-empty.", "type": "string" },
+        "paragraph_id": { "description": "May be absent.", "type": "string" },
+        "side": { "description": "May be absent.", "type": "string", "enum": ["src", "dst"] },
+        "messages": { "description": "Always written by Rust (empty for explain). Chat: history, the last one from the user.", "type": "array", "items": { "$ref": "#/definitions/ChatMessage" } }
+      }
+    },
+    {
+      "title": "CancelRequest",
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "type": { "type": "string", "const": "cancel" }
+      }
+    }
+  ],
+  "definitions": {
+    "ChatMessage": {
+      "type": "object",
+      "required": ["role", "content"],
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string" }
+      }
+    }
+  }
+}
