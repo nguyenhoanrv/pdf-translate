@@ -1,0 +1,33 @@
+"""Lượt 0: bảng thuật ngữ của lần chạy."""
+import time
+
+from ...glossary import core_table, extract_glossary, fingerprint, merge_book_glossary, reusable_glossary
+from ...pages import parse_pages
+from ..context import RunContext
+
+
+def run(ctx: RunContext) -> None:
+    """Lượt 0: dùng bảng thuật ngữ có sẵn, dùng lại bản cũ, hoặc rút và soát từ `ctx.source` (PDF có lớp chữ). Gán đường dẫn CSV vào `ctx.glossary`."""
+    log, opts, settings, progress, result = ctx.progress.log, ctx.opts, ctx.settings, ctx.progress, ctx.result
+    glossary = opts.glossary
+    if glossary is None:
+        glossary = ctx.out_dir / f"{ctx.name}.glossary.csv"
+        glossary_start = time.monotonic()
+        core_csv = opts.core or core_table(opts.source_lang)
+        expected = fingerprint(ctx.pdf, opts.pages, core_csv, settings.glossary_model, opts.review, source_lang=opts.source_lang)
+        result["glossary_report"] = str(glossary.with_suffix(".report.json"))
+        if not opts.ignore_cache and not opts.appending and reusable_glossary(glossary, expected):
+            log(f"== Lượt 0: dùng lại bảng thuật ngữ {glossary} (cùng PDF, trang, bảng ngành, model và phiên bản)")
+            result["glossary_reused"] = True
+        else:
+            progress.stage("glossary", "Rút và soát bảng thuật ngữ")
+            log(f"== Lượt 0: rút và soát bảng thuật ngữ (model: {settings.glossary_model}) -> {glossary}")
+            page_indexes = parse_pages(opts.pages, ctx.total_pages)
+            report = extract_glossary(ctx.source, glossary, ctx.run.llms["glossary"], core_csv=core_csv, workers=settings.workers, review=opts.review, log=log, progress=progress.callback("glossary"),
+                                      pages=page_indexes, pages_spec=opts.pages, identity=ctx.pdf, resume=ctx.run.resume, source_lang=opts.source_lang)
+            result["glossary_usage"] = report["usage"]
+            if opts.appending:  # bảng của cuốn: hàng đã có giữ nguyên bản dịch, hàng mới được thêm
+                merge_book_glossary(opts.book_glossary, glossary, glossary)
+        ctx.timing["glossary_s"] = round(time.monotonic() - glossary_start, 1)
+    result["glossary"] = str(glossary)
+    ctx.glossary = glossary

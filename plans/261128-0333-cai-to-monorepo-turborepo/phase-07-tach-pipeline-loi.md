@@ -95,3 +95,33 @@ packages/core/src/pdf_translate/pipeline/
 - Ruff với `PLR0913` và `PLR0915` báo 0 lỗi trong `packages/core/src`.
 - `git grep -nE 'result\["[a-z_]+"\]\s*=' packages/core/src` không còn chỗ ghi vào `result` dạng dict. Chỗ đọc `result.json` từ đĩa (`assist.py`, `old[...]`) được phép.
 - Chạy thật một lần ngắn bằng model rẻ (BERT trang 1-2, `--no-review`, dưới 0,05 USD) và so `result.json` với một lần chạy trên `pre-restructure`: cùng khóa, cùng số đoạn. **Hỏi anh trước khi chạy** vì có tốn tiền.
+
+## Bước 7A xong (tách `pipeline.py` thành gói)
+
+Chỉ dời mã, `result` vẫn là `dict` nằm ở `Run.result` (bước 7B mới đổi sang `RunResult` và `BookJob`). `pipeline.py` đã xóa; gói mới ở `packages/core/src/pdf_translate/pipeline/`:
+
+| File | Nội dung (từ `pipeline.py` cũ) |
+|---|---|
+| `__init__.py` | docstring của module cũ, re-export |
+| `context.py` | `TranslateOptions`, `RunContext`, `MEMORY_FILE`, `MEMORY_TMP`, `REVIEW_FILE`, `REBUILD_KEEP`, `REBUILD_SEED` |
+| `entry.py` | `translate`, `_resolve_source_lang` |
+| `orchestrator.py` | `_run` (tách `_new_result`, `_write_result`, `_finish`), `translate_steps` (thân của `_translate` cũ, gọi các bước theo đúng thứ tự cũ), `_open_llms`, `previous_ok`, `prune_review_log` |
+| `rebuild.py` | `_rebuild` (tách `_rebuild_glossary`, `_affected_pages`, `_rebuild_all`, `_replay`, `_commit`), `_rebuild_nothing` |
+| `run_log.py` | `NOISY_LOGGERS`, `_RedactingFormatter`, `_LineHandler`, `open_run_log`/`close_run_log` (đoạn mở và đóng `run.log` của `_run`) |
+| `steps/detect.py` | `_resume_fingerprint`, `count_pages` (đếm trang, `run.pages`, mở phần dở dang), `find_image_pages`, `read_image_pages`, `ocr_scan` |
+| `steps/glossary.py` | `_glossary_step` thành `run(ctx)` |
+| `steps/memory.py` | đoạn bộ nhớ dịch, overrides, thuật ngữ người dùng của `_translate` |
+| `steps/translate.py` | `babeldoc_cache_dir`, `build_pdf2zh_settings`, `run_pdf2zh`, `BabeldocPass` + `babeldoc_run` (thay `_babeldoc_run` 13 tham số), `overlay` (+ `_overlay_base`) thay `_overlay_step`, `run(ctx, overrides)` (dựng `ProxyState`, dịch, `proxy_stats`) |
+| `steps/toc.py`, `steps/figures.py` | `_toc_step`, `_figure_step` thành `run(ctx, ...)`; import trễ `translate_figures` giữ trong hàm |
+| `steps/paragraph_map.py` | `_QuietProgress`, `_map_pass` thành `map_pass`, `_paragraph_map_step` thành `run` (+ `_merge_rows`) |
+| `steps/finalize.py` | `document_title`, `collect_outputs` (bỏ đuôi `.ocr`, `outputs`), `run` (tiền, `segments`, lưu bộ nhớ, dòng "Xong") |
+
+- `RunContext` giữ `run: Run`; `result` là property đọc `run.result`, `llms` và `resume` đọc thẳng `ctx.run`. Ngoài các trường trong thiết kế, nó có thêm `start`, `started_at`, `total_pages`, `selected`, `memory`, `user_terms`, `use_memory` (biến cục bộ của `_translate` cũ mà nhiều bước cần).
+- Re-export ở `pipeline/__init__.py` (`__all__`): `translate`, `TranslateOptions`, `RunContext`, `_run`, `translate_steps`, `_rebuild`, `_rebuild_nothing`, `document_title`, `REBUILD_SEED`, `REBUILD_KEEP`, `MEMORY_FILE`, `MEMORY_TMP`, `REVIEW_FILE`, `NOISY_LOGGERS`, `_figure_step`, `previous_ok`, `prune_review_log`, `Progress`, `_resolve_source_lang`, `_resume_fingerprint`, `babeldoc_cache_dir`, `build_pdf2zh_settings`, `run_pdf2zh`.
+- Hàm bọc có `noqa`: chỉ `steps/figures.py::_figure_step` (`# noqa: PLR0913 - giữ giao diện cho test`), vì `test_figure_labels.py` gọi nó theo vị trí với 13 tham số. Nó dựng một `RunContext` mang `result`, `timing`, `map_rows` của người gọi rồi gọi `figures.run`. Các hàm bước khác không có ai ngoài gói gọi, nên đổi chữ ký mà không cần hàm bọc.
+- Ruff `PLR0913,PLR0915` (`max-args=6`) trên `pipeline/`: 0 lỗi; với `--ignore-noqa` còn đúng 1 lỗi là hàm bọc trên.
+- Kiểm (2026-11-29, máy dev, cùng lúc một agent khác chạy bộ test của nó trên cùng máy):
+  - `golden.py compare`: "17 cases match baseline-darwin", thoát 0 (trước và sau khi tách).
+  - `tools/run-test-shards.py` lần 3 (trên commit đã tách): 6/6 shard đạt, 1 930/1 930, 721 giây. Mọi file đạt hoặc vượt cột "Chạy riêng" của `pytest-migration.md` (file mới `test_contracts_io.py` 124/124).
+  - Hai lần trước đó, 150 test. Lần 1: 1 929/1 930, hỏng một kiểm của `test_runs_ledger.py::test_book_ledger[bert]` ("47 + 6 dùng lại = 51", ca hủy rồi chạy tiếp). Lần 2: 1 915/1 916, hỏng một kiểm của `test_progress_json.py::test_text_runs[synthetic]` ("thoát mã 130 (được 0)", ca hủy giữa lượt 0). Mỗi kiểm hỏng đều đạt ở lần chạy kia và khi chạy riêng (88/88 và 27/27), và đều là ca hủy phụ thuộc thời điểm gửi SIGTERM lúc máy bị chiếm. Đường mã của chúng (phần dở dang, lượt 0) chỉ được dời, không đổi.
+- Chưa sửa (không thuộc file của bước này): comment nhắc `pipeline.py` ở `packages/core/pyproject.toml:9`, `pdf_translate/__init__.py:5`, `imagepage/__init__.py:9`. Hai script spike (`spike/ocr-scan/scan-ab.py`, `spike/tieng-nhat/run-spike.py`) gán đè `pipeline.ocr_pdf` và `pipeline.ProxyState`; sau khi tách, gán đè ở gói không còn tác dụng lên `steps/`. Spike không thuộc bộ test.
