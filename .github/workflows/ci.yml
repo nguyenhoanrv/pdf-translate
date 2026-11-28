@@ -3,7 +3,8 @@
 #   `macos`, chia để mỗi job dưới 15 phút; golden Linux là một shard), chặn dữ liệu cá nhân ở job golden.
 # - desktop: typecheck, test giao diện, build giao diện, test Rust, test của packages/contracts, và kiểm mã sinh từ schema
 #   khớp với file đã commit (`gen -- --check`). Job này có uv vì test Rust gọi lõi trong repo qua `uv run`, và vì
-#   `gen` chạy datamodel-code-generator (nhóm uv `codegen`).
+#   `gen` chạy datamodel-code-generator (nhóm uv `codegen`). Lint (ruff) và typecheck (pyright) của lõi cũng chạy ở đây,
+#   một lần cho cả CI, vì job đã có sẵn môi trường uv và node.
 # Cả hai job gọi qua turbo (`npx turbo run ...`), cùng lệnh như ở máy dev; xem turbo.json và package.json của từng gói.
 name: ci
 
@@ -135,6 +136,10 @@ jobs:
 
       - name: Cài gói npm
         run: npm ci
+
+      # ruff check, ruff format --check và pyright của packages/core (ghim trong nhóm uv `dev`); pyright cần node của job.
+      - name: Lint và typecheck lõi
+        run: npx turbo run lint typecheck --filter=@pdf-translate/core --log-order=stream
 
       # typecheck (tsc), build giao diện, rồi test: vitest và cargo test (cargo test cần giao diện đã build, xem turbo.json);
       # cùng typecheck và test của packages/contracts (corpus qua schema, validator zod khớp ajv).
