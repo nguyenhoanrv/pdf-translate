@@ -1,0 +1,97 @@
+"""Kiểm đường vẽ lại trang ảnh (phase 4) trên 3 slide mẫu, không gọi LLM.
+
+  uv run pytest -q tests/test_imagepage_render.py
+  IMAGEPAGE_RENDER_COMPARE=DIR uv run pytest -q tests/test_imagepage_render.py   # ghi ảnh gốc | bản dịch cạnh nhau để duyệt bằng mắt
+
+Dùng bản dịch đã lưu trong tests/fixtures/slides-opus-effort-vi.json (khóa theo số trang và chữ nguồn). Đạt khi:
+  - không có cảnh báo vẽ nào (chữ không ra ngoài vật chứa, không đè khối khác, cỡ chữ ≥ 70% cỡ gốc);
+  - mono có đúng số trang và khổ trang như bản gốc, dual rộng gấp đôi; mono không quá 1,5 lần dung lượng bản gốc;
+  - `get_text()` của mono chứa chữ dịch;
+  - chạy Vision lên ảnh mono không còn chữ gốc tiếng Anh lòi ra ở các khối đã dịch.
+Cần samples/slides/opus-effort-levels.pdf và Apple Vision.
+"""
+import json
+import os
+import re
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pymupdf
+import pytest
+
+from pdf_translate.imagepage.layout import analyze
+from pdf_translate.imagepage.render import normalize, write_pdfs
+from pdf_translate.imagepage.vision import image_only_pages, read_page, recognize
+from support.image_ocr import SLIDES, require_vision
+from support.paths import TEST_FIXTURES
+
+MAX_MONO_RATIO = 1.5
+
+
+def outputs_for(layout, table: dict[str, str]) -> dict[int, str]:
+    outs = {}
+    for b in layout.blocks:
+        if not b.translate:
+            continue
+        value = table.get(re.sub(r"</?b>", "", b.marked))
+        if value is None:
+            # Apple Vision đổi cách đọc giữa các bản macOS (biểu tượng thành "00", "Pass rate" dính liền), nên khối có thể không có trong fixture.
+            # Khối đó vẫn được vẽ lại bằng chính chữ đọc được: bài này kiểm hình dựng lại, không kiểm bản dịch.
+            print(f"  không có bản dịch trong fixture cho {b.text!r}: vẽ lại bằng chữ gốc")
+            value = re.sub(r"</?b>", "", b.marked)
+        outs[b.id] = value if "<b>" in b.marked else re.sub(r"</?b>", "", value)
+    return outs
+
+
+def render_png(pdf: Path, index: int, dpi: int = 200) -> np.ndarray:
+    with pymupdf.open(str(pdf)) as doc:
+        pix = doc[index].get_pixmap(dpi=dpi)
+        rgb = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3]
+        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
+@pytest.mark.samples
+@pytest.mark.macos
+def test_render(check, sample, tmp_path):
+    pdf = sample(SLIDES)
+    require_vision()
+    compare = Path(os.environ["IMAGEPAGE_RENDER_COMPARE"]) if os.environ.get("IMAGEPAGE_RENDER_COMPARE") else None
+    table = json.loads((TEST_FIXTURES / "slides-opus-effort-vi.json").read_text(encoding="utf-8"))["pages"]
+    inputs = {}
+    for i in image_only_pages(pdf):
+        scan = read_page(pdf, i)
+        layout = analyze(scan)
+        inputs[i] = (scan, layout, outputs_for(layout, table[str(i + 1)]))
+
+    mono, dual = tmp_path / "mono.pdf", tmp_path / "dual.pdf"
+    reports = write_pdfs(pdf, inputs, mono, dual)
+    with pymupdf.open(str(pdf)) as src, pymupdf.open(str(mono)) as m, pymupdf.open(str(dual)) as d:
+        check(len(m) == len(src) and len(d) == len(src), f"số trang: gốc {len(src)}, mono {len(m)}, dual {len(d)}")
+        for i in range(len(src)):
+            sw, sh = src[i].rect.width, src[i].rect.height
+            check(abs(m[i].rect.width - sw) <= 0.01 and abs(m[i].rect.height - sh) <= 0.01, f"trang {i + 1}: mono {m[i].rect} cùng khổ gốc {src[i].rect}")
+            check(abs(d[i].rect.width - 2 * sw) <= 0.01 and abs(d[i].rect.height - sh) <= 0.01, f"trang {i + 1}: dual {d[i].rect} là hai trang cạnh nhau")
+        mono_text = [normalize(p.get_text()) for p in m]
+    ratio = mono.stat().st_size / pdf.stat().st_size
+    print(f"dung lượng: gốc {pdf.stat().st_size / 1e3:.0f} KB, mono {mono.stat().st_size / 1e3:.0f} KB ({ratio:.2f}x), dual {dual.stat().st_size / 1e3:.0f} KB")
+    check(ratio <= MAX_MONO_RATIO, f"mono nặng {ratio:.2f} lần bản gốc (≤ 1,5)")
+
+    for i, (scan, layout, outs) in inputs.items():
+        report = reports[i]
+        print(f"trang {i + 1}: vẽ {len(report.drawn)} khối, xóa {report.erased} mảng, cỡ chữ nhỏ nhất {min(d.scale for d in report.drawn):.0%}, cảnh báo {len(report.warnings)}")
+        check(not report.warnings, f"trang {i + 1}: không có cảnh báo vẽ {report.warnings}")
+        for b in layout.blocks:
+            if b.id in outs and normalize(outs[b.id]) != normalize(b.text):
+                missing = next((word for word in normalize(outs[b.id]).split()[:3] if word not in mono_text[i]), None)
+                check(missing is None, f"trang {i + 1}: get_text() của mono có chữ dịch {outs[b.id][:40]!r} (thiếu {missing!r})")
+        # chữ gốc không được lòi ra: Vision đọc ảnh mono, chữ nguồn của khối đã dịch không còn
+        seen = normalize(" ".join(t for t, *_ in recognize(render_png(mono, i))))
+        for b in layout.blocks:
+            if b.id in outs and normalize(outs[b.id]) != normalize(b.text):
+                src_text = normalize(b.text)
+                check(not (len(src_text) >= 6 and src_text in seen and src_text not in normalize(outs[b.id])), f"trang {i + 1}: chữ gốc không lòi ra: {b.text!r}")
+        if compare:
+            compare.mkdir(parents=True, exist_ok=True)
+            left, right = render_png(pdf, i, 100), render_png(mono, i, 100)
+            cv2.imwrite(str(compare / f"trang-{i + 1}.png"), np.hstack([left, right]))

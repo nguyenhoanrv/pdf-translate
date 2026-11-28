@@ -1,43 +1,42 @@
 """Kiểm cách gộp khối và nhận dạng kiểu chữ (phase 2) trên 3 slide mẫu.
 
-  uv run python tests/imagepage-layout-check.py [pdf] [fixture] [--debug DIR]
+  uv run pytest -q tests/test_imagepage_layout.py
+  IMAGEPAGE_LAYOUT_DEBUG=DIR uv run pytest -q tests/test_imagepage_layout.py   # ghi ảnh gỡ lỗi (khung khối, vật chứa, nhãn kiểu chữ)
 
 Fixture (tests/fixtures/slides-opus-effort-blocks.json) liệt kê các khối đúng của từng trang, viết tay từ ảnh: văn bản
 khối, họ font, độ đậm (null: không kiểm). Đạt khi mọi khối trong fixture xuất hiện đúng ranh giới, không có khối dịch
-nào thừa, và ít nhất 90% khối đúng cả họ font lẫn độ đậm.
+nào thừa, và ít nhất 90% khối đúng cả họ font lẫn độ đậm. Cần samples/slides/opus-effort-levels.pdf và Apple Vision.
 """
-import argparse
-from difflib import SequenceMatcher
 import json
-import sys
+import os
+from difflib import SequenceMatcher
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pdf_translate.imagepage.layout import analyze  # noqa: E402
-from pdf_translate.imagepage.vision import image_only_pages, read_page, vision_available  # noqa: E402
+import pytest
+
+from pdf_translate.imagepage.layout import analyze
+from pdf_translate.imagepage.vision import image_only_pages, read_page
+from support.image_ocr import SLIDES, require_vision
+from support.paths import TEST_FIXTURES
+
+OCR_VARIANT_RATIO = 0.75
+MIN_STYLE_RATIO = 0.9
 
 
 def norm(text: str) -> str:
     return text.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'").strip()
 
-OCR_VARIANT_RATIO = 0.75
 
-
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("pdf", nargs="?", type=Path, default=ROOT / "samples/slides/opus-effort-levels.pdf")
-    ap.add_argument("fixture", nargs="?", type=Path, default=ROOT / "tests/fixtures/slides-opus-effort-blocks.json")
-    ap.add_argument("--debug", type=Path, help="ghi ảnh gỡ lỗi (khung khối, vật chứa, nhãn kiểu chữ) vào thư mục này")
-    args = ap.parse_args()
-    if not vision_available():
-        print("Apple Vision không có trên máy này: bỏ qua")
-        return 0
-    expected_pages = json.loads(args.fixture.read_text(encoding="utf-8"))["pages"]
-    failures: list[str] = []
+@pytest.mark.samples
+@pytest.mark.macos
+def test_blocks_and_styles(check, sample):
+    pdf = sample(SLIDES)
+    require_vision()
+    debug = Path(os.environ["IMAGEPAGE_LAYOUT_DEBUG"]) if os.environ.get("IMAGEPAGE_LAYOUT_DEBUG") else None
+    expected_pages = json.loads((TEST_FIXTURES / "slides-opus-effort-blocks.json").read_text(encoding="utf-8"))["pages"]
     style_total = style_ok = block_total = block_ok = 0
-    for index in image_only_pages(args.pdf):
-        layout = analyze(read_page(args.pdf, index), args.debug)
+    for index in image_only_pages(pdf):
+        layout = analyze(read_page(pdf, index), debug)
         pool = [b for b in layout.blocks if b.translate]
         for exp in expected_pages[index]["blocks"]:
             block_total += 1
@@ -55,8 +54,7 @@ def main() -> int:
                     print(f"trang {index + 1}: Vision đọc {garbled[0].text!r} thay cho {want!r}: ghi nhận, không tính lỗi")
                     block_ok += 1
                     continue
-            if not candidates:
-                failures.append(f"trang {index + 1}: không có khối {want!r}")
+            if not check(candidates, f"trang {index + 1}: có khối {want!r}"):
                 continue
             block_ok += 1
             match = next((b for b in candidates if b.style.font == exp["font"] and exp["bold"] in (None, b.style.bold)), candidates[0])
@@ -67,28 +65,18 @@ def main() -> int:
                 wrong.append(f"font {match.style.font} (cần {exp['font']})")
             if exp["bold"] is not None and match.style.bold != exp["bold"]:
                 wrong.append(f"đậm={match.style.bold} (cần {exp['bold']})")
-            if "marked" in exp and match.marked != exp["marked"]:
-                failures.append(f"trang {index + 1}: {want!r} có marked {match.marked!r}, cần {exp['marked']!r}")
+            if "marked" in exp:
+                check(match.marked == exp["marked"], f"trang {index + 1}: {want!r} có marked {match.marked!r} (cần {exp['marked']!r})")
             if wrong:
                 print(f"trang {index + 1}: {want[:50]!r}: {', '.join(wrong)}")
             else:
                 style_ok += 1
-        for extra in pool:
-            failures.append(f"trang {index + 1}: khối thừa hoặc sai ranh giới {extra.text!r}")
+        check(not pool, f"trang {index + 1}: không có khối thừa hoặc sai ranh giới {[extra.text for extra in pool]!r}")
         for b in layout.blocks:
             if not b.translate and b.label != "symbol" and "\ufffe" in b.text:
                 print(f"trang {index + 1}: Vision đọc ký tự không hợp lệ {b.text!r} (chữ cỡ lớn): ghi nhận, không tính lỗi")
             elif not b.translate and b.label != "symbol":
-                failures.append(f"trang {index + 1}: khối không có chữ cái mà không phải biểu tượng: {b.text!r}")
+                check(False, f"trang {index + 1}: khối không có chữ cái mà không phải biểu tượng: {b.text!r}")
     ratio = style_ok / style_total if style_total else 0.0
     print(f"ranh giới khối: {block_ok}/{block_total}; kiểu chữ đúng: {style_ok}/{style_total} = {ratio:.1%} (yêu cầu ≥ 90%)")
-    if ratio < 0.9:
-        failures.append(f"kiểu chữ đúng {ratio:.1%}")
-    for f in failures:
-        print("LỖI:", f)
-    print("ĐẠT" if not failures else "KHÔNG ĐẠT")
-    return 1 if failures else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    check(ratio >= MIN_STYLE_RATIO, f"kiểu chữ đúng {style_ok}/{style_total} = {ratio:.1%} (≥ 90%)")

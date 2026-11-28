@@ -1,53 +1,37 @@
 """Kiểm ô đoạn (`src_box` của paragraphs.json) của trang scan nghiêng khớp với PDF gốc mà app hiển thị bên trái.
 
-  uv run python tests/deskew-box-check.py
+  uv run pytest -q tests/test_deskew_box.py
 
 OCRmyPDF `--deskew` xoay ảnh trang quanh tâm bằng Pillow `rotate(góc)` rồi mới OCR, nên bản dịch và lớp chữ nằm trong khung ảnh đã
 thẳng, còn app mở PDF gốc còn nghiêng: ô đoạn cách tâm trang 300 pt lệch 300 × sin 1° ≈ 5 pt. `parmap.unrotate_src_boxes` đưa `src_box`
 về khung gốc bằng góc `ocr_pdf` ghi lại (`deskew=`).
 
 Không cần model (đơn vị): phép xoay ngược đúng dấu và đúng tâm so với Pillow thật; chỉ `src_box` của trang có góc đổi.
-Cần model RapidOCR (không có thì bỏ qua kèm lý do): trang 2 của samples/bert/bert.pdf render 150 dpi, xoay ±1° và 0°, OCR bằng `ocr_pdf`:
+Cần model RapidOCR (không có thì skip kèm lý do) và samples/bert/bert.pdf: trang 2 của samples/bert/bert.pdf render 150 dpi, xoay ±1° và 0°, OCR bằng `ocr_pdf`:
   - góc được ghi cho trang 1 (bắt việc OCRmyPDF đổi tên file ảnh trang) và ngược dấu với độ nghiêng;
   - tâm từng từ của lớp chữ sau xoay ngược lệch ≤ 1 pt (trung vị) so với vị trí thật của từ trên ảnh nghiêng, trong khi chưa xoay ngược thì lệch ≥ 2 pt;
   - cả pipeline với LLM giả: ô góc trên trái của đoạn gần từ đầu đoạn trên ảnh nghiêng hơn so với ô chưa xoay ngược.
 """
-import importlib.util
-import json
 import math
-import os
 import re
-import socket
 import statistics
-import subprocess
-import sys
-import tempfile
-import time
-from pathlib import Path
 
 import pymupdf
+import pytest
 from PIL import Image, ImageDraw
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pdf_translate import ocr_rapid, parmap  # noqa: E402
-from pdf_translate.ocr import ocr_pdf  # noqa: E402
-
-STUB_PORT = 9921
-FAILURES: list[str] = []
+from pdf_translate import parmap
+from pdf_translate.ocr import ocr_pdf
+from support.image_ocr import BERT, hide_tesseract, require_rapid_model, tilt_scan
 
 
-def check(ok: bool, what: str) -> None:
-    print(("  ok   " if ok else "  LỖI ") + what)
-    if not ok:
-        FAILURES.append(what)
-
-
-def load_ocr_check():
-    spec = importlib.util.spec_from_file_location("ocr_rapid_check", ROOT / "tests/ocr-rapid-check.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+@pytest.fixture
+def bert(sample, monkeypatch):
+    """Phần tích hợp: samples/bert/bert.pdf, model RapidOCR có sẵn, Tesseract bị giấu khỏi PATH."""
+    path = sample(BERT)
+    require_rapid_model()
+    hide_tesseract(monkeypatch)
+    return path
 
 
 def forward(x: float, y: float, degrees: float, w: float, h: float) -> tuple[float, float]:
@@ -57,8 +41,7 @@ def forward(x: float, y: float, degrees: float, w: float, h: float) -> tuple[flo
     return px * c + py * s + w / 2, -px * s + py * c + h / 2
 
 
-def check_unrotate_against_pillow() -> None:
-    print("xoay ngược khớp Pillow rotate")
+def test_unrotate_against_pillow(check):
     w, h = 600, 800
     marks = [(80, 90), (520, 100), (300, 400), (90, 700), (500, 720)]
     for degrees in (-2.0, -1.0, 0.8, 1.0, 2.0):
@@ -81,9 +64,9 @@ def check_unrotate_against_pillow() -> None:
         check(worst <= 0.6, f"{degrees:+.1f}°: tâm dấu sau xoay ngược lệch tối đa {worst:.2f} px so với vị trí ban đầu (≤ 0,6)")
 
 
-def check_records(tmp: Path) -> None:
-    print("chỉ src_box của trang có góc đổi")
-    pdf = tmp / "blank.pdf"
+def test_records(check, tmp_path):
+    """Chỉ src_box của trang có góc đổi."""
+    pdf = tmp_path / "blank.pdf"
     doc = pymupdf.open()
     for _ in range(3):
         doc.new_page(width=600, height=800)
@@ -127,14 +110,16 @@ def nearest_pairs(ocr_words, truth_words, limit=12.0):
     return pairs
 
 
-def check_word_offsets(tmp: Path, helper) -> None:
-    print("tâm từ sau xoay ngược so với vị trí thật trên ảnh nghiêng")
-    with pymupdf.open(str(helper.BERT)) as src:
+@pytest.mark.samples
+def test_word_offsets(check, bert, tmp_path):
+    """Tâm từ sau xoay ngược so với vị trí thật trên ảnh nghiêng."""
+    tmp = tmp_path
+    with pymupdf.open(str(bert)) as src:
         truth = words_of(src[1])
         w, h = src[1].rect.width, src[1].rect.height
 
     def run(degrees: float):
-        scan, _ = helper.tilt_scan(tmp, degrees)
+        scan, _ = tilt_scan(bert, tmp, degrees)
         out, angles = tmp / f"ocr{degrees:+.1f}.pdf", {}
         ocr_pdf(scan, out, deskew=angles)
         with pymupdf.open(str(out)) as doc:
@@ -161,19 +146,15 @@ def check_word_offsets(tmp: Path, helper) -> None:
         check(med_raw >= 2.0, f"{degrees:+.1f}°: trước khi xoay ngược lệch trung vị {med_raw:.2f} pt (≥ 2 pt, để bài kiểm có giá trị)")
 
 
-def port_open(port: int) -> bool:
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", port)) == 0
-
-
-def check_pipeline(tmp: Path, helper) -> None:
-    print("cả pipeline (LLM giả): ô đoạn trong paragraphs.json")
+@pytest.mark.samples
+@pytest.mark.slow
+def test_pipeline(check, bert, tmp_path, stub_llm, monkeypatch):
+    """Cả pipeline (LLM giả): ô đoạn trong paragraphs.json."""
     from pdf_translate import cli
 
     degrees = 1.0
-    scan, _ = helper.tilt_scan(tmp, degrees)
-    out = tmp / "pipeline"
+    scan, _ = tilt_scan(bert, tmp_path, degrees)
+    out = tmp_path / "pipeline"
     seen: list[tuple[dict, list[dict], list[dict]]] = []
     original = parmap.unrotate_src_boxes
 
@@ -182,21 +163,10 @@ def check_pipeline(tmp: Path, helper) -> None:
         seen.append((dict(angles), records, result))
         return result
 
-    parmap.unrotate_src_boxes = spy
-    stub = None
-    if not port_open(STUB_PORT):
-        stub = subprocess.Popen([sys.executable, str(ROOT / "tests/support/stub_llm.py"), "--port", str(STUB_PORT)], stdout=subprocess.DEVNULL)
-        for _ in range(50):
-            if port_open(STUB_PORT):
-                break
-            time.sleep(0.1)
-    try:
-        os.environ["OPENAI_API_KEY"] = "stub"
-        code = cli.main(["translate", str(scan), "--ocr", "force", "--out", str(out), "--model", "openai/stub", "--api-base", f"http://127.0.0.1:{STUB_PORT}/v1"])
-    finally:
-        parmap.unrotate_src_boxes = original
-        if stub:
-            stub.terminate()
+    monkeypatch.setattr(parmap, "unrotate_src_boxes", spy)
+    stub = stub_llm()
+    monkeypatch.setenv("OPENAI_API_KEY", "stub")
+    code = cli.main(["translate", str(scan), "--ocr", "force", "--out", str(out), "--model", "openai/stub", "--api-base", stub.url])
     check(not code, f"translate thoát 0 (được {code})")
     check(len(seen) == 1 and 1 in seen[0][0] and abs(seen[0][0][1] + degrees) < 0.35, f"pipeline gọi xoay ngược một lần với góc của trang 1 ({seen[0][0] if seen else None})")
     if len(seen) != 1:
@@ -206,7 +176,7 @@ def check_pipeline(tmp: Path, helper) -> None:
     check(len(body) >= 6 and all(a["src_box"] != b["src_box"] and a["dst_boxes"] == b["dst_boxes"] for b, a in body), f"{len(body)} đoạn: src_box đổi, dst_boxes giữ nguyên")
     written = {r["id"]: r for r in parmap.read_map(out)["paragraphs"]}
     check(all(written[a["id"]]["src_box"] == a["src_box"] for _, a in body), "paragraphs.json ghi đúng src_box đã xoay ngược")
-    with pymupdf.open(str(helper.BERT)) as src:
+    with pymupdf.open(str(bert)) as src:
         truth = words_of(src[1])
         w, h = src[1].rect.width, src[1].rect.height
     tokens = [t for t, _ in truth]
@@ -238,26 +208,3 @@ def check_pipeline(tmp: Path, helper) -> None:
         mf, mr = statistics.median(fixed), statistics.median(raw)
         check(mf > mr and mf >= 0.85, f"độ chồng (IoU) của ô với hộp bao chữ thật trên ảnh nghiêng: trung vị {mf:.2f} sau xoay ngược so với {mr:.2f} trước đó (cần hơn và ≥ 0,85)")
 
-
-def main() -> int:
-    check_unrotate_against_pillow()
-    with tempfile.TemporaryDirectory(prefix="deskew-box-check-") as tmp:
-        check_records(Path(tmp))
-        reason = None
-        try:
-            ocr_rapid._engine()
-        except Exception as exc:  # noqa: BLE001
-            reason = str(exc)
-        if reason:
-            print(f"phần tích hợp bỏ qua: không có model RapidOCR ({reason})")
-        else:
-            helper = load_ocr_check()
-            helper.hide_tesseract()
-            check_word_offsets(Path(tmp), helper)
-            check_pipeline(Path(tmp), helper)
-    print("ĐẠT" if not FAILURES else f"{len(FAILURES)} lỗi")
-    return 1 if FAILURES else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -1,44 +1,46 @@
 """Kiểm engine OCR RapidOCR của đường PDF scan (src/pdf_translate/ocr_rapid.py), không cần Tesseract.
 
-  uv run python tests/ocr-rapid-check.py
+  uv run pytest -q tests/test_ocr_rapid.py
 
 Phần đơn vị (không cần model): thứ tự đọc XY-cut, lọc dòng CJK, từ chối ngôn ngữ khác tiếng Anh.
-Phần tích hợp (cần model RapidOCR; lần đầu tải khoảng 31 MB, không tải được thì bỏ qua kèm lý do): dựng PDF scan hai cột
+Phần tích hợp (cần model RapidOCR; lần đầu tải khoảng 31 MB, không tải được thì skip kèm lý do): dựng PDF scan hai cột
 nghiêng 0,8 độ từ trang 2 của samples/bert/bert.pdf, chạy `ocr_pdf` với Tesseract bị giấu khỏi PATH, rồi kiểm:
   - chiều của get_deskew đúng chiều mà Pillow `rotate` dùng để dựng thẳng;
   - lớp chữ nằm ngang sau khi xoay thẳng;
   - cột trái được đọc hết trước cột phải;
   - phủ chữ so với lớp chữ gốc của bert.pdf;
   - text_on_top đã đảo lớp chữ lên trên ảnh.
+Bản scan tiếng Nhật cần samples/ja/digital-guidebook.pdf (đúng sha256).
 """
+import difflib
 import math
-import os
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pymupdf
+import pytest
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pdf_translate import ocr_rapid  # noqa: E402
-from pdf_translate.ocr import ocr_pdf  # noqa: E402
+from pdf_translate import ocr_rapid, rapid_engine
+from pdf_translate.ocr import ocr_pdf
+from support.image_ocr import BERT, hide_tesseract, require_rapid_model, tilt_scan
+from support.paths import CORE, FIXTURES
 
-BERT = ROOT / "samples/bert/bert.pdf"
-FAILURES: list[str] = []
+JA_GUIDEBOOK = "ja/digital-guidebook.pdf"
+JA_SHA = "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2"
 
 
-def check(ok: bool, what: str) -> None:
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        FAILURES.append(what)
+@pytest.fixture
+def scan_env(monkeypatch):
+    """Phần tích hợp: model RapidOCR có sẵn, Tesseract bị giấu khỏi PATH."""
+    require_rapid_model()
+    hide_tesseract(monkeypatch)
 
 
 def box(x0, y0, x1, y1):
@@ -50,8 +52,7 @@ def rows(x0, x1, y0, count, step=30, height=20):
 
 
 # ------------------------------------------------------------------------------------------------ đơn vị
-def check_reading_order() -> None:
-    print("thứ tự đọc")
+def test_reading_order(check):
     order = ocr_rapid.reading_order
     one = rows(50, 550, 50, 6)
     check(order(one) == list(range(6)), "một cột: từ trên xuống")
@@ -79,8 +80,7 @@ def check_reading_order() -> None:
     check(order([]) == [] and order([box(0, 0, 10, 10)]) == [0], "không có dòng và một dòng")
 
 
-def check_cjk_filter_and_words() -> None:
-    print("lọc dòng CJK và khung từ")
+def test_cjk_filter_and_words(check, monkeypatch):
 
     def poly(x0, y0, x1, y1):
         return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dtype=float)
@@ -88,20 +88,15 @@ def check_cjk_filter_and_words() -> None:
     texts = ["Hello world", "你好世界", "Katakana カタカナ", "Hangul 한국어", "Right column", "Second line"]
     boxes = [poly(50, 50, 250, 70), poly(50, 90, 250, 110), poly(50, 130, 250, 150), poly(50, 170, 250, 190), poly(320, 50, 520, 70), poly(50, 210, 250, 230)]
     fake = SimpleNamespace(boxes=boxes, txts=texts, scores=[0.9] * 6, word_results=None)
-    saved = ocr_rapid._engine
-    ocr_rapid._engine = lambda det_only=False: (lambda image, **kw: fake)
-    try:
-        lines = ocr_rapid.read_lines(np.zeros((300, 600, 3), dtype=np.uint8))
-    finally:
-        ocr_rapid._engine = saved
+    monkeypatch.setattr(ocr_rapid, "_engine", lambda det_only=False: (lambda image, **kw: fake))
+    lines = ocr_rapid.read_lines(np.zeros((300, 600, 3), dtype=np.uint8))
     kept = [line[0] for line in lines]
     check(kept == ["Hello world", "Right column", "Second line"], f"bỏ dòng Hán, Kana, Hangul; còn lại đúng thứ tự đọc (được {kept})")
     words = [(w, b) for w, b in lines[0][3]]
     check([w for w, _ in words] == ["Hello", "world"] and words[0][1][0] == 50 and words[1][1][2] <= 250.001, "không có khung từ thì chia khung dòng theo số ký tự")
 
 
-def check_japanese_words() -> None:
-    print("nguồn tiếng Nhật: gom khung ký tự thành từ")
+def test_japanese_words(check, monkeypatch):
 
     def poly(x0, y0, x1, y1):
         return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dtype=float)
@@ -113,14 +108,10 @@ def check_japanese_words() -> None:
     line = "APIの設計と機械学習"
     fake = SimpleNamespace(boxes=[poly(50, 50, 50 + 20 * len(line), 70), poly(50, 120, 250, 140)], txts=[line, "Hello world"], scores=[0.9, 0.9],
                            word_results=[chars(line, 50, 50), [("Hello", 0.9, poly(50, 120, 130, 140)), ("world", 0.9, poly(150, 120, 250, 140))]])
-    saved = ocr_rapid._engine
-    ocr_rapid._engine = lambda det_only=False: (lambda image, **kw: fake)
-    try:
-        image = np.zeros((200, 600, 3), dtype=np.uint8)
-        ja = ocr_rapid.read_lines(image, "ja")
-        en = ocr_rapid.read_lines(image)
-    finally:
-        ocr_rapid._engine = saved
+    monkeypatch.setattr(ocr_rapid, "_engine", lambda det_only=False: (lambda image, **kw: fake))
+    image = np.zeros((200, 600, 3), dtype=np.uint8)
+    ja = ocr_rapid.read_lines(image, "ja")
+    en = ocr_rapid.read_lines(image)
     check([l[0] for l in ja] == [line, "Hello world"], "ja giữ dòng có kanji")
     check([l[0] for l in en] == ["Hello world"], "en vẫn bỏ dòng CJK")
     words = [w for w, _ in ja[0][3]]
@@ -128,64 +119,37 @@ def check_japanese_words() -> None:
     boxes = dict((w, b) for w, b in ja[0][3])
     check(boxes["API"] == (50.0, 50.0, 110.0, 70.0) and boxes["の設計と機械学習"] == (110.0, 50.0, 270.0, 70.0), "khung từ là hợp khung các ký tự")
     check([w for w, _ in ja[1][3]] == ["Hello", "world"], "hai từ Latin cách nhau dấu cách thật vẫn là hai từ")
-    from pdf_translate import rapid_engine
-
     check(rapid_engine.script_runs("APIの設計 2024年版 v1.0") == ["API", "の設計", "2024", "年版", "v1.0"], "không có khung từ: chia theo hệ chữ")
     fallback = SimpleNamespace(boxes=[poly(50, 50, 250, 70)], txts=["APIの設計"], scores=[0.9], word_results=None)
-    ocr_rapid._engine = lambda det_only=False: (lambda image, **kw: fallback)
-    try:
-        got = ocr_rapid.read_lines(image, "ja")
-    finally:
-        ocr_rapid._engine = saved
+    monkeypatch.setattr(ocr_rapid, "_engine", lambda det_only=False: (lambda image, **kw: fallback))
+    got = ocr_rapid.read_lines(image, "ja")
     check([w for w, _ in got[0][3]] == ["API", "の設計"], "không có khung từ của model: 'API' và 'の設計'")
 
 
-def check_language() -> None:
-    print("ngôn ngữ")
+def test_language(check):
+    # mã ngôn ngữ được kiểm trước khi mở file, nên PDF nào cũng được: dùng fixture có sẵn thay cho bert.pdf
+    pdf = FIXTURES / "text.pdf"
     try:
-        ocr_pdf(BERT, Path("/nonexistent/out.pdf"), lang="vie")
+        ocr_pdf(pdf, Path("/nonexistent/out.pdf"), lang="vie")
         check(False, "ocr_pdf từ chối mã ngôn ngữ ngoài eng, jpn")
     except ValueError as exc:
         check("eng, jpn" in str(exc), "ocr_pdf từ chối mã ngôn ngữ ngoài eng, jpn")
-    run = subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(BERT), "--ocr-lang", "vie"], capture_output=True, text=True)
+    run = subprocess.run([sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--ocr-lang", "vie"], capture_output=True, text=True, cwd=CORE)
     check(run.returncode == 2 and "chỉ hỗ trợ eng hoặc jpn" in run.stderr, "CLI báo lỗi rõ ràng với --ocr-lang ngoài eng, jpn")
 
 
 # ------------------------------------------------------------------------------------------------ tích hợp
-def hide_tesseract() -> None:
-    """Bỏ mọi thư mục có chương trình tesseract khỏi PATH của tiến trình này (và tiến trình con)."""
-    dirs = [d for d in os.environ["PATH"].split(os.pathsep) if d and not (Path(d) / "tesseract").exists()]
-    os.environ["PATH"] = os.pathsep.join(dirs)
-    assert shutil.which("tesseract") is None, "không giấu được tesseract khỏi PATH"
-
-
 def words_of(text: str) -> Counter:
     return Counter(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def tilt_scan(tmp: Path, degrees: float) -> tuple[Path, Image.Image]:
-    """PDF scan một trang từ trang 2 của bert.pdf, render 150 dpi, xoay bằng Pillow rồi lưu JPEG."""
-    with pymupdf.open(str(BERT)) as src:
-        page = src[1]
-        pix = page.get_pixmap(dpi=150)
-        size = page.rect
-    img = Image.frombytes("RGB", (pix.w, pix.h), pix.samples)
-    tilted = img.rotate(degrees, resample=Image.BICUBIC, fillcolor=(255, 255, 255)) if degrees else img
-    jpg = tmp / f"tilt{degrees:+.1f}.jpg"
-    tilted.save(jpg, quality=80, dpi=(150, 150))
-    pdf = tmp / f"tilt{degrees:+.1f}.pdf"
-    out = pymupdf.open()
-    out.new_page(width=size.width, height=size.height).insert_image(pymupdf.Rect(0, 0, size.width, size.height), filename=str(jpg))
-    out.save(str(pdf))
-    return pdf, tilted
-
-
-def check_deskew_direction(tmp: Path) -> None:
-    print("chiều của get_deskew")
+@pytest.mark.samples
+def test_deskew_direction(check, sample, scan_env, tmp_path):
+    bert, tmp = sample(BERT), tmp_path
     engine = ocr_rapid.RapidOcrEngine
     angles = {}
     for deg in (-1.0, 1.0):
-        _, tilted = tilt_scan(tmp, deg)
+        _, tilted = tilt_scan(bert, tmp, deg)
         png = tmp / f"deskew{deg:+.1f}.png"
         tilted.save(png)
         angles[deg] = engine.get_deskew(png, None)
@@ -197,9 +161,11 @@ def check_deskew_direction(tmp: Path) -> None:
     check(angles[-1.0] > 0.5 and angles[1.0] < -0.5, f"ảnh xoay -1° và +1° cho góc ngược dấu: {angles[-1.0]:+.2f}° và {angles[1.0]:+.2f}°")
 
 
-def check_scan_pipeline(tmp: Path) -> None:
-    print("PDF scan hai cột nghiêng 0,8°, không có Tesseract")
-    scan, _ = tilt_scan(tmp, 0.8)
+@pytest.mark.samples
+def test_scan_pipeline(check, sample, scan_env, tmp_path):
+    """PDF scan hai cột nghiêng 0,8°, không có Tesseract."""
+    bert, tmp = sample(BERT), tmp_path
+    scan, _ = tilt_scan(bert, tmp, 0.8)
     out = tmp / "ocr.pdf"
     moved = ocr_pdf(scan, out)
     check(moved == 1, f"text_on_top đã đảo lớp chữ lên trên ảnh ở 1 trang (được {moved})")
@@ -216,14 +182,10 @@ def check_scan_pipeline(tmp: Path) -> None:
         check(len(sides) > 300 and right_before <= 0.03 * sides.count("R"), f"đọc hết cột trái trước cột phải ({right_before}/{sides.count('R')} từ cột phải đứng trước từ cuối cột trái)")
         check(first_right > 0.3 * len(sides), "dòng đầu cột phải đứng sau phần lớn cột trái")
         got = words_of(page.get_text())
-    with pymupdf.open(str(BERT)) as truth:
+    with pymupdf.open(str(bert)) as truth:
         want = words_of(truth[1].get_text())
     recall = 100 * sum((want & got).values()) / sum(want.values())
     check(recall >= 95, f"phủ chữ so với lớp chữ gốc của bert.pdf: {recall:.1f}% (≥ 95%)")
-
-
-JA_GUIDEBOOK = ROOT / "samples/ja/digital-guidebook.pdf"
-JA_SHA = "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2"
 
 
 def raster_pdf(src: Path, pages: list[int], dpi: int, dst: Path) -> Path:
@@ -238,16 +200,12 @@ def raster_pdf(src: Path, pages: list[int], dpi: int, dst: Path) -> Path:
     return dst
 
 
-def check_japanese_scan(tmp: Path) -> None:
-    import difflib
-    import hashlib
-    import unicodedata
-
-    print("bản scan tiếng Nhật (sách hướng dẫn của Cơ quan Số)")
-    if not JA_GUIDEBOOK.is_file() or hashlib.sha256(JA_GUIDEBOOK.read_bytes()).hexdigest() != JA_SHA:
-        print("  skip: thiếu samples/ja/digital-guidebook.pdf hoặc sai sha256")
-        return
+@pytest.mark.samples
+def test_japanese_scan(check, sample, scan_env, tmp_path):
+    """Bản scan tiếng Nhật (sách hướng dẫn của Cơ quan Số)."""
     from pdf_translate.tocpage import find_toc_pages
+
+    guidebook, tmp = sample(JA_GUIDEBOOK, sha256=JA_SHA), tmp_path
 
     def norm(text: str) -> str:
         return re.sub(r"[\s.…‥・·]", "", unicodedata.normalize("NFKC", text))  # NFKC, bỏ khoảng trắng và chấm dẫn
@@ -256,11 +214,11 @@ def check_japanese_scan(tmp: Path) -> None:
         sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
         return 100 * sum(m.size for m in sm.get_matching_blocks()) / max(1, len(a))
 
-    body = raster_pdf(JA_GUIDEBOOK, [6, 7, 8, 9], 200, tmp / "ja-body.pdf")
+    body = raster_pdf(guidebook, [6, 7, 8, 9], 200, tmp / "ja-body.pdf")
     ocr_pdf(body, tmp / "ja-body-ocr.pdf", lang="jpn")
-    eng_only = raster_pdf(JA_GUIDEBOOK, [6], 200, tmp / "ja-one.pdf")
+    eng_only = raster_pdf(guidebook, [6], 200, tmp / "ja-one.pdf")
     ocr_pdf(eng_only, tmp / "ja-one-eng.pdf", lang="eng")
-    with pymupdf.open(str(JA_GUIDEBOOK)) as truth, pymupdf.open(str(tmp / "ja-body-ocr.pdf")) as got, pymupdf.open(str(tmp / "ja-one-eng.pdf")) as eng:
+    with pymupdf.open(str(guidebook)) as truth, pymupdf.open(str(tmp / "ja-body-ocr.pdf")) as got, pymupdf.open(str(tmp / "ja-one-eng.pdf")) as eng:
         accs = [accuracy(norm(truth[6 + i].get_text()), norm(got[i].get_text())) for i in range(4)]
         check(all(a >= 95 for a in accs), f"trang thân 7–10: độ đúng ký tự (chữ Nhật, chữ, số; sau NFKC, bỏ khoảng trắng) {[round(a, 1) for a in accs]} (≥ 95%)")
         check(not re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", eng[0].get_text()), "-l eng: dòng chữ Nhật bị lọc (đường tiếng Anh không đổi)")
@@ -268,9 +226,9 @@ def check_japanese_scan(tmp: Path) -> None:
         text = got[0].get_text()
         check("API" not in text.replace("AI", "") and not re.search(r"\bA\s+I\b", text), "chữ Latin 'AI' không bị tách thành 'A I'")
         check(not re.search(r"[\u3040-\u30ff\u4e00-\u9fff] [\u3040-\u30ff\u4e00-\u9fff]", text), "không có dấu cách giữa hai chữ Nhật trong lớp chữ")
-        orig = {t.index: t for t in find_toc_pages(JA_GUIDEBOOK, [3, 4, 5])}
+        orig = {t.index: t for t in find_toc_pages(guidebook, [3, 4, 5])}
     # trang 目次 4–6 ở 300 dpi (200 dpi làm OCR bỏ chấm dẫn và số trang, trang 4 không được nhận ra: xem báo cáo phase 7)
-    toc = raster_pdf(JA_GUIDEBOOK, [3, 4, 5], 300, tmp / "ja-toc.pdf")
+    toc = raster_pdf(guidebook, [3, 4, 5], 300, tmp / "ja-toc.pdf")
     ocr_pdf(toc, tmp / "ja-toc-ocr.pdf", lang="jpn")
     found = {t.index + 3: t for t in find_toc_pages(tmp / "ja-toc-ocr.pdf", None, deskew=True)}
     check(sorted(found) == [3, 4, 5], f"OCR: nhận ra cả ba trang 目次 4–6 ({sorted(p + 1 for p in found)})")
@@ -285,33 +243,3 @@ def check_japanese_scan(tmp: Path) -> None:
                 hit += 1
     check(total >= 70 and hit >= 0.75 * total, f"trang 目次 qua OCR: {hit}/{total} mục khớp tên mục (≥ 85% giống) và số trang của lớp chữ gốc (≥ 75%)")
 
-
-def model_available() -> str | None:
-    """None nếu engine dựng được (đã có model hoặc tải được); ngược lại là lý do."""
-    try:
-        ocr_rapid._engine()
-    except Exception as exc:  # noqa: BLE001
-        return str(exc)
-    return None
-
-
-def main() -> int:
-    check_reading_order()
-    check_cjk_filter_and_words()
-    check_japanese_words()
-    check_language()
-    reason = model_available()
-    if reason:
-        print(f"phần tích hợp bỏ qua: không có model RapidOCR ({reason})")
-    else:
-        hide_tesseract()
-        with tempfile.TemporaryDirectory(prefix="ocr-rapid-check-") as tmp:
-            check_deskew_direction(Path(tmp))
-            check_scan_pipeline(Path(tmp))
-            check_japanese_scan(Path(tmp))
-    print("ĐẠT" if not FAILURES else f"{len(FAILURES)} lỗi")
-    return 1 if FAILURES else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
