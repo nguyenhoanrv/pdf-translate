@@ -43,7 +43,7 @@ Sự thật đã kiểm khi lập plan (2026-11-28) và khi phản biện:
 | 5 | [Turborepo và workspace](./phase-05-turborepo-va-workspace.md) | Completed |
 | 6 | [Gói contracts và sinh mã](./phase-06-goi-contracts-sinh-ma.md) | Completed (một số struct giữ viết tay có lý do, chưa kiểm GUI) |
 | 7 | [Tách pipeline lõi](./phase-07-tach-pipeline-loi.md) | Completed (chưa chạy thật bằng model trả tiền: chờ anh duyệt) |
-| 8 | [Ruff và pyright](./phase-08-ruff-va-pyright.md) | Pending |
+| 8 | [Ruff và pyright](./phase-08-ruff-va-pyright.md) | Completed (kết quả CI ghi ở báo cáo của lần đẩy) |
 | 9 | [Tiếng Anh và tách docs](./phase-09-tieng-anh-va-tach-docs.md) | Pending |
 | 10 | [Dọn gốc và nghiệm thu](./phase-10-don-goc-va-nghiem-thu.md) | Pending |
 
