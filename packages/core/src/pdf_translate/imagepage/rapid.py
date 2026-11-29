@@ -1,12 +1,16 @@
-"""Đọc chữ của trang ảnh bằng RapidOCR, thay Apple Vision ở nơi không có (Linux) hoặc khi ép bằng PDF_TRANSLATE_IMAGE_OCR=rapid.
+"""Read the text of image pages with RapidOCR, replacing Apple Vision where it is unavailable (Linux) or when forced with
+PDF_TRANSLATE_IMAGE_OCR=rapid.
 
-`recognize` trả đúng kiểu của `vision.recognize`, nên phần dựng bố cục và vẽ lại phía sau không biết khác nhau. Cấu hình theo
-plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md (qua chốt chặn theo nhóm ảnh, so với Vision):
-  - tắt bộ phân loại góc (nó lật nhầm các dòng dài mảnh), bỏ dòng chữ Hán, kana, Hangul (trong `rapid_engine`);
-  - `Det.unclip_ratio` 1,8: khung dò rộng giúp đọc đúng hơn ở slide và ảnh chụp;
-  - khung dò rộng hơn chữ nên thu khung dòng chiều dọc về phần mực thật (đo bằng `layout._ink`, chịu được nền ảnh và gradient;
-    không thu chiều ngang vì chữ mờ gần màu nền không thành mực và thu ngang cắt mất từ);
-  - khung từ của PP-OCR hụt ở mép trái nên nới 0,16 chiều cao dòng về hai phía, không lấn từ kế bên hay ra ngoài khung dòng.
+`recognize` returns exactly the type of `vision.recognize`, so the layout and redraw stages after it cannot tell the difference.
+Configuration follows plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md (passed the per-image-group gate, compared with
+Vision):
+  - the angle classifier is off (it wrongly flips long thin lines), and lines of Han, kana, Hangul are dropped (in `rapid_engine`);
+  - `Det.unclip_ratio` 1.8: a wide detection box reads slides and photos more accurately;
+  - the detection box is wider than the text, so the line box is shrunk vertically to the real ink (measured with `layout._ink`,
+    robust to image backgrounds and gradients; not shrunk horizontally because faint text close to the background colour does not
+    count as ink and a horizontal shrink cuts words off);
+  - PP-OCR word boxes fall short at the left edge, so they are widened by 0.16 of the line height on both sides, without
+    overlapping the neighbouring word or leaving the line box.
 """
 
 from __future__ import annotations
@@ -17,15 +21,15 @@ from .. import rapid_engine
 from .vision import Word
 
 UNCLIP_RATIO = 1.8
-INK_MARGIN = 0.06  # chừa quanh mực, theo chiều cao mực
-WORD_PAD = 0.16  # nới khung từ, theo chiều cao dòng
+INK_MARGIN = 0.06  # margin left around the ink, relative to the ink height
+WORD_PAD = 0.16  # word box widening, relative to the line height
 
 Box = tuple[float, float, float, float]
 
 
 def recognize(image: np.ndarray, languages: tuple[str, ...] = ("en-US",)) -> list[tuple[str, float, Box, list[Word]]]:
-    """Như `vision.recognize`: (chữ, độ tin, khung dòng px, các từ). Model đa ngôn ngữ nên `languages` chỉ chọn chế độ lọc: có `ja-*` thì
-    giữ chữ Nhật và gom khung ký tự thành từ, không thì bỏ dòng chữ CJK."""
+    """Like `vision.recognize`: (text, confidence, line box in px, words). The model is multilingual, so `languages` only selects the
+    filter mode: with `ja-*` Japanese text is kept and character boxes are grouped into words, otherwise CJK lines are dropped."""
     from .layout import _ink, _ring
 
     engine = rapid_engine.get_engine(unclip_ratio=UNCLIP_RATIO, threads=None)

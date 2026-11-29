@@ -1,8 +1,8 @@
-"""Đọc chữ của trang chỉ có ảnh: Apple Vision (macOS, qua pyobjc) hoặc RapidOCR (`rapid.py`, mọi nền tảng).
+"""Read the text of image-only pages: Apple Vision (macOS, through pyobjc) or RapidOCR (`rapid.py`, every platform).
 
-Một trang "chỉ có ảnh" là trang gần như không có lớp chữ mà ảnh phủ gần hết diện tích (slide xuất thành ảnh, ảnh chụp,
-trang scan). Mỗi trang cho ra `PageScan`: ảnh trang (BGR), phép đổi pixel → điểm PDF và các dòng chữ Vision đọc được.
-Toạ độ luôn có gốc ở góc trên trái, trục y hướng xuống (như PyMuPDF), để khớp với ảnh.
+An "image-only" page has almost no text layer while images cover nearly all of its area (slides exported as images, photos,
+scanned pages). Each page yields a `PageScan`: the page image (BGR), the pixel → PDF point transform and the text lines Vision read.
+Coordinates always have their origin at the top-left with the y axis pointing down (like PyMuPDF), to match the image.
 """
 
 import os
@@ -17,10 +17,10 @@ import numpy as np
 from .. import resource_path
 from ..ocr import MIN_CHARS_PER_PAGE, chars_per_page
 
-MIN_IMAGE_COVERAGE = 0.6  # ảnh phải phủ ít nhất ngần này diện tích trang
-FULL_PAGE_IMAGE = 0.95  # một ảnh phủ kín từng này thì lấy đúng ảnh gốc thay vì render trang
+MIN_IMAGE_COVERAGE = 0.6  # images must cover at least this share of the page area
+FULL_PAGE_IMAGE = 0.95  # a single image covering this much is taken as is instead of rendering the page
 RENDER_DPI = 300
-MAX_RENDER_SIDE = 6000  # px, để trang khổ lớn không ngốn bộ nhớ
+MAX_RENDER_SIDE = 6000  # px, so large-format pages do not eat memory
 
 _WORD = re.compile(r"\S+")
 
@@ -35,8 +35,8 @@ class Word:
 class Line:
     text: str
     conf: float
-    bbox_px: tuple[float, float, float, float]  # x0, y0, x1, y1 trên ảnh
-    bbox_pt: tuple[float, float, float, float]  # cùng khung theo điểm PDF
+    bbox_px: tuple[float, float, float, float]  # x0, y0, x1, y1 on the image
+    bbox_pt: tuple[float, float, float, float]  # the same box in PDF points
     words: list[Word] = field(default_factory=list)
 
 
@@ -44,9 +44,9 @@ class Line:
 class PageScan:
     index: int
     image: np.ndarray  # BGR, uint8
-    page_w: float  # điểm PDF
+    page_w: float  # PDF points
     page_h: float
-    origin: tuple[float, float]  # điểm PDF của pixel (0, 0)
+    origin: tuple[float, float]  # PDF point of pixel (0, 0)
     pt_per_px: tuple[float, float]
     lines: list[Line] = field(default_factory=list)
 
@@ -55,19 +55,20 @@ class PageScan:
         return (ox + box[0] * sx, oy + box[1] * sy, ox + box[2] * sx, oy + box[3] * sy)
 
 
-DENSE_LINE_HEIGHT = 0.02  # chiều cao dòng trung vị / chiều cao trang dưới mức này (cùng với đủ số dòng) là trang tài liệu dày chữ nhỏ
+DENSE_LINE_HEIGHT = 0.02  # median line height / page height below this (with enough lines) is a document page dense with small text
 DENSE_MIN_LINES = {
     "vision": 20,
     "rapid": 40,
-}  # RapidOCR thu khung dòng nhỏ hơn và tách dòng dày hơn Vision, nên slide nhiều chữ có tới 34 dòng
+}  # RapidOCR shrinks line boxes more and splits lines more densely than Vision, so text-heavy slides reach 34 lines
 
 
 def is_document_page(scan: "PageScan") -> bool:
-    """Trang scan của sách hoặc bài báo (nhiều dòng chữ nhỏ), khác slide hay ảnh chụp (ít dòng, chữ lớn).
+    """A scanned page of a book or paper (many small text lines), as opposed to a slide or photo (few lines, large text).
 
-    Đo trên 13 trang mẫu và cả bộ 200 ảnh (`spike/ocr-scan/measure-dense.py`): với Vision, trang scan có dòng trung vị 1,2 đến 1,5% chiều
-    cao trang và 46 đến 53 dòng, slide 2,7 đến 5%. Với RapidOCR trang scan có 50 đến 150 dòng (dòng trung vị tới 1,94%) còn slide tối đa 34
-    dòng (có slide dòng trung vị 1,64%), nên ngưỡng 20 dòng của Vision làm slide bị nhận nhầm; 40 dòng tách được cả hai nhóm."""
+    Measured on 13 sample pages and the whole 200-image set (`spike/ocr-scan/measure-dense.py`): with Vision, scanned pages have a
+    median line of 1.2 to 1.5% of the page height and 46 to 53 lines, slides 2.7 to 5%. With RapidOCR scanned pages have 50 to 150
+    lines (median line up to 1.94%) while slides have at most 34 lines (one slide has a median line of 1.64%), so Vision's 20-line
+    threshold misclassifies slides; 40 lines separates both groups."""
     if len(scan.lines) < DENSE_MIN_LINES.get(image_backend() or "vision", DENSE_MIN_LINES["vision"]):
         return False
     height = scan.image.shape[0]
@@ -75,7 +76,7 @@ def is_document_page(scan: "PageScan") -> bool:
 
 
 def vision_available() -> bool:
-    """True khi chạy được Apple Vision: macOS và có pyobjc-framework-Vision."""
+    """True when Apple Vision can run: macOS with pyobjc-framework-Vision."""
     if sys.platform != "darwin":
         return False
     try:
@@ -86,7 +87,7 @@ def vision_available() -> bool:
 
 
 def rapid_available() -> bool:
-    """True khi có thư viện RapidOCR (model tự tải ở lần đọc đầu tiên)."""
+    """True when the RapidOCR libraries are installed (the model downloads itself on first read)."""
     try:
         import onnxruntime  # noqa: F401
         import rapidocr  # noqa: F401
@@ -101,10 +102,11 @@ BACKEND_NAMES = {"vision": "Apple Vision", "rapid": "RapidOCR"}
 
 
 def image_backend() -> str | None:
-    """Engine đọc chữ trang ảnh: "vision" hoặc "rapid", None nếu không có cái nào chạy được.
+    """Image-page text-reading engine: "vision" or "rapid", None if neither can run.
 
-    Mặc định Apple Vision khi có (macOS), nơi khác RapidOCR. `PDF_TRANSLATE_IMAGE_OCR=vision|rapid` ép một trong hai (để thử RapidOCR
-    ngay trên Mac); engine bị ép mà không chạy được thì trả None chứ không lặng lẽ đổi sang engine kia. Giá trị khác là lỗi."""
+    Defaults to Apple Vision when present (macOS), RapidOCR elsewhere. `PDF_TRANSLATE_IMAGE_OCR=vision|rapid` forces one of them (to
+    try RapidOCR right on a Mac); a forced engine that cannot run returns None rather than silently switching to the other. Any other
+    value is an error."""
     forced = os.environ.get(IMAGE_OCR_ENV, "").strip().lower()
     if forced and forced not in BACKEND_NAMES:
         raise ValueError(f"{IMAGE_OCR_ENV}={forced!r}: chỉ nhận vision hoặc rapid")
@@ -119,7 +121,7 @@ def ocr_available() -> bool:
 
 
 def _coverage(page) -> float:
-    """Tỉ lệ diện tích trang được các ảnh phủ (hợp của các khung ảnh, đo trên lưới thô)."""
+    """Share of the page area covered by images (union of the image boxes, measured on a coarse grid)."""
     import pymupdf
 
     rect = page.rect
@@ -136,15 +138,16 @@ def _coverage(page) -> float:
 
 
 def image_only_pages(pdf: Path, counts: list[int] | None = None) -> list[int]:
-    """Chỉ số các trang chỉ có ảnh: dưới 50 ký tự lớp chữ và ảnh phủ ít nhất 60% diện tích. Theo từng trang, khác `is_scanned` theo cả tài
-    liệu.
+    """Indices of image-only pages: under 50 text-layer characters and images covering at least 60% of the area. Per page, unlike
+    `is_scanned`, which judges the whole document.
 
-    `counts` là số ký tự lớp chữ từng trang nếu đã đo (`ocr.chars_per_page`)."""
+    `counts` is the per-page text-layer character count if already measured (`ocr.chars_per_page`)."""
     import pymupdf
 
     counts = counts if counts is not None else chars_per_page(pdf)
     with pymupdf.open(str(pdf)) as doc:
-        # trang xoay (/Rotate) chưa hỗ trợ: toạ độ chèn chữ và ảnh của PyMuPDF không theo hướng nhìn thấy, nên để đường cũ lo
+        # rotated pages (/Rotate) are not supported yet: PyMuPDF's text and image insertion coordinates do not follow the visible
+        # orientation, so the old path handles them
         return [
             i
             for i, page in enumerate(doc)  # pyright: ignore[reportArgumentType] - pymupdf.Document iterates its pages (no __iter__ in its annotations)
@@ -165,7 +168,7 @@ def _pixmap_to_bgr(pix) -> np.ndarray:
 
 
 def _single_full_image(doc, page):
-    """(xref, bbox) khi trang là đúng một ảnh thẳng, phủ kín trang và không có mặt nạ trong suốt; ngược lại None."""
+    """(xref, bbox) when the page is exactly one upright image covering the page with no transparency mask; otherwise None."""
     import pymupdf
 
     if page.rotation:
@@ -182,7 +185,7 @@ def _single_full_image(doc, page):
 
 
 def page_image(pdf: Path, index: int) -> PageScan:
-    """Ảnh của một trang: đúng ảnh gốc (độ phân giải thật) nếu trang là một ảnh phủ kín, không thì render 300 dpi."""
+    """A page's image: the original image (true resolution) if the page is one full-page image, otherwise a 300 dpi render."""
     import pymupdf
 
     with pymupdf.open(str(pdf)) as doc:
@@ -198,20 +201,20 @@ def page_image(pdf: Path, index: int) -> PageScan:
     scale = min(RENDER_DPI / 72, MAX_RENDER_SIDE / max(w, h))
     pdoc = pdfium.PdfDocument(str(pdf))
     try:
-        img = np.ascontiguousarray(pdoc[index].render(scale=scale).to_numpy()[:, :, :3])  # pyright: ignore[reportArgumentType] - pypdfium2 annotates scale as int; it takes any number; BGR theo mặc định của pypdfium2
+        img = np.ascontiguousarray(pdoc[index].render(scale=scale).to_numpy()[:, :, :3])  # pyright: ignore[reportArgumentType] - pypdfium2 annotates scale as int; it takes any number; BGR by pypdfium2's default
     finally:
         pdoc.close()
     return PageScan(index, img, w, h, (0.0, 0.0), (w / img.shape[1], h / img.shape[0]))
 
 
 def _utf16_range(text: str, start: int, end: int) -> tuple[int, int]:
-    """NSRange đếm theo đơn vị UTF-16, khác chỉ số Python khi chuỗi có ký tự ngoài BMP."""
+    """NSRange counts UTF-16 units, which differ from Python indices when the string has characters outside the BMP."""
     lo = len(text[:start].encode("utf-16-le")) // 2
     return lo, len(text[start:end].encode("utf-16-le")) // 2
 
 
 def _rect_px(obs, width: int, height: int) -> tuple[float, float, float, float]:
-    """CGRect chuẩn hoá (gốc dưới trái) → khung pixel (gốc trên trái)."""
+    """Normalised CGRect (bottom-left origin) → pixel box (top-left origin)."""
     r = obs.boundingBox()
     x0, y0 = r.origin.x * width, (1.0 - r.origin.y - r.size.height) * height
     return (x0, y0, x0 + r.size.width * width, y0 + r.size.height * height)
@@ -220,7 +223,7 @@ def _rect_px(obs, width: int, height: int) -> tuple[float, float, float, float]:
 def recognize(
     image: np.ndarray, languages: tuple[str, ...] = ("en-US",)
 ) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
-    """Đọc chữ một ảnh BGR bằng engine của `image_backend()`. Trả về (chữ, độ tin, khung px, các từ) theo thứ tự engine trả."""
+    """Read the text of a BGR image with the `image_backend()` engine. Returns (text, confidence, px box, words) in engine order."""
     backend = image_backend()
     if backend is None:
         raise RuntimeError("không có engine đọc chữ trang ảnh (cần Apple Vision trên macOS hoặc RapidOCR)")
@@ -231,12 +234,12 @@ def recognize(
     return _recognize_vision(image, languages)
 
 
-RETRY_SCALE = 1.5  # đọc lại ảnh phóng to: Vision đọc cả trang một lần có khi bỏ sót hẳn dòng chữ nhỏ mà ảnh phóng to lại thấy
-RETRY_REPLACE_BELOW = 0.6  # dòng đọc lượt đầu có độ tin thấp hơn mức này sẽ bị thay bằng dòng lượt hai nếu lượt hai tin hơn
+RETRY_SCALE = 1.5  # re-read an enlarged image: one full-page Vision pass sometimes misses small text lines that the enlarged image finds
+RETRY_REPLACE_BELOW = 0.6  # a first-pass line below this confidence is replaced by the second-pass line if that one is more confident
 
 
 def _overlap_share(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
-    """Phần diện tích của khung `a` nằm trong khung `b`."""
+    """Share of box `a`'s area that lies inside box `b`."""
     w = min(a[2], b[2]) - max(a[0], b[0])
     h = min(a[3], b[3]) - max(a[1], b[1])
     area = max(1e-9, (a[2] - a[0]) * (a[3] - a[1]))
@@ -246,7 +249,8 @@ def _overlap_share(a: tuple[float, float, float, float], b: tuple[float, float, 
 def _recognize_vision(
     image: np.ndarray, languages: tuple[str, ...]
 ) -> list[tuple[str, float, tuple[float, float, float, float], list[Word]]]:
-    """Đọc cả trang, rồi đọc lại ảnh phóng to để bổ sung dòng lượt đầu bỏ sót và thay dòng đọc kém (độ tin thấp)."""
+    """Read the whole page, then re-read an enlarged image to add lines the first pass missed and replace poorly read (low-confidence)
+    lines."""
     import cv2
 
     lines = _vision_pass(image, languages)
@@ -299,9 +303,9 @@ def _vision_pass(image: np.ndarray, languages: tuple[str, ...]) -> list[tuple[st
                 try:
                     word_obs, _ = cand.boundingBoxForRange_error_(Foundation.NSMakeRange(lo, length), None)  # pyright: ignore[reportAttributeAccessIssue] - pyobjc builds the Foundation module at runtime
                     box = _rect_px(word_obs, width, height) if word_obs is not None else None
-                except Exception:  # noqa: BLE001 - Vision không phải lúc nào cũng cho khung từ; phase sau chịu được thiếu
+                except Exception:  # noqa: BLE001 - Vision does not always give word boxes; later stages tolerate their absence
                     box = None
-                if box is None:  # chia khung dòng theo tỉ lệ số ký tự
+                if box is None:  # split the line box in proportion to character counts
                     span = (line_box[2] - line_box[0]) / max(1, len(text))
                     box = (line_box[0] + m.start() * span, line_box[1], line_box[0] + m.end() * span, line_box[3])
                 words.append(Word(m.group(0), box))
@@ -310,8 +314,8 @@ def _vision_pass(image: np.ndarray, languages: tuple[str, ...]) -> list[tuple[st
 
 
 def reading_order(lines: list[Line]) -> list[Line]:
-    """Từ trên xuống, trái sang phải. Các dòng cùng hàng (tâm dọc lệch dưới nửa chiều cao dòng thấp hơn) xếp theo x.
-    Không chia toạ độ y cho chiều cao dòng để gom hàng: hai dòng sát nhau có khung chồng vài pixel sẽ bị đảo thứ tự."""
+    """Top to bottom, left to right. Lines in the same row (vertical centres less than half the smaller line height apart) sort by x.
+    Rows are not grouped by dividing y by the line height: two adjacent lines whose boxes overlap by a few pixels would swap order."""
     rows: list[list[Line]] = []
     for line in sorted(lines, key=lambda ln: (ln.bbox_px[1] + ln.bbox_px[3]) / 2):
         cy = (line.bbox_px[1] + line.bbox_px[3]) / 2
@@ -326,7 +330,7 @@ def reading_order(lines: list[Line]) -> list[Line]:
 
 
 def read_page(pdf: Path, index: int, languages: tuple[str, ...] = ("en-US",)) -> PageScan:
-    """Ảnh của trang và các dòng chữ Vision đọc được, theo thứ tự từ trên xuống, trái sang phải."""
+    """The page image and the text lines Vision read, ordered top to bottom, left to right."""
     scan = page_image(pdf, index)
     for text, conf, box, words in recognize(scan.image, languages):
         scan.lines.append(Line(text, conf, box, scan.to_pt(box), words))
@@ -335,8 +339,8 @@ def read_page(pdf: Path, index: int, languages: tuple[str, ...] = ("en-US",)) ->
 
 
 def layer_font(source_lang: str = "en") -> Path:
-    """Font của lớp chữ ẩn. Tiếng Anh: NotoSans đóng gói. Tiếng Nhật: font có kana và kanji của BabelDOC (GoNotoKurrent), vì NotoSans không
-    có chúng và chữ Nhật thành NUL, làm lượt 0 đọc ra chuỗi rỗng."""
+    """Font of the hidden text layer. English: the bundled NotoSans. Japanese: BabelDOC's font with kana and kanji (GoNotoKurrent),
+    because NotoSans lacks them and Japanese text turns into NUL, so pass 0 reads empty strings."""
     if source_lang == "en":
         return resource_path("data", "fonts", "NotoSans-Regular.ttf")
     from babeldoc.assets.assets import get_font_and_metadata
@@ -346,10 +350,10 @@ def layer_font(source_lang: str = "en") -> Path:
 
 
 def write_text_layer_pdf(src: Path, lines_by_page: dict[int, list[Line]], dst: Path, source_lang: str = "en") -> None:
-    """PDF gốc cộng lớp chữ ẩn (render mode 3) đặt đúng khung từng dòng.
+    """The original PDF plus a hidden text layer (render mode 3) placed exactly in each line's box.
 
-    Lớp này là đầu vào của lượt 0 (`extract_glossary` đọc chữ từ PDF) và là bằng chứng gỡ lỗi: kéo chọn chữ trong
-    trình xem sẽ thấy Vision đọc gì ở đâu. Cỡ chữ chọn sao cho chữ vừa bề rộng khung dòng.
+    This layer is the input of pass 0 (`extract_glossary` reads text from the PDF) and debugging evidence: selecting text in a
+    viewer shows what Vision read and where. The font size is chosen so the text fits the line box width.
     """
     import pymupdf
 
@@ -367,6 +371,6 @@ def write_text_layer_pdf(src: Path, lines_by_page: dict[int, list[Line]], dst: P
                 page.insert_text((x0, y1 - 0.2 * size), text, fontsize=size, fontname="Layer", render_mode=3)
         try:
             doc.subset_fonts()
-        except Exception:  # noqa: BLE001 - không subset được thì file chỉ nặng hơn
+        except Exception:  # noqa: BLE001 - if subsetting fails the file is only larger
             pass
         doc.save(str(dst), garbage=3, deflate=True)

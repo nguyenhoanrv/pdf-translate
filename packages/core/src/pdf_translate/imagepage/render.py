@@ -1,9 +1,11 @@
-"""Vẽ lại trang ảnh: xóa chữ gốc rồi vẽ chữ dịch đúng kiểu, vừa vật chứa, và xuất PDF mono và song ngữ.
+"""Redraw image pages: erase the original text, then draw the translation in the right style, fitted to its container, and write
+the mono and bilingual PDFs.
 
-Ảnh gốc của trang giữ nguyên byte (thường là JPEG); chỗ chữ bị xóa được phủ bằng các mảng ảnh nhỏ không nén (PNG) đúng
-tại khung từng dòng, nên file không phình và không phải nén lại cả trang. Chữ dịch là chữ thật (font Noto nhúng), chọn và
-tìm kiếm được. Mỗi khối được xếp theo thứ tự: giữ cỡ chữ và nới khung trong vật chứa, rồi giảm cỡ chữ từng bước tới 70%.
-Sau khi vẽ có bước kiểm: chữ ra ngoài vật chứa, đè khối khác hoặc nhỏ hơn 70% đều thành cảnh báo trong kết quả.
+The page's original image keeps its bytes (usually JPEG); erased text is covered with small losslessly compressed (PNG) patches
+exactly at each line's box, so the file does not bloat and the whole page need not be recompressed. The translation is real text
+(embedded Noto fonts), selectable and searchable. Each block is fitted in order: keep the font size and widen the box within the
+container, then shrink the font size step by step down to 70%. A check runs after drawing: text outside its container, overlapping
+another block, or smaller than 70% becomes a warning in the result.
 """
 
 import re
@@ -17,20 +19,20 @@ from .. import resource_path
 from .layout import FONT_FILES, Block, PageLayout
 from .vision import PageScan
 
-MIN_SCALE = 0.70  # cỡ chữ dịch không nhỏ hơn 70% cỡ gốc
+MIN_SCALE = 0.70  # translated font size is never below 70% of the original
 SCALE_STEP = 0.03
-ASCENT, DESCENT = 0.80, 0.25  # phần chữ nhô lên trên và xuống dưới đường cơ sở, theo em, để ước khung chữ
-WIDTH_STEPS = 10  # số mức bề rộng thử khi nới khung
-STRONG_DIST = 50  # điểm ảnh lệch màu nền vật chứa từ mức này (và nằm ngoài vùng phẳng) là vật cản thật: chữ, biểu tượng, viền đậm
-WEAK_DIST = 12  # lệch nhẹ hơn chỉ là vật cản khi tạo thành đường dài (gạch phân cách)
-LINE_RUN = 40  # chiều dài tối thiểu (px) của đường kẻ mảnh tính là vật cản
-BAD_SHARE = 0.0015  # khung chữ được phép chạm tối đa ngần này điểm vật cản (nhiễu)
+ASCENT, DESCENT = 0.80, 0.25  # how far glyphs rise above and drop below the baseline, in em, to estimate the text box
+WIDTH_STEPS = 10  # number of widths tried when widening the box
+STRONG_DIST = 50  # pixels this far from the container background (outside the flat region) are real obstacles: text, icons, thick borders
+WEAK_DIST = 12  # a weaker deviation is an obstacle only when it forms a long line (a separator rule)
+LINE_RUN = 40  # minimum length (px) of a thin rule that counts as an obstacle
+BAD_SHARE = 0.0015  # the text box may touch at most this share of obstacle pixels (noise)
 FONT_NAMES = {("sans", False): "NotoSans", ("sans", True): "NotoSansBold", ("serif", False): "NotoSerif", ("serif", True): "NotoSerifBold"}
 TAGS = re.compile(r"<[^>]+>")
 
 
 class Fonts:
-    """Bốn font Noto: đo bề rộng chữ và nhúng vào trang."""
+    """The four Noto fonts: measure text width and embed into the page."""
 
     def __init__(self):
         import pymupdf
@@ -49,9 +51,9 @@ class Fonts:
 @dataclass
 class DrawnBlock:
     block: int
-    rect: tuple[float, float, float, float]  # khung chữ đã vẽ (px)
+    rect: tuple[float, float, float, float]  # drawn text box (px)
     size_px: float
-    scale: float  # cỡ chữ đã vẽ / cỡ chữ gốc
+    scale: float  # drawn font size / original font size
     lines: int
     text: str
 
@@ -60,7 +62,7 @@ class DrawnBlock:
 class Placement:
     drawn: DrawnBlock
     lines: list[list[tuple[str, bool]]]
-    starts: list[float]  # x bắt đầu của từng dòng (px)
+    starts: list[float]  # start x of each line (px)
     first_baseline: float
     pitch: float
     size: float
@@ -69,9 +71,9 @@ class Placement:
 
 @dataclass
 class PageRender:
-    page: int  # chỉ số trang từ 0
+    page: int  # page index from 0
     drawn: list[DrawnBlock] = field(default_factory=list)
-    kept: list[tuple[int, int, int, int]] = field(default_factory=list)  # khung mực các khối giữ nguyên ảnh gốc
+    kept: list[tuple[int, int, int, int]] = field(default_factory=list)  # ink boxes of the blocks that keep the original image
     warnings: list[dict] = field(default_factory=list)
     erased: int = 0
 
@@ -81,7 +83,7 @@ def normalize(text: str) -> str:
 
 
 def parse_words(text: str, base_bold: bool) -> list[tuple[str, bool]]:
-    """Tách bản dịch thành (từ, đậm); phần nằm giữa <b>…</b> là đậm, các thẻ khác bị bỏ."""
+    """Split a translation into (word, bold); text between <b>…</b> is bold, other tags are dropped."""
     out: list[tuple[str, bool]] = []
     bold = base_bold
     for part in re.split(r"(</?b>)", text.replace("\n", " ")):
@@ -97,7 +99,7 @@ def parse_words(text: str, base_bold: bool) -> list[tuple[str, bool]]:
 def wrap(
     words: list[tuple[str, bool]], max_w: float, size: float, family: str, fonts: Fonts
 ) -> tuple[list[list[tuple[str, bool]]], list[float], bool]:
-    """Ngắt từ greedy theo bề rộng `max_w`. Trả về (các dòng, bề rộng từng dòng, có từ đơn nào rộng hơn max_w)."""
+    """Greedy word wrap to width `max_w`. Returns (lines, width of each line, whether any single word is wider than max_w)."""
     space = fonts.width(" ", (family, False), size)
     lines: list[list[tuple[str, bool]]] = [[]]
     widths = [0.0]
@@ -117,14 +119,14 @@ def wrap(
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Xóa chữ
+# Erasing text
 
 
 def erase(scan: PageScan, layout: PageLayout, edited: set[int]) -> tuple[np.ndarray, list[tuple[int, int, int, int]]]:
-    """Ảnh đã xóa chữ của các khối `edited` và danh sách khung (px) từng mảng đã sửa (một mảng cho mỗi dòng).
+    """The image with the text of the `edited` blocks erased, and the list of boxes (px) of each patched area (one per line).
 
-    Vật chứa phẳng: tô khung dòng (nới vài pixel cho hết viền mờ của chữ) bằng màu nền. Vật chứa không phẳng: inpaint OpenCV
-    trên điểm ảnh giống chữ. Khung mực của các khối giữ nguyên ảnh gốc không bị tô."""
+    Flat container: fill the line box (widened a few pixels to cover the text's blurry edge) with the background colour. Non-flat
+    container: OpenCV inpaint over text-like pixels. Ink boxes of the blocks that keep the original image are not painted."""
     img = scan.image
     height, width = img.shape[:2]
     cleaned = img.copy()
@@ -159,7 +161,7 @@ def erase(scan: PageScan, layout: PageLayout, edited: set[int]) -> tuple[np.ndar
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Xếp chữ
+# Fitting text
 
 
 def _inflate(r: tuple[float, float, float, float], d: float) -> tuple[float, float, float, float]:
@@ -171,26 +173,27 @@ def _intersects(a, b) -> bool:
 
 
 class _Placer:
-    """Chọn cỡ chữ, bề rộng và số dòng cho từng khối sao cho khung chữ nằm trong vật chứa và không đè gì."""
+    """Picks the font size, width and line count of each block so its text box stays inside the container and overlaps nothing."""
 
     def __init__(self, scan: PageScan, layout: PageLayout, fonts: Fonts):
         self.scan, self.layout, self.fonts = scan, layout, fonts
         self.height, self.width = scan.image.shape[:2]
         self.containers = {c.id: c for c in layout.containers}
         self.occupied: list[tuple[float, float, float, float]] = []
-        self.fixed: list[tuple[int, tuple[float, float, float, float]]] = []  # (id khối, khung mực) để kiểm trên nền không phẳng
+        self.fixed: list[tuple[int, tuple[float, float, float, float]]] = []  # (block id, ink box) for the check on non-flat backgrounds
         self._obstacles: dict[int, np.ndarray] = {}
         self._blur = cv2.GaussianBlur(scan.image, (0, 0), 1.0)
         self._wide_blur = cv2.GaussianBlur(scan.image, (0, 0), 12.0)
-        # vùng nội dung của trang: chữ trên nền trang không được nới vào lề, lề phải và lề dưới bằng lề trái của chữ gốc (không hẹp hơn chữ
-        # gốc đang chiếm)
+        # content area of the page: text on the page background may not widen into the margins; the right and bottom margins equal the
+        # left margin of the original text (never narrower than what the original text occupies)
         left = min((b.bbox_px[0] for b in layout.blocks), default=0)
         right = max((b.bbox_px[2] for b in layout.blocks), default=self.width)
         bottom = max((b.bbox_px[3] for b in layout.blocks), default=self.height)
         self.content = (left, 0, max(self.width - left, right), max(self.height - left, bottom))
 
     def _obstacle_map(self, container) -> np.ndarray:
-        """Vật cản thật trong vật chứa phẳng: điểm ngoài vùng phẳng lệch màu mạnh, cộng đường kẻ dài lệch nhẹ (gạch phân cách)."""
+        """Real obstacles in a flat container: strongly off-colour pixels outside the flat region, plus long weakly off-colour rules
+        (separators)."""
         cached = self._obstacles.get(container.id)
         if cached is not None:
             return cached
@@ -198,7 +201,8 @@ class _Placer:
         diff = cv2.absdiff(self._blur, np.broadcast_to(color, self._blur.shape)).max(axis=2)
         outside = ~container.mask
         strong = outside & (diff > STRONG_DIST)
-        # đường kẻ mảnh: lệch so với vùng lân cận (nền dốc màu dần như gradient hay lớp mờ trên ảnh không tạo ra đường)
+        # thin rules: deviation from the neighbourhood (a gradually shifting background such as a gradient or a translucent overlay on a
+        # photo does not form lines)
         local = cv2.absdiff(self._blur, self._wide_blur).max(axis=2)
         weak = ((outside & (diff > WEAK_DIST) & (local > WEAK_DIST // 2)).astype(np.uint8)) * 255
         lines = cv2.morphologyEx(weak, cv2.MORPH_OPEN, np.ones((1, LINE_RUN), np.uint8)) | cv2.morphologyEx(  # pyright: ignore[reportOperatorIssue] - cv2 returns MatLike, an ndarray at runtime
@@ -209,7 +213,7 @@ class _Placer:
         return result
 
     def _clear(self, b: Block, rect, own: np.ndarray | None, margin: float, gap: float) -> bool:
-        """Khung `rect` (px) nằm trong vật chứa, không chạm vật cản thật (trừ chữ gốc của chính khối), không chạm khung đã vẽ."""
+        """Box `rect` (px) lies inside the container, touches no real obstacle (except the block's own original text) and no drawn box."""
         x0, y0, x1, y1 = rect
         container = self.containers.get(b.container)
         if x0 < 0 or y0 < 0 or x1 > self.width or y1 > self.height:
@@ -234,12 +238,12 @@ class _Placer:
                     and ox1 >= container.bbox_px[2]
                     and oy1 >= container.bbox_px[3]
                 ):
-                    continue  # vật chứa bao ngoài
+                    continue  # an enclosing container
                 inter = (min(ox1, container.bbox_px[2]) - max(ox0, container.bbox_px[0])) * (
                     min(oy1, container.bbox_px[3]) - max(oy0, container.bbox_px[1])
                 )
                 if inter > 0.25 * (container.bbox_px[2] - container.bbox_px[0]) * (container.bbox_px[3] - container.bbox_px[1]):
-                    # hai vùng phẳng chồng lên nhau nhiều (ô bảng cùng màu loang qua nhau): cùng một vùng nhìn thấy, không phải vật cản
+                    # two heavily overlapping flat regions (same-colour table cells bleeding together): one visible region, not an obstacle
                     continue
                 if _intersects(rect, other.bbox_px):
                     return False
@@ -249,7 +253,7 @@ class _Placer:
             if own is not None:
                 sub = sub & ~own[iy0:iy1, ix0:ix1]
             return sub.sum() <= BAD_SHARE * max(1, sub.size)  # pyright: ignore[reportReturnType] - numpy comparison gives numpy.bool_, used as a truth value
-        # vật chứa không phẳng: không có bản đồ vật cản, chỉ kiểm khung mực của các khối khác
+        # non-flat container: no obstacle map, only the ink boxes of the other blocks are checked
         return not any(_intersects(_inflate(rect, 1), box) for bid, box in self.fixed if bid != b.id)
 
     def _own_mask(self, b: Block, pad: int) -> np.ndarray:
@@ -259,7 +263,7 @@ class _Placer:
         return own
 
     def _fit_for(self, b: Block, words: list[tuple[str, bool]]) -> "_Fit":
-        """Số đo của khối `b` dùng chung cho mọi lần thử xếp chữ: vùng được nới tới, các bề rộng cần thử, mặt nạ chữ gốc."""
+        """Measurements of block `b` shared by every fitting attempt: the area it may widen to, widths to try, the original-text mask."""
         size0 = b.style.size_px
         x0, y0, x1, y1 = b.bbox_px
         w0 = max(1.0, x1 - x0)
@@ -276,7 +280,7 @@ class _Placer:
         )
         own = self._own_mask(b, max(3, int(0.12 * size0))) if container is not None and container.flat else None
         margin = max(2.0, 0.1 * size0)
-        gap = max(3.0, 0.12 * size0)  # khoảng cách tối thiểu tới vật cản
+        gap = max(3.0, 0.12 * size0)  # minimum distance to an obstacle
         area = container.bbox_px if container is not None and container.flat and not container.is_page else self.content
         if b.align == "center":
             max_w = 2 * min(cx - area[0], area[2] - cx) - 2 * margin
@@ -289,7 +293,7 @@ class _Placer:
         return _Fit(words, size0, n0, cx, middle, own, margin, gap, max_w, widths_to_try)
 
     def _attempt(self, b: Block, fit: "_Fit", scale: float, max_lines: int | None):
-        """Cách xếp đầu tiên (theo bề rộng tăng dần) ở cỡ `scale` mà khung chữ không chạm vật cản, hoặc None."""
+        """The first fit (by increasing width) at size `scale` whose text box touches no obstacle, or None."""
         x0, x1 = b.bbox_px[0], b.bbox_px[2]
         size = fit.size0 * scale
         pitch = b.pitch_px * scale if fit.n0 > 1 else 1.25 * size
@@ -313,7 +317,7 @@ class _Placer:
 
     def _first_fit(self, b: Block, fit: "_Fit"):
         scales = [1.0 - SCALE_STEP * k for k in range(int((1 - MIN_SCALE) / SCALE_STEP) + 1)]
-        for max_lines in (fit.n0, None):  # trước hết giữ số dòng gốc (giảm cỡ chữ nếu cần), rồi mới cho thêm dòng
+        for max_lines in (fit.n0, None):  # first keep the original line count (shrinking the font if needed), only then allow more lines
             for scale in scales:
                 found = self._attempt(b, fit, scale, max_lines)
                 if found:
@@ -321,7 +325,7 @@ class _Placer:
         return None
 
     def _overflow(self, b: Block, fit: "_Fit"):
-        """Cách xếp khi không vừa dù ở 70%: cỡ 70%, bề rộng tối đa, ngắt dòng."""
+        """The fit used when nothing fits even at 70%: 70% size, maximum width, wrapped."""
         x0, x1 = b.bbox_px[0], b.bbox_px[2]
         scale = MIN_SCALE
         size = fit.size0 * scale
@@ -334,14 +338,14 @@ class _Placer:
         return size, lines, line_w, first, pitch, (rx0, first - ASCENT * size, rx0 + w, first + (n - 1) * pitch + DESCENT * size)
 
     def place(self, b: Block, text: str) -> Placement | None:
-        """Chọn cách xếp chữ cho khối `b`; None khi bản dịch không có từ nào."""
+        """Choose the text fit for block `b`; None when the translation has no words."""
         words = parse_words(text, b.style.bold)
         if not words:
             return None
         fit = self._fit_for(b, words)
         found = self._first_fit(b, fit)
         warning = None
-        if not found:  # không vừa dù ở 70%: vẽ ở 70% với bề rộng tối đa và ngắt dòng, ghi cảnh báo
+        if not found:  # does not fit even at 70%: draw at 70% with maximum width and wrapping, record a warning
             found = self._overflow(b, fit)
             warning = "overflow"
         size, lines, line_w, first, pitch, rect = found
@@ -360,7 +364,7 @@ class _Placer:
 
 @dataclass
 class _Fit:
-    """Số đo của một khối dùng chung cho mọi lần thử xếp chữ (xem `_Placer.place`)."""
+    """Measurements of one block shared by every fitting attempt (see `_Placer.place`)."""
 
     words: list[tuple[str, bool]]
     size0: float
@@ -375,7 +379,7 @@ class _Fit:
 
 
 def verify(scan: PageScan, layout: PageLayout, render: PageRender) -> None:
-    """Kiểm sau khi vẽ: khung chữ không ra ngoài vật chứa hay trang, không đè khung khác, cỡ chữ ≥ 70% cỡ gốc."""
+    """Post-draw check: the text box stays inside its container and the page, overlaps no other box, font size ≥ 70% of the original."""
     height, width = scan.image.shape[:2]
     containers = {c.id: c for c in layout.containers}
     blocks = {b.id: b for b in layout.blocks}
@@ -404,7 +408,8 @@ def verify(scan: PageScan, layout: PageLayout, render: PageRender) -> None:
 
 
 def render_page(scan: PageScan, layout: PageLayout, outputs: dict[int, str], page, fonts: Fonts) -> PageRender:
-    """Xóa chữ gốc của các khối có bản dịch khác nguồn rồi vẽ chữ dịch lên `page` (trang PyMuPDF của PDF đầu ra)."""
+    """Erase the original text of blocks whose translation differs from the source, then draw the translation onto `page` (a
+    PyMuPDF page of the output PDF)."""
     render = PageRender(scan.index)
     edited = {b.id for b in layout.blocks if b.translate and outputs.get(b.id) and normalize(outputs[b.id]) != normalize(b.text)}
     render.kept = [ib for b in layout.blocks if b.id not in edited for ib in b.ink_boxes]
@@ -441,7 +446,7 @@ def render_page(scan: PageScan, layout: PageLayout, outputs: dict[int, str], pag
         for i, line in enumerate(lines):
             x = starts[i]
             baseline = first + i * pitch
-            runs: list[list] = []  # (bold, chữ) liền nhau cùng độ đậm
+            runs: list[list] = []  # consecutive (bold, text) runs with the same weight
             for word, bold in line:
                 if runs and runs[-1][0] == bold:
                     runs[-1][1].append(word)
@@ -465,14 +470,14 @@ def _pt_rect(scan: PageScan, box):
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Xuất PDF
+# Writing PDFs
 
 
 class OverlayWriter:
-    """Ghi dần từng trang ảnh vào một bản sao của PDF rồi xuất mono và song ngữ.
+    """Writes image pages one by one into a copy of the PDF, then exports mono and bilingual.
 
-    `base` là PDF để vẽ lên (mặc định chính `src`); với tài liệu trộn, `base` là kết quả BabelDOC của các trang có chữ, còn
-    `src` là PDF gốc dùng cho cột trái của bản song ngữ."""
+    `base` is the PDF drawn onto (defaults to `src` itself); for a mixed document, `base` is BabelDOC's result for the text pages,
+    while `src` is the original PDF used for the left column of the bilingual output."""
 
     def __init__(self, src: Path, base: Path | None = None):
         import pymupdf
@@ -491,7 +496,7 @@ class OverlayWriter:
 
         try:
             self.doc.subset_fonts()
-        except Exception:  # noqa: BLE001 - không subset được thì file chỉ nặng hơn
+        except Exception:  # noqa: BLE001 - if subsetting fails the file is only larger
             pass
         if mono:
             self.doc.save(str(mono), garbage=3, deflate=True)
@@ -513,9 +518,10 @@ class OverlayWriter:
 def write_pdfs(
     src: Path, renders_input: dict[int, tuple[PageScan, PageLayout, dict[int, str]]], mono: Path | None, dual: Path | None
 ) -> dict[int, PageRender]:
-    """PDF mono (cùng số trang, cùng khổ với `src`, trang ảnh đã xóa chữ và vẽ chữ dịch) và PDF song ngữ (gốc trái, dịch phải).
+    """Mono PDF (same page count and size as `src`, image pages erased and redrawn with the translation) and bilingual PDF (original
+    left, translation right).
 
-    Trang không nằm trong `renders_input` giữ nguyên như bản gốc. Trả về báo cáo vẽ theo trang."""
+    Pages not in `renders_input` stay as in the original. Returns the per-page drawing report."""
     writer = OverlayWriter(src)
     try:
         reports = {index: writer.render(scan, layout, outputs) for index, (scan, layout, outputs) in sorted(renders_input.items())}

@@ -1,10 +1,11 @@
-"""Chữ trong hình bitmap của trang có lớp chữ: BabelDOC dịch chữ vector trong hình nhưng không đọc được chữ nằm trong ảnh
-(sơ đồ kiến trúc, nhãn trục đồ thị, bảng chụp thành ảnh). Bước này chạy sau BabelDOC: tìm ảnh đủ lớn trong trang thường,
-OCR vùng ảnh, dịch các khối qua lớp tiếng Việt hiện có rồi xóa chữ gốc và vẽ chữ dịch lên đúng vùng đó.
+"""Text inside bitmap figures on pages that have a text layer: BabelDOC translates vector text in figures but cannot read text that
+lives inside an image (architecture diagrams, chart axis labels, tables captured as images). This step runs after BabelDOC: it finds
+large enough images on ordinary pages, OCRs the image area, translates the blocks through the existing Vietnamese layer, then erases
+the original text and draws the translation onto that same area.
 
-Dùng lại nguyên đường trang ảnh: `PageScan` của vùng ảnh có `origin` là góc trên trái của khung và `pt_per_px` theo ảnh render,
-nên `layout.analyze`, `PageTranslator` và `render_page` không cần biết đó là một phần trang. Ngưỡng đo trên Attention, BERT và
-bài PLOS screen-time (plans/261127-1408-luat-dich-van-khoa-hoc/reports/spike-chu-trong-hinh.md).
+It reuses the image-page path as is: the `PageScan` of an image area has `origin` at the top-left corner of the box and `pt_per_px`
+from the rendered image, so `layout.analyze`, `PageTranslator` and `render_page` need not know it is part of a page. Thresholds were
+measured on Attention, BERT and the PLOS screen-time paper (plans/261127-1408-luat-dich-van-khoa-hoc/reports/spike-chu-trong-hinh.md).
 """
 
 from __future__ import annotations
@@ -23,14 +24,15 @@ from .render import Fonts, render_page
 from .translate import PageTranslator
 from .vision import Line, PageScan, image_only_pages, reading_order, recognize
 
-MIN_SIDE_PT = 80  # ảnh có cạnh ngắn dưới mức này là logo, biểu tượng
-MAX_LAYER_CHARS = 20  # lớp chữ trong khung ảnh nhiều hơn mức này: hình có chữ vector, BabelDOC đã dịch
-VERTICAL_RATIO = 1.5  # dòng OCR cao hơn từng này lần bề rộng là chữ dọc (nhãn trục xoay): vẽ lại ngang sẽ tràn hình
-MIN_BLOCK_LETTERS = 3  # khối ít chữ cái hơn là ký hiệu (thanh sai số OCR đọc thành "H", "HO") hay chữ lẻ: giữ nguyên
-MIN_LETTER_LINES = 2  # cần ít nhất ngần này dòng có từ 2 chữ cái trở lên mới coi là hình có chữ
+MIN_SIDE_PT = 80  # an image whose short side is below this is a logo or an icon
+MAX_LAYER_CHARS = 20  # more text-layer characters than this inside the image box: the figure has vector text, BabelDOC translated it
+VERTICAL_RATIO = 1.5  # an OCR line taller than this many times its width is vertical text (rotated axis label): redrawn horizontally
+#                       it would overflow the figure
+MIN_BLOCK_LETTERS = 3  # a block with fewer letters is a symbol (error bars OCR reads as "H", "HO") or a stray character: kept as is
+MIN_LETTER_LINES = 2  # at least this many lines with 2 or more letters are needed before a figure counts as having text
 CODE_SYMBOLS = set('{}[]=;"<>')
-CODE_LINE_SYMBOLS = 2  # dòng có từ ngần này ký hiệu mã trở lên là dòng mã
-CODE_SHARE = 0.5  # hình có từ tỉ lệ này dòng mã trở lên là đoạn mã chụp thành ảnh (mã giữ nguyên, không dịch)
+CODE_LINE_SYMBOLS = 2  # a line with at least this many code symbols is a code line
+CODE_SHARE = 0.5  # a figure with at least this share of code lines is code captured as an image (code stays as is, untranslated)
 DPI = 300
 HINT = (
     "Each item is one text label inside a figure (diagram, chart axis, legend, or a table drawn as an image) on page {page} of {total} "
@@ -41,12 +43,13 @@ HINT = (
 
 @dataclass
 class Figure:
-    page: int  # chỉ số trang, từ 0
-    box: tuple[float, float, float, float]  # khung ảnh theo điểm PDF
+    page: int  # page index, from 0
+    box: tuple[float, float, float, float]  # image box in PDF points
 
 
 def find_figures(pdf: Path, pages: list[int] | None = None) -> list[Figure]:
-    """Ảnh đủ lớn, không có chữ vector, trong các trang có lớp chữ (trang chỉ có ảnh và trang xoay đã có đường riêng hoặc chưa hỗ trợ)."""
+    """Large enough images without vector text on pages that have a text layer (image-only pages and rotated pages already have
+    their own path or are not supported yet)."""
     import pymupdf
 
     skip = set(image_only_pages(pdf))
@@ -72,7 +75,7 @@ def find_figures(pdf: Path, pages: list[int] | None = None) -> list[Figure]:
 
 
 def figure_scan(pdf: Path, fig: Figure, languages: tuple[str, ...] = ("en-US",)) -> PageScan:
-    """Ảnh 300 dpi của vùng hình (render cả nội dung vẽ đè lên ảnh) và các dòng OCR đã bỏ chữ dọc."""
+    """A 300 dpi image of the figure area (rendering content drawn over the image too) and its OCR lines with vertical text dropped."""
     import pymupdf
 
     with pymupdf.open(str(pdf)) as doc:
@@ -97,7 +100,7 @@ def figure_scan(pdf: Path, fig: Figure, languages: tuple[str, ...] = ("en-US",))
 
 
 def has_labels(scan: PageScan) -> bool:
-    """Hình có nhãn chữ cần dịch: đủ dòng có chữ cái, và không phải đoạn mã chụp thành ảnh."""
+    """The figure has text labels to translate: enough lines with letters, and it is not code captured as an image."""
     lines = [ln.text for ln in scan.lines if sum(c.isalpha() for c in ln.text) >= 2]
     if len(lines) < MIN_LETTER_LINES:
         return False
@@ -106,12 +109,13 @@ def has_labels(scan: PageScan) -> bool:
 
 
 def ascii_punctuation(text: str) -> str:
-    """Dấu câu toàn khổ (：，（） của nguồn Nhật) về ASCII: font vẽ nhãn không có chúng và sẽ vẽ ra ô vuông."""
+    """Full-width punctuation (：，（） from Japanese sources) to ASCII: the label font lacks those glyphs and would draw boxes."""
     return "".join(chr(ord(c) - 0xFEE0) if 0xFF01 <= ord(c) <= 0xFF5E and not c.isalnum() else c for c in text)
 
 
 def _targets(doc, src, index: int) -> tuple[int, float] | None:
-    """(trang, độ dời x) của bản dịch trang `index` trong một PDF kết quả: mono, song ngữ một trang rộng gấp đôi, hoặc song ngữ xen kẽ."""
+    """(page, x offset) of the translation of page `index` in a result PDF: mono, bilingual with one double-width page, or bilingual
+    with interleaved pages."""
     import pymupdf
 
     from ..tocpage.render import _first_is_source
@@ -135,7 +139,7 @@ def _save(doc, path: Path) -> None:
 
     try:
         doc.subset_fonts()
-    except Exception:  # noqa: BLE001 - không subset được thì file chỉ nặng hơn
+    except Exception:  # noqa: BLE001 - if subsetting fails the file is only larger
         pass
     tmp = path.with_name(path.name + ".tmp")
     try:
@@ -154,12 +158,14 @@ def translate_figures(  # noqa: PLR0913 - positional interface that the pipeline
     languages: tuple[str, ...] = ("en-US",),
     log: Callable[[str], None] = print,
 ) -> dict:
-    """OCR, dịch rồi vẽ lại từng hình vào mọi PDF trong `outputs` (mono, song ngữ hai nửa hoặc xen trang), hình này xong mới tới hình sau
-    để chỉ giữ một ảnh 300 dpi trong bộ nhớ. Mọi lời gọi PyMuPDF, pdfium và OCR ở luồng gọi.
+    """OCR, translate, then redraw each figure into every PDF in `outputs` (mono, bilingual halves or interleaved pages), finishing one
+    figure before the next so only one 300 dpi image is held in memory. All PyMuPDF, pdfium and OCR calls run on the calling thread.
 
-    Hình dịch lỗi (nhà cung cấp lỗi) được bỏ qua và ghi vào `failed`, các hình khác vẫn được vẽ. PDF có số trang khác PDF gốc (BabelDOC chỉ
-    giữ phần trang được dịch) không bị đụng và được ghi vào `skipped_outputs`. File chỉ được ghi lại khi có hình được vẽ, qua file tạm.
-    Trả về {"found", "drawn", "failed", "skipped_outputs", "warnings", "untranslated", "blocks"}; `blocks` là hàng cho bản đồ đoạn."""
+    A figure whose translation fails (provider error) is skipped and recorded in `failed`; the other figures are still drawn. A PDF whose
+    page count differs from the original (BabelDOC kept only the translated pages) is not touched and is recorded in `skipped_outputs`.
+    A file is rewritten, through a temporary file, only when some figure was drawn.
+    Returns {"found", "drawn", "failed", "skipped_outputs", "warnings", "untranslated", "blocks"}; `blocks` are rows for the paragraph
+    map."""
     import dataclasses
 
     import pymupdf
@@ -204,7 +210,7 @@ def translate_figures(  # noqa: PLR0913 - positional interface that the pipeline
                     result = translator.translate_page(
                         fig.page, total_pages, layout.blocks, hint=HINT.format(page=fig.page + 1, total=total_pages)
                     )
-                except RuntimeError as e:  # một hình lỗi không làm mất các hình đã dịch (đã trả tiền)
+                except RuntimeError as e:  # one failed figure does not lose the figures already translated (already paid for)
                     report["failed"].append({"page": fig.page + 1, "error": str(e)})
                     log(f"   bỏ qua một hình ở trang {fig.page + 1}: {e}")
                     continue
@@ -214,7 +220,7 @@ def translate_figures(  # noqa: PLR0913 - positional interface that the pipeline
                     page_no, dx = cast(tuple[int, float], _targets(doc, src, fig.page))
                     ox, oy = scan.origin
                     drawn = render_page(dataclasses.replace(scan, origin=(ox + dx, oy)), layout, result.outputs, doc[page_no], fonts)
-                    if n == 0:  # cùng một bố cục ở mọi file: cảnh báo ghi một lần
+                    if n == 0:  # same layout in every file: warnings are recorded once
                         report["warnings"] += drawn.warnings
                 report["drawn"].append({"page": fig.page + 1, "box": [round(v, 1) for v in fig.box]})
                 blocks = {b.id: b for b in layout.blocks}

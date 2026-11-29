@@ -1,11 +1,11 @@
-"""Dịch các khối chữ của trang ảnh bằng đúng lớp tiếng Việt hiện có: bảng thuật ngữ, prompt hệ thống, nháp, soát, chốt chặn.
+"""Translate the text blocks of image pages with exactly the existing Vietnamese layer: glossary, system prompt, draft, review, gates.
 
-Không viết lại logic dịch nào: mỗi trang dựng một request giống hệt request batch mà BabelDOC gửi (prompt, luật, bảng thuật
-ngữ, rồi `BATCH_MARKER` và mảng JSON `{id, input, layout_label}`), đưa thẳng vào `ProxyState.handle` trong tiến trình, không
-qua HTTP. Nhờ vậy lượt soát và các chốt chặn số, placeholder, độ dài chạy y như đường cũ.
+No translation logic is rewritten: each page builds a request identical to the batch request BabelDOC sends (prompt, rules,
+glossary, then `BATCH_MARKER` and a JSON array of `{id, input, layout_label}`), passed straight to `ProxyState.handle` in process,
+not over HTTP. That way the review pass and the number, placeholder and length gates run exactly as on the old path.
 
-Bộ nhớ đệm `imagepage-cache.json` (trong thư mục đầu ra) khóa theo model, bản prompt, bảng thuật ngữ và chữ nguồn của trang:
-dịch lại sau khi chỉnh cách vẽ không gọi LLM.
+The cache `imagepage-cache.json` (in the output folder) is keyed by model, prompt version, glossary and the page's source text:
+re-translating after tweaking the drawing does not call the LLM.
 """
 
 import csv
@@ -26,7 +26,7 @@ from ..source_lang import system_prompt
 from .layout import Block
 
 PROMPT_VERSION = "1"
-MAX_BLOCKS_PER_REQUEST = 40  # trang dài hơn thì chia, như BabelDOC chia theo ngưỡng token
+MAX_BLOCKS_PER_REQUEST = 40  # longer pages are split, as BabelDOC splits by a token threshold
 MAX_CHARS_PER_REQUEST = 6000
 
 STRUCTURE_RULES = """Follow all rules strictly.
@@ -86,9 +86,9 @@ LABELS = {"text": "plain text"}
 
 @dataclass
 class PageResult:
-    outputs: dict[int, str]  # id khối -> bản dịch (có thể chứa thẻ <b>)
-    unchanged: list[int] = field(default_factory=list)  # khối còn nguyên văn nguồn: người duyệt xem có phải tên riêng không
-    missing: list[int] = field(default_factory=list)  # khối mô hình không trả về, giữ nguyên văn
+    outputs: dict[int, str]  # block id -> translation (may contain <b> tags)
+    unchanged: list[int] = field(default_factory=list)  # blocks still identical to the source: the reviewer checks if they are proper names
+    missing: list[int] = field(default_factory=list)  # blocks the model did not return, kept verbatim
     cached: bool = False
 
 
@@ -104,10 +104,10 @@ def glossary_hash(entries: list[tuple[str, str]]) -> str:
 
 
 def relevant_terms(entries: list[tuple[str, str]], text: str) -> list[tuple[str, str]]:
-    """Các mục thuật ngữ có xuất hiện trong chữ của trang (như BabelDOC chỉ đưa mục liên quan vào prompt).
+    """Glossary entries that appear in the page text (as BabelDOC only puts relevant entries into the prompt).
 
-    Thuật ngữ có chữ CJK khớp chuỗi con (chữ Nhật không có ranh giới từ: 機械学習 nằm trong 機械学習の手法); thuật ngữ Latin giữ ranh giới
-    từ."""
+    Terms with CJK characters match as substrings (Japanese has no word boundaries: 機械学習 is inside 機械学習の手法); Latin terms keep
+    word boundaries."""
     text = strip_cjk_spaces(text)
     found = []
     for src, tgt in entries:
@@ -121,7 +121,7 @@ def relevant_terms(entries: list[tuple[str, str]], text: str) -> list[tuple[str,
 
 
 def build_request(blocks: list[Block], terms: list[tuple[str, str]], hints: list[str], source_lang: str = "en") -> str:
-    """Request batch cùng cấu trúc với request của BabelDOC để `ProxyState.handle` nhận ra và soát."""
+    """A batch request with the same structure as BabelDOC's, so `ProxyState.handle` recognises and reviews it."""
     system = system_prompt(source_lang).strip()
     extra = resource_path("prompts", "image-page-vi.txt").read_text(encoding="utf-8").strip()
     parts = [system, extra, STRUCTURE_RULES]
@@ -153,7 +153,7 @@ def _strip_tags(text: str) -> str:
 
 
 class PageTranslator:
-    """Dịch khối của từng trang ảnh qua `ProxyState` (nháp, soát, chốt chặn) với bộ nhớ đệm trên đĩa."""
+    """Translates the blocks of each image page through `ProxyState` (draft, review, gates) with an on-disk cache."""
 
     def __init__(  # noqa: PLR0913 - keyword interface that the pipeline and the tests call
         self,
@@ -191,9 +191,9 @@ class PageTranslator:
             [(b.id, b.label, b.marked) for b in blocks],
         ]
         if self.source_lang != "en":
-            payload.append(self.source_lang)  # khóa tiếng Anh không đổi: cache cũ vẫn trúng
+            payload.append(self.source_lang)  # the English key is unchanged: old caches still hit
         if hint:
-            payload.append(hint)  # nhãn trong hình: đổi câu ngữ cảnh thì dịch lại; trang ảnh (không hint) giữ khóa cũ
+            payload.append(hint)  # figure labels: a changed context sentence re-translates; image pages (no hint) keep the old key
         return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
 
     def _save(self) -> None:
@@ -217,9 +217,9 @@ class PageTranslator:
         }
 
     def translate_page(self, index: int, total: int, blocks: list[Block], hint: str | None = None) -> PageResult:
-        """Dịch mọi khối `translate` của một trang. Lỗi nhà cung cấp ném RuntimeError nêu số trang (không để trang trắng).
+        """Translate every `translate` block of one page. A provider error raises RuntimeError naming the page (never leaves a blank page).
 
-        `hint` thay câu mô tả ngữ cảnh mặc định (trang ảnh hay slide), ví dụ cho nhãn trong hình của trang có lớp chữ."""
+        `hint` replaces the default context sentence (image page or slide), e.g. for figure labels on a page that has a text layer."""
         if cancel_requested.is_set():
             raise KeyboardInterrupt
         todo = [b for b in blocks if b.translate]
@@ -248,7 +248,7 @@ class PageTranslator:
                 missing = [b for b in chunk if not outputs.get(b.id)]
                 if missing and cancel_requested.is_set():
                     raise KeyboardInterrupt
-                if missing:  # một lần thử lại riêng các khối còn thiếu
+                if missing:  # one retry for just the missing blocks
                     outputs.update({k: v for k, v in self._ask(missing, hints).items() if v})
         except KeyboardInterrupt:
             raise
@@ -266,9 +266,9 @@ class PageTranslator:
         missing, unchanged = [], []
         for b in todo:
             out = outputs.get(b.id, "")
-            if not _strip_tags(out).strip():  # rỗng hoặc chỉ còn thẻ: coi như mô hình không trả về, giữ nguyên văn thay vì xóa chữ gốc
+            if not _strip_tags(out).strip():  # empty or only tags: treat as not returned, keep the source instead of erasing it
                 missing.append(b.id)
-                final[b.id] = b.marked  # không bao giờ để khối rỗng: giữ nguyên văn
+                final[b.id] = b.marked  # never leave a block empty: keep it verbatim
                 continue
             final[b.id] = out
             if _strip_tags(out).strip().casefold() == b.text.strip().casefold():
@@ -278,7 +278,7 @@ class PageTranslator:
     def translate_pages(
         self, pages: dict[int, list[Block]], total: int, progress: Callable[[int, int], None] | None = None
     ) -> dict[int, PageResult]:
-        """Dịch song song các trang (`parallel` trang một lúc). Trả về {chỉ số trang: kết quả}."""
+        """Translate pages in parallel (`parallel` pages at a time). Returns {page index: result}."""
         results: dict[int, PageResult] = {}
         done = 0
         pool = ThreadPoolExecutor(max_workers=min(self.parallel, max(1, len(pages))))

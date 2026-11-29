@@ -1,11 +1,12 @@
-"""Biến các dòng Vision của một trang thành khối dịch kèm kiểu chữ.
+"""Turn a page's Vision lines into translation blocks with their text style.
 
-Mỗi khối là một đơn vị nghĩa (đoạn, nút, ô bảng, nhãn) nằm trong một vật chứa phẳng (thẻ, nút, ô, nền trang) và có
-kiểu chữ riêng: màu nền, màu chữ, họ font (sans hoặc serif), độ đậm, cỡ chữ, căn lề. Toạ độ ở đây là pixel của ảnh
-trang (gốc trên trái); phase vẽ đổi sang điểm PDF bằng `PageScan.to_pt`.
+Each block is one unit of meaning (paragraph, button, table cell, label) inside one flat container (card, button, cell, page
+background) and has its own style: background colour, text colour, font family (sans or serif), weight, font size, alignment.
+Coordinates here are pixels of the page image (top-left origin); the drawing stage converts to PDF points with `PageScan.to_pt`.
 
-Luồng: tách dòng (khoảng trống lớn giữa các từ, ký hiệu hình học) → tìm vật chứa bằng loang màu → đo mực chữ và so
-với bốn font Noto để biết họ font, độ đậm, cỡ chữ → gộp dòng thành khối → căn lề, nhãn, khoảng trống nới được, thứ tự đọc.
+Flow: split lines (large gaps between words, geometric symbols) → find containers by flood fill → measure the text ink and compare
+with the four Noto fonts to get family, weight, font size → merge lines into blocks → alignment, labels, widenable space, reading
+order.
 """
 
 import os
@@ -31,23 +32,23 @@ FONT_FILES = {
     ("serif", False): "NotoSerif-Regular.ttf",
     ("serif", True): "NotoSerif-Bold.ttf",
 }
-SYMBOLS = set("●○•◦·›»‹«▪■□★☆→←↑↓✓✔✗✘◆◇▶◀▲▼|¦")  # token chỉ gồm các ký tự này là biểu tượng, không dịch, không xóa
+SYMBOLS = set("●○•◦·›»‹«▪■□★☆→←↑↓✓✔✗✘◆◇▶◀▲▼|¦")  # a token made only of these characters is a symbol: not translated, not erased
 LETTER = re.compile(r"[^\W\d_]")
-GAP_SPLIT = 1.6  # khoảng trống giữa hai từ (theo chiều cao dòng) từ mức này trở lên thì tách thành hai dòng
-SIZE_TOLERANCE = 1.15  # hai dòng cùng khối khi cỡ chữ lệch dưới 15%
-CJK_SIZE_TOLERANCE = 1.3  # chữ Nhật: cỡ đo theo từng dòng lệch nhiều hơn (dòng ít nét cao cho cỡ nhỏ hơn dòng cùng đoạn)
-COLOR_TOLERANCE = 70.0  # khoảng cách màu chữ (RGB) tối đa trong một khối
-MAX_PITCH = 1.55  # khoảng cách giữa hai dòng cùng khối, theo cỡ chữ; hơn thế là đoạn mới
-ALIGN_TOLERANCE = 0.6  # lệch lề cho phép, theo cỡ chữ
-BOLD_STROKE = 0.128  # nét chữ / cỡ em từ mức này trở lên là chữ đậm (chữ thường 0,10 đến 0,123; chữ đậm 0,13 đến 0,17)
-SHORT_LETTERS = 8  # khối có từng này chữ cái trở xuống coi là ngắn
-SHORT_PRIOR = 0.05  # điểm cộng thêm cho sans ở khối ngắn cỡ thường
-DISPLAY_RATIO = 1.6  # cỡ chữ từ mức này trở lên so với cỡ trung vị của trang là chữ tiêu đề lớn
-FAMILY_PRIOR = 0.02  # điểm cộng cho sans khi chọn họ font
-REGULAR_STROKE = 0.12  # từ có nét ≤ mức này chắc chắn là chữ thường
-BOLD_DEFINITE = 0.14  # từ có nét ≥ mức này chắc chắn là chữ đậm
-MIXED_GAP = 0.035  # đậm lẫn thường chỉ khi nét hai nhóm từ chắc chắn cách nhau ít nhất ngần này
-MIN_BOLD_CHARS = 3  # từ ngắn hơn không đủ nét để đo độ đậm: lấy theo từ bên cạnh
+GAP_SPLIT = 1.6  # a gap between two words (relative to line height) at or above this splits them into two lines
+SIZE_TOLERANCE = 1.15  # two lines belong to one block when their font sizes differ by less than 15%
+CJK_SIZE_TOLERANCE = 1.3  # Japanese: per-line sizes vary more (a line with few tall strokes measures smaller than its paragraph)
+COLOR_TOLERANCE = 70.0  # maximum text colour distance (RGB) within one block
+MAX_PITCH = 1.55  # distance between two lines of one block, relative to font size; more than this is a new paragraph
+ALIGN_TOLERANCE = 0.6  # allowed margin offset, relative to font size
+BOLD_STROKE = 0.128  # stroke / em size at or above this is bold (regular 0.10 to 0.123; bold 0.13 to 0.17)
+SHORT_LETTERS = 8  # a block with this many letters or fewer counts as short
+SHORT_PRIOR = 0.05  # extra score for sans in short normal-size blocks
+DISPLAY_RATIO = 1.6  # a font size at or above this times the page's median size is large display text
+FAMILY_PRIOR = 0.02  # bonus for sans when choosing the font family
+REGULAR_STROKE = 0.12  # a word with stroke ≤ this is definitely regular
+BOLD_DEFINITE = 0.14  # a word with stroke ≥ this is definitely bold
+MIXED_GAP = 0.035  # bold mixed with regular only when the strokes of the two definite groups differ by at least this
+MIN_BOLD_CHARS = 3  # shorter words lack enough strokes to measure weight: they follow their neighbour
 
 
 @dataclass
@@ -56,9 +57,9 @@ class Style:
     bold: bool
     fg: tuple[int, int, int]  # RGB
     bg: tuple[int, int, int]
-    size_px: float  # cỡ chữ (em) theo pixel ảnh, khớp chiều cao mực với font Noto đã chọn
-    width_ratio: float  # bề rộng chữ Noto / bề rộng chữ gốc ở cùng chiều cao (>1: Noto rộng hơn)
-    fit: float  # điểm khớp của font đã chọn, 0 đến 1
+    size_px: float  # font size (em) in image pixels, matching the ink height with the chosen Noto font
+    width_ratio: float  # Noto text width / original text width at the same height (>1: Noto is wider)
+    fit: float  # fit score of the chosen font, 0 to 1
 
 
 @dataclass
@@ -66,9 +67,9 @@ class Container:
     id: int
     bbox_px: tuple[int, int, int, int]
     color: tuple[int, int, int]  # RGB
-    flat: bool  # False khi loang màu thất bại (nền ảnh, gradient): bbox là cả trang
+    flat: bool  # False when flood fill failed (photo background, gradient): bbox is the whole page
     is_page: bool
-    mask: np.ndarray | None = field(default=None, repr=False)  # vùng phẳng, True nơi cùng màu nền
+    mask: np.ndarray | None = field(default=None, repr=False)  # flat region, True where the background colour matches
 
 
 @dataclass
@@ -76,25 +77,25 @@ class Block:
     id: int
     lines: list[Line]
     text: str
-    marked: str  # như `text`, nhưng đoạn chữ đậm chữ đậm trong khối có cả đậm lẫn thường được bọc <b>…</b>
-    bbox_px: tuple[int, int, int, int]  # hợp khung mực chữ của các dòng
+    marked: str  # like `text`, but in a block mixing bold and regular the bold runs are wrapped in <b>…</b>
+    bbox_px: tuple[int, int, int, int]  # union of the lines' ink boxes
     bbox_pt: tuple[float, float, float, float]
     container: int
     style: Style
     align: str  # left | center | right
     label: str  # title | text | button | table_cell | label | symbol
     translate: bool
-    pitch_px: float  # khoảng cách giữa hai đường cơ sở liền nhau
-    baseline_px: float  # đường cơ sở của dòng đầu
-    ink_boxes: list[tuple[int, int, int, int]] = field(default_factory=list)  # khung mực từng dòng
-    limit_px: tuple[int, int, int, int] = (0, 0, 0, 0)  # vùng trống tối đa quanh khối trong vật chứa
-    limit_known: bool = True  # False khi vật chứa không phẳng nên vùng trống chỉ là ước lượng
+    pitch_px: float  # distance between two consecutive baselines
+    baseline_px: float  # baseline of the first line
+    ink_boxes: list[tuple[int, int, int, int]] = field(default_factory=list)  # ink box of each line
+    limit_px: tuple[int, int, int, int] = (0, 0, 0, 0)  # maximum free area around the block within its container
+    limit_known: bool = True  # False when the container is not flat, so the free area is only an estimate
 
 
 @dataclass
 class PageLayout:
     containers: list[Container]
-    blocks: list[Block]  # theo thứ tự đọc
+    blocks: list[Block]  # in reading order
 
 
 @dataclass
@@ -104,8 +105,8 @@ class _Info:
     container: int
     fg: tuple[int, int, int]
     bg: tuple[int, int, int]
-    fits: dict  # (họ, đậm) -> (điểm, cỡ, tỉ lệ rộng, đường cơ sở)
-    ratios: list[float | None] = field(default_factory=list)  # nét chữ / cỡ em của từng từ
+    fits: dict  # (family, bold) -> (score, size, width ratio, baseline)
+    ratios: list[float | None] = field(default_factory=list)  # stroke / em size of each word
     symbol: bool = False
 
     @property
@@ -117,12 +118,12 @@ class _Info:
             for f in ("sans", "serif")
             if any((f, b) in self.fits for b in (False, True))
         }
-        score["sans"] = score.get("sans", -1.0) + FAMILY_PRIOR  # chữ ngắn khó phân biệt serif với sans: nghiêng về sans
+        score["sans"] = score.get("sans", -1.0) + FAMILY_PRIOR  # short text hardly tells serif from sans: lean to sans
         return max(score, key=score.__getitem__)
 
     @property
     def bold_state(self) -> str:
-        """'bold', 'regular' hoặc 'mixed' (một phần dòng đậm, ví dụ phần dẫn "Ghi chú:"). Chữ serif không có đậm lẫn thường."""
+        """'bold', 'regular' or 'mixed' (part of the line bold, e.g. a lead-in like "Note:"). Serif text has no bold-regular mix."""
         if not self.ratios or len(self.ratios) != len(self.line.words):
             return "regular"
         return classify_weight(self.line.words, self.ratios, allow_mixed=self.family == "sans")[0]
@@ -150,7 +151,7 @@ class _Info:
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Tách dòng
+# Splitting lines
 
 
 def _sub_line(scan: PageScan, line: Line, words: list[Word]) -> Line:
@@ -160,7 +161,7 @@ def _sub_line(scan: PageScan, line: Line, words: list[Word]) -> Line:
 
 
 def split_lines(scan: PageScan) -> list[tuple[Line, bool]]:
-    """Tách dòng Vision ở khoảng trống lớn (hai cột bị gộp) và ở token biểu tượng. Trả về (dòng, là biểu tượng)."""
+    """Split Vision lines at large gaps (two merged columns) and at symbol tokens. Returns (line, is symbol)."""
     out: list[tuple[Line, bool]] = []
     for line in scan.lines:
         words = line.words
@@ -184,7 +185,7 @@ def split_lines(scan: PageScan) -> list[tuple[Line, bool]]:
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Vật chứa
+# Containers
 
 
 def _patch_color(img: np.ndarray, x: int, y: int) -> np.ndarray:
@@ -192,7 +193,7 @@ def _patch_color(img: np.ndarray, x: int, y: int) -> np.ndarray:
 
 
 class _Containers:
-    """Tìm vùng phẳng chứa một dòng bằng loang màu từ điểm ngay ngoài khung dòng."""
+    """Finds the flat region containing a line by flood fill from points just outside the line box."""
 
     def __init__(self, img: np.ndarray):
         self.img = img
@@ -204,15 +205,16 @@ class _Containers:
         self.items: list[Container] = []
 
     def _seeds(self, box) -> tuple[list[tuple[int, int]], np.ndarray]:
-        """Điểm xuất phát loang màu và màu nền ước lượng của dòng.
+        """Flood-fill seed points and the estimated background colour of the line.
 
-        Màu nền là cụm màu đông nhất trong khung Vision (đúng cả khi nút ôm sát chữ và vòng quanh khung đã nằm ngoài nút). Điểm xuất phát
-        lấy ở góc và giữa các cạnh trong khung, rồi ngay ngoài khung, và chỉ giữ điểm có màu gần màu nền đó."""
+        The background colour is the most populated colour cluster inside the Vision box (correct even when a button hugs the text and
+        the ring around the box already lies outside the button). Seeds are taken at the corners and edge midpoints inside the box,
+        then just outside it, and only points whose colour is close to that background are kept."""
         x0, y0, x1, y1 = box
         ix0, iy0, ix1, iy1 = max(0, int(x0)), max(0, int(y0)), min(self.w, int(x1) + 1), min(self.h, int(y1) + 1)
         crop = self.img[iy0:iy1, ix0:ix1].reshape(-1, 3)
         if len(crop):
-            bins = (crop >> 3).astype(np.int32)  # màu nền là cụm màu đông nhất; điểm chữ rải nhiều sắc độ khác nhau
+            bins = (crop >> 3).astype(np.int32)  # background = the most populated colour cluster; text pixels spread over many shades
             key = bins[:, 0] * 1024 + bins[:, 1] * 32 + bins[:, 2]
             top = np.bincount(key).argmax()
             med = crop[key == top].mean(axis=0)
@@ -224,8 +226,8 @@ class _Containers:
             pts += [(x0 - d, cy), (x1 + d, cy), (cx, y0 - d), (cx, y1 + d)]
         pts = [(int(x), int(y)) for x, y in pts if 0 <= x < self.w and 0 <= y < self.h]
         limit = max(2 * self.tol, 10)
-        # loang màu so với đúng màu của điểm xuất phát nên phải chọn điểm có màu sát màu nền nhất trong lân cận 5x5 (không phải điểm nhiễu
-        # JPEG)
+        # flood fill compares against the seed's exact colour, so pick the point closest to the background colour within its 5x5
+        # neighbourhood (not a JPEG noise pixel)
         best: list[tuple[float, tuple[int, int]]] = []
         for x, y in pts:
             patch = self.img[max(0, y - 2) : y + 3, max(0, x - 2) : x + 3]
@@ -240,7 +242,7 @@ class _Containers:
         seeds, med = self._seeds(box)
         if not seeds:
             return self._fallback(box)
-        order = list(range(len(seeds)))  # đã xếp theo độ sát màu nền
+        order = list(range(len(seeds)))  # already sorted by closeness to the background colour
         for idx in order[:3]:
             sx, sy = seeds[idx]
             for c in self.items:
@@ -253,7 +255,8 @@ class _Containers:
         region = mask[1:-1, 1:-1] > 0
         ys, xs = np.where(region)
         line_area = max(1.0, (box[2] - box[0]) * (box[3] - box[1]))
-        # vùng phẳng phải bao trọn dòng (chữ khoét lỗ trong vùng nên diện tích có thể chỉ ngang diện tích dòng, như nút ôm sát chữ)
+        # the flat region must enclose the line (text punches holes in it, so its area may be no larger than the line's, as with a
+        # button hugging its text)
         if len(xs) < 0.5 * line_area or not (
             xs.min() <= box[0] + 2 and xs.max() + 1 >= box[2] - 2 and ys.min() <= box[1] + 2 and ys.max() + 1 >= box[3] - 2
         ):
@@ -266,7 +269,8 @@ class _Containers:
         return c
 
     def _fallback(self, box) -> Container:
-        """Nền không phẳng (ảnh chụp, gradient): coi vật chứa là cả trang, màu nền lấy từ vòng quanh dòng."""
+        """Non-flat background (photo, gradient): the container is the whole page, the background colour comes from the ring around the
+        line."""
         for c in self.items:
             if not c.flat:
                 return c
@@ -286,14 +290,16 @@ def _ring(img: np.ndarray, box, pad: int) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Mực chữ và nhận dạng font
+# Text ink and font recognition
 
 
 def _drop_intruders(alpha: np.ndarray, top_zone: int, bottom_zone: int) -> np.ndarray:
-    """Xoá mực của dòng kề nằm lấn vào khung (đuôi chữ g, y, p của dòng trên; chân chữ b, d, l của dòng dưới).
+    """Erase ink of a neighbouring line that intrudes into the box (descenders of g, y, p from the line above; ascenders of b, d, l
+    from the line below).
 
-    Khung Vision của hai dòng sát nhau có khi chồng nhau vài pixel. Mực lấn vào là dải hàng liền ở mép khung, nằm trọn trong vùng chồng, rồi
-    tới hàng trống và sau đó còn mực khác (chữ thật của dòng). Dải duy nhất thì là chữ thật, giữ nguyên."""
+    Vision boxes of two adjacent lines sometimes overlap by a few pixels. Intruding ink is a band of consecutive rows at the box edge,
+    lying entirely in the overlap, followed by empty rows and then more ink (the line's real text). A single band is real text and is
+    kept."""
     rows = (alpha > 0.4).any(axis=1)
     bands, start = [], None
     for r, on in enumerate(rows):
@@ -318,10 +324,10 @@ def _drop_intruders(alpha: np.ndarray, top_zone: int, bottom_zone: int) -> np.nd
 def _ink(
     img: np.ndarray, box, bg_rgb, words: list[Word] | None = None, clip: tuple[float | None, float | None] = (None, None)
 ) -> tuple[np.ndarray, tuple[int, int, int, int], tuple[int, int, int]] | None:
-    """(bản đồ mực 0..1 đã cắt sát chữ, khung mực, màu chữ RGB) của một dòng; None nếu không thấy mực.
-    `clip` = (đáy dòng kề phía trên, đỉnh dòng kề phía dưới) khi khung của chúng chồng lên khung này, để bỏ mực dòng kề lấn vào.
+    """(ink map 0..1 cropped tight to the text, ink box, RGB text colour) of a line; None if no ink is found.
+    `clip` = (bottom of the line above, top of the line below) when their boxes overlap this one, to drop intruding ink from them.
 
-    Chiều ngang chỉ lấy trong khung các từ (nới 2 px) để biểu tượng đứng sát dòng không bị tính là mực của dòng."""
+    Horizontally only the word boxes (widened by 2 px) are used, so a symbol standing next to the line is not counted as its ink."""
     h, w = img.shape[:2]
     x0, y0, x1, y1 = box
     if words:
@@ -358,11 +364,11 @@ def _font(key: tuple[str, bool], size: float) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(resource_path("data", "fonts", FONT_FILES[key])), size)
 
 
-_FONT_LOCK = threading.Lock()  # FreeType không đảm bảo an toàn khi nhiều luồng dùng chung một mặt font
+_FONT_LOCK = threading.Lock()  # FreeType is not guaranteed safe when several threads share one font face
 
 
 def _render(text: str, key, size: float) -> tuple[np.ndarray, float] | None:
-    """Vẽ `text` bằng font Noto ở cỡ `size` px. Trả về (bản đồ mực cắt sát, hàng của đường cơ sở trong bản đó)."""
+    """Render `text` in a Noto font at `size` px. Returns (tight ink map, row of the baseline in that map)."""
     with _FONT_LOCK:
         font = _font(key, size)
         left, top, right, bottom = font.getbbox(text, anchor="ls")
@@ -377,8 +383,8 @@ def _render(text: str, key, size: float) -> tuple[np.ndarray, float] | None:
 
 
 def _fit_region(text: str, tight: np.ndarray) -> dict:
-    """Với mỗi font Noto: vẽ `text` khớp chiều cao mực rồi so với mực gốc. Trả về {(họ, đậm): (điểm, cỡ em px, tỉ lệ rộng, hàng đường cơ
-    sở)}."""
+    """For each Noto font: render `text` matching the ink height, then compare with the original ink. Returns {(family, bold): (score,
+    em size px, width ratio, baseline row)}."""
     ih, iw = tight.shape
     sigma = max(0.8, 0.02 * ih)
     ref = cv2.GaussianBlur(tight, (0, 0), sigma)
@@ -408,8 +414,8 @@ def _fit_region(text: str, tight: np.ndarray) -> dict:
 
 
 def stroke_px(tight: np.ndarray) -> float:
-    """Độ dày nét chữ theo pixel: trung vị khoảng cách tới biên dọc theo xương chữ, nhân 2 (lệch cố định khoảng +1 px, đã tính vào các
-    ngưỡng)."""
+    """Stroke width in pixels: median distance to the edge along the glyph skeleton, times 2 (a fixed bias of about +1 px, already
+    accounted for in the thresholds)."""
     binary = (tight > 0.5).astype(np.uint8)
     dist = cv2.distanceTransform(binary, cv2.DIST_L2, 5)
     ridge = (dist >= cv2.dilate(dist, np.ones((3, 3), np.uint8)) - 1e-6) & (binary > 0) & (dist > 0.9)
@@ -417,10 +423,11 @@ def stroke_px(tight: np.ndarray) -> float:
 
 
 def classify_weight(words: list[Word], ratios: list[float | None], allow_mixed: bool = True) -> tuple[str, list[bool]]:
-    """Độ đậm của một dãy từ từ độ dày nét từng từ: ('bold' | 'regular' | 'mixed', cờ đậm từng từ).
+    """Weight of a run of words from each word's stroke width: ('bold' | 'regular' | 'mixed', per-word bold flags).
 
-    'mixed' (phần dẫn đậm lẫn chữ thường) chỉ khi cả từ chắc chắn đậm lẫn từ chắc chắn thường đều có và nét hai nhóm cách nhau
-    đủ xa; ngược lại cả dãy theo trung bình nét có trọng số theo độ dài từ. Từ không đo được lấy theo từ đo được gần nhất."""
+    'mixed' (a bold lead-in with regular text) only when both definitely bold and definitely regular words are present and the two
+    groups' strokes are far enough apart; otherwise the whole run follows the stroke average weighted by word length. A word that
+    could not be measured takes the value of the nearest measured word."""
     weights = [sum(c.isalnum() for c in w.text) for w in words]
     known = [(r, wt) for r, wt in zip(ratios, weights) if r is not None]
     if not known:
@@ -441,15 +448,16 @@ def classify_weight(words: list[Word], ratios: list[float | None], allow_mixed: 
 
 
 def fit_line(words: list[Word], text: str, tight: np.ndarray, ink_box) -> tuple[dict, list[float | None]]:
-    """So từng từ của dòng với bốn font rồi gộp theo độ dài từ; đo độ đậm từng từ bằng độ dày nét.
+    """Compare each word of the line with the four fonts, then combine by word length; measure each word's weight by stroke width.
 
-    Trả về (fits như `_fit_region` nhưng cộng dồn cả dòng, nét chữ / cỡ em của từng từ; None khi từ quá ngắn để đo)."""
+    Returns (fits like `_fit_region` but accumulated over the whole line, stroke / em size of each word; None when a word is too short
+    to measure)."""
     ox, oy = ink_box[0], ink_box[1]
     height, width = tight.shape
     totals: dict = {}
     weight = 0
-    strokes: list[tuple[float, int] | None] = []  # (độ dày nét px, số ký tự chữ-số) của từng từ
-    short: list[tuple[int, float]] = []  # từ quá ngắn để đo, dự phòng khi cả dòng không có từ nào đủ dài
+    strokes: list[tuple[float, int] | None] = []  # (stroke width px, alphanumeric character count) of each word
+    short: list[tuple[int, float]] = []  # words too short to measure, a fallback when no word in the line is long enough
     spans = words or [Word(text, (ink_box[0], ink_box[1], ink_box[2], ink_box[3]))]
     for w in spans:
         x0, x1 = max(0, int(w.bbox_px[0]) - 2 - ox), min(width, int(w.bbox_px[2]) + 3 - ox)
@@ -483,7 +491,7 @@ def fit_line(words: list[Word], text: str, tight: np.ndarray, ink_box) -> tuple[
                 strokes[-1] = (px, alnum)
             else:
                 short.append((len(strokes) - 1, px))
-    if not any(strokes) and short:  # cả dòng chỉ có từ ngắn ("ML", "1x"): đo luôn trên từ ngắn
+    if not any(strokes) and short:  # the line has only short words ("ML", "1x"): measure on them anyway
         for idx, px in short:
             strokes[idx] = (px, 1)
     out = {k: (t[0] / max(1, weight), float(np.median(t[1])), float(np.median(t[2])), float(np.median(t[3]))) for k, t in totals.items()}
@@ -492,7 +500,7 @@ def fit_line(words: list[Word], text: str, tight: np.ndarray, ink_box) -> tuple[
 
 
 def _overlap_clip(line: Line, others: list[Line]) -> tuple[float | None, float | None]:
-    """(đáy dòng kề phía trên, đỉnh dòng kề phía dưới) nếu khung của chúng chồng lên khung `line` (cùng cột), không thì None."""
+    """(bottom of the line above, top of the line below) if their boxes overlap the box of `line` (same column), otherwise None."""
     x0, y0, x1, y1 = line.bbox_px
     top = bottom = None
     for o in others:
@@ -531,7 +539,7 @@ def _measure(
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Gộp dòng thành khối
+# Merging lines into blocks
 
 
 def _area(box) -> float:
@@ -545,30 +553,30 @@ def _color_dist(a, b) -> float:
 def _cjk_paragraph_step(
     group: list[_Info], mode: str | None, li: _Info, size: float, tol: float, pitch: float
 ) -> tuple[bool, str | None, float] | None:
-    """Đoạn chữ Nhật: dòng đầu thụt lề một chữ, các dòng giữa căn đều hai bên, dòng cuối ngắn và sát lề trái thân đoạn.
-    Luật chung (căn theo dòng đầu) cắt đoạn ở dòng thứ hai vì lề trái lệch, và cắt dòng cuối vì lề phải ngắn hơn. None: để luật chung
-    quyết."""
+    """Japanese paragraphs: the first line is indented by one character, middle lines are justified, the last line is short and flush
+    with the body's left margin. The general rule (align with the first line) breaks the paragraph at the second line because the left
+    margin shifts, and at the last line because its right margin is shorter. None: let the general rule decide."""
     ref = group[0]
     right = max(i.ink[2] for i in group)
     if len(group) == 1:
         indent = ref.ink[0] - li.ink[0]
         if mode is None and 0.5 * size <= indent <= 2.5 * size and li.ink[2] <= right + tol:
-            return True, "right", pitch  # dòng đầu thụt lề, dòng sau thụt ra lề thân
+            return True, "right", pitch  # first line indented, the next one outdented to the body margin
         return None
     if mode != "right":
         return None
     body_left = min(i.ink[0] for i in group[1:])
     if group[-1].ink[2] < right - tol:
-        return False, mode, 0.0  # dòng cuối ngắn đã khép đoạn
+        return False, mode, 0.0  # a short last line has closed the paragraph
     if abs(li.ink[0] - body_left) > tol:
-        return False, mode, 0.0  # dòng thụt lề là đoạn mới
+        return False, mode, 0.0  # an indented line starts a new paragraph
     if li.ink[2] <= right + tol:
-        return True, mode, pitch  # dòng giữa (đủ rộng) hay dòng cuối (ngắn)
+        return True, mode, pitch  # a middle line (wide enough) or the last line (short)
     return False, mode, 0.0
 
 
 def _compatible(group: list[_Info], mode: str | None, li: _Info) -> tuple[bool, str | None, float]:
-    """Dòng `li` có nối được vào cuối nhóm không. Trả về (được, chế độ căn lề, khoảng cách đường cơ sở)."""
+    """Whether line `li` can join the end of the group. Returns (ok, alignment mode, baseline distance)."""
     last = group[-1]
     if li.symbol or last.symbol or li.container != last.container:
         return False, mode, 0.0
@@ -629,27 +637,27 @@ def _join(lines: list[Line]) -> str:
     for line in lines:
         t = line.text.strip()
         if parts and parts[-1].endswith("-") and t[:1].islower() and len(parts[-1]) > 1 and parts[-1][-2].isalpha():
-            parts[-1] += t  # từ bị ngắt dòng bằng gạch nối: nối liền, giữ gạch
+            parts[-1] += t  # a word broken across lines with a hyphen: join it, keep the hyphen
         else:
             parts.append(t)
-    text = join_cjk(parts)  # chữ Nhật không có dấu cách giữa các dòng; chữ Latin vẫn một dấu cách
+    text = join_cjk(parts)  # Japanese has no space between lines; Latin text still gets one space
     return re.sub(r"~\s+(?=\d)", "~", text)
 
 
 def _short_label(text: str) -> bool:
-    """Nhãn ngắn: tối đa 4 từ; chữ Nhật không có dấu cách nên đếm theo số ký tự (tối đa 12)."""
+    """Short label: at most 4 words; Japanese has no spaces, so characters are counted instead (at most 12)."""
     return len(text) <= 12 if has_cjk(text) else len(text.split()) <= 4
 
 
 def _mark_bold(words: list[Word], flags: list[bool]) -> str:
-    """Văn bản của khối với các từ đậm liền nhau được bọc <b>…</b> (qua cả chỗ xuống dòng)."""
+    """The block's text with consecutive bold words wrapped in <b>…</b> (across line breaks too)."""
     out: list[str] = []
     open_run = False
     prev = ""
     for w, flag in zip(words, flags):
         gap = (
             "" if not prev or is_cjk(prev[-1:]) or is_cjk(w.text[:1]) else " "
-        )  # giữa hai từ Latin một dấu cách; chỗ nối có chữ Nhật thì không
+        )  # one space between two Latin words; none where Japanese text meets
         if flag and not open_run:
             out.append(gap + "<b>")
             open_run = True
@@ -688,11 +696,12 @@ def _align(group: list[_Info], container: Container, size: float) -> str:
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Vùng trống, nhãn, thứ tự đọc
+# Free space, labels, reading order
 
 
 def _free_limits(container: Container, rect: tuple[int, int, int, int], pad: int) -> tuple[int, int, int, int]:
-    """Vùng chữ nhật lớn nhất quanh `rect` mà toàn bộ pixel vẫn là nền phẳng của vật chứa (chữ của khối khác là vật cản)."""
+    """The largest rectangle around `rect` whose pixels are all still the container's flat background (other blocks' text are
+    obstacles)."""
     x0, y0, x1, y1 = rect
     cx0, cy0, cx1, cy1 = container.bbox_px
     mask = container.mask
@@ -701,7 +710,7 @@ def _free_limits(container: Container, rect: tuple[int, int, int, int], pad: int
     h, w = mask.shape
 
     def run(strip: np.ndarray, axis: int) -> int:
-        """Số cột (hoặc hàng) liên tiếp từ đầu strip còn là nền; chấp nhận 2% điểm nhiễu."""
+        """Number of consecutive columns (or rows) from the start of the strip that are still background; tolerates 2% noise pixels."""
         ok = strip.mean(axis=axis) >= 0.98
         bad = np.where(~ok)[0]
         return int(bad[0]) if len(bad) else len(ok)
@@ -725,14 +734,14 @@ def _free_limits(container: Container, rect: tuple[int, int, int, int], pad: int
 
 
 def _reading_order(blocks: list[Block]) -> list[Block]:
-    """XY-cut: cắt theo khoảng trống ngang rồi dọc, đọc từng vùng từ trên xuống, trái sang phải."""
+    """XY-cut: split by horizontal then vertical gaps, read each region top to bottom, left to right."""
     if len(blocks) <= 1:
         return list(blocks)
     sizes = sorted(b.style.size_px for b in blocks)
     min_gap = 0.5 * sizes[len(sizes) // 2]
 
     def cut(items: list[Block], axis: int) -> list[list[Block]] | None:
-        lo, hi = (1, 3) if axis == 1 else (0, 2)  # axis 1: cắt theo y; axis 0: cắt theo x
+        lo, hi = (1, 3) if axis == 1 else (0, 2)  # axis 1: cut along y; axis 0: cut along x
         ordered = sorted(items, key=lambda b: b.bbox_px[lo])
         groups, current, reach = [], [ordered[0]], ordered[0].bbox_px[hi]
         for b in ordered[1:]:
@@ -757,8 +766,8 @@ def _reading_order(blocks: list[Block]) -> list[Block]:
 
 
 def _grid_cells(containers: list[Container]) -> set[int]:
-    """Vật chứa nằm trong lưới: có ít nhất hai vật chứa khác sát cạnh và thẳng hàng hoặc thẳng cột với nó (ô bảng). Nút xếp hàng có khoảng
-    cách nên không tính."""
+    """The container sits in a grid: at least two other containers touch it and line up with it by row or column (table cells). A row
+    of buttons has gaps, so it does not count."""
     cells = [c for c in containers if c.flat and not c.is_page]
     touch = 4
 
@@ -776,7 +785,7 @@ def _grid_cells(containers: list[Container]) -> set[int]:
 
 
 def _group_style(group: list[_Info], page_size: float) -> tuple[tuple[str, bool], float, float, str | None]:
-    """Kiểu chữ của một nhóm dòng chữ (không phải ký hiệu): ((họ font, đậm), độ khớp, tỉ lệ bề ngang, chữ có thẻ <b> hoặc None)."""
+    """Text style of a group of text lines (not symbols): ((font family, bold), fit score, width ratio, text with <b> tags or None)."""
     marked = None
     family_score = {"sans": 0.0, "serif": 0.0}
     for i in group:
@@ -788,14 +797,14 @@ def _group_style(group: list[_Info], page_size: float) -> tuple[tuple[str, bool]
     if letters <= SHORT_LETTERS and float(np.median([i.size() for i in group])) < DISPLAY_RATIO * page_size:
         family_score["sans"] += SHORT_PRIOR * sum(
             len(i.line.text) for i in group
-        )  # chữ ngắn cỡ thường: bằng chứng serif yếu, nghiêng về sans
+        )  # short normal-size text: weak serif evidence, lean to sans
     family = max(family_score, key=family_score.__getitem__)
     words = [w for i in group for w in i.line.words]
     ratios = [r for i in group for r in (i.ratios if len(i.ratios) == len(i.line.words) else [None] * len(i.line.words))]
     state, flags = classify_weight(words, ratios, allow_mixed=family == "sans")
     bold = state == "bold"
     key = (family, bold)
-    if state == "mixed":  # chữ đậm lẫn chữ thường (phần dẫn đậm): vẽ chữ thường, giữ chỗ đậm bằng thẻ <b>
+    if state == "mixed":  # bold mixed with regular (bold lead-in): draw regular, keep the bold parts with <b> tags
         marked = _mark_bold(words, flags)
     usable = [i for i in group if key in i.fits]
     fit = max(0.0, sum(i.fits[key][0] * len(i.line.text) for i in usable) / max(1, sum(len(i.line.text) for i in usable)))
@@ -804,7 +813,7 @@ def _group_style(group: list[_Info], page_size: float) -> tuple[tuple[str, bool]
 
 
 def _group_block(scan: PageScan, group: list[_Info], by_id: dict[int, Container], page_size: float) -> Block:
-    """Khối (chưa có id, giới hạn hay nhãn cuối) của một nhóm dòng đã gộp."""
+    """The block (without id, limit or final label yet) of a merged group of lines."""
     group.sort(key=lambda i: (i.baseline(), i.ink[0]))
     symbol = group[0].symbol
     marked = None
@@ -841,7 +850,7 @@ def _group_block(scan: PageScan, group: list[_Info], by_id: dict[int, Container]
 
 
 def _limit_and_label(blocks: list[Block], containers: list[Container], by_id: dict[int, Container]) -> None:
-    """Đặt vùng nới được (`limit_px`) và nhãn (tiêu đề, ô bảng, nút, nhãn ngắn) cho từng khối."""
+    """Set the widenable area (`limit_px`) and the label (title, table cell, button, short label) of each block."""
     median_size = float(np.median([b.style.size_px for b in blocks if b.translate] or [1.0]))
     grid = _grid_cells(containers)
     for b in blocks:
@@ -873,7 +882,7 @@ def _limit_and_label(blocks: list[Block], containers: list[Container], by_id: di
 
 
 def analyze(scan: PageScan, debug_dir: Path | None = None) -> PageLayout:
-    """Dòng Vision của `scan` → khối có kiểu chữ, vật chứa và vùng trống, theo thứ tự đọc."""
+    """Vision lines of `scan` → blocks with text style, container and free space, in reading order."""
     containers = _Containers(scan.image)
     split = split_lines(scan)
     infos = [_measure(scan, containers, line, sym, _overlap_clip(line, [o for o, _ in split])) for line, sym in split]
@@ -897,7 +906,7 @@ def analyze(scan: PageScan, debug_dir: Path | None = None) -> PageLayout:
 
 
 def debug_dir_for(out_dir: Path) -> Path | None:
-    """Thư mục ảnh gỡ lỗi khi đặt biến môi trường PDF_TRANSLATE_DEBUG_IMAGEPAGE=1."""
+    """Folder for debug images when the environment variable PDF_TRANSLATE_DEBUG_IMAGEPAGE=1 is set."""
     if os.environ.get(DEBUG_ENV, "").strip() in ("", "0"):
         return None
     d = out_dir / "imagepage-debug"
@@ -906,7 +915,7 @@ def debug_dir_for(out_dir: Path) -> Path | None:
 
 
 def draw_debug(scan: PageScan, layout: PageLayout, path: Path) -> None:
-    """Ảnh gỡ lỗi: khung vật chứa (xanh dương), khung khối (xanh lá), vùng nới được (vàng), nhãn kiểu chữ."""
+    """Debug image: container boxes (blue), block boxes (green), widenable areas (yellow), style labels."""
     img = scan.image.copy()
     for c in layout.containers:
         if c.flat and not c.is_page:

@@ -1,12 +1,14 @@
-"""Đường dịch riêng cho trang chỉ có ảnh: Apple Vision (hoặc RapidOCR) đọc chữ, dịch từng khối, rồi vẽ lại chữ dịch lên ảnh đã xóa chữ.
+"""Separate translation path for image-only pages: Apple Vision (or RapidOCR) reads the text, each block is translated, then the
+translation is redrawn onto the image with the original text erased.
 
-  vision.py     chọn engine đọc chữ (Apple Vision chỉ macOS, hoặc rapid.py) và dựng PDF có lớp chữ ẩn cho lượt 0
-  layout.py     gộp dòng thành khối, nhận dạng vật chứa và kiểu chữ (font, độ đậm, màu, cỡ, căn lề)
-  translate.py  dịch khối qua lớp tiếng Việt hiện có (bảng thuật ngữ, nháp, soát, chốt chặn), có bộ nhớ đệm
-  render.py     xóa chữ gốc, vẽ chữ dịch, kiểm sau khi vẽ, xuất PDF mono và song ngữ
+  vision.py     picks the text-reading engine (Apple Vision, macOS only, or rapid.py) and builds a PDF with a hidden text layer for pass 0
+  layout.py     merges lines into blocks, recognises containers and text style (font, weight, colour, size, alignment)
+  translate.py  translates blocks through the existing Vietnamese layer (glossary, draft, review, gate), with a cache
+  render.py     erases the original text, draws the translation, checks after drawing, writes the mono and bilingual PDFs
 
-Ngoài macOS, hoặc khi người dùng chọn `--image-mode babeldoc`, pipeline dùng đường cũ (OCRmyPDF với RapidOCR + BabelDOC).
-Hàm ở đây là phần điều phối mà `pipeline.py` gọi; mỗi bước tự dùng được riêng (xem packages/core/tests/test_imagepage_*.py).
+Outside macOS, or when the user picks `--image-mode babeldoc`, the pipeline uses the old path (OCRmyPDF with RapidOCR + BabelDOC).
+The functions here are the orchestration that `pipeline.py` calls; each step is usable on its own (see
+packages/core/tests/test_imagepage_*.py).
 """
 
 import time
@@ -27,7 +29,8 @@ __all__ = ["IMAGE_MODES", "detect_pages", "pages_spec", "read_lines", "translate
 
 
 def detect_pages(pdf: Path, selected: list[int], counts: list[int], mode: str) -> list[int]:
-    """Các trang được chọn sẽ đi đường vẽ lại (rỗng khi chọn `babeldoc` hoặc máy không có engine đọc chữ nào ở chế độ `auto`)."""
+    """The selected pages that take the redraw path (empty with `babeldoc`, or in `auto` mode when the machine has no text-reading
+    engine)."""
     if mode == "babeldoc":
         return []
     if not ocr_available():
@@ -42,12 +45,12 @@ def detect_pages(pdf: Path, selected: list[int], counts: list[int], mode: str) -
 
 
 def backend_name() -> str:
-    """Tên engine đọc chữ trang ảnh đang dùng, cho thông báo và nhật ký."""
+    """Name of the image-page text-reading engine in use, for messages and the log."""
     return BACKEND_NAMES.get(image_backend() or "", "không có engine")
 
 
 def pages_spec(pages: list[int]) -> str:
-    """Chỉ số trang (từ 0) → chuỗi `--pages` kiểu "1,3,5-8" của pdf2zh_next."""
+    """Page indices (from 0) → a pdf2zh_next `--pages` string such as "1,3,5-8"."""
     parts, start = [], 0
     while start < len(pages):
         end = start
@@ -61,10 +64,10 @@ def pages_spec(pages: list[int]) -> str:
 def read_lines(
     pdf: Path, pages: list[int], progress: Callable[[int, int], None] | None = None, languages: tuple[str, ...] = ("en-US",)
 ) -> tuple[dict[int, list[Line]], list[int]]:
-    """Dòng chữ đọc được ở từng trang, và các trang là trang tài liệu dày chữ nhỏ (scan sách, bài báo).
+    """Text lines read on each page, and the pages that are document pages dense with small text (book scans, papers).
 
-    `languages`: ngôn ngữ nhận diện theo ngôn ngữ nguồn (`source_lang.vision_languages`). Chỉ giữ chữ và khung, không giữ ảnh, để bộ nhớ
-    không phình theo số trang."""
+    `languages`: recognition languages derived from the source language (`source_lang.vision_languages`). Only text and boxes are
+    kept, not the images, so memory does not grow with the page count."""
     out: dict[int, list[Line]] = {}
     dense: list[int] = []
     for n, index in enumerate(pages, 1):
@@ -90,15 +93,17 @@ def translate_and_render(  # noqa: PLR0913 - interface that the pipeline calls (
     out_dir: Path | None = None,
     progress: Callable[[int, int], None] | None = None,
 ) -> dict:
-    """Với từng trang ảnh: dựng khối, dịch, rồi vẽ lên `writer`. Các trang trong một lượt dịch song song; chỉ vẽ ở luồng chính.
+    """For each image page: build blocks, translate, then draw onto `writer`. Pages within one batch are translated in parallel;
+    drawing happens only on the main thread.
 
-    Mỗi lượt giữ tối đa `parallel` trang (ảnh và vật chứa) trong bộ nhớ. Trả về {"warnings", "untranslated", "unchanged", "render_s",
-    "pages"}."""
+    Each batch keeps at most `parallel` pages (images and containers) in memory. Returns {"warnings", "untranslated", "unchanged",
+    "render_s", "pages"}."""
     debug = debug_dir_for(out_dir) if out_dir else None
     report: dict = {"warnings": [], "untranslated": [], "unchanged": [], "render_s": 0.0, "pages": {}, "blocks": []}
 
     def prepare(scan, index: int):
-        """Dựng khối và dịch trong luồng phụ. Không đụng PyMuPDF hay pdfium (không an toàn đa luồng): ảnh trang nạp ở luồng chính."""
+        """Build blocks and translate in a worker thread. Does not touch PyMuPDF or pdfium (not thread-safe): page images are loaded on
+        the main thread."""
         layout = analyze(scan, debug)
         return scan, layout, translator.translate_page(index, total_pages, layout.blocks)
 
@@ -131,12 +136,12 @@ def translate_and_render(  # noqa: PLR0913 - interface that the pipeline calls (
 
 
 def _add_page(report: dict, index: int, scan, layout, result, page_report) -> None:
-    """Cộng phần của một trang đã vẽ (cảnh báo, khối sót hay không đổi, khối cho bản đồ đoạn, số liệu trang) vào `report`."""
+    """Add one drawn page's share (warnings, missed or unchanged blocks, blocks for the paragraph map, page stats) to `report`."""
     report["warnings"] += page_report.warnings
     blocks = {b.id: b for b in layout.blocks}
     report["untranslated"] += [{"page": index + 1, "text": blocks[k].text} for k in result.missing]
     report["unchanged"] += [{"page": index + 1, "text": blocks[k].text} for k in result.unchanged]
-    report["blocks"] += [  # cho bản đồ đoạn: khối đã dịch, chữ nguồn đúng như proxy nhận (`marked`)
+    report["blocks"] += [  # for the paragraph map: translated blocks, source text exactly as the proxy received it (`marked`)
         {
             "page": index,
             "box": list(b.bbox_pt),
