@@ -1,0 +1,8 @@
+# Byte-exact test data and generated code must keep LF on every platform: tests compare file bytes with what the app and the
+# core write (LF), and a Windows checkout with autocrlf would turn them into CRLF.
+packages/contracts/corpus/** text eol=lf
+packages/contracts/corpus-invalid/** text eol=lf
+packages/contracts/fixtures/** text eol=lf
+packages/contracts/gen/** text eol=lf
+packages/core/src/pdf_translate/contracts/** text eol=lf
+apps/desktop/src-tauri/src/contracts/** text eol=lf
