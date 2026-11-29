@@ -1,7 +1,7 @@
 ---
 phase: 10
 title: "Dọn gốc và nghiệm thu"
-status: pending
+status: in-progress
 priority: P1
 effort: "0.5d"
 dependencies: [9]
@@ -44,3 +44,27 @@ Gốc repo chỉ còn những thứ của sản phẩm. Mọi mục Success Crit
 ## Verification
 
 Cả 8 bước ở mục 2 đều qua và đều được ghi trong `reports/acceptance.md`.
+
+## Kết quả (2026-11-29)
+
+Chi tiết từng lệnh, thời gian, lượt kiểm và bảng Success Criteria nằm trong [reports/acceptance.md](reports/acceptance.md). Commit: `bc5aef3` (chuyển báo cáo thiết kế, đường dẫn của test Attention, `tools/eval/README.md`), `6920c24` (`git rm -r spike/ design/`).
+
+- [x] `design/redesign-report.md` chuyển sang `plans/reports/design-261123-redesign-report.md`.
+- [x] Test Attention đọc `samples/cost-runs/base-att/...`: chạy thật ở máy dev, skip ở clone và CI.
+- [x] `git rm -r spike/ design/`.
+- [x] Thêm `tools/eval/README.md`, ghi về các đường dẫn `spike/out` trong `outputs/*.json`.
+- [x] Sửa đường dẫn cũ trong memory của dự án: `pdf-translate-bundle-size-plan`, `MEMORY.md`, cộng bảng đổi đường dẫn trong `tooling-hooks-and-gui-testing`.
+- [x] Cổng 1: `git ls-tree` chỉ còn đúng các mục được phép.
+- [x] Cổng 2: clone sạch, `npm ci && uv sync && npx turbo run lint typecheck test` xanh (8 phút 57 giây).
+- [x] Cổng 3: `run-test-shards.py` xanh, 151 test, 1 977/1 977 lượt, 573 giây.
+- [x] Cổng 4: golden "17 cases match baseline-darwin".
+- [x] Cổng 5: `gen -- --check`, `check-no-personal-data.py`, `check-doc-links.py` đều thoát 0.
+- [x] Cổng 6: `build-core.py` và `bundled-core-check.py --trace` qua.
+- [x] Cổng 7, phần dựng: ra `.dmg` 306 MiB, ký ad-hoc, không notarize. Phần kiểm không cần GUI: bundle có lõi và CMap; `cargo test --release` qua.
+- [ ] Cổng 7, phần GUI: **chưa kiểm: GUI.** Phiên không có công cụ lái GUI.
+- [ ] Cổng 8, `build.yml` chạy tay: chờ anh duyệt.
+- [ ] Chuyển file chưa track vào Thùng rác: chờ anh duyệt.
+- [ ] Mở PR vào `main`: chờ anh duyệt.
+- [ ] Chạy thật bằng model rẻ (từ phase 7): chờ anh duyệt.
+
+Lệnh cho bốn việc chờ duyệt nằm ở mục "Chờ anh duyệt" của `reports/acceptance.md`.

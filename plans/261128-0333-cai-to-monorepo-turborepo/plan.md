@@ -1,7 +1,7 @@
 ---
 title: "Cải tổ repo thành monorepo Turborepo"
 description: "Cải tổ repo trong một đợt thành monorepo Turborepo (apps/desktop, packages/core, packages/contracts, tools, docs), có lưới test chạy ở mọi PR, schema chung sinh kiểu cho Python, Rust và TS, lõi điều phối tách bước, comment tiếng Anh, và hành vi dịch không đổi."
-status: pending
+status: in-progress
 priority: P1
 effort: 22d
 branch: refactor/monorepo-turborepo
@@ -44,8 +44,10 @@ Sự thật đã kiểm khi lập plan (2026-11-28) và khi phản biện:
 | 6 | [Gói contracts và sinh mã](./phase-06-goi-contracts-sinh-ma.md) | Completed (một số struct giữ viết tay có lý do, chưa kiểm GUI) |
 | 7 | [Tách pipeline lõi](./phase-07-tach-pipeline-loi.md) | Completed (chưa chạy thật bằng model trả tiền: chờ anh duyệt) |
 | 8 | [Ruff và pyright](./phase-08-ruff-va-pyright.md) | Completed (kết quả CI ghi ở báo cáo của lần đẩy) |
-| 9 | [Tiếng Anh và tách docs](./phase-09-tieng-anh-va-tach-docs.md) | Pending |
-| 10 | [Dọn gốc và nghiệm thu](./phase-10-don-goc-va-nghiem-thu.md) | Pending |
+| 9 | [Tiếng Anh và tách docs](./phase-09-tieng-anh-va-tach-docs.md) | Completed |
+| 10 | [Dọn gốc và nghiệm thu](./phase-10-don-goc-va-nghiem-thu.md) | Completed, trừ các việc chờ anh duyệt (`build.yml`, PR, Thùng rác, chạy thật bằng model) và phần GUI chưa kiểm. Xem [reports/acceptance.md](./reports/acceptance.md) |
+
+**Trạng thái plan (2026-11-29):** đã xong, trừ các việc chờ anh duyệt và phần kiểm GUI của app đã đóng gói. Bằng chứng ở [reports/acceptance.md](./reports/acceptance.md).
 
 Các phase chạy tuần tự, và thứ tự này là cố ý:
 1. Phase 1-3 dựng lưới an toàn trước.
@@ -55,17 +57,18 @@ Các phase chạy tuần tự, và thứ tự này là cố ý:
 
 ## Success Criteria
 
-- [ ] `npx turbo run lint typecheck test` xanh ở máy và trong `ci.yml` (chạy ở mọi push/PR). Lệnh này chạy pytest, vitest và cargo test. Trên CI Linux, các test dựng lại, dịch thêm, sổ chạy và redact chạy thật trên fixture tổng hợp, không bị skip.
+- [x] `npx turbo run lint typecheck test` xanh ở máy và trong `ci.yml` (chạy ở mọi push/PR). Lệnh này chạy pytest, vitest và cargo test. Trên CI Linux, các test dựng lại, dịch thêm, sổ chạy và redact chạy thật trên fixture tổng hợp, không bị skip. *Nghiệm thu: CI không gọi nguyên lệnh này. Nó gọi các task turbo đã tách theo job (lint và typecheck của lõi, typecheck và test của desktop và contracts, `test:ci` của từng shard), để mỗi job dưới 15 phút.*
 - [ ] Mỗi file `result.json`, `paragraphs.json`, `overrides.json`, `notes.json`, `chat.json`, `runs.jsonl`, `review.jsonl`, cùng 5 hợp đồng thêm (`translations.json`, `glossary-user.applied.json`, luồng `--progress-json`, giao thức `assist`, `recents.json`), có đúng một JSON Schema trong `packages/contracts`, và kiểu Python, Rust, TS được sinh từ đó.
   - `gen --check` thoát 0 trong CI.
   - `sidecar_files.rs` không còn struct viết tay cho các file này.
   - Lớp kiểm và lớp cứu dữ liệu viết tay của mỗi bên được giữ.
-- [ ] `pipeline.py` được tách thành `pipeline/steps/`, dùng `RunContext` (giữ `run: Run`) và `RunResult` có kiểu. Ruff (`F, E, W, I, PLR0913, PLR0915`, `max-args=6`) và pyright báo 0 lỗi.
-- [ ] Test Python là pytest và chạy được trên clone mới không cần `samples/`. Lượt kiểm và ngưỡng của từng script không ít hơn mốc ở phase 1.
-- [ ] `tools/golden` khớp với mốc `pre-restructure` ở mọi ca: dịch, dựng lại, dựng lại không đổi, dịch thêm. `baseline-darwin` kiểm ở máy dev, `baseline-linux` kiểm trong CI.
-- [ ] `build.yml` chạy tay ra `.dmg` và `.exe`, chỉ cài phụ thuộc của desktop. `bundled-core-check --trace` qua.
-- [ ] Comment, docstring, README và docs viết bằng tiếng Anh. Chuỗi giao diện, thông báo CLI (kể cả docstring của `cli.py` dùng làm `--help`) và prompt LLM giữ nguyên tiếng Việt.
-- [ ] Cây git ở gốc chỉ còn `apps/`, `packages/`, `tools/`, `docs/`, `plans/`, `.github/` và các file cấu hình. Không file nào được commit có đường dẫn hay dữ liệu cá nhân (`tools/check-no-personal-data.py`).
+  - *Nghiệm thu: đạt một phần.* `sidecar_files.rs` vẫn còn các struct viết tay có chủ đích, mỗi struct có test đối chiếu với kiểu sinh ra: `RunRecord`, `PassUsage`, `RunKind`, `RunStatus`, `ReviewEntry`, `ReviewStatus` (cùng `RecentEntry` và `RecentView` ở `recents.rs`). Muốn bỏ ngoại lệ thì cần anh quyết (phase 6, bước B).
+- [x] `pipeline.py` được tách thành `pipeline/steps/`, dùng `RunContext` (giữ `run: Run`) và `RunResult` có kiểu. Ruff (`F, E, W, I, PLR0913, PLR0915`, `max-args=6`) và pyright báo 0 lỗi.
+- [x] Test Python là pytest và chạy được trên clone mới không cần `samples/`. Lượt kiểm và ngưỡng của từng script không ít hơn mốc ở phase 1.
+- [x] `tools/golden` khớp với mốc `pre-restructure` ở mọi ca: dịch, dựng lại, dựng lại không đổi, dịch thêm. `baseline-darwin` kiểm ở máy dev, `baseline-linux` kiểm trong CI.
+- [ ] `build.yml` chạy tay ra `.dmg` và `.exe`, chỉ cài phụ thuộc của desktop. `bundled-core-check --trace` qua. *Nghiệm thu: `bundled-core-check` và `.dmg` dựng ở máy đều qua. `build.yml` chưa chạy, chờ anh duyệt.*
+- [x] Comment, docstring, README và docs viết bằng tiếng Anh. Chuỗi giao diện, thông báo CLI (kể cả docstring của `cli.py` dùng làm `--help`) và prompt LLM giữ nguyên tiếng Việt.
+- [x] Cây git ở gốc chỉ còn `apps/`, `packages/`, `tools/`, `docs/`, `plans/`, `.github/` và các file cấu hình. Không file nào được commit có đường dẫn hay dữ liệu cá nhân (`tools/check-no-personal-data.py`).
 
 ## Điều kiện dừng
 
