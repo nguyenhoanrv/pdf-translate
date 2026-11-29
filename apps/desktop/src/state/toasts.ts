@@ -1,16 +1,16 @@
-// Toast của app, bọc `sonner` (giới hạn số toast hiện cùng lúc là `visibleToasts` của <Toaster>, không tự xếp hàng ở đây).
+// The app's toasts, wrapping `sonner` (the limit on toasts shown at once is <Toaster>'s `visibleToasts`; there is no queueing here).
 //
-// - Mỗi toast mang `scope`: thư mục bản dịch (`outDir`) hay mã job. Đổi tài liệu (`setDocument`) thì toast của tài liệu cũ bị đóng:
-//   nút Hoàn tác của nó giữ closure tới store của tài liệu cũ, không được bấm được nữa.
-// - Hoàn tác trả `boolean` (hay Promise): `false`, ném lỗi hay bị từ chối thì hiện toast lỗi. Toast lỗi không tự tắt.
-// - Xóa nhiều lần liên tiếp (cùng loại, cùng scope, toast trước còn hiện) gộp thành một toast "Đã xóa N … · Hoàn tác"; Hoàn tác trả lại
-//   tất cả, mới nhất trước.
+// - Each toast carries a `scope`: the translation folder (`outDir`) or a job id. Changing documents (`setDocument`) closes the old document's toasts:
+//   their Undo button holds a closure over the old document's store and must not be pressable any more.
+// - Undo returns a `boolean` (or a Promise): `false`, a throw or a rejection shows an error toast. Error toasts do not auto-dismiss.
+// - Several consecutive deletes (same kind, same scope, previous toast still showing) merge into one "Đã xóa N … · Hoàn tác" toast; Undo restores
+//   all of them, newest first.
 import type { ReactNode } from "react";
 import { toast as sonner } from "sonner";
 
 export type ToastId = string | number;
 
-/** Phần của `sonner` mà app dùng (test thay bằng bản giả). */
+/** The part of `sonner` the app uses (tests replace it with a fake). */
 export interface ToastData {
   id: ToastId;
   description?: ReactNode;
@@ -32,16 +32,16 @@ const sonnerApi: ToastApi = {
   dismiss: (id) => void sonner.dismiss(id),
 };
 
-/** Hoàn tác một thao tác: true nếu đã trả lại được. */
+/** Undo one operation: true if it was restored. */
 export type Undo = () => boolean | Promise<boolean>;
 
 export interface ToastOptions {
-  /** `outDir` của tài liệu hay mã job; không có thì toast không thuộc tài liệu nào (đổi tài liệu không đóng nó). */
+  /** `outDir` of the document or a job id; without it the toast belongs to no document (changing documents does not close it). */
   scope?: string | null;
   description?: string;
-  /** Thêm nút Hoàn tác. */
+  /** Add an Undo button. */
   undo?: Undo;
-  /** Nút hành động khác (ví dụ "Mở Cài đặt"); bị bỏ khi có `undo`. */
+  /** Another action button (e.g. "Mở Cài đặt"); dropped when `undo` is present. */
   action?: { label: string; onClick: () => void };
 }
 
@@ -49,13 +49,13 @@ export const UNDO_LABEL = "Hoàn tác";
 
 export interface Toasts {
   show(message: string, options?: ToastOptions): ToastId;
-  /** Toast lỗi: không tự tắt. */
+  /** Error toast: does not auto-dismiss. */
   error(message: string, options?: ToastOptions): ToastId;
-  /** "Đã xóa N {noun}" có Hoàn tác; các lần xóa liên tiếp cùng `noun` và `scope` gộp vào một toast. */
+  /** "Đã xóa N {noun}" with Undo; consecutive deletes with the same `noun` and `scope` merge into one toast. */
   deleted(noun: string, undo: Undo, scope?: string | null): ToastId;
-  /** Đóng mọi toast của `scope`. */
+  /** Close every toast of `scope`. */
   closeScope(scope: string): void;
-  /** Tài liệu đang mở đổi (`outDir`, null khi về Thư viện): đóng toast của tài liệu trước. */
+  /** The open document changed (`outDir`, null when back at the Library): close the previous document's toasts. */
   setDocument(scope: string | null): void;
 }
 
@@ -140,5 +140,5 @@ export function createToasts(api: ToastApi = sonnerApi): Toasts {
   return { show, error, deleted, closeScope, setDocument };
 }
 
-/** Toast dùng chung của app. */
+/** The app's shared toast. */
 export const toasts = createToasts();

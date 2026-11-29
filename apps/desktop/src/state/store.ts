@@ -11,7 +11,7 @@ export interface Translation {
   mono: string | null;
   dual: string | null;
   result: TranslateResult;
-  /** Ngày dịch (ISO 8601). */
+  /** Translation date (ISO 8601). */
   date: string;
 }
 
@@ -23,26 +23,26 @@ export interface AppError {
 
 export interface Settings {
   envFile: string | null;
-  /** Model cho cả dịch lẫn soát; rỗng thì dùng `PDF_TRANSLATE_MODEL` trong file env. */
+  /** Model for both translation and review; empty uses `PDF_TRANSLATE_MODEL` from the env file. */
   model: string;
   corePath: string | null;
   pages: string;
   noReview: boolean;
   ignoreCache: boolean;
-  /** Chủ đề giao diện; `system` theo `prefers-color-scheme`. */
+  /** UI theme; `system` follows `prefers-color-scheme`. */
   theme: "system" | "light" | "dark";
 }
 
-/** Bản đồ đoạn của bản dịch đang mở (`paragraphs.json`). */
+/** Paragraph map of the open translation (`paragraphs.json`). */
 export interface ParmapState {
-  /** none: chưa có bản dịch; missing: không có bản đồ vì lõi không dựng được (`paragraph_map_error` của result.json; tắt làm sáng chéo); error: file hỏng. */
+  /** none: no translation yet; missing: no map because the core could not build it (`paragraph_map_error` in result.json; cross-highlighting off); error: broken file. */
   status: "none" | "loading" | "ready" | "missing" | "error";
   outDir: string | null;
   map: ParagraphMap | null;
-  /** Bản đồ trước đó của cùng thư mục (trước khi dịch lại), để bám lại highlight; null nếu không có. */
+  /** Previous map of the same folder (before retranslating), for rebinding highlights; null if none. */
   previous: ParagraphMap | null;
   error: string | null;
-  /** Người dùng đã đóng gợi ý "dịch lại để bật". */
+  /** The user dismissed the "dịch lại để bật" (retranslate to enable) hint. */
   hintHidden: boolean;
 }
 
@@ -52,34 +52,34 @@ export interface AppState {
   doc: { path: string } | null;
   translation: Translation | null;
   recents: RecentView[];
-  /** Sổ lần chạy của các bài trong Thư viện (Thống kê, ước tính); null khi chưa đọc. */
+  /** Run log of the documents in the Library (Statistics, estimates); null when not read yet. */
   runStats: RunStats | null;
-  /** Hàng đợi dịch, tách khỏi tài liệu đang mở: mở tài liệu khác không đụng tới nó. */
+  /** Translation queue, separate from the open document: opening another document does not touch it. */
   queue: QueueState;
   error: AppError | null;
   notice: string | null;
   settings: Settings;
   settingsLoaded: boolean;
-  /** Kết quả kiểm file env cho model đang chọn (Rust), null khi chưa kiểm. */
+  /** Result of checking the env file for the selected model (Rust), null when not checked yet. */
   envCheck: EnvCheck | null;
   core: { status: "checking" | "ok" | "missing"; info?: CoreInfo; error?: string };
-  /** split: gốc và bản dịch cạnh nhau; dual: một khung mở bản song ngữ của lõi. */
+  /** split: original and translation side by side; dual: one pane showing the core's bilingual version. */
   view: "split" | "dual";
-  /** Trang cần mở tiếp khi đổi giữa hai khung và một khung dual; dùng một lần rồi bỏ. */
+  /** Page to open next when switching between the two panes and the single dual pane; used once and then dropped. */
   resumePage: number | null;
   sidebar: { open: boolean; tab: SidebarTab };
-  /** Tăng mỗi lần có yêu cầu đưa con trỏ vào ô tìm kiếm (Cmd+F). */
+  /** Incremented on each request to put the cursor in the search box (Cmd+F). */
   searchFocus: number;
   parmap: ParmapState;
-  /** Trạng thái tiến trình trợ lý (Explain, Chat); null khi chưa nghe gì từ Rust. */
+  /** State of the assistant process (Explain, Chat); null when nothing has been heard from Rust yet. */
   assist: AssistState | null;
-  /** Thẻ trích dẫn gắn ở ô nhập của tab Chat (nút Hỏi của thanh công cụ). */
+  /** Quote card attached to the Chat tab's input box (the toolbar's Ask button). */
   chatContext: ChatContext | null;
-  /** Tăng mỗi lần cần đưa con trỏ vào ô nhập chat. */
+  /** Incremented each time the cursor needs to go into the chat input box. */
   chatFocus: number;
 }
 
-/** Tab của thanh bên: nhóm Đọc (mục lục, tìm, các trang) và nhóm Làm việc (bản dịch, thuật ngữ, ghi chú, hỏi AI). */
+/** Sidebar tabs: the Reading group (contents, search, pages) and the Working group (translation, glossary, notes, ask AI). */
 export type SidebarTab = "outline" | "search" | "pages" | "report" | "glossary" | "notes" | "chat";
 
 export const initialState: AppState = {
@@ -106,7 +106,7 @@ export const initialState: AppState = {
 
 export type Action =
   | { type: "open_doc"; path: string }
-  /** Đóng tài liệu, về thư viện. Hàng đợi chạy tiếp. */
+  /** Close the document, back to the library. The queue keeps running. */
   | { type: "close_doc" }
   | { type: "settings_loaded"; settings: Partial<Settings> }
   | { type: "settings_changed"; settings: Partial<Settings> }
@@ -133,17 +133,17 @@ export type Action =
 
 export { TAIL_LINES } from "./queue";
 
-/** Job đang chạy (starting, running, cancelling) cho tài liệu đang mở; null nếu không có. */
+/** Running job (starting, running, cancelling) for the open document; null if none. */
 export const docJob = (state: AppState): QueueJob | null => {
   const job = activeJob(state.queue);
   return job && state.doc && job.pdf === state.doc.path ? job : null;
 };
 
-/** Job đang chờ trong hàng đợi cho tài liệu đang mở. */
+/** Pending job in the queue for the open document. */
 export const docWaiting = (state: AppState): QueueJob | null =>
   (state.doc && state.queue.jobs.find((j) => j.pdf === state.doc!.path && j.phase === "waiting")) || null;
 
-/** Lõi đang chạy trên tài liệu đang mở (dịch hay dựng lại): khóa việc sửa, vì lõi đọc chỗ sửa lúc bắt đầu. */
+/** The core is running on the open document (translating or rebuilding): editing is locked, because the core reads edits at start. */
 export const editsLocked = (state: AppState): boolean => docJob(state) !== null;
 
 const translationOf = (result: TranslateResult): Translation => {
@@ -151,7 +151,7 @@ const translationOf = (result: TranslateResult): Translation => {
   return { mono, dual, result, date: result.finished_at ?? new Date().toISOString() };
 };
 
-/** Áp một thao tác hàng đợi; job của tài liệu đang mở kết thúc thì cập nhật bản dịch và báo lỗi/thông báo như trước. */
+/** Apply a queue operation; when a job of the open document finishes, update the translation and report errors/notices as before. */
 function onQueue(state: AppState, action: QueueAction): AppState {
   const queue = queueReducer(state.queue, action);
   if (queue === state.queue) return state;
@@ -187,7 +187,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "settings_changed":
       return { ...state, settings: { ...state.settings, ...action.settings } };
     case "core_checked":
-      // không có kết quả lẫn lỗi: đang kiểm lại (không phải thiếu lõi)
+      // neither a result nor an error: being re-checked (not a missing core)
       return { ...state, core: action.info ? { status: "ok", info: action.info } : action.error !== undefined ? { status: "missing", error: action.error } : { status: "checking" } };
     case "env_checked":
       return { ...state, envCheck: action.check };
@@ -196,7 +196,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "run_stats_loaded":
       return { ...state, runStats: action.stats };
     case "translation_found":
-      // người dùng đã mở tài liệu khác, hoặc một job vừa xong đã đặt bản dịch mới hơn
+      // the user has opened another document, or a job that just finished has set a newer translation
       if (state.doc?.path !== action.path || state.translation) return state;
       return { ...state, translation: { mono: action.mono, dual: action.dual, result: action.result, date: action.date } };
     case "queue":
@@ -222,7 +222,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, parmap: { ...noParmap, status: "loading", outDir: action.outDir, map: same ? state.parmap.map : null, hintHidden: same && state.parmap.hintHidden } };
     }
     case "parmap_loaded": {
-      if (state.parmap.outDir !== action.outDir) return state; // đã mở bản dịch khác
+      if (state.parmap.outDir !== action.outDir) return state; // another translation has been opened
       const previous = state.parmap.map && action.map && state.parmap.map.file.run_started_at !== action.map.file.run_started_at ? state.parmap.map : null;
       const status = action.map ? "ready" : action.error ? "error" : "missing";
       return { ...state, parmap: { ...state.parmap, status, map: action.map, previous, error: action.error ?? null } };

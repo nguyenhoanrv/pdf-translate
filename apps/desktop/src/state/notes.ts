@@ -1,5 +1,5 @@
-// Highlight và ghi chú của một bản dịch (`<out>/notes.json`): nạp, thêm, sửa, xóa, ghi tuần tự, và bám lại highlight
-// sau khi bản dịch đổi (dịch lại hoặc dựng lại sau khi sửa đoạn).
+// Highlights and notes of a translation (`<out>/notes.json`): load, add, edit, delete, write sequentially, and rebind highlights
+// after the translation changes (retranslated, or rebuilt after a paragraph edit).
 import { z } from "zod";
 import { mergeRects, rotateBox, type ParagraphMap } from "../pdf/parmap";
 import { bestOccurrence, cleanText, findAll, findNearest, occurrenceRects, spansIn, type PageText } from "../pdf/text-locate";
@@ -16,13 +16,13 @@ const defaultIO: NotesIO = { load: loadNotes, save: saveNotes };
 
 export type NotesSnapshot = ListSnapshot<Highlight>;
 
-/** Số highlight tối đa giữ trong một tài liệu; quá số này thì từ chối thêm (file và giao diện vẫn nhẹ). */
+/** Maximum number of highlights kept per document; beyond this, adding is refused (so the file and UI stay light). */
 export const MAX_HIGHLIGHTS = 5000;
-/** Số hình chữ nhật tối đa của một highlight (lõi `annotate.py` cũng cắt ở 500). */
+/** Maximum number of rectangles of one highlight (the core's `annotate.py` also cuts at 500). */
 export const MAX_RECTS = 500;
-/** Ghi chú dài nhất giữ lại (ký tự). */
+/** Longest note kept (characters). */
 export const MAX_NOTE = 20000;
-/** Chữ đã chọn dài nhất giữ trong highlight (ký tự); phần sau bị cắt, offset vẫn đúng với phần đầu. */
+/** Longest selected text kept in a highlight (characters); the rest is cut, and the offset stays correct for the first part. */
 export const MAX_TEXT = 4000;
 
 let seq = 0;
@@ -30,14 +30,14 @@ export const newHighlightId = (): string => `h${Date.now().toString(36)}${(seq++
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
 
-/** Hình chữ nhật: bốn số hữu hạn (zod từ chối NaN và Infinity). */
+/** Rectangle: four finite numbers (zod rejects NaN and Infinity). */
 const boxSchema: z.ZodType<Box> = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 
 /**
- * Luật cứu dữ liệu của từng trường của một highlight đọc từ đĩa (hình dạng là kiểu `Highlight` sinh từ schema; `satisfies` buộc
- * mỗi trường của kiểu đó có một luật). Trường quyết định giữ hay bỏ mục (`id`, `side`, `page`, `color`) không có giá trị
- * thay thế; các trường còn lại sai kiểu thì rơi về giá trị mặc định. `rects` nhận mọi thứ để lọc từng hộp riêng
- * (hộp sai bị bỏ, highlight vẫn giữ). Không dùng `NotesFileSchema` sinh ra: nó từ chối cả file thay vì sửa từng trường.
+ * Data-salvage rules for each field of a highlight read from disk (the shape is the `Highlight` type generated from the schema; `satisfies` forces
+ * every field of that type to have a rule). Fields that decide whether the item is kept or dropped (`id`, `side`, `page`, `color`) have no
+ * fallback value; any other field with the wrong type falls back to its default. `rects` accepts anything so each box is filtered on its own
+ * (bad boxes are dropped, the highlight is kept). The generated `NotesFileSchema` is not used: it rejects the whole file instead of fixing field by field.
  */
 const highlightSchema = z.object({
   id: z.string().min(1),
@@ -53,7 +53,7 @@ const highlightSchema = z.object({
   needs_review: z.literal(true).optional().catch(undefined),
 } satisfies Record<keyof Highlight, z.ZodType>);
 
-/** Kiểm dữ liệu đọc từ notes.json: bỏ mục sai dạng, chuẩn hóa hình chữ nhật về 0..1. Không bao giờ ném lỗi. */
+/** Validate data read from notes.json: drop malformed items, normalize rectangles to 0..1. Never throws. */
 export function sanitizeNotes(raw: unknown): Highlight[] {
   const list = raw && typeof raw === "object" && Array.isArray((raw as NotesFile).highlights) ? (raw as NotesFile).highlights : [];
   const out: Highlight[] = [];
@@ -85,17 +85,17 @@ export function sanitizeNotes(raw: unknown): Highlight[] {
   return out;
 }
 
-/** Xếp theo trang, rồi theo vị trí từ trên xuống, rồi theo lúc tạo (danh sách của tab Ghi chú). */
+/** Sort by page, then by position top to bottom, then by creation time (the Notes tab list). */
 export function sortHighlights(list: readonly Highlight[]): Highlight[] {
   const top = (h: Highlight) => (h.rects.length ? Math.min(...h.rects.map((r) => r[1])) : 0);
   return [...list].sort((a, b) => a.page - b.page || top(a) - top(b) || a.created_at.localeCompare(b.created_at));
 }
 
-/** Hai highlight cùng chỗ (cùng bên, trang, đoạn, chữ và vị trí): bấm Highlight hai lần không tạo bản trùng. */
+/** Two highlights in the same place (same side, page, paragraph, text and position): pressing Highlight twice does not create a duplicate. */
 export function sameSpot(a: Pick<Highlight, "side" | "page" | "paragraph_id" | "text" | "offset" | "rects">, b: typeof a): boolean {
   if (a.side !== b.side || a.page !== b.page || a.paragraph_id !== b.paragraph_id || a.text !== b.text) return false;
   if (a.offset >= 0 || b.offset >= 0) return a.offset === b.offset;
-  // không biết vị trí trong đoạn: so hình chữ nhật đầu tiên
+  // position within the paragraph unknown: compare the first rectangle
   const ra = a.rects[0];
   const rb = b.rects[0];
   return !!ra && !!rb && ra.every((v, i) => Math.abs(v - rb[i]) < 0.002);
@@ -119,7 +119,7 @@ export class NotesStore extends SidecarList<Highlight> {
     );
   }
 
-  /** Thêm highlight; nếu cùng chỗ đã có thì trả bản có sẵn (gắn thêm ghi chú nếu bản mới có). Null khi không thêm được. */
+  /** Add a highlight; if one already exists in the same place, return it (attaching the note if the new one has one). Null when it cannot be added. */
   add(input: NewHighlight): Highlight | null {
     const text = cleanText(input.text).slice(0, MAX_TEXT);
     const rects = input.rects.slice(0, MAX_RECTS).map((b) => b.map(clamp01) as Box);
@@ -156,7 +156,7 @@ export class NotesStore extends SidecarList<Highlight> {
     return ok ? result : null;
   }
 
-  /** Sửa ghi chú; chuỗi rỗng thì bỏ ghi chú (highlight vẫn còn). */
+  /** Edit the note; an empty string removes the note (the highlight stays). */
   setNote(id: string, note: string): void {
     const clean = note.trim().slice(0, MAX_NOTE);
     this.apply((list) => {
@@ -170,7 +170,7 @@ export class NotesStore extends SidecarList<Highlight> {
     });
   }
 
-  /** Đổi màu một highlight; trả false nếu không áp được (highlight đã mất, file hỏng). */
+  /** Change a highlight's color; returns false if it cannot be applied (highlight gone, broken file). */
   setColor(id: string, color: HighlightColor): boolean {
     if (!this.items.some((h) => h.id === id)) return false;
     return this.apply((list) => (list.some((h) => h.id === id && h.color !== color) ? list.map((h) => (h.id === id ? { ...h, color } : h)) : list));
@@ -181,8 +181,8 @@ export class NotesStore extends SidecarList<Highlight> {
   }
 
   /**
-   * Đặt lại đúng một highlight đã bỏ (Hoàn tác), ở vị trí `index` cũ nếu còn hợp lệ. Trả false nếu cùng mã đã có lại
-   * (không đè) hay không áp được.
+   * Restore exactly one removed highlight (Undo), at its old `index` if still valid. Returns false if the same id already exists again
+   * (no overwrite) or it cannot be applied.
    */
   reinstate(h: Highlight, index = Number.POSITIVE_INFINITY): boolean {
     if (this.items.some((x) => x.id === h.id)) return false;
@@ -193,18 +193,18 @@ export class NotesStore extends SidecarList<Highlight> {
     });
   }
 
-  /** Thay cả danh sách (sau khi bám lại). */
+  /** Replace the whole list (after rebinding). */
   replaceAll(next: Highlight[]): void {
     this.apply(() => next);
   }
 }
 
-/** Chữ của đoạn ở một bên, đã NFC (vị trí `offset` tính trên chuỗi này). */
+/** The paragraph's text on one side, NFC-normalized (`offset` is computed on this string). */
 export const paragraphText = (p: { src_text: string; dst_text: string }, side: Side): string => (side === "src" ? p.src_text : p.dst_text).normalize("NFC");
 
 /**
- * Vị trí của `text` trong chữ của đoạn: lần xuất hiện ứng với lần mà vùng chọn chồng lên trong text layer.
- * Chữ chỉ xuất hiện một lần thì là lần đó; không tìm thấy thì -1.
+ * Position of `text` within the paragraph's text: the occurrence matching the one the selection overlaps in the text layer.
+ * Text that occurs only once is that occurrence; not found gives -1.
  */
 export function locateOffset(paraText: string, text: string, selection: Box[], page: PageText | null, paraBoxes: Box[]): number {
   const inPara = findAll(paraText, text);
@@ -215,7 +215,7 @@ export function locateOffset(paraText: string, text: string, selection: Box[], p
   return inPara[Math.min(k, inPara.length - 1)][0];
 }
 
-/** Phần vùng chọn trên một trang (khung hiển thị) cùng chữ của phần đó. */
+/** The part of the selection on one page (display frame) with the text of that part. */
 export interface SelectedPart {
   page: number;
   rects: Box[];
@@ -224,9 +224,9 @@ export interface SelectedPart {
 }
 
 /**
- * Highlight cho một vùng chọn: mỗi trang một highlight (vùng chọn xuyên trang), gắn với đoạn chứa phần lớn phần chọn
- * trên trang đó. Không có bản đồ (lõi không dựng được) thì highlight vẫn lưu theo trang với `paragraph_id` rỗng và `offset` -1.
- * Mọi highlight mang màu `color`; `note` gắn vào highlight của trang có nhiều chữ được chọn nhất.
+ * Highlights for a selection: one highlight per page (selections can span pages), attached to the paragraph holding most of the selected part
+ * on that page. Without a map (the core could not build one) the highlight is still saved per page with an empty `paragraph_id` and `offset` -1.
+ * Every highlight gets color `color`; `note` is attached to the highlight of the page with the most selected text.
  */
 export async function highlightsFromSelection(
   side: Side,
@@ -245,7 +245,7 @@ export async function highlightsFromSelection(
     let offset = -1;
     if (para) {
       const paraText = paragraphText(para, side);
-      // chỉ cần đọc chữ trang khi chữ xuất hiện nhiều lần trong đoạn
+      // only read the page text when the text occurs several times in the paragraph
       const page = findAll(paraText, text).length > 1 ? await pageText(side, part.page) : null;
       offset = locateOffset(paraText, text, part.rects, page, map!.boxes(para, side));
     }
@@ -254,31 +254,31 @@ export async function highlightsFromSelection(
   return out;
 }
 
-/** Đoạn trên trang `page` có chữ chứa `text` ở bên `side`; nhiều đoạn thì lấy đoạn chồng nhiều nhất với `rects`. */
+/** Paragraph on page `page` whose text on side `side` contains `text`; with several, take the one overlapping `rects` the most. */
 function findParagraphByText(map: ParagraphMap, side: Side, page: number, text: string, rects: Box[], rotation: PageText["rotation"]) {
   const hits = map.onPage(page).filter((p) => findAll(paragraphText(p, side), text).length > 0);
   if (hits.length <= 1) return hits[0] ?? null;
   return map.fromSelection(side, [{ page, rects, rotation }]) ?? hits[0];
 }
 
-/** Kết quả bám lại một highlight. */
+/** Result of rebinding one highlight. */
 export interface RebindResult {
   highlight: Highlight;
   changed: boolean;
 }
 
 /**
- * Bám lại một highlight vào bản đồ đoạn mới.
+ * Rebind a highlight to the new paragraph map.
  *
- * - `oldMap` có và chữ của đoạn ở bên đó không đổi: giữ nguyên.
- * - Bên gốc: chữ gốc không đổi khi dựng lại; chỉ cập nhật mã đoạn nếu mã cũ không còn (tìm lại theo chữ trên cùng trang).
- * - Bên dịch: tìm lại `text` trong `dst_text` mới, lấy lần xuất hiện gần `offset` cũ nhất, tính lại hình chữ nhật từ
- *   chữ của trang (`page`). Không thấy chữ (hoặc không tính được hình) thì chuyển thành highlight cả đoạn (`dst_boxes`)
- *   và gắn `needs_review`. Đoạn biến mất hẳn: giữ hình cũ và gắn `needs_review`.
+ * - `oldMap` present and the paragraph's text on that side is unchanged: keep as is.
+ * - Source side: source text does not change on rebuild; only update the paragraph id if the old one is gone (found again by text on the same page).
+ * - Translation side: find `text` again in the new `dst_text`, take the occurrence closest to the old `offset`, recompute the rectangles from
+ *   the page text (`page`). If the text is not found (or the boxes cannot be computed), turn it into a whole-paragraph highlight (`dst_boxes`)
+ *   and set `needs_review`. Paragraph gone entirely: keep the old boxes and set `needs_review`.
  */
 export function rebindOne(h: Highlight, map: ParagraphMap, page: PageText | null, oldMap?: ParagraphMap | null): RebindResult {
   const r = rebindCore(h, map, page, oldMap);
-  // so cả nội dung: bám lại nhiều lần liền (cùng bản đồ) không được coi là có thay đổi
+  // compare the content too: rebinding several times in a row (same map) must not count as a change
   return r.highlight === h || JSON.stringify(r.highlight) === JSON.stringify(h) ? { highlight: h, changed: false } : r;
 }
 
@@ -296,7 +296,7 @@ function rebindCore(h: Highlight, map: ParagraphMap, page: PageText | null, oldM
       const offset = findNearest(paragraphText(found, "src"), h.text, h.offset)?.[0] ?? -1;
       return { highlight: { ...h, paragraph_id: found.id, offset }, changed: true };
     }
-    // highlight làm khi chưa có bản đồ: không có gì để so, giữ nguyên
+    // highlight made when there was no map: nothing to compare, keep as is
     return h.paragraph_id && !h.needs_review ? { highlight: { ...h, needs_review: true }, changed: true } : same;
   }
 
@@ -310,7 +310,7 @@ function rebindCore(h: Highlight, map: ParagraphMap, page: PageText | null, oldM
   });
   const all = h.text ? findAll(dst, h.text) : [];
   if (!all.length) return whole();
-  // không có bản đồ cũ để so: chữ còn đúng chỗ cũ trong đoạn thì giữ nguyên
+  // no old map to compare with: if the text is still in its old place in the paragraph, keep as is
   if (!old && para.id === h.paragraph_id && all.some((m) => m[0] === h.offset)) return same;
   const near = findNearest(dst, h.text, h.offset)!;
   const k = all.findIndex((m) => m[0] === near[0]);
@@ -324,8 +324,8 @@ function rebindCore(h: Highlight, map: ParagraphMap, page: PageText | null, oldM
 }
 
 /**
- * Bám lại mọi highlight vào bản đồ mới. `pageText(side, page)` trả chữ của trang trong PDF MỚI (null nếu không đọc được);
- * mỗi trang chỉ được hỏi một lần. Trả danh sách mới và cờ có gì đổi không (không đổi thì khỏi ghi file).
+ * Rebind every highlight to the new map. `pageText(side, page)` returns the page text in the NEW PDF (null if unreadable);
+ * each page is asked only once. Returns the new list and a flag saying whether anything changed (no change means no file write).
  */
 export async function rebindHighlights(
   highlights: readonly Highlight[],
@@ -342,7 +342,7 @@ export async function rebindHighlights(
   let changed = false;
   const out: Highlight[] = [];
   for (const h of highlights) {
-    // chỉ đọc chữ trang khi thật sự cần (bên dịch có đoạn đã đổi)
+    // only read page text when really needed (translation side with a changed paragraph)
     const quick = rebindCore(h, map, null, oldMap);
     const needsLayout = h.side === "dst" && quick.highlight !== h && !!quick.highlight.needs_review && !!map.byId(quick.highlight.paragraph_id);
     const r = needsLayout ? rebindOne(h, map, await textOf("dst", h.page), oldMap) : rebindOne(h, map, null, oldMap);

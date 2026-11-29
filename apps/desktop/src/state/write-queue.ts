@@ -1,11 +1,11 @@
 /**
- * Ghi tuần tự và gộp lần ghi cho một file cạnh bản dịch (notes.json, chat.json).
+ * Sequential, coalesced writes for one file next to the translation (notes.json, chat.json).
  *
- * - Mỗi lúc chỉ một lần ghi đang chạy, nên hai lần ghi không bao giờ đè lên nhau theo thứ tự sai.
- * - Yêu cầu ghi đến trong lúc đang ghi chỉ đánh dấu "còn bản mới"; khi lần ghi trước xong thì ghi MỘT lần nữa với
- *   bản mới nhất (lấy qua `snapshot()` lúc ghi). Thao tác nhanh liên tiếp không tạo hàng chục lần ghi, cũng không mất bản cuối.
- * - Ghi lỗi (ví dụ ổ ngoài vừa ngủ dậy): thử lại sau `retryDelays` (mỗi lần lấy bản mới nhất). Hết số lần thử mới báo
- *   qua `onError`; khi đó giữ cờ lỗi và lần thay đổi sau sẽ ghi lại toàn bộ trạng thái.
+ * - Only one write runs at a time, so two writes never overwrite each other in the wrong order.
+ * - A write request arriving during a write only marks "a newer version exists"; when the previous write finishes, write ONE more time with
+ *   the latest version (taken via `snapshot()` at write time). Rapid consecutive actions do not create dozens of writes, nor lose the last version.
+ * - Failed write (e.g. an external drive just waking up): retry after `retryDelays` (each time taking the latest version). Only when the attempts run out is it reported
+ *   via `onError`; the error flag is then kept and the next change rewrites the whole state.
  */
 export const RETRY_DELAYS_MS: readonly number[] = [500, 2000, 5000];
 
@@ -21,19 +21,19 @@ export class WriteQueue<T> {
     private readonly retryDelays: readonly number[] = RETRY_DELAYS_MS,
   ) {}
 
-  /** Xin ghi trạng thái hiện tại. Trả về promise xong khi mọi thay đổi tới thời điểm này đã ghi (hoặc đã lỗi). */
+  /** Request a write of the current state. Returns a promise that settles once every change up to this moment is written (or has failed). */
   request(): Promise<void> {
     this.dirty = true;
     if (!this.running) this.running = this.loop();
     return this.running;
   }
 
-  /** Đợi lần ghi đang chạy (kể cả các lần thử lại và lần ghi gộp sau nó) xong. */
+  /** Wait for the running write (including its retries and the coalesced write after it) to finish. */
   flush(): Promise<void> {
     return this.running ?? Promise.resolve();
   }
 
-  /** Lần ghi gần nhất có lỗi không (giao diện có thể hiện "chưa lưu"). */
+  /** Whether the most recent write failed (the UI can show "unsaved"). */
   get hasError(): boolean {
     return this.failed;
   }
@@ -51,11 +51,11 @@ export class WriteQueue<T> {
             if (attempt >= this.retryDelays.length) {
               this.failed = true;
               this.onError(error);
-              // Không thử tiếp (tránh vòng lặp khi đĩa đầy hay thư mục mất quyền); lần thay đổi sau sẽ ghi lại.
+              // Do not keep retrying (avoids a loop when the disk is full or the folder lost permissions); the next change will rewrite.
               return;
             }
             await new Promise((r) => setTimeout(r, this.retryDelays[attempt]));
-            // Lần thử lại ghi bản mới nhất, gồm cả thay đổi đến trong lúc chờ.
+            // The retry writes the latest version, including changes that arrived while waiting.
             this.dirty = false;
           }
         }

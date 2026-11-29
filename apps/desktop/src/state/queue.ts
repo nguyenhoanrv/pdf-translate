@@ -1,19 +1,19 @@
-// Hàng đợi dịch: máy trạng thái thuần (không gọi Tauri). Controller đọc `nextJob` để chạy job kế, gửi lệnh cho Rust và
-// đưa sự kiện của Rust (đã mang `job_id`) vào đây.
+// Translation queue: a pure state machine (no Tauri calls). The controller reads `nextJob` to run the next job, sends commands to Rust and
+// feeds Rust's events (already carrying `job_id`) in here.
 //
-// - Mỗi lúc chỉ một job hoạt động (starting, running, cancelling); Rust cũng giữ luật này.
-// - Dịch thường: một file chỉ có một job đang chờ hoặc đang chạy, thêm lại file đó là không đổi gì (controller báo người dùng).
-// - "Dựng lại" chen lên đầu hàng đợi: chạy ngay sau job đang chạy, trước các file đang chờ (sau các lần dựng lại đã chen
-//   trước nó). Nhiều lần "Dựng lại" cùng tài liệu được gộp làm một; đã có job dịch chờ hoặc chạy cho tài liệu đó thì cũng
-//   gộp, vì mọi lần dịch đều áp chỗ người dùng sửa.
-// - "Dịch thêm" (append) mang dải trang chụp lúc xếp hàng. Gặp job dịch thêm đang CHỜ của cùng tài liệu thì hợp hai tập trang vào
-//   job đó; gặp job đang chạy, hay dịch thường hoặc dựng lại đang chờ, thì xếp job mới sau chúng. "Dựng lại" không bao giờ gộp
-//   vào job dịch thêm (dịch thêm không dựng lại trang cũ): nó xếp sau job dịch thêm cuối cùng của tài liệu đó.
-// - Mỗi job chụp lựa chọn lúc xếp hàng (`options`: model, lượt soát, bỏ cache; `pages`) và ước tính lúc đó (`estimate`): đổi Cài đặt
-//   sau khi xếp không đổi job đã xếp. "Thử lại" (`retry`) xếp lại job cùng loại và cùng lựa chọn, nhưng không bỏ cache (lõi lấy lại
-//   phần đã dịch của lần hỏng). "Hoàn tác" sau khi bỏ một job đang chờ (`restore`) đặt nó lại đúng chỗ cũ.
-// - Sự kiện của job không phải job đang hoạt động (job cũ, job lạ) bị bỏ qua.
-// - Job xong, lỗi hay bị hủy ở lại danh sách để người dùng xem cho tới khi bỏ đi. Hàng đợi không được giữ sau khi tắt app.
+// - Only one job is active at a time (starting, running, cancelling); Rust enforces this rule too.
+// - Normal translation: a file has at most one pending or running job; adding that file again changes nothing (the controller tells the user).
+// - "Dựng lại" (rebuild) jumps to the front of the queue: it runs right after the running job, before pending files (after rebuilds that jumped
+//   ahead of it). Several "Dựng lại" for the same document merge into one; if a translation job is already pending or running for that document it also
+//   merges, because every translation applies the user's edits.
+// - "Dịch thêm" (append) carries the page range captured at enqueue time. Meeting a PENDING append job of the same document merges the two page sets into
+//   that job; meeting a running job, or a pending normal translation or rebuild, queues the new job after them. "Dựng lại" never merges
+//   into an append job (an append does not rebuild old pages): it is queued after the last append job of that document.
+// - Each job captures the choices at enqueue time (`options`: model, review pass, cache bypass; `pages`) and the estimate at that time (`estimate`): changing Settings
+//   after enqueueing does not change queued jobs. "Thử lại" (`retry`) requeues a job of the same kind with the same choices, but without cache bypass (the core reuses
+//   the part already translated by the failed run). "Hoàn tác" (Undo) after removing a pending job (`restore`) puts it back in exactly its old place.
+// - Events of a job that is not the active job (old job, unknown job) are ignored.
+// - Finished, failed or cancelled jobs stay in the list for the user to see until removed. The queue is not kept after the app quits.
 import { parseSpec, toSpec, union } from "../pdf/page-set";
 import type { Stage, TranslateEvent, TranslateResult } from "../translate/client";
 import type { SourceChoice } from "../translate/source-lang";
@@ -25,45 +25,45 @@ export type JobPhase = "waiting" | "starting" | "running" | "cancelling" | "done
 export interface JobError {
   message: string;
   logPath: string | null;
-  /** Các dòng nhật ký cuối. */
+  /** The last log lines. */
   tail: string[];
 }
 
-/** Lựa chọn của người dùng chụp lúc xếp hàng. */
+/** User choices captured at enqueue time. */
 export interface JobOptions {
-  /** Model cho cả dịch lẫn soát (`--model`); null thì lõi lấy `PDF_TRANSLATE_MODEL` trong file env. */
+  /** Model for both translation and review (`--model`); null lets the core take `PDF_TRANSLATE_MODEL` from the env file. */
   model: string | null;
   noReview: boolean;
-  /** "Dịch lại từ đầu" (`--ignore-cache`); Rust bỏ cờ này với dựng lại và dịch thêm. */
+  /** "Dịch lại từ đầu" (`--ignore-cache`); Rust drops this flag for rebuild and append. */
   ignoreCache: boolean;
-  /** Ngôn ngữ nguồn người dùng chọn lúc xếp hàng; thiếu là `auto` (lõi tự nhận). Giữ qua thử lại. */
+  /** Source language the user chose at enqueue time; missing means `auto` (the core detects it). Kept across retries. */
   sourceLang?: SourceChoice;
 }
 
 export interface QueueJob {
   id: string;
   pdf: string;
-  /** Thư mục kết quả của lõi (`<tên>-vi/` cạnh file gốc, hoặc thư mục của bản dịch đang dựng lại). */
+  /** The core's output folder (`<name>-vi/` next to the original, or the folder of the translation being rebuilt). */
   outDir: string;
   kind: JobKind;
-  /** Dải trang chụp lúc xếp hàng; null là cả tài liệu (dựng lại luôn null: lõi dùng lại trang của lần trước). */
+  /** Page range captured at enqueue time; null is the whole document (rebuild is always null: the core reuses the pages of the previous run). */
   pages: string | null;
   options: JobOptions;
-  /** Ước tính lúc xếp hàng; null khi không có (ví dụ chưa đếm xong chữ). */
+  /** Estimate at enqueue time; null when there is none (e.g. characters not counted yet). */
   estimate: Estimate | null;
-  /** Số trang của tài liệu lúc xếp hàng (để hợp các dải trang của job dịch thêm); null khi không biết. */
+  /** Page count of the document at enqueue time (to merge the page ranges of append jobs); null when unknown. */
   numPages: number | null;
   phase: JobPhase;
   stage: Stage | null;
   percent: number;
   message: string;
   startedAt: number | null;
-  /** Lúc bắt đầu từng bước (ms), theo sự kiện `stage` của lõi. */
+  /** Start time of each stage (ms), from the core's `stage` events. */
   stageStartedAt: Partial<Record<Stage, number>>;
-  /** Tiền lần chạy đã tốn (USD), theo `cost_usd` của sự kiện, không giảm; lúc xong là `result.cost_usd`. null khi không biết giá. */
+  /** Money spent by the run so far (USD), from the events' `cost_usd`, never decreasing; on completion it is `result.cost_usd`. null when the price is unknown. */
   costUsd: number | null;
   stderr: string[];
-  /** Sự kiện kết thúc do lõi báo (done/error), chốt khi tiến trình đã thoát hẳn. */
+  /** Terminal event reported by the core (done/error), settled once the process has fully exited. */
   outcome: { kind: "done"; result: TranslateResult } | { kind: "error"; message: string; logPath: string | null } | null;
   result: TranslateResult | null;
   error: JobError | null;
@@ -75,7 +75,7 @@ export interface QueueState {
 
 export const emptyQueue: QueueState = { jobs: [] };
 
-/** Phần chung của các yêu cầu xếp hàng. */
+/** Fields shared by the enqueue requests. */
 interface Enqueue {
   id: string;
   pdf: string;
@@ -88,9 +88,9 @@ export type QueueAction =
   | ({ type: "add"; pages?: string | null } & Enqueue)
   | ({ type: "rebuild" } & Enqueue)
   | ({ type: "append"; pages: string; numPages: number } & Enqueue)
-  /** Hoàn tác "Bỏ khỏi hàng đợi": đặt lại job đang chờ đã bỏ vào đúng vị trí cũ. */
+  /** Undo "Bỏ khỏi hàng đợi" (remove from queue): put the removed pending job back in exactly its old position. */
   | { type: "restore"; job: QueueJob; index: number }
-  /** Xếp lại job đã lỗi hay bị hủy: cùng loại, cùng tài liệu và lựa chọn, không bỏ cache. */
+  /** Requeue a failed or cancelled job: same kind, same document and choices, no cache bypass. */
   | { type: "retry"; id: string; job: QueueJob }
   | { type: "remove"; id: string }
   | { type: "cancel"; id: string }
@@ -103,37 +103,37 @@ export type QueueAction =
 
 const STDERR_KEPT = 200;
 export const TAIL_LINES = 20;
-/** Số job đã kết thúc giữ lại để xem; quá thì bỏ cái cũ nhất. */
+/** Number of finished jobs kept for viewing; beyond that the oldest is dropped. */
 export const MAX_FINISHED = 50;
 
 export const isActivePhase = (p: JobPhase): boolean => p === "starting" || p === "running" || p === "cancelling";
 export const isFinishedPhase = (p: JobPhase): boolean => p === "done" || p === "error" || p === "cancelled";
 const isPending = (j: QueueJob) => j.phase === "waiting" || isActivePhase(j.phase);
 
-/** Job đang hoạt động (tối đa một). */
+/** The active job (at most one). */
 export const activeJob = (q: QueueState): QueueJob | null => q.jobs.find((j) => isActivePhase(j.phase)) ?? null;
 
-/** Job cần chạy tiếp: job chờ đầu tiên, chỉ khi không có job nào đang hoạt động. */
+/** Job to run next: the first pending job, only when no job is active. */
 export const nextJob = (q: QueueState): QueueJob | null => (activeJob(q) ? null : (q.jobs.find((j) => j.phase === "waiting") ?? null));
 
-/** Job đang chờ hoặc đang chạy cho file `pdf`. */
+/** Pending or running job for file `pdf`. */
 export const pendingFor = (q: QueueState, pdf: string): QueueJob | null => q.jobs.find((j) => j.pdf === pdf && isPending(j)) ?? null;
 
-/** Job đang chờ hoặc đang chạy của `pdf` mà "Dựng lại" gộp vào được (dịch thường hay dựng lại; job dịch thêm không). */
+/** Pending or running job of `pdf` that "Dựng lại" can merge into (normal translation or rebuild; not an append job). */
 export const pendingNonAppendFor = (q: QueueState, pdf: string): QueueJob | null => q.jobs.find((j) => j.pdf === pdf && isPending(j) && j.kind !== "append") ?? null;
 
-/** Job đang chờ hoặc đang chạy của `pdf` có dải trang riêng (dịch thêm, hay dịch thường mang `pages`). */
+/** Pending or running job of `pdf` with its own page range (append, or a normal translation carrying `pages`). */
 export const pendingPagesFor = (q: QueueState, pdf: string): QueueJob[] => q.jobs.filter((j) => j.pdf === pdf && isPending(j) && j.pages !== null);
 
-/** Job dịch thêm đang chờ của `pdf` (chưa chạy: còn hợp thêm trang vào được). */
+/** Pending append job of `pdf` (not running yet: more pages can still be merged into it). */
 export const waitingAppendFor = (q: QueueState, pdf: string): QueueJob | null => q.jobs.find((j) => j.pdf === pdf && j.kind === "append" && j.phase === "waiting") ?? null;
 
-/** Việc sẽ xảy ra với một yêu cầu dịch thêm cho `pdf`: hợp vào job dịch thêm đang chờ, hay xếp job mới. */
+/** What will happen to an append request for `pdf`: merged into the pending append job, or queued as a new job. */
 export const appendPlan = (q: QueueState, pdf: string): "merge" | "queue" => (waitingAppendFor(q, pdf) ? "merge" : "queue");
 
 export const waitingCount = (q: QueueState): number => q.jobs.filter((j) => j.phase === "waiting").length;
 
-/** Mã job của một thao tác hàng đợi. */
+/** Job id of a queue operation. */
 export const actionJobId = (a: QueueAction): string => (a.type === "restore" ? a.job.id : a.id);
 
 const newJob = (a: Enqueue, kind: JobKind, pages: string | null = null, numPages: number | null = null): QueueJob => ({
@@ -160,7 +160,7 @@ const newJob = (a: Enqueue, kind: JobKind, pages: string | null = null, numPages
 
 const add = (x: number | null, y: number | null): number | null => (x === null || y === null ? null : x + y);
 
-/** Ước tính của hai lần dịch thêm gộp làm một (hai tập trang rời nhau); null khi một trong hai chưa có. */
+/** Estimate of two append jobs merged into one (two disjoint page sets); null when either is missing. */
 export function mergeEstimates(a: Estimate | null, b: Estimate | null): Estimate | null {
   if (!a || !b) return null;
   const steps = a.steps && b.steps ? (Object.fromEntries(Object.keys(a.steps).map((k) => [k, add(a.steps![k as EstimateStep], b.steps![k as EstimateStep])])) as Estimate["steps"]) : null;
@@ -176,7 +176,7 @@ export function mergeEstimates(a: Estimate | null, b: Estimate | null): Estimate
   };
 }
 
-/** Tiền đã tốn sau một sự kiện: không giảm; lõi báo null khi có lời gọi không biết giá. */
+/** Money spent after an event: never decreases; the core reports null when there was a call with an unknown price. */
 function costAfter(prev: number | null, reported: number | null | undefined): number | null {
   if (reported === null) return null;
   if (typeof reported !== "number" || !Number.isFinite(reported)) return prev;
@@ -194,14 +194,14 @@ function update(q: QueueState, id: string, fn: (j: QueueJob) => QueueJob | null)
   return { jobs };
 }
 
-/** Bỏ bớt job đã kết thúc cũ nhất khi quá `MAX_FINISHED`. */
+/** Drop the oldest finished jobs when there are more than `MAX_FINISHED`. */
 function trimFinished(jobs: QueueJob[]): QueueJob[] {
   let extra = jobs.filter((j) => isFinishedPhase(j.phase)).length - MAX_FINISHED;
   if (extra <= 0) return jobs;
   return jobs.filter((j) => !(isFinishedPhase(j.phase) && extra-- > 0));
 }
 
-/** Kết quả cuối của job khi tiến trình đã thoát. */
+/** Final result of the job once the process has exited. */
 function finish(j: QueueJob, code: number | null, cancelled: boolean): QueueJob {
   const tail = j.stderr.slice(-TAIL_LINES);
   const base = { ...j, stderr: tail };
@@ -245,11 +245,11 @@ export function queueReducer(q: QueueState, a: QueueAction): QueueState {
   switch (a.type) {
     case "add": {
       if (q.jobs.some((j) => j.id === a.id) || pendingFor(q, a.pdf)) return q;
-      // lần dịch cũ đã kết thúc của cùng file được thay bằng lần mới
+      // the old finished translation of the same file is replaced by the new one
       return { jobs: trimFinished([...q.jobs.filter((j) => j.pdf !== a.pdf), newJob(a, "translate", a.pages ?? null)]) };
     }
     case "rebuild": {
-      // gộp với lần dịch thường hay dựng lại đã có; job dịch thêm thì không gộp được (nó không dựng lại trang cũ)
+      // merge into an existing normal translation or rebuild; an append job cannot be merged into (it does not rebuild old pages)
       if (q.jobs.some((j) => j.id === a.id || (j.pdf === a.pdf && isPending(j) && j.kind !== "append"))) return q;
       const jobs = q.jobs.filter((j) => j.pdf !== a.pdf || isPending(j));
       let at = jobs.findIndex((j) => j.phase === "waiting" && j.kind !== "rebuild");
@@ -271,7 +271,7 @@ export function queueReducer(q: QueueState, a: QueueAction): QueueState {
     }
     case "restore": {
       const job = a.job;
-      // job đang chờ bị bỏ (tài liệu chưa có job khác chờ hay chạy: người dùng có thể vừa xếp lại), hoặc thẻ lỗi hay đã dừng bị bỏ
+      // the pending job is removed (the document has no other pending or running job: the user may have just requeued it), or an error or stopped card is removed
       if (q.jobs.some((j) => j.id === job.id)) return q;
       if (job.phase === "waiting" ? pendingFor(q, job.pdf) : !(job.phase === "error" || job.phase === "cancelled")) return q;
       const jobs = [...q.jobs];
@@ -300,7 +300,7 @@ export function queueReducer(q: QueueState, a: QueueAction): QueueState {
     case "start_failed":
       return update(q, a.id, (j) => {
         if (!isActivePhase(j.phase)) return j;
-        // Dừng trước khi lõi kịp chạy: Rust trả "Đã hủy"; đó là việc người dùng chủ ý, không phải lỗi.
+        // Stopped before the core got to run: Rust returns "Đã hủy" (cancelled); that is the user's intent, not an error.
         if (j.phase === "cancelling" || a.message.includes("Đã hủy")) return { ...j, phase: "cancelled" };
         return { ...j, phase: "error", error: { message: a.message, logPath: null, tail: [] } };
       });
@@ -314,5 +314,5 @@ export function queueReducer(q: QueueState, a: QueueAction): QueueState {
 }
 
 let seq = 0;
-/** Mã job gửi cho Rust: chữ, số và `-` (Rust kiểm lại). */
+/** Job id sent to Rust: letters, digits and `-` (Rust checks again). */
 export const newJobId = (): string => `j${Date.now().toString(36)}-${(seq++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;

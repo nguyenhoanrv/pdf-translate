@@ -1,42 +1,42 @@
-// Gộp sổ lần chạy (`runs.jsonl` của mọi bài trong Thư viện, Rust `list_run_stats`) cho màn Thống kê: theo tháng, theo lượt, theo
-// model. Mỗi lần chạy là một dòng riêng nên dựng lại hay dịch thêm không làm mất tiền của lần trước; lần lỗi và lần bị hủy cũng đã tốn
-// tiền nên được cộng vào tiền đã tiêu.
+// Aggregate the run log (`runs.jsonl` of every document in the Library, Rust `list_run_stats`) for the Statistics screen: by month, by pass, by
+// model. Each run is its own line, so a rebuild or append does not lose the previous run's cost; failed and cancelled runs also cost
+// money, so they are added to the amount spent.
 import type { PassName } from "../translate/client";
 import type { RunRecord } from "../translate/sidecar";
 
 export interface RunSummary {
-  /** Số lần chạy. */
+  /** Number of runs. */
   runs: number;
-  /** Lần lỗi hoặc bị hủy. */
+  /** Failed or cancelled runs. */
   failedRuns: number;
-  /** Tiền đã tiêu (USD) của các lần chạy có giá, kể cả lần lỗi và bị hủy. */
+  /** Money spent (USD) by runs with a known price, including failed and cancelled ones. */
   usd: number;
-  /** Lần chạy không biết giá (không cộng được vào `usd`). */
+  /** Runs with an unknown price (cannot be added to `usd`). */
   unpricedRuns: number;
-  /** Trang đã dịch xong: lần dịch thường hay dịch thêm thành công (dựng lại không dịch trang mới). */
+  /** Pages translated: successful normal or append translations (a rebuild translates no new pages). */
   pages: number;
-  /** `usd` chia `pages`; null khi chưa có trang nào. */
+  /** `usd` divided by `pages`; null when there are no pages yet. */
   usdPerPage: number | null;
   reviewedItems: number;
   changedItems: number;
-  /** Tỉ lệ đoạn lượt soát phải sửa: `changedItems / reviewedItems`; null khi chưa soát đoạn nào. */
+  /** Share of paragraphs the review pass had to change: `changedItems / reviewedItems`; null when no paragraph was reviewed yet. */
   changedRate: number | null;
 }
 
 export interface MonthStats extends RunSummary {
-  /** "YYYY-MM" theo giờ địa phương lúc lần chạy bắt đầu (lõi ghi `started_at` kèm múi giờ). */
+  /** "YYYY-MM" in local time when the run started (the core writes `started_at` with its time zone). */
   month: string;
 }
 
 export interface ModelStats extends RunSummary {
-  /** null khi lõi không ghi được model. */
+  /** null when the core could not record the model. */
   model: string | null;
 }
 
 export interface PassStats {
   pass: PassName;
   usd: number;
-  /** Lần chạy có lượt này mà không biết giá. */
+  /** Runs that had this pass but an unknown price. */
   unpricedRuns: number;
   promptTokens: number;
   completionTokens: number;
@@ -45,11 +45,11 @@ export interface PassStats {
 
 export interface RunStatsSummary {
   total: RunSummary;
-  /** Tháng cũ trước. */
+  /** Oldest month first. */
   months: MonthStats[];
-  /** Theo thứ tự glossary, draft, review. */
+  /** In the order glossary, draft, review. */
   passes: PassStats[];
-  /** Model tốn nhiều tiền nhất trước. */
+  /** Most expensive model first. */
   models: ModelStats[];
 }
 
@@ -97,7 +97,7 @@ function groupBy<K>(runs: readonly RunRecord[], key: (r: RunRecord) => K | undef
   return groups;
 }
 
-/** Tháng của lần chạy từ chính chuỗi ISO lõi ghi (giờ địa phương của máy chạy); chuỗi hỏng thì không xếp vào tháng nào. */
+/** Month of a run from the ISO string the core wrote itself (local time of the machine that ran it); a broken string goes into no month. */
 export const monthOf = (r: RunRecord): string | undefined => (/^\d{4}-\d{2}-/.test(r.started_at) ? r.started_at.slice(0, 7) : undefined);
 
 export function summarizeRuns(runs: readonly RunRecord[]): RunStatsSummary {

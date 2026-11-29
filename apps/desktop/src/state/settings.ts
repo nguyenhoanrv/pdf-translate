@@ -6,7 +6,7 @@ import type { Settings } from "./store";
 let storePromise: Promise<Store> | null = null;
 const store = () => (storePromise ??= load("settings.json", { defaults: {}, autoSave: true }));
 
-/** Kiểu của từng khóa trong settings.json (dùng lại làm resolver cho form Cài đặt: `settingsSchema.pick(...)`). */
+/** Type of each key in settings.json (reused as the resolver of the Settings form: `settingsSchema.pick(...)`). */
 export const settingsSchema = z.object({
   envFile: z.string().nullable(),
   model: z.string(),
@@ -17,7 +17,7 @@ export const settingsSchema = z.object({
   theme: z.enum(["system", "light", "dark"]),
 }) satisfies z.ZodType<Settings>;
 
-/** Giữ các khóa đã biết có đúng kiểu (file có thể bị sửa tay); bỏ phần còn lại. Không bao giờ ném lỗi. */
+/** Keep known keys that have the right type (the file may be edited by hand); drop the rest. Never throws. */
 export function sanitizeSettings(raw: Record<string, unknown>): Partial<Settings> {
   const out: Record<string, unknown> = {};
   for (const key of settingsSchema.keyof().options) {
@@ -50,17 +50,17 @@ export async function saveSettings(settings: Partial<Settings>): Promise<void> {
   }
 }
 
-/** Cùng luật với `normalize_model` của Rust: cú pháp LiteLLM, không khoảng trắng, không bắt đầu bằng `-`. */
+/** Same rules as Rust's `normalize_model`: LiteLLM syntax, no whitespace, not starting with `-`. */
 const MODEL_RE = /^[A-Za-z0-9._:/@+][A-Za-z0-9._:/@+-]*$/;
 const MAX_MODEL_LEN = 200;
 
-/** Model gửi cho lõi: đã cắt khoảng trắng, hoặc null khi để trống (lõi theo file env). */
+/** Model sent to the core: whitespace trimmed, or null when left empty (the core follows the env file). */
 export function modelArg(model: string): string | null {
   const m = model.trim();
   return m ? m : null;
 }
 
-/** Lỗi cú pháp của ô model, hoặc null nếu hợp lệ hay để trống. */
+/** Syntax error of the model field, or null if valid or left empty. */
 export function modelError(model: string): string | null {
   const m = model.trim();
   if (!m || (m.length <= MAX_MODEL_LEN && MODEL_RE.test(m))) return null;
@@ -72,7 +72,7 @@ export interface SettingsNotice {
   text: string;
 }
 
-/** Các thông báo hiện trong Cài đặt: lỗi chặn việc dịch, cảnh báo thì không. */
+/** Messages shown in Settings: errors block translation, warnings do not. */
 export function settingsNotices(settings: Pick<Settings, "envFile" | "model">, check: EnvCheck | null): SettingsNotice[] {
   const syntax = modelError(settings.model);
   if (syntax) return [{ level: "error", text: syntax }];
@@ -86,13 +86,13 @@ export function settingsNotices(settings: Pick<Settings, "envFile" | "model">, c
   return notices;
 }
 
-/** Lý do không cho bắt đầu dịch, hoặc null nếu được dịch. */
+/** Why translation cannot start, or null if it can. */
 export function translateBlocker(settings: Pick<Settings, "envFile" | "model">, check: EnvCheck | null): string | null {
   const error = settingsNotices(settings, check).find((n) => n.level === "error");
   return error ? `${error.text} Mở Cài đặt (Cmd+,) để sửa.` : null;
 }
 
-/** Mô tả nguồn của model đang dùng, cho dòng phụ dưới ô model. */
+/** Description of where the model in use comes from, for the hint line under the model field. */
 export function modelSource(settings: Pick<Settings, "model">, check: EnvCheck | null): string {
   if (modelArg(settings.model)) return "Dùng cho cả lượt dịch lẫn lượt soát, đè PDF_TRANSLATE_MODEL trong file cấu hình.";
   if (check?.fileModel) return `Để trống: dùng PDF_TRANSLATE_MODEL trong file cấu hình (${check.fileModel}).`;

@@ -12,12 +12,12 @@ export interface CostRow {
   value: string;
 }
 
-/** Tiền dạng "0,042 USD"; dưới 0,001 USD thì "< 0,001 USD". */
+/** Money like "0,042 USD"; below 0,001 USD it is "< 0,001 USD". */
 export function formatUsd(usd: number): string {
   return usd < 0.0005 ? "< 0,001 USD" : `${money.format(usd)} USD`;
 }
 
-/** Thời gian dạng "6 phút 12 giây"; dưới một phút chỉ ghi giây, từ một giờ trở lên ghi giờ và phút. */
+/** Duration like "6 phút 12 giây"; under a minute only seconds, from one hour up hours and minutes. */
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
   const h = Math.floor(total / 3600);
@@ -34,12 +34,12 @@ const passes = (result: TranslateResult): [PassName, PassUsage][] =>
     return usage ? [[name, usage] as [PassName, PassUsage]] : [];
   });
 
-/** Giá của cả lần dịch, hoặc `null` khi chưa rõ (không ghi, hoặc có lượt không biết giá). */
+/** Cost of the whole translation, or `null` when unknown (not recorded, or some pass has an unknown price). */
 const totalCost = (result: TranslateResult): number | null => (typeof result.cost_usd === "number" ? result.cost_usd : null);
 
 /**
- * Tóm tắt một dòng cho thanh thông tin, ví dụ "≈ 0,042 USD · 182.345 token vào / 61.020 ra · 6 phút 12 giây".
- * Chuỗi rỗng khi result.json không có `usage`.
+ * One-line summary for the info bar, e.g. "≈ 0,042 USD · 182.345 token vào / 61.020 ra · 6 phút 12 giây".
+ * Empty string when result.json has no `usage`.
  */
 export function summarizeCost(result: TranslateResult): string {
   const used = passes(result);
@@ -56,8 +56,8 @@ export function summarizeCost(result: TranslateResult): string {
 }
 
 /**
- * Đoạn lấy từ đâu ở lần chạy này (`proxy_stats` của lõi): sửa tay, bộ nhớ dịch hay gọi LLM, ví dụ
- * "2 sửa tay · 61 bộ nhớ dịch · 0 gọi LLM". Chuỗi rỗng khi result.json không có `proxy_stats` (lần chạy lỗi).
+ * Where paragraphs came from on this run (the core's `proxy_stats`): manual edit, translation memory or LLM call, e.g.
+ * "2 sửa tay · 61 bộ nhớ dịch · 0 gọi LLM". Empty string when result.json has no `proxy_stats` (failed run).
  */
 export function paragraphSources(result: TranslateResult): string {
   const s = result.proxy_stats;
@@ -65,7 +65,7 @@ export function paragraphSources(result: TranslateResult): string {
   return `${number.format(s.override)} sửa tay · ${number.format(s.memory)} bộ nhớ dịch · ${number.format(s.llm_items)} gọi LLM`;
 }
 
-/** Một hàng cho mỗi lượt có lời gọi, rồi các dòng thời gian. Lượt bị bỏ qua (dùng lại bảng thuật ngữ, không soát) không có hàng. */
+/** One row per pass that made calls, then the timing lines. Skipped passes (glossary reused, no review) get no row. */
 export function costRows(result: TranslateResult): CostRow[] {
   const rows: CostRow[] = passes(result)
     .filter(([, u]) => u.calls > 0)

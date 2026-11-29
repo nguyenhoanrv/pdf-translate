@@ -1,22 +1,22 @@
 import { WriteQueue } from "./write-queue";
 
 /**
- * Cỡ tối đa (byte UTF-8 của JSON gọn) app gửi cho một file cạnh bản dịch. Rust từ chối dữ liệu trên 8 MB
- * (`sidecar_files::MAX_FILE_BYTES`, ghi JSON gọn); chừa 1 MB cho khác biệt nhỏ giữa JSON của JS và của serde
- * (ví dụ `0` và `0.0`) và cho phần vỏ của file.
+ * Maximum size (UTF-8 bytes of compact JSON) the app sends for one file next to the translation. Rust rejects data over 8 MB
+ * (`sidecar_files::MAX_FILE_BYTES`, written as compact JSON); 1 MB is left for small differences between JS JSON and serde JSON
+ * (e.g. `0` vs `0.0`) and for the file's wrapper.
  */
 export const MAX_SAVE_BYTES = 7 * 1024 * 1024;
 
 const encoder = new TextEncoder();
 
-/** Số byte UTF-8 của `JSON.stringify(value)`. */
+/** UTF-8 byte count of `JSON.stringify(value)`. */
 export function jsonBytes(value: unknown): number {
   return encoder.encode(JSON.stringify(value) ?? "").length;
 }
 
-/** Bỏ các mục cũ nhất (đầu mảng) tới khi JSON của cả mảng không quá `limit` byte. */
+/** Drop the oldest items (start of the array) until the JSON of the whole array is no more than `limit` bytes. */
 export function keepNewestWithin<T>(items: readonly T[], limit = MAX_SAVE_BYTES): T[] {
-  const sizes = items.map((item) => jsonBytes(item) + 1); // + dấu phẩy
+  const sizes = items.map((item) => jsonBytes(item) + 1); // + comma
   let total = 2 + sizes.reduce((a, b) => a + b, 0);
   let start = 0;
   while (start < items.length && total > limit) total -= sizes[start++];
@@ -24,7 +24,7 @@ export function keepNewestWithin<T>(items: readonly T[], limit = MAX_SAVE_BYTES)
 }
 
 export interface ListSnapshot<T> {
-  /** loading: đang đọc; ready: dùng được; broken: file có mà đọc không được, không ghi để khỏi đè lên file của người dùng. */
+  /** loading: reading; ready: usable; broken: the file exists but cannot be read; nothing is written so the user's file is not overwritten. */
   status: "loading" | "ready" | "broken";
   items: T[];
   error: string | null;
@@ -32,26 +32,26 @@ export interface ListSnapshot<T> {
 
 export interface SidecarListOptions<T> {
   outDir: string;
-  /** Tên hiển thị trong thông báo lỗi, ví dụ "ghi chú (notes.json)". */
+  /** Display name in error messages, e.g. "ghi chú (notes.json)". */
   label: string;
   load(outDir: string): Promise<unknown>;
   save(outDir: string, items: T[]): Promise<void>;
-  /** Kiểm dữ liệu đọc từ đĩa (file có thể cũ hoặc bị sửa tay). */
+  /** Validate data read from disk (the file may be old or edited by hand). */
   sanitize(raw: unknown): T[];
   onError(message: string): void;
   /**
-   * Từ chối thay đổi làm danh sách lớn hơn `MAX_SAVE_BYTES` (báo `onError`, không áp), thay vì để mọi lần lưu sau bị
-   * Rust từ chối. Thay đổi làm danh sách nhỏ đi (xóa, rút ngắn) luôn được nhận.
+   * Refuse changes that make the list larger than `MAX_SAVE_BYTES` (reports `onError`, not applied), instead of letting every later save be
+   * rejected by Rust. Changes that make the list smaller (delete, shorten) are always accepted.
    */
   rejectOverBudget?: boolean;
 }
 
 /**
- * Một danh sách lưu ở file cạnh bản dịch (notes.json, chat.json), gắn chặt với MỘT `outDir`.
- * - Thay đổi trước khi nạp xong được xếp chờ rồi áp lên dữ liệu đã đọc, không mất và không đè file.
- * - File hỏng: không ghi gì (báo lỗi một lần), để người dùng còn cứu được file.
- * - Ghi qua `WriteQueue` (tuần tự, gộp lần ghi); lỗi ghi báo qua `onError`.
- * - `dispose()` khi đổi tài liệu: không nhận thay đổi mới; lần ghi đã xếp vẫn chạy nốt vào đúng `outDir` này.
+ * A list stored in a file next to the translation (notes.json, chat.json), bound to ONE `outDir`.
+ * - Changes before loading finishes are queued and then applied on top of the data read, not lost and without overwriting the file.
+ * - Broken file: nothing is written (the error is reported once), so the user can still rescue the file.
+ * - Writes go through `WriteQueue` (sequential, coalesced); write errors are reported via `onError`.
+ * - `dispose()` on a document change: no new changes accepted; writes already queued still finish into this same `outDir`.
  */
 export class SidecarList<T, S extends ListSnapshot<T> = ListSnapshot<T>> {
   readonly outDir: string;
@@ -113,8 +113,8 @@ export class SidecarList<T, S extends ListSnapshot<T> = ListSnapshot<T>> {
   }
 
   /**
-   * Áp một thay đổi lên danh sách rồi ghi. `op` trả lại đúng mảng cũ nghĩa là không đổi gì (không ghi).
-   * Trả false nếu không áp được (đã đóng hoặc file hỏng).
+   * Apply a change to the list, then write. `op` returning the very same old array means nothing changed (no write).
+   * Returns false if it cannot be applied (disposed or broken file).
    */
   protected apply(op: (items: T[]) => T[]): boolean {
     if (this.disposed) return false;
@@ -138,7 +138,7 @@ export class SidecarList<T, S extends ListSnapshot<T> = ListSnapshot<T>> {
     return true;
   }
 
-  /** `next` quá cỡ và lớn hơn bản hiện tại. Mỗi đơn vị UTF-16 tối đa 3 byte UTF-8, nên danh sách nhỏ không phải mã hóa. */
+  /** `next` is oversized and larger than the current version. Each UTF-16 unit is at most 3 UTF-8 bytes, so small lists need no encoding. */
   private overBudget(next: T[]): boolean {
     const text = JSON.stringify(next);
     if (text.length * 3 <= MAX_SAVE_BYTES) return false;
@@ -146,7 +146,7 @@ export class SidecarList<T, S extends ListSnapshot<T> = ListSnapshot<T>> {
     return size > MAX_SAVE_BYTES && size > jsonBytes(this.snap.items);
   }
 
-  /** Đợi mọi lần ghi xong. */
+  /** Wait for every write to finish. */
   flush(): Promise<void> {
     return this.queue.flush();
   }

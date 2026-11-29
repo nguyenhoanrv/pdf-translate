@@ -1,11 +1,11 @@
-// Thư viện: các tài liệu đã dịch hoặc đã mở trong app (`recents.json`), lọc theo tên file khi gõ.
+// Library: documents translated or opened in the app (`recents.json`), filtered by file name while typing.
 import { count, parseSpec } from "../pdf/page-set";
 import { baseName, setLastPage, type RecentView } from "../translate/client";
 import { RETRY_DELAYS_MS, WriteQueue } from "./write-queue";
 
 /**
- * Chuẩn hóa để so khớp không phân biệt dấu tiếng Việt và hoa thường: tách dấu (NFD), bỏ mọi dấu kết hợp, đ/Đ thành d,
- * chữ thường, gộp khoảng trắng. "Bài Báo Đầu" và "bai bao dau" cho cùng một chuỗi.
+ * Normalize for matching that ignores Vietnamese diacritics and case: decompose (NFD), drop every combining mark, đ/Đ to d,
+ * lowercase, collapse whitespace. "Bài Báo Đầu" and "bai bao dau" give the same string.
  */
 export function foldText(s: string): string {
   return s
@@ -17,26 +17,26 @@ export function foldText(s: string): string {
     .trim();
 }
 
-/** Thời điểm (ms) của chuỗi ISO; chuỗi hỏng thì 0 (xếp cuối). */
+/** Timestamp (ms) of an ISO string; a broken string gives 0 (sorted last). */
 const time = (iso: string): number => {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? 0 : t;
 };
 
-/** Lọc theo tên file (không phân biệt dấu, hoa thường; mỗi từ của ô tìm phải có trong tên) rồi xếp theo lần mở gần nhất. */
+/** Filter by file name (diacritic- and case-insensitive; every word of the search box must be in the name), then sort by most recently opened. */
 export function filterLibrary(entries: readonly RecentView[], query: string): RecentView[] {
   const words = foldText(query).split(" ").filter(Boolean);
   const hits = words.length ? entries.filter((e) => words.every((w) => foldText(baseName(e.pdf)).includes(w))) : [...entries];
   return hits.sort((a, b) => time(b.opened_at) - time(a.opened_at));
 }
 
-/** Ngày giờ dạng "24 thg 11, 2026, 13:35"; chuỗi hỏng thì rỗng. */
+/** Date and time like "24 thg 11, 2026, 13:35"; a broken string gives an empty string. */
 export function formatDate(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("vi-VN", { dateStyle: "medium", timeStyle: "short" });
 }
 
-/** "N/634 trang đã dịch" cho bản dịch không phủ hết cuốn; chuỗi trang không đọc được thì giữ nguyên chuỗi. */
+/** "N/634 trang đã dịch" for a translation that does not cover the whole book; an unreadable page string is kept as is. */
 function translatedOf(pages: string, total: number | null): string {
   if (!total) return `đã dịch trang ${pages}`;
   try {
@@ -46,7 +46,7 @@ function translatedOf(pages: string, total: number | null): string {
   }
 }
 
-/** Mô tả bản dịch đã dùng: model và các trang đã dịch. */
+/** Description of the translation used: model and translated pages. */
 export function describeRecent(r: Pick<RecentView, "model" | "pages" | "total_pages">): string {
   const parts: string[] = [];
   if (r.pages) parts.push(translatedOf(r.pages, r.total_pages));
@@ -55,12 +55,12 @@ export function describeRecent(r: Pick<RecentView, "model" | "pages" | "total_pa
   return parts.join(" · ");
 }
 
-/** Đổi trang xong bao lâu thì ghi trang đang đọc (ms): cuộn qua nhiều trang chỉ ghi một lần. */
+/** How long after a page change the reading page is written (ms): scrolling through many pages writes only once. */
 export const LAST_PAGE_DELAY_MS = 1000;
 
 /**
- * Nhớ trang đang đọc vào thư viện (`set_last_page` của Rust): ghi sau `delayMs` kể từ lần đổi trang cuối, tuần tự qua `WriteQueue`
- * (ghi lỗi thì thử lại, rồi mới báo). Đổi sang tài liệu khác thì trang của tài liệu trước được ghi ngay.
+ * Remember the reading page in the library (Rust `set_last_page`): written `delayMs` after the last page change, sequentially through `WriteQueue`
+ * (a failed write is retried before it is reported). Switching to another document writes the previous document's page right away.
  */
 export class LastPageSaver {
   private pending: { pdf: string; page: number } | null = null;
@@ -92,7 +92,7 @@ export class LastPageSaver {
     this.timer = setTimeout(() => this.writeNow(), this.delayMs);
   }
 
-  /** Ghi ngay trang đang chờ (đóng tài liệu, thoát app) và đợi các lần ghi xong. */
+  /** Write the pending page now (document closed, app exiting) and wait for the writes to finish. */
   flush(): Promise<void> {
     if (this.timer) this.writeNow();
     return this.queue.flush();

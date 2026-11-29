@@ -40,7 +40,7 @@ import { loadSettings, modelArg, saveSettings, translateBlocker } from "./settin
 import { initialState, reducer, type AppState, type Settings, type Action } from "./store";
 import type { Dispatch } from "react";
 
-/** Cú pháp `--pages` của pdf2zh_next: 1,2,5-8. */
+/** pdf2zh_next `--pages` syntax: 1,2,5-8. */
 export function isValidPages(text: string): boolean {
   return /^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(text.replace(/\s+/g, ""));
 }
@@ -48,7 +48,7 @@ export function isValidPages(text: string): boolean {
 const pagesError = (pages: string) =>
   `Khoảng trang "${pages.trim()}" chưa đúng. Hãy nhập số trang, khoảng trang hoặc nhiều mục cách nhau bằng dấu phẩy, ví dụ 1-3,7. Để trống nếu muốn dịch cả tài liệu.`;
 
-/** Chuỗi trang của một job (có thể có khoảng mở "5-", "-3"): đúng cú pháp của lõi. */
+/** Page string of a job (may contain open ranges "5-", "-3"): exactly the core's syntax. */
 export function isValidPagesSpec(text: string): boolean {
   try {
     parseSpec(text, 1);
@@ -60,12 +60,12 @@ export function isValidPagesSpec(text: string): boolean {
 
 const isPdf = (p: string) => p.toLowerCase().endsWith(".pdf");
 
-/** Trạng thái file cấu hình khiến Màn chào tự hiện: không có file (chưa chọn, không thấy, không đọc được) hoặc file không có key. */
+/** Config file states that make the Welcome screen show itself: no file (not chosen, not found, unreadable) or a file without a key. */
 const ONBOARDING_ENV: readonly EnvStatus[] = ["no_file", "not_found", "unreadable", "missing_key"];
 
 /**
- * Màn chào có tự hiện lúc khởi động không: true khi không tìm thấy lõi, hoặc file cấu hình thiếu hay không có key; null khi chưa kiểm
- * xong (Cài đặt chưa nạp, lõi đang kiểm, file cấu hình chưa có kết quả).
+ * Whether the Welcome screen shows itself at startup: true when the core is not found, or the config file is missing or has no key; null while checks have not
+ * finished (Settings not loaded, core being checked, config file without a result yet).
  */
 export function onboardingNeeded(state: Pick<AppState, "settingsLoaded" | "envCheck" | "core">): boolean | null {
   if (!state.settingsLoaded || state.core.status === "checking") return null;
@@ -73,7 +73,7 @@ export function onboardingNeeded(state: Pick<AppState, "settingsLoaded" | "envCh
   return state.envCheck ? ONBOARDING_ENV.includes(state.envCheck.status) : null;
 }
 
-/** Các file cạnh bản dịch đang mở mà người dùng sửa được: ghi chú, chat, bản sửa đoạn, thuật ngữ. */
+/** Files next to the open translation that the user can edit: notes, chat, paragraph edits, glossary. */
 export interface DocStores {
   notes: NotesStore;
   chat: ChatStore;
@@ -81,31 +81,31 @@ export interface DocStores {
   glossary: UserGlossaryStore;
 }
 
-/** Job vừa bỏ khỏi hàng đợi cùng vị trí của nó, để Hoàn tác. */
+/** Job just removed from the queue, with its position, for Undo. */
 export interface RemovedJob {
   job: QueueJob;
   index: number;
 }
 
-/** Lựa chọn của hộp thoại Dịch cho một lần dịch; không ghi vào Cài đặt. */
+/** Translate dialog choices for one translation; not saved to Settings. */
 export interface TranslateChoice {
-  /** Có lượt soát không (mặc định trong hộp thoại lấy từ Cài đặt). */
+  /** Whether there is a review pass (the dialog's default comes from Settings). */
   review: boolean;
-  /** "Dịch lại từ đầu": bỏ bản dịch đã lưu tạm (`--ignore-cache`). */
+  /** "Dịch lại từ đầu" (retranslate from scratch): discard the cached translation (`--ignore-cache`). */
   fresh: boolean;
-  /** Dải trang của lần dịch (null là cả tài liệu); không có thì lấy ô trang của Cài đặt. */
+  /** Page range of the translation (null is the whole document); when absent, the Settings page field is used. */
   pages?: string | null;
-  /** Ngôn ngữ nguồn người dùng chọn trong hộp thoại; thiếu hay `auto` là để lõi tự nhận. */
+  /** Source language the user chose in the dialog; missing or `auto` lets the core detect it. */
   sourceLang?: SourceChoice;
 }
 
-/** Một bài trong lần dịch nhiều file: dịch cả tài liệu, kèm ước tính lúc xếp hàng. */
+/** One document in a multi-file translation: whole document, with the estimate made at enqueue time. */
 export interface BatchItem {
   pdf: string;
   estimate: Estimate | null;
 }
 
-/** Lựa chọn của job chụp lúc xếp hàng: model từ Cài đặt; lượt soát và bỏ cache từ hộp thoại Dịch khi có, không thì từ Cài đặt. */
+/** Job choices captured at enqueue time: model from Settings; review pass and cache bypass from the Translate dialog when present, otherwise from Settings. */
 export const jobOptionsOf = (settings: Settings, choice?: TranslateChoice | null): JobOptions => ({
   model: modelArg(settings.model),
   noReview: choice ? !choice.review : settings.noReview,
@@ -116,61 +116,61 @@ export const jobOptionsOf = (settings: Settings, choice?: TranslateChoice | null
 export interface Controller {
   state: AppState;
   dispatch: Dispatch<Action>;
-  /** Hộp thoại Mở: một file thì mở, nhiều file thì chỉ thêm vào Thư viện. */
+  /** Open dialog: one file is opened, several files are only added to the Library. */
   pickPdf(): Promise<void>;
   forgetRecent(pdf: string): Promise<void>;
-  /** Mở một PDF; chưa có bản dịch thì nó vào Thư viện với trạng thái "chưa dịch". */
+  /** Open a PDF; without a translation it goes into the Library with status "chưa dịch" (untranslated). */
   openPdf(path: string): void;
-  /** Kéo thả hay chọn file: một file thì mở nó; nhiều file thì chỉ thêm vào Thư viện (mọi lần dịch đi qua hộp thoại Dịch có ước tính). */
+  /** Drag-and-drop or file pick: one file opens it; several files are only added to the Library (every translation goes through the Translate dialog with an estimate). */
   openOrAdd(paths: string[]): Promise<void>;
   /**
-   * Thêm tài liệu đang mở vào hàng đợi dịch, chụp lựa chọn lúc này (model của Cài đặt; lượt soát, bỏ cache, dải trang từ `choice` của
-   * hộp thoại Dịch, không có thì từ Cài đặt) và `estimate`. Cuốn sách đã dịch nhiều phần thì chỉ dịch lại các trang đã dịch.
-   * Trả true nếu đã xếp hàng.
+   * Add the open document to the translation queue, capturing the current choices (model from Settings; review pass, cache bypass and page range from `choice` of
+   * the Translate dialog, otherwise from Settings) and `estimate`. A book translated in several parts only retranslates its translated pages.
+   * Returns true if it was enqueued.
    */
   translate(estimate?: Estimate | null, choice?: TranslateChoice): Promise<boolean>;
   /**
-   * Dịch thêm các trang `spec` (chuỗi trang, `numPages` là số trang của tài liệu) của tài liệu đang mở: vào bản dịch đã có (lõi `--append`),
-   * hay là lần dịch đầu của cuốn sách khi chưa có bản dịch. Trang đã dịch hoặc đã nằm trong hàng đợi bị bỏ. Trả true nếu có gì được xếp hàng.
+   * Append pages `spec` (page string; `numPages` is the document's page count) of the open document: into the existing translation (core `--append`),
+   * or as the book's first translation when there is no translation yet. Pages already translated or already queued are skipped. Returns true if anything was enqueued.
    */
   appendPages(spec: string, numPages: number, estimate?: Estimate | null, choice?: TranslateChoice): Promise<boolean>;
-  /** Dịch cả tài liệu của nhiều bài (hộp Dịch gộp của Thư viện) với cùng lựa chọn; bài đã có trong hàng đợi bị bỏ. Trả số bài đã xếp hàng. */
+  /** Translate whole documents for several items (the Library's batch Translate dialog) with the same choices; items already in the queue are skipped. Returns the number enqueued. */
   translateFiles(items: readonly BatchItem[], choice: TranslateChoice): Promise<number>;
-  /** Dựng lại bản dịch đang mở từ bộ nhớ dịch cộng chỗ sửa; chen lên đầu hàng đợi. */
+  /** Rebuild the open translation from translation memory plus edits; jumps to the front of the queue. */
   rebuild(estimate?: Estimate | null): Promise<void>;
-  /** Dừng job (đang dịch) hoặc bỏ nó khỏi hàng đợi (đang chờ: trả job và vị trí cũ để Hoàn tác). */
+  /** Stop the job (translating) or remove it from the queue (pending: returns the job and its old position for Undo). */
   cancelJob(id: string): Promise<RemovedJob | null>;
-  /** Bỏ một mục đã kết thúc hoặc đang chờ khỏi danh sách hàng đợi; trả job và vị trí cũ để Hoàn tác. */
+  /** Remove a finished or pending item from the queue list; returns the job and its old position for Undo. */
   removeJob(id: string): RemovedJob | null;
-  /** Hoàn tác việc bỏ một job đang chờ: đặt lại đúng chỗ cũ. False khi không đặt lại được (tài liệu đã có job khác). */
+  /** Undo removing a pending job: put it back in exactly its old place. False when it cannot be restored (the document already has another job). */
   restoreJob(removed: RemovedJob): boolean;
-  /** Thử lại job lỗi hay bị hủy: cùng loại và lựa chọn, không bỏ cache (không qua hộp thoại Dịch). */
+  /** Retry a failed or cancelled job: same kind and choices, no cache bypass (not through the Translate dialog). */
   retryJob(id: string): void;
-  /** Trang đang đọc của tài liệu đang mở; ghi vào Thư viện sau 1 giây kể từ lần đổi cuối. */
+  /** Current reading page of the open document; written to the Library 1 second after the last change. */
   reportPage(page: number): void;
-  /** Đọc lại sổ lần chạy của Thư viện (Thống kê, ước tính). */
+  /** Reload the Library's run log (Statistics, estimates). */
   refreshRunStats(): Promise<void>;
-  /** Dừng job của tài liệu đang mở. */
+  /** Stop the job of the open document. */
   cancel(): Promise<void>;
   closeDoc(): void;
   changeSettings(patch: Partial<Settings>): void;
   pickEnvFile(): Promise<void>;
   pickCore(): Promise<void>;
   recheckCore(): Promise<void>;
-  /** Kiểm lại file env (người dùng có thể vừa sửa file ngoài app). */
+  /** Re-check the env file (the user may have just edited it outside the app). */
   recheckEnv(): Promise<void>;
-  /** Xuất highlight và ghi chú ra PDF có annotation; null nếu người dùng đóng hộp thoại lưu. */
+  /** Export highlights and notes to an annotated PDF; null if the user closed the save dialog. */
   exportNotes(side: "src" | "dst"): Promise<ExportReport | null>;
-  /** Highlight/ghi chú, chat và chỗ sửa của bản dịch đang mở; null khi chưa có bản dịch. Đổi tài liệu thì thay bộ mới. */
+  /** Highlights/notes, chat and edits of the open translation; null when there is no translation. Changing documents swaps in a new set. */
   notes: NotesStore | null;
   chat: ChatStore | null;
   overrides: OverridesStore | null;
   userGlossary: UserGlossaryStore | null;
-  /** Những gì lõi đã áp ở lần chạy gần nhất của bản dịch đang mở (để đếm thay đổi chưa dựng lại). */
+  /** What the core applied on the most recent run of the open translation (to count changes not yet rebuilt). */
   baseline: RebuildBaseline | null;
 }
 
-/** Nạp bản đồ đoạn của một thư mục bản dịch: null khi không có (lõi không dựng được bản đồ; file sai dạng thì báo lỗi). */
+/** Load the paragraph map of a translation folder: null when there is none (the core could not build the map; a malformed file reports an error). */
 export async function readParagraphMap(outDir: string, load = loadParagraphMap): Promise<{ map: ParagraphMap | null; error?: string }> {
   try {
     const raw = await load(outDir);
@@ -183,7 +183,7 @@ export async function readParagraphMap(outDir: string, load = loadParagraphMap):
   }
 }
 
-/** Mục thư viện cho một bản dịch vừa xong hoặc vừa mở. Trang đang đọc không gửi: Rust giữ giá trị của mục cũ. */
+/** Library entry for a translation just finished or just opened. The reading page is not sent: Rust keeps the old entry's value. */
 const recentOf = (pdf: string, result: TranslateResult): RecentEntry => ({
   pdf,
   out_dir: result.out_dir,
@@ -199,8 +199,8 @@ const recentOf = (pdf: string, result: TranslateResult): RecentEntry => ({
   title_vi: result.title_vi,
 });
 
-/** Mục thư viện cho một PDF chưa có bản dịch đọc được: giữ mục đã có (chỉ đổi lần mở), không thì mục mới "chưa dịch". Trang đang
- * đọc không gửi (như `recentOf`): bản trong `recents` có thể đã cũ so với lần `set_last_page` mới nhất, Rust giữ giá trị đã lưu. */
+/** Library entry for a PDF without a readable translation: keep the existing entry (only the open time changes), otherwise a new "chưa dịch" entry. The reading
+ * page is not sent (like `recentOf`): the copy in `recents` may be older than the latest `set_last_page`, and Rust keeps the saved value. */
 const untranslatedOf = (pdf: string, existing: RecentView | undefined, status: RecentEntry["status"] = "new"): RecentEntry => {
   const now = new Date().toISOString();
   if (existing) {
@@ -213,11 +213,11 @@ const untranslatedOf = (pdf: string, existing: RecentView | undefined, status: R
 export function useController(): Controller {
   const [state, dispatch] = useReducer(reducer, initialState);
   const queue = useCallback((action: QueueAction) => dispatch({ type: "queue", action }), []);
-  // Giá trị mới nhất cho các tác vụ bất đồng bộ (job bắt đầu sau vài giây vẫn dùng Cài đặt lúc đó).
+  // Latest values for async tasks (a job starting a few seconds later still uses the Settings of that moment).
   const latest = useRef(state);
   latest.current = state;
 
-  // Trang đang đọc: ghi vào thư viện 1 giây sau lần đổi cuối; đổi tài liệu thì trang của tài liệu trước được ghi ngay.
+  // Reading page: written to the library 1 second after the last change; on a document change the previous document's page is written right away.
   const pageSaver = useRef<LastPageSaver | null>(null);
   pageSaver.current ??= new LastPageSaver();
   const reportPage = useCallback((page: number) => {
@@ -225,7 +225,7 @@ export function useController(): Controller {
     if (doc) pageSaver.current?.report(doc.path, page);
   }, []);
 
-  // Nạp cài đặt đã lưu rồi kiểm tra lõi.
+  // Load saved settings, then check the core.
   useEffect(() => {
     void loadSettings().then((settings) => dispatch({ type: "settings_loaded", settings }));
   }, []);
@@ -243,7 +243,7 @@ export function useController(): Controller {
     if (state.settingsLoaded) void recheckCore();
   }, [state.settingsLoaded, recheckCore]);
 
-  // Kiểm file env có key cho model đang chọn mỗi khi một trong hai đổi; kết quả cũ đến muộn bị bỏ.
+  // Check that the env file has a key for the selected model whenever either changes; stale results arriving late are dropped.
   const { envFile, model } = state.settings;
   const recheckEnv = useCallback(async () => {
     try {
@@ -264,8 +264,8 @@ export function useController(): Controller {
     };
   }, [state.settingsLoaded, envFile, model]);
 
-  // Trợ lý (Explain, Chat): báo file env và lõi lúc khởi động và mỗi khi một trong hai đổi; Rust tự khởi động lại
-  // tiến trình khi cần. Model đi kèm từng request nên không cần báo.
+  // Assistant (Explain, Chat): report the env file and core at startup and whenever either changes; Rust restarts the
+  // process itself when needed. The model travels with each request, so it need not be reported.
   const { corePath } = state.settings;
   useEffect(() => {
     if (!state.settingsLoaded) return;
@@ -287,9 +287,9 @@ export function useController(): Controller {
     };
   }, []);
 
-  // Bản đồ đoạn: nạp mỗi khi một bản dịch được mở hoặc vừa dịch lại / dựng lại xong (kể cả cùng thư mục).
+  // Paragraph map: load whenever a translation is opened or has just been retranslated / rebuilt (including the same folder).
   const outDir = state.translation?.result.out_dir ?? null;
-  // Đổi tài liệu: đóng toast của tài liệu trước (nút Hoàn tác của chúng gắn với store cũ).
+  // Document change: close the previous document's toasts (their Undo buttons are bound to the old store).
   useEffect(() => toasts.setDocument(outDir), [outDir]);
   useEffect(() => {
     if (!outDir) return;
@@ -304,7 +304,7 @@ export function useController(): Controller {
     };
   }, [outDir, state.translation]);
 
-  // Mốc của lần chạy gần nhất (bảng thuật ngữ đã áp, bộ nhớ dịch): nạp lại sau mỗi lần dịch hay dựng lại.
+  // Baseline of the most recent run (glossary applied, translation memory): reload after every translation or rebuild.
   const [baseline, setBaseline] = useState<{ outDir: string; value: RebuildBaseline | null } | null>(null);
   useEffect(() => {
     if (!outDir) return;
@@ -320,13 +320,13 @@ export function useController(): Controller {
     };
   }, [outDir, state.translation]);
 
-  // Ghi chú, chat và chỗ sửa gắn với thư mục bản dịch. Đổi tài liệu: bộ cũ bị đóng (hủy câu trả lời đang chạy, các lần
-  // ghi đã xếp vẫn ghi nốt vào đúng thư mục cũ), bộ mới nạp từ thư mục mới.
+  // Notes, chat and edits are bound to the translation folder. On a document change the old set is closed (the running answer is cancelled, writes
+  // already queued still finish into the right old folder), and the new set loads from the new folder.
   const [stores, setStores] = useState<DocStores | null>(null);
   const storesRef = useRef(stores);
   storesRef.current = stores;
-  // Lần ghi còn dở (kể cả đang thử lại) của bộ đã đóng, theo thư mục: mở lại đúng bản dịch đó thì đợi chúng xong rồi
-  // mới đọc, để bộ mới không nạp bản cũ trên đĩa rồi ghi đè mất thay đổi cuối của bộ trước.
+  // Writes still pending (including retries) of closed sets, by folder: reopening that same translation waits for them to finish before
+  // reading, so the new set does not load the old copy from disk and then overwrite the previous set's last change.
   const flushing = useRef(new Map<string, Promise<void>>());
   useEffect(() => {
     if (!outDir) {
@@ -342,7 +342,7 @@ export function useController(): Controller {
     setStores(next);
     return () => {
       for (const s of Object.values(next)) s.dispose();
-      // Gồm cả lần ghi của các bộ trước đó (bộ này có thể bị đóng trước khi kịp nạp).
+      // Includes the writes of earlier sets (this set may have been closed before it got to load).
       const done = Promise.all([pending, ...Object.values(next).map((s) => s.flush())]).then(() => undefined);
       flushing.current.set(outDir, done);
       void done.then(() => {
@@ -351,7 +351,7 @@ export function useController(): Controller {
     };
   }, [outDir]);
 
-  // Thoát app: ghi nốt mọi thứ còn dở (bộ đang mở và các lần ghi của bộ đã đóng) rồi mới cho Rust thoát.
+  // App exit: finish everything still pending (the open set and the writes of closed sets) before letting Rust exit.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
@@ -368,7 +368,7 @@ export function useController(): Controller {
     };
   }, []);
 
-  // Sự kiện từ tiến trình lõi; mỗi sự kiện mang `job_id`, hàng đợi bỏ sự kiện của job không còn chạy.
+  // Events from the core process; each event carries `job_id`, and the queue drops events of jobs no longer running.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
@@ -411,8 +411,8 @@ export function useController(): Controller {
 
   useEffect(() => void refreshRunStats(), [refreshRunStats]);
 
-  // Mở PDF: nếu cạnh nó đã có bản dịch thì mở luôn hai khung, không gọi LLM.
-  /** Ghi một PDF chưa có bản dịch đọc được vào thư viện ("chưa dịch"). */
+  // Open a PDF: if a translation already sits next to it, open both panes right away, with no LLM call.
+  /** Record a PDF without a readable translation in the library ("chưa dịch"). */
   const rememberUntranslated = useCallback(
     async (path: string) => {
       try {
@@ -438,19 +438,19 @@ export function useController(): Controller {
     [rememberUntranslated],
   );
 
-  // Ghi vào thư viện mỗi khi một bản dịch được mở, dù vừa dịch xong hay mở lại.
+  // Record in the library whenever a translation is opened, whether just translated or reopened.
   useEffect(() => {
     const { doc, translation } = state;
     if (!doc || !translation) return;
     void addRecent(recentOf(doc.path, translation.result))
       .then(refreshRecents)
       .catch((error) => console.warn("Không ghi được danh sách gần đây:", error));
-    // chỉ ghi khi bản dịch đổi, không ghi lại mỗi lần state khác đổi
+    // only write when the translation changes, not on every other state change
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.translation]);
 
-  // Job kết thúc trong hàng đợi (kể cả của tài liệu không mở), mỗi job một lần: xong thì ghi vào thư viện; lần dịch đầu hỏng thì mục
-  // thư viện báo lỗi (dịch thêm hay dựng lại hỏng thì bản cũ còn nguyên). Sổ lần chạy có dòng mới: đọc lại.
+  // A job finishing in the queue (including for a document that is not open), once per job: on success write it to the library; if a first translation fails the library
+  // entry shows the error (a failed append or rebuild leaves the old version intact). The run log has a new line: reload it.
   const recorded = useRef(new Set<string>());
   useEffect(() => {
     for (const job of state.queue.jobs) {
@@ -471,7 +471,7 @@ export function useController(): Controller {
     }
   }, [state.queue, refreshRecents, refreshRunStats]);
 
-  /** Lý do không chạy được với Cài đặt hiện tại (file env, model) và dải trang `pages` (null: job không có trang), hoặc null. Kiểm lại file env ngay lúc gọi. */
+  /** Why it cannot run with the current Settings (env file, model) and page range `pages` (null: the job has no pages), or null. Re-checks the env file at call time. */
   const blockerNow = useCallback(async (pages: string | null): Promise<string | null> => {
     const { settings } = latest.current;
     let check;
@@ -487,7 +487,7 @@ export function useController(): Controller {
     return null;
   }, []);
 
-  // Chạy job kế trong hàng đợi khi không có job nào đang chạy. Mỗi job chỉ được bắt đầu một lần.
+  // Run the next queued job when no job is running. Each job is started only once.
   const begun = useRef(new Set<string>());
   const cancelled = useRef(new Set<string>());
   const next = nextJob(state.queue);
@@ -497,12 +497,12 @@ export function useController(): Controller {
     begun.current.add(job.id);
     queue({ type: "starting", id: job.id });
     void (async () => {
-      // dải trang và lựa chọn đã chụp lúc xếp hàng; Cài đặt chỉ còn cho file env và lõi
+      // page range and choices captured at enqueue time; Settings are only used for the env file and the core
       const jobPages = job.kind === "rebuild" ? null : job.pages;
       const blocker = await blockerNow(jobPages);
       if (cancelled.current.has(job.id)) return queue({ type: "start_failed", id: job.id, message: "Đã hủy" });
       if (blocker) return queue({ type: "start_failed", id: job.id, message: blocker });
-      // lõi đọc chỗ sửa lúc bắt đầu: đợi các lần ghi đang xếp của bản dịch này xong
+      // the core reads edits at start: wait for the queued writes of this translation to finish
       const docStores = storesRef.current;
       if (docStores && docStores.overrides.outDir === job.outDir) await Promise.all([docStores.overrides.flush(), docStores.glossary.flush()]);
       const { settings } = latest.current;
@@ -520,7 +520,7 @@ export function useController(): Controller {
           out: job.kind === "translate" && job.outDir === defaultOutDir(job.pdf) ? null : job.outDir,
         });
         queue({ type: "started", id: job.id });
-        // lệnh dừng đến trong lúc Rust đang spawn (trước khi job giữ ô): gửi lại cho chắc
+        // the stop command arrived while Rust was spawning (before the job held the slot): send it again to be sure
         if (cancelled.current.has(job.id)) void cancelTranslate(job.id).catch(() => undefined);
       } catch (error) {
         queue({ type: "start_failed", id: job.id, message: String(error) });
@@ -536,7 +536,7 @@ export function useController(): Controller {
     [refreshRecents],
   );
 
-  /** Xếp tài liệu `pdf` vào hàng đợi với lựa chọn của Cài đặt lúc này; báo khi nó đã có trong hàng đợi. Kiểm Cài đặt trước để báo lỗi ngay. */
+  /** Enqueue document `pdf` with the current Settings choices; reports when it is already in the queue. Settings are checked first so errors show right away. */
   const enqueue = useCallback(
     async (pdf: string, estimate: Estimate | null, retranslate?: { pages: string; outDir: string }, choice?: TranslateChoice): Promise<boolean> => {
       const { settings } = latest.current;
@@ -558,7 +558,7 @@ export function useController(): Controller {
     [blockerNow, queue],
   );
 
-  /** Thêm các PDF vào Thư viện mà không dịch: đã có bản dịch thì ghi như bản đã dịch, chưa có thì "chưa dịch". */
+  /** Add PDFs to the Library without translating: those with a translation are recorded as translated, the rest as "chưa dịch". */
   const addToLibrary = useCallback(
     async (pdfs: string[]) => {
       const unique = [...new Set(pdfs)];
@@ -611,7 +611,7 @@ export function useController(): Controller {
     async (estimate: Estimate | null = null, choice?: TranslateChoice): Promise<boolean> => {
       const { doc, translation } = latest.current;
       if (!doc) return false;
-      // cuốn sách đã dịch nhiều phần: "Dịch lại" chỉ dịch lại các trang đã dịch, không phải ô trang của Cài đặt (dịch cả cuốn là ~8 USD)
+      // a book translated in several parts: "Dịch lại" only retranslates the translated pages, not the Settings page field (translating the whole book is ~8 USD)
       const book = translation && (translation.result.segments?.length ?? 0) > 1 && translation.result.pages ? { pages: translation.result.pages, outDir: translation.result.out_dir } : undefined;
       return enqueue(doc.path, estimate, book, choice);
     },
@@ -667,12 +667,12 @@ export function useController(): Controller {
         dispatch({ type: "set_error", message: blocker });
         return false;
       }
-      // lõi đọc chỗ sửa lúc bắt đầu job: đợi các lần ghi đang xếp xong
+      // the core reads edits at job start: wait for the queued writes to finish
       await Promise.all([stores?.overrides.flush(), stores?.glossary.flush()]);
       const pending = pendingFor(latest.current.queue, doc.path);
       const outDir = translation?.result.out_dir ?? pending?.outDir ?? defaultOutDir(doc.path);
       if (!translation && !pending) {
-        // lần dịch đầu của cuốn sách: dịch thường với đúng dải trang này
+        // the book's first translation: a normal translation with exactly this page range
         queue({ type: "add", id: newJobId(), pdf: doc.path, outDir, pages: newSpec, options: jobOptionsOf(latest.current.settings, choice), estimate });
         dispatch({ type: "set_notice", message: `Đã thêm vào hàng đợi: dịch trang ${newSpec}.` });
         return true;
@@ -694,10 +694,10 @@ export function useController(): Controller {
         dispatch({ type: "set_error", message: blocker });
         return;
       }
-      // Đợi các lần ghi chỗ sửa đang xếp xong, để lõi đọc đúng bản mới nhất.
+      // Wait for the queued edit writes to finish, so the core reads the latest version.
       await Promise.all([stores?.overrides.flush(), stores?.glossary.flush()]);
-      if (pendingNonAppendFor(latest.current.queue, doc.path)) return; // đã có lần dịch hay dựng lại chờ: lần đó áp luôn chỗ sửa
-      const behindAppend = pendingFor(latest.current.queue, doc.path) !== null; // job dịch thêm không dựng lại trang cũ: dựng lại xếp sau nó, không gộp
+      if (pendingNonAppendFor(latest.current.queue, doc.path)) return; // a translation or rebuild is already pending: it applies the edits as well
+      const behindAppend = pendingFor(latest.current.queue, doc.path) !== null; // an append job does not rebuild old pages: queue the rebuild after it, do not merge
       queue({ type: "rebuild", id: newJobId(), pdf: doc.path, outDir: translation.result.out_dir, options: jobOptionsOf(latest.current.settings), estimate });
       if (behindAppend) dispatch({ type: "set_notice", message: "Đã xếp lần dựng lại sau lần dịch thêm; nó chạy khi lần dịch thêm xong." });
       else if (activeJob(latest.current.queue)) dispatch({ type: "set_notice", message: "Đã xếp lần dựng lại lên đầu hàng đợi; nó chạy ngay khi file đang dịch xong." });
@@ -705,7 +705,7 @@ export function useController(): Controller {
     [blockerNow, queue, stores],
   );
 
-  /** Job đang chờ hay đã kết thúc `id` cùng vị trí của nó, trước khi bỏ khỏi danh sách. */
+  /** Pending or finished job `id` with its position, before it is removed from the list. */
   const removable = (id: string): RemovedJob | null => {
     const jobs = latest.current.queue.jobs;
     const index = jobs.findIndex((j) => j.id === id);
@@ -739,7 +739,7 @@ export function useController(): Controller {
     ({ job, index }: RemovedJob): boolean => {
       const action: QueueAction = { type: "restore", job, index };
       if (queueReducer(latest.current.queue, action) === latest.current.queue) return false;
-      // job được đặt lại là job mới với cùng mã: cho phép chạy lại
+      // the restored job is a new job with the same id: allow it to run again
       cancelled.current.delete(job.id);
       queue(action);
       return true;
@@ -776,7 +776,7 @@ export function useController(): Controller {
       const suggested = `${stem(doc.path)}-ghi-chu-${side === "src" ? "ban-goc" : "ban-dich"}.pdf`;
       const outPath = await save({ title: "Lưu PDF có ghi chú", defaultPath: joinPath(dirName(doc.path), suggested), filters: [{ name: "PDF", extensions: ["pdf"] }] });
       if (!outPath) return null;
-      await notesStore.flush(); // notes.json trên đĩa phải là bản mới nhất trước khi lõi đọc
+      await notesStore.flush(); // notes.json on disk must be the latest version before the core reads it
       return exportNotesCmd({ pdf, outDir: translation.result.out_dir, side, outPath, corePath: settings.corePath });
     },
     [stores],

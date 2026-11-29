@@ -1,21 +1,21 @@
-// Chat ở sidebar: một luồng mỗi tài liệu, lưu ở `<out>/chat.json`. Mỗi `ChatStore` gắn chặt với một `outDir`:
-// đổi tài liệu thì `dispose()` hủy câu trả lời đang chạy và mọi sự kiện đến muộn bị bỏ, nên không bao giờ ghi nhầm
-// lịch sử sang tài liệu khác.
+// Chat in the sidebar: one thread per document, stored in `<out>/chat.json`. Each `ChatStore` is bound to a single `outDir`:
+// when the document changes, `dispose()` cancels the running answer and every late event is dropped, so history is never written
+// into another document by mistake.
 import { z } from "zod";
 import { ask as realAsk, type AskHandle, type AskRequest, type ChatMessage, type Side } from "../translate/assist";
 import { emptySidecar, loadChat, saveChat, type ChatEntry, type ChatFile } from "../translate/sidecar";
 import { answerReducer, initialAnswer, isActive, pump, type AnswerState } from "./answer";
 import { keepNewestWithin, SidecarList, type ListSnapshot } from "./sidecar-list";
 
-/** Số tin gần nhất gửi cho LLM (phía lõi cắt ở cùng số này). */
+/** Number of most recent messages sent to the LLM (the core side cuts at the same number). */
 export const MAX_SENT = 20;
-/** Độ dài tối đa của một tin gửi đi (lõi cắt ở 8000 ký tự). */
+/** Maximum length of one outgoing message (the core cuts at 8000 characters). */
 export const MAX_MESSAGE_CHARS = 8000;
-/** Độ dài tối đa của vùng chọn gửi kèm (lõi cắt ở 4000). */
+/** Maximum length of the attached selection (the core cuts at 4000). */
 export const MAX_SELECTION = 4000;
-/** Số tin tối đa giữ trong chat.json; tin cũ hơn bị bỏ khi ghi. */
+/** Maximum number of messages kept in chat.json; older messages are dropped on write. */
 export const MAX_KEPT = 1000;
-/** Câu hỏi mặc định của lượt đầu khi bấm "Hỏi tiếp" trong thẻ Explain (khớp câu lõi dùng cho Explain). */
+/** Default question of the first turn when "Hỏi tiếp" is pressed in the Explain card (matches the question the core uses for Explain). */
 export const EXPLAIN_QUESTION = "Giải thích phần tôi đang chọn.";
 
 export interface ChatIO {
@@ -23,7 +23,7 @@ export interface ChatIO {
   save(outDir: string, chat: ChatFile): Promise<void>;
 }
 
-/** Ngữ cảnh gắn vào ô nhập: vùng chọn (thẻ trích dẫn) và đoạn chứa nó. */
+/** Context attached to the input box: the selection (quote card) and the paragraph containing it. */
 export interface ChatContext {
   quote: string;
   paragraphId?: string;
@@ -31,9 +31,9 @@ export interface ChatContext {
 }
 
 export interface ChatSnapshot extends ListSnapshot<ChatEntry> {
-  /** Câu trả lời đang chạy (chưa lưu); null khi không có. */
+  /** Answer currently streaming (not saved yet); null when there is none. */
   live: (AnswerState & { replyTo: string }) | null;
-  /** Lỗi của lượt cuối (giữ tới lượt gửi sau). */
+  /** Error of the last turn (kept until the next send). */
   lastError: string | null;
 }
 
@@ -41,8 +41,8 @@ let seq = 0;
 const newEntryId = (): string => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /**
- * Luật cứu dữ liệu của từng trường của một tin trong chat.json (hình dạng là kiểu `ChatEntry` sinh từ schema; `satisfies` buộc mỗi
- * trường có một luật). `role` và `content` quyết định giữ hay bỏ tin, còn lại sai kiểu thì rơi về mặc định.
+ * Data-salvage rules for each field of a message in chat.json (the shape is the `ChatEntry` type generated from the schema; `satisfies` forces every
+ * field to have a rule). `role` and `content` decide whether the message is kept or dropped; any other field with the wrong type falls back to its default.
  */
 const chatEntrySchema = z.object({
   id: z.string().min(1).catch(() => newEntryId()),
@@ -53,7 +53,7 @@ const chatEntrySchema = z.object({
   created_at: z.string().catch(() => new Date(0).toISOString()),
 } satisfies Record<keyof ChatEntry, z.ZodType>);
 
-/** Kiểm chat.json đọc từ đĩa. Không bao giờ ném lỗi. */
+/** Validate chat.json read from disk. Never throws. */
 export function sanitizeChat(raw: unknown): ChatEntry[] {
   const list = raw && typeof raw === "object" && Array.isArray((raw as ChatFile).messages) ? (raw as ChatFile).messages : [];
   const out: ChatEntry[] = [];
@@ -73,20 +73,20 @@ export function sanitizeChat(raw: unknown): ChatEntry[] {
   return out.slice(-MAX_KEPT);
 }
 
-/** Nội dung gửi LLM của một tin: tin của người dùng có trích dẫn thì kèm trích dẫn ở đầu (lượt cũ vẫn giữ ngữ cảnh). */
+/** LLM content of a message: a user message with a quote has the quote prepended (older turns keep their context). */
 export function messageForLlm(e: ChatEntry): ChatMessage {
   const content = e.role === "user" && e.quote ? `Trích đoạn: "${e.quote.slice(0, MAX_SELECTION)}"\n\n${e.content}` : e.content;
   return { role: e.role, content: content.slice(0, MAX_MESSAGE_CHARS) };
 }
 
-/** 20 tin gần nhất (bỏ tin rỗng), bắt đầu bằng tin của người dùng nếu cắt rơi vào giữa một cặp hỏi–đáp. */
+/** The 20 most recent messages (empty ones dropped), starting with a user message if the cut falls in the middle of a question–answer pair. */
 export function llmMessages(entries: readonly ChatEntry[], limit = MAX_SENT): ChatMessage[] {
   let recent = entries.filter((e) => e.content.trim()).slice(-limit);
   while (recent.length > 1 && recent[0].role === "assistant") recent = recent.slice(1);
   return recent.map(messageForLlm);
 }
 
-/** Thẻ trích dẫn của một tin chỉ hiện khi khác tin của người dùng ngay trước (không lặp lại cùng một trích dẫn). */
+/** A message's quote card is only shown when it differs from the user message right before it (the same quote is not repeated). */
 export function showQuote(entries: readonly ChatEntry[], index: number): boolean {
   const e = entries[index];
   if (e.role !== "user" || !e.quote) return false;
@@ -112,7 +112,7 @@ export class ChatStore extends SidecarList<ChatEntry, ChatSnapshot> {
         outDir,
         label: "lịch sử chat (chat.json)",
         load: async (dir) => (await io.load(dir)) ?? emptySidecar.chat(),
-        // Tin cũ nhất bị bỏ khi ghi: tối đa `MAX_KEPT` tin và không quá cỡ Rust nhận (câu trả lời không giới hạn độ dài).
+        // Oldest messages are dropped on write: at most `MAX_KEPT` messages and no more than the size Rust accepts (answers have no length limit).
         save: (dir, messages) => io.save(dir, { version: 1, messages: keepNewestWithin(messages.slice(-MAX_KEPT)) }),
         sanitize: sanitizeChat,
         onError,
@@ -126,8 +126,8 @@ export class ChatStore extends SidecarList<ChatEntry, ChatSnapshot> {
   }
 
   /**
-   * Gửi một câu hỏi. `context` là thẻ trích dẫn đang gắn ở ô nhập (giữ cho các lượt sau tới khi người dùng bỏ).
-   * Trả về lý do không gửi được, hoặc null.
+   * Send a question. `context` is the quote card attached to the input box (kept for later turns until the user removes it).
+   * Returns the reason it could not be sent, or null.
    */
   send(content: string, context: ChatContext | null, model: string): string | null {
     const text = content.trim().slice(0, MAX_MESSAGE_CHARS);
@@ -148,8 +148,8 @@ export class ChatStore extends SidecarList<ChatEntry, ChatSnapshot> {
   }
 
   /**
-   * Lượt đầu từ thẻ Explain ("Hỏi tiếp"): câu hỏi giải thích kèm vùng chọn, và lời giải thích làm câu trả lời.
-   * Không gọi LLM; người dùng hỏi tiếp từ đây.
+   * First turn from the Explain card ("Hỏi tiếp"): the explain question with the selection, and the explanation as the answer.
+   * No LLM call; the user continues asking from here.
    */
   seedFromExplain(context: ChatContext, explanation: string): boolean {
     if (this.answering) this.stop();
@@ -192,7 +192,7 @@ export class ChatStore extends SidecarList<ChatEntry, ChatSnapshot> {
           return;
         }
         this.handle = null;
-        // Xong hoặc đã dừng: lưu phần đã có. Lỗi: không lưu câu trả lời dở, báo lỗi dưới tin của người dùng.
+        // Done or stopped: save what has arrived. Error: do not save the partial answer; show the error under the user's message.
         if (next.status === "error") {
           this.set({ live: null, lastError: next.error });
           return;
@@ -204,7 +204,7 @@ export class ChatStore extends SidecarList<ChatEntry, ChatSnapshot> {
     );
   }
 
-  /** Bấm Dừng: gửi lệnh hủy; phần đã chạy ra được lưu khi lõi xác nhận. */
+  /** Stop pressed: send the cancel command; the streamed part is saved when the core confirms. */
   stop(): void {
     const live = this.snap.live;
     if (!this.handle || !live || !isActive(live.status)) return;
@@ -212,7 +212,7 @@ export class ChatStore extends SidecarList<ChatEntry, ChatSnapshot> {
     this.set({ live: { ...answerReducer(live, { type: "stop" }), replyTo: live.replyTo } });
   }
 
-  /** Báo lỗi cho câu trả lời đang chạy khi tiến trình trợ lý đã chết hẳn (không chờ sự kiện nữa). */
+  /** Report an error for the running answer when the assistant process is dead for good (no longer waiting for events). */
   failLive(message: string): void {
     const live = this.snap.live;
     if (!live || !isActive(live.status)) return;
@@ -221,7 +221,7 @@ export class ChatStore extends SidecarList<ChatEntry, ChatSnapshot> {
     this.set({ live: null, lastError: message });
   }
 
-  /** Xóa lịch sử (đã hỏi xác nhận ở giao diện). Câu trả lời đang chạy bị hủy và không được lưu. */
+  /** Clear history (confirmation already asked in the UI). The running answer is cancelled and not saved. */
   clear(): boolean {
     if (this.handle) {
       this.handle.cancel();
