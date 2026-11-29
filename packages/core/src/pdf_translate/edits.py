@@ -1,11 +1,13 @@
-"""Chỗ người dùng sửa, được áp ở MỌI lần chạy: bản dịch của từng đoạn (`overrides.json`) và thuật ngữ (`glossary-user.csv`).
+"""User edits, applied on EVERY run: per-paragraph translations (`overrides.json`) and terms (`glossary-user.csv`).
 
-App chỉ ghi hai file này (qua lệnh Rust có kiểu); lõi đọc chúng. Hai file nằm cạnh bản dịch nên không bị lượt 0 hay `--ignore-cache` ghi đè.
+Only the app writes these two files (through typed Rust commands); the core reads them. They sit next to the translation, so neither
+pass 0 nor `--ignore-cache` overwrites them.
 
   overrides.json     {"version": 1, "items": {paragraph_id: {"source_key", "src_text", "translation"}}}
-                     `source_key` là khóa của chữ nguồn proxy nhận (xem memory.source_key); `src_text` chỉ để người đọc file hiểu.
-  glossary-user.csv  source,target,tgt_lng (cùng dạng bảng thuật ngữ của lượt 0); mỗi dòng là một thuật ngữ người dùng đã sửa hoặc thêm.
-  glossary-user.applied.json  ảnh chụp bảng người dùng ở lần chạy thành công gần nhất, để lần dựng lại sau biết thuật ngữ nào đã đổi.
+                     `source_key` is the key of the source text the proxy receives (see memory.source_key); `src_text` is only
+                     there so a person reading the file understands it.
+  glossary-user.csv  source,target,tgt_lng (same format as pass 0's glossary); each row is a term the user edited or added.
+  glossary-user.applied.json  snapshot of the user table at the last successful run, so the next rebuild knows which terms changed.
 """
 
 import csv
@@ -18,7 +20,7 @@ from .contracts.overrides import OverrideItem
 from .contracts_io import dump, field_valid
 from .glossary import norm
 from .memory import atomic_write_text
-from .review import override_problem  # noqa: F401 - chốt chặn bản sửa tay nằm ở review.py vì proxy cũng dùng
+from .review import override_problem  # noqa: F401 - the hand-edit guard lives in review.py because the proxy uses it too
 
 OVERRIDES_FILE = "overrides.json"
 USER_GLOSSARY_FILE = "glossary-user.csv"
@@ -26,13 +28,15 @@ APPLIED_FILE = "glossary-user.applied.json"
 
 
 def _override_usable(it: object) -> bool:
-    """Mục có đủ hai trường lõi dùng (`source_key`, `translation`) đúng kiểu của schema. `src_text` chỉ để người đọc file nên không kiểm."""
+    """The entry has both fields the core uses (`source_key`, `translation`) with the schema's types. `src_text` is only for people reading
+    the file, so it is not checked."""
     return isinstance(it, dict) and all(field_valid(OverrideItem, name, it.get(name)) for name in ("source_key", "translation"))
 
 
 def load_overrides(out_dir: Path, sources: dict[str, str] | None = None) -> tuple[dict[str, str], list[dict]]:
-    """(source_key -> bản dịch, các mục bị từ chối). `sources` (key -> chữ nguồn có placeholder, lấy từ bộ nhớ dịch) để kiểm chốt chặn;
-    không có chữ nguồn thì mục được nhận mà chưa kiểm (app đã kiểm trước khi lưu). File thiếu hoặc hỏng thì không có ghi đè nào."""
+    """(source_key -> translation, rejected entries). `sources` (key -> source text with placeholders, from the translation memory) is used
+    for the guards; without a source text the entry is accepted unchecked (the app checked it before saving). A missing or broken file
+    means no overrides."""
     try:
         data = json.loads((out_dir / OVERRIDES_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -56,7 +60,7 @@ def load_overrides(out_dir: Path, sources: dict[str, str] | None = None) -> tupl
 
 
 def ids_by_key(out_dir: Path) -> dict[str, str]:
-    """source_key -> mã đoạn trong overrides.json, để báo bản sửa bị từ chối theo mã đoạn mà người dùng thấy."""
+    """source_key -> paragraph id in overrides.json, to report rejected edits by the paragraph id the user sees."""
     try:
         items = json.loads((out_dir / OVERRIDES_FILE).read_text(encoding="utf-8")).get("items", {})
         return {
@@ -69,7 +73,7 @@ def ids_by_key(out_dir: Path) -> dict[str, str]:
 
 
 def load_user_glossary(out_dir: Path) -> dict[str, tuple[str, str]]:
-    """norm(source) -> (source, target) từ `glossary-user.csv`; thiếu hoặc hỏng thì rỗng."""
+    """norm(source) -> (source, target) from `glossary-user.csv`; empty when missing or broken."""
     path = out_dir / USER_GLOSSARY_FILE
     terms: dict[str, tuple[str, str]] = {}
     try:
@@ -84,8 +88,8 @@ def load_user_glossary(out_dir: Path) -> dict[str, tuple[str, str]]:
 
 
 def merge_glossary(base_csv: Path, user: dict[str, tuple[str, str]], out_csv: Path) -> int:
-    """Ghi bảng hiệu lực = bảng của lượt 0 (`base_csv`) với các dòng người dùng đè lên cùng thuật ngữ và thêm các thuật ngữ mới. Trả về số
-    dòng."""
+    """Writes the effective table = pass 0's table (`base_csv`) with the user's rows overriding the same terms and adding new terms. Returns
+    the row count."""
     rows: dict[str, tuple[str, str]] = {}
     try:
         with open(base_csv, encoding="utf-8-sig", newline="") as f:
@@ -106,17 +110,17 @@ def merge_glossary(base_csv: Path, user: dict[str, tuple[str, str]], out_csv: Pa
 
 
 def changed_terms(current: dict[str, tuple[str, str]], applied: dict[str, tuple[str, str]]) -> list[str]:
-    """Thuật ngữ nguồn đã đổi so với lần chạy trước: thêm mới, đổi bản dịch hoặc bị xóa khỏi bảng người dùng."""
+    """Source terms changed since the previous run: newly added, translation changed, or removed from the user table."""
     changed = [src for key, (src, tgt) in current.items() if key not in applied or applied[key][1] != tgt]
     removed = [src for key, (src, _) in applied.items() if key not in current]
     return changed + removed
 
 
 def load_applied(out_dir: Path) -> dict[str, tuple[str, str]]:
-    """Bảng người dùng của lần chạy thành công gần nhất: norm(source) -> (source, target).
+    """The user table of the last successful run: norm(source) -> (source, target).
 
-    Đọc tay chứ không qua `AppliedTerm`: mục có đủ hai khóa là được nhận, giá trị không phải chuỗi được đổi bằng `str()` (model
-    sinh ra đòi chuỗi, dùng nó thì bên đọc chặt hơn hiện nay)."""
+    Read by hand rather than through `AppliedTerm`: an entry with both keys is accepted, and non-string values are converted with `str()`
+    (the generated model requires strings; using it would make the reader stricter than it is now)."""
     try:
         data = json.loads((out_dir / APPLIED_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -134,12 +138,13 @@ def save_applied(out_dir: Path, current: dict[str, tuple[str, str]]) -> None:
 
 
 def pending_keys(out_dir: Path, records: list[dict], memory) -> set[str]:
-    """`source_key` của các đoạn mà bản dịch trong PDF khác bản dịch đáng có, theo đúng quy tắc `pendingChanges` của app
-    (apps/desktop/src/state/edits.ts):
-    - đoạn có bản sửa tay hợp lệ mà `dst_raw` của bản đồ khác bản sửa (bản sửa đã áp rồi thì không tính);
-    - đoạn không còn bản sửa (đã khôi phục bản máy dịch) mà `dst_raw` khác bộ nhớ dịch;
-    - đoạn có chữ nguồn chứa một thuật ngữ đã đổi so với lần chạy thành công gần nhất (cùng cách so với `TranslationMemory.drop_matching`).
-    Bản sửa bị chốt chặn từ chối thì không tính (dựng lại cũng không áp được)."""
+    """`source_key` of the paragraphs whose translation in the PDF differs from what it should be, following exactly the app's
+    `pendingChanges` rule (apps/desktop/src/state/edits.ts):
+    - a paragraph with a valid hand edit whose map `dst_raw` differs from the edit (an edit already applied does not count);
+    - a paragraph with no edit any more (the machine translation was restored) whose `dst_raw` differs from the translation memory;
+    - a paragraph whose source text contains a term changed since the last successful run (same comparison as
+      `TranslationMemory.drop_matching`).
+    Edits rejected by a guard do not count (a rebuild could not apply them either)."""
     by_key: dict[str, list[dict]] = {}
     for r in records:
         by_key.setdefault(r["source_key"], []).append(r)
@@ -147,25 +152,26 @@ def pending_keys(out_dir: Path, records: list[dict], memory) -> set[str]:
     overridden = set(ids_by_key(out_dir))
     keys: set[str] = set()
     for key, translation in accepted.items():
-        # còn đoạn nào của chữ nguồn này chưa mang đúng bản sửa
+        # some paragraph with this source text does not carry the edit yet
         if any(translation.strip() != str(r["dst_raw"]).strip() for r in by_key.get(key, [])):
             keys.add(key)
     for key, rows in by_key.items():
         if key in overridden:
             continue
         machine = memory.get(key)
-        # đã khôi phục: không đoạn nào còn mang bản máy dịch. Cùng chữ nguồn mà vài đoạn có bản máy dịch khác nhau (BabelDOC gửi hai request
-        # trùng nhau cùng lúc) thì không phải thay đổi của người dùng: chỉ cần một đoạn khớp bộ nhớ là đủ.
+        # restored: no paragraph carries the machine translation any more. Several paragraphs with the same source text but different
+        # machine translations (BabelDOC sent two identical requests at once) are not a user change: one paragraph matching the memory is
+        # enough.
         if machine is not None and all(machine.strip() != str(r["dst_raw"]).strip() for r in rows):
             keys.add(key)
     terms = [strip_cjk_spaces(t).lower() for t in changed_terms(load_user_glossary(out_dir), load_applied(out_dir)) if t.strip()]
-    if terms:  # chữ nguồn tiếng Nhật còn dấu cách ở chỗ xuống dòng: bỏ ở cả hai phía để thuật ngữ vắt dòng vẫn bắt được
+    if terms:  # Japanese source text keeps spaces at line breaks: strip them on both sides so a term split across lines still matches
         keys.update(key for key, rows in by_key.items() if any(t in strip_cjk_spaces(str(rows[0]["src_raw"])).lower() for t in terms))
     return keys
 
 
 def affected_pages(out_dir: Path, records: list[dict], memory) -> set[int]:
-    """Các trang (từ 1) cần dựng lại: mọi trang có đoạn thuộc `pending_keys`. Chỗ sửa khóa theo chữ nguồn, nên các đoạn khác cùng
-    `source_key` (tiêu đề chạy, chân trang) và trang của chúng cũng nằm trong đó."""
+    """The pages (1-based) to rebuild: every page with a paragraph in `pending_keys`. Edits are keyed by source text, so other paragraphs
+    with the same `source_key` (running headers, footers) and their pages are included too."""
     keys = pending_keys(out_dir, records, memory)
     return {r["page"] for r in records if r["source_key"] in keys}

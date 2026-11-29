@@ -1,19 +1,19 @@
-"""Cấu hình: biến môi trường và file .env.
+"""Configuration: environment variables and the .env file.
 
-Model viết theo cú pháp LiteLLM, ví dụ `openrouter/deepseek/deepseek-chat`, `anthropic/claude-sonnet-4-5`,
-`gemini/gemini-2.5-pro`, `openai/gpt-4o`, hoặc `openai/<tên>` cộng PDF_TRANSLATE_API_BASE cho máy chủ
-OpenAI-compatible tự chọn (Ollama, LM Studio...). Key đặt ở biến môi trường của từng nhà cung cấp theo quy ước
-LiteLLM: OPENROUTER_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, DEEPSEEK_API_KEY...
+Models use LiteLLM syntax, for example `openrouter/deepseek/deepseek-chat`, `anthropic/claude-sonnet-4-5`,
+`gemini/gemini-2.5-pro`, `openai/gpt-4o`, or `openai/<name>` plus PDF_TRANSLATE_API_BASE for a self-chosen
+OpenAI-compatible server (Ollama, LM Studio...). Keys go in each provider's environment variable following the
+LiteLLM convention: OPENROUTER_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, DEEPSEEK_API_KEY...
 
-Biến riêng của pdf-translate:
-  PDF_TRANSLATE_MODEL         model dịch (mặc định openrouter/deepseek/deepseek-chat)
-  PDF_TRANSLATE_REVIEW_MODEL  model cho lượt soát (mặc định = model dịch)
-  PDF_TRANSLATE_GLOSSARY_MODEL model cho lượt 0 rút thuật ngữ, có thể chọn model rẻ (mặc định = model dịch)
-  PDF_TRANSLATE_API_BASE      base URL cho máy chủ OpenAI-compatible tự chọn
-  PDF_TRANSLATE_QPS           số request mỗi giây tới nhà cung cấp, cũng là số request dịch chạy song song (mặc định 8)
-  PDF_TRANSLATE_WORKERS       số luồng song song của lượt 0 rút thuật ngữ và của các trang mục lục (mặc định 16)
-  PDF_TRANSLATE_PROVIDER_SORT với model OpenRouter: chọn nhà cung cấp theo throughput (mặc định), latency hoặc price;
-                              default để OpenRouter tự chia như trước (xem llm.provider_routing)
+pdf-translate's own variables:
+  PDF_TRANSLATE_MODEL         translation model (default openrouter/deepseek/deepseek-chat)
+  PDF_TRANSLATE_REVIEW_MODEL  model for the review pass (default = translation model)
+  PDF_TRANSLATE_GLOSSARY_MODEL model for pass 0 glossary extraction, a cheap model can be chosen (default = translation model)
+  PDF_TRANSLATE_API_BASE      base URL for a self-chosen OpenAI-compatible server
+  PDF_TRANSLATE_QPS           requests per second to the provider, also the number of translation requests run in parallel (default 8)
+  PDF_TRANSLATE_WORKERS       parallel threads for pass 0 glossary extraction and for the contents pages (default 16)
+  PDF_TRANSLATE_PROVIDER_SORT for OpenRouter models: pick providers by throughput (default), latency or price;
+                              default lets OpenRouter split as before (see llm.provider_routing)
 """
 
 import json
@@ -24,8 +24,8 @@ from pathlib import Path
 
 DEFAULT_MODEL = "openrouter/deepseek/deepseek-chat"
 ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
-PLACEHOLDER = "DIEN-KEY"  # giá trị giữ chỗ trong file mẫu
-# Biến key theo nhà cung cấp (tiền tố model LiteLLM -> tên biến)
+PLACEHOLDER = "DIEN-KEY"  # placeholder value in the sample file
+# Key variable per provider (LiteLLM model prefix -> variable name)
 PROVIDER_KEY_VARS = {
     "openrouter": "OPENROUTER_API_KEY",
     "openai": "OPENAI_API_KEY",
@@ -35,7 +35,7 @@ PROVIDER_KEY_VARS = {
     "groq": "GROQ_API_KEY",
     "mistral": "MISTRAL_API_KEY",
 }
-# Tên biến của các script spike cũ: chấp nhận làm nguồn key dự phòng cho OpenRouter
+# Variable names of the old spike scripts: accepted as a fallback key source for OpenRouter
 LEGACY_KEY_VARS = ("PDF2ZH_OPENAI_COMPATIBLE_API_KEY", "PDF2ZH_TERM_OPENAI_COMPATIBLE_API_KEY")
 
 
@@ -45,7 +45,7 @@ MIN_SECRET_LEN = 6
 
 
 def secret_values() -> list[str]:
-    """Giá trị các biến môi trường có tên kiểu `*_API_KEY`, dài nhất trước (để thay giá trị dài trước khi thay giá trị là đoạn của nó)."""
+    """Values of environment variables named like `*_API_KEY`, longest first (a long value is replaced before a value inside it)."""
     found = {
         v.strip() for k, v in os.environ.items() if SECRET_NAME_RE.search(k) and len(v.strip()) >= MIN_SECRET_LEN and PLACEHOLDER not in v
     }
@@ -53,11 +53,11 @@ def secret_values() -> list[str]:
 
 
 def redact(text: str, patterns: bool = True) -> str:
-    """Che mọi giá trị `*_API_KEY` và (khi `patterns`) chuỗi giống key (`sk-...`, `Bearer ...`) trong `text`: lỗi 401 hay 402 của nhà cung
-    cấp có thể chứa một phần key.
+    """Redacts every `*_API_KEY` value and (when `patterns`) key-like strings (`sk-...`, `Bearer ...`) in `text`: a provider's 401 or 402
+    error can contain part of the key.
 
-    Dạng đã thoát JSON của key cũng bị che, vì `text` có thể là một dòng JSON. `patterns=False` cho chữ hợp lệ như câu trả lời của trợ lý
-    (giải thích một đoạn mã có `sk-...` không được biến thành `***`)."""
+    The JSON-escaped form of the key is redacted too, because `text` can be a JSON line. `patterns=False` is for legitimate text such as
+    the assistant's answers (an explanation of code containing `sk-...` must not turn into `***`)."""
     for value in secret_values():
         text = text.replace(value, "***")
         escaped = json.dumps(value)[1:-1]
@@ -67,7 +67,7 @@ def redact(text: str, patterns: bool = True) -> str:
 
 
 class RedactingStream:
-    """Bọc một luồng văn bản (stderr) để mọi thứ ghi ra đều đã che key."""
+    """Wraps a text stream (stderr) so everything written to it has keys redacted."""
 
     def __init__(self, inner):
         self._inner = inner
@@ -80,7 +80,7 @@ class RedactingStream:
 
 
 def install_redaction() -> None:
-    """Che key trong stderr của tiến trình này. (Log của pipeline và sự kiện JSONL tự che ở chỗ ghi.)"""
+    """Redacts keys in this process's stderr. (The pipeline log and JSONL events redact themselves where they are written.)"""
     import sys
 
     if not isinstance(sys.stderr, RedactingStream):
@@ -97,10 +97,10 @@ def provider_of(model: str) -> str:
 
 
 def ensure_provider_key(model: str) -> None:
-    """Báo lỗi rõ ràng khi thiếu key của nhà cung cấp, thay vì lỗi 401 sâu trong pdf2zh_next."""
+    """Fails clearly when the provider's key is missing, instead of a 401 error deep inside pdf2zh_next."""
     var = PROVIDER_KEY_VARS.get(provider_of(model))
     if var is None:
-        return  # nhà cung cấp lạ: để LiteLLM tự kiểm tra
+        return  # unknown provider: let LiteLLM check it
     if real_value(var):
         return
     if var == "OPENROUTER_API_KEY":
@@ -112,7 +112,7 @@ def ensure_provider_key(model: str) -> None:
 
 
 def load_env_file(path: Path) -> list[str]:
-    """Nạp KEY=value từ file vào os.environ, không ghi đè biến đã có. Trả về tên các biến đã nạp."""
+    """Loads KEY=value lines from the file into os.environ, without overwriting existing variables. Returns the names loaded."""
     loaded = []
     if not path.is_file():
         return loaded
@@ -157,7 +157,7 @@ class Settings:
                 setattr(s, k, v)
         s.review_model = s.review_model or s.model
         s.glossary_model = s.glossary_model or s.model
-        if not s.api_base:  # máy chủ tự chọn có thể không cần key
+        if not s.api_base:  # a self-chosen server may not need a key
             for m in (s.model, s.review_model, s.glossary_model):
                 ensure_provider_key(m)
         return s

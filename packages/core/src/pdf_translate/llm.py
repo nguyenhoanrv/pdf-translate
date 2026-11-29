@@ -1,7 +1,7 @@
-"""Gọi LLM qua LiteLLM: một lớp dùng chung cho lượt 0, proxy soát và bộ chấm.
+"""LLM calls through LiteLLM: one class shared by pass 0, the review proxy and the evaluator.
 
-Giới hạn tốc độ theo QPS (an toàn với nhiều luồng), thử lại khi lỗi mạng, đếm token và tiền đã dùng.
-Tiền lấy từ nhà cung cấp (OpenRouter trả `usage.cost` mặc định), nếu không có thì từ bảng giá của LiteLLM.
+Rate limits by QPS (thread-safe), retries on network errors, counts tokens and money spent.
+The cost comes from the provider (OpenRouter returns `usage.cost` by default), otherwise from LiteLLM's price table.
 """
 
 import asyncio
@@ -22,18 +22,20 @@ class LLMError(RuntimeError):
 PROVIDER_SORT_VAR = "PDF_TRANSLATE_PROVIDER_SORT"
 PROVIDER_SORTS = ("throughput", "latency", "price")
 DEFAULT_PROVIDER_SORT = "throughput"
-# Lỗi 429 được thử lại lâu hơn lỗi khác (2, 4, 8, 16, 30 s): bỏ cuộc sớm làm đoạn đó còn nguyên tiếng Anh trong bản dịch của BabelDOC
+# A 429 error is retried longer than other errors (2, 4, 8, 16, 30 s): giving up early leaves that paragraph in English in BabelDOC's
+# translation
 RATE_LIMIT_RETRIES = 6
 RATE_LIMIT_MAX_WAIT_S = 30
 
 
 def provider_routing(model: str, api_base: str | None) -> dict:
-    """Tham số thêm cho body request: với model OpenRouter, chọn nhà cung cấp theo `PDF_TRANSLATE_PROVIDER_SORT` (mặc định throughput).
+    """Extra request-body parameters: for OpenRouter models, pick the provider by `PDF_TRANSLATE_PROVIDER_SORT` (default throughput).
 
-    Cùng một model trên OpenRouter được nhiều nhà cung cấp phục vụ với tốc độ rất khác nhau (đo 2026-11-24 với deepseek-chat: một nơi
-    khoảng 26 token/s, nơi kia 70-135 token/s, giá mỗi lời gọi gần như nhau), còn cách chia mặc định của OpenRouter chọn ngẫu nhiên giữa
-    chúng. Các lượt dịch chờ chữ ra là chính, nên chọn nơi nhanh nhất rút ngắn mọi lượt mà không đổi model. Giá trị "default" (hoặc rỗng)
-    để OpenRouter tự chia như cũ; nhà cung cấp khác OpenRouter hay máy chủ tự chọn (`api_base`) không bị ảnh hưởng."""
+    The same model on OpenRouter is served by several providers at very different speeds (measured 2026-11-24 with deepseek-chat: one
+    at about 26 tokens/s, another at 70-135 tokens/s, with nearly the same price per call), while OpenRouter's default split picks among
+    them at random. The translation passes mostly wait for output tokens, so picking the fastest one shortens every pass without changing
+    the model. The value "default" (or empty) lets OpenRouter split as before; providers other than OpenRouter and self-chosen servers
+    (`api_base`) are not affected."""
     if not model.startswith("openrouter/") or api_base:
         return {}
     sort = os.environ.get(PROVIDER_SORT_VAR, DEFAULT_PROVIDER_SORT).strip().lower()
@@ -49,7 +51,7 @@ class LLM:
         import litellm
 
         litellm.suppress_debug_info = True
-        litellm.drop_params = True  # bỏ tham số nhà cung cấp không hỗ trợ thay vì báo lỗi
+        litellm.drop_params = True  # drop parameters the provider does not support instead of failing
         logging.getLogger("LiteLLM").setLevel(logging.ERROR)
         self._litellm = litellm
         self.model = model
@@ -59,11 +61,11 @@ class LLM:
         self.min_interval = 1.0 / qps if qps > 0 else 0.0
         self._last = 0.0
         self._lock = threading.Lock()
-        self._alock: asyncio.Lock | None = None  # tạo ở lần dùng đầu để thuộc về vòng lặp đang chạy
+        self._alock: asyncio.Lock | None = None  # created on first use so it belongs to the running event loop
         self._alast = 0.0
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0.0}
-        self.failed_calls = 0  # số lần `ask` bỏ qua vì lỗi nhà cung cấp
-        self.cost_known = True  # false khi có ít nhất một lần gọi không biết giá
+        self.failed_calls = 0  # number of `ask` calls skipped because of provider errors
+        self.cost_known = True  # false once at least one call has an unknown price
 
     def _throttle(self):
         with self._lock:
@@ -73,7 +75,7 @@ class LLM:
             self._last = time.monotonic()
 
     async def _athrottle(self) -> None:
-        """Giới hạn tốc độ cho đường bất đồng bộ: ngủ bằng asyncio.sleep, không chặn vòng lặp như `_throttle`."""
+        """Rate limit for the async path: sleeps with asyncio.sleep, without blocking the loop the way `_throttle` would."""
         if self._alock is None:
             self._alock = asyncio.Lock()
         async with self._alock:
@@ -83,9 +85,11 @@ class LLM:
             self._alast = time.monotonic()
 
     async def astream(self, messages: list[dict], temperature: float = 0.2, max_tokens: int | None = None) -> AsyncIterator[dict]:
-        """Stream câu trả lời. Phát {"delta": chữ} cho mỗi đoạn chữ, rồi {"usage": {...}} ở cuối (tiền là None nếu không biết giá).
+        """Streams the answer. Yields {"delta": text} for each text piece, then {"usage": {...}} at the end (cost is None if the price is
+        unknown).
 
-        Thử lại chỉ khi chưa có chữ nào ra (lỗi mạng ở lúc mở kết nối). Hủy task thì stream bị đóng, nên token không bị tính tiền thêm."""
+        Retries only while no text has come out yet (a network error when opening the connection). Cancelling the task closes the stream,
+        so no extra tokens are billed."""
         last_error: Exception | None = None
         for attempt in range(self.retries):
             await self._athrottle()
@@ -112,14 +116,14 @@ class LLM:
                             started = True
                             yield {"delta": text}
                 break
-            except Exception as e:  # noqa: BLE001 - mọi lỗi nhà cung cấp đều thử lại (nếu chưa có chữ ra), trừ lỗi xác thực/thanh toán
+            except Exception as e:  # noqa: BLE001 - retry every provider error (if no text yet), except auth/billing errors
                 last_error = e
                 if started or _is_fatal(e) or attempt == self.retries - 1:
                     raise LLMError(redact(str(e))) from e
                 await asyncio.sleep(2 * (attempt + 1))
             finally:
                 closer = getattr(response, "aclose", None)
-                if closer is not None:  # đóng kết nối HTTP kể cả khi bị hủy giữa chừng
+                if closer is not None:  # close the HTTP connection even when cancelled midway
                     try:
                         await asyncio.shield(closer())
                     except Exception:  # noqa: BLE001
@@ -139,7 +143,7 @@ class LLM:
                             model=self.model, prompt_tokens=usage["prompt_tokens"], completion_tokens=usage["completion_tokens"]
                         )
                     )
-                except Exception:  # noqa: BLE001 - model không có trong bảng giá
+                except Exception:  # noqa: BLE001 - the model is not in the price table
                     cost = None
             usage["cost_usd"] = None if cost is None else round(float(cost), 6)
         with self._lock:
@@ -153,7 +157,7 @@ class LLM:
         yield {"usage": usage}
 
     def complete(self, messages: list[dict], temperature: float = 0.0, **kwargs) -> tuple[str, dict]:
-        """Trả về (nội dung, usage). Ném LLMError sau khi hết số lần thử."""
+        """Returns (content, usage). Raises LLMError once the retries are used up."""
         params = {k: v for k, v in kwargs.items() if k in ("max_tokens", "top_p") and v is not None}
         last_error: Exception | None = None
         attempt = 0
@@ -163,7 +167,7 @@ class LLM:
                 resp = self._litellm.completion(
                     model=self.model, messages=messages, temperature=temperature, api_base=self.api_base, **params, **self.routing
                 )
-            except Exception as e:  # noqa: BLE001 - mọi lỗi nhà cung cấp đều thử lại, trừ lỗi xác thực/thanh toán
+            except Exception as e:  # noqa: BLE001 - every provider error is retried, except authentication/billing errors
                 last_error = e
                 limited = self.retries > 1 and _is_rate_limited(e)
                 if _is_fatal(e) or attempt >= (RATE_LIMIT_RETRIES if limited else self.retries) - 1:
@@ -188,24 +192,24 @@ class LLM:
         raise LLMError(str(last_error))
 
     def _cost_of(self, resp) -> float | None:
-        """Tiền của một lần gọi: `usage.cost` của nhà cung cấp, rồi bảng giá LiteLLM; không có thì None."""
+        """The cost of one call: the provider's `usage.cost`, then LiteLLM's price table; None if neither is available."""
         cost = getattr(resp.usage, "cost", None)
         if isinstance(cost, (int, float)):
             return float(cost)
         try:
             return float(self._litellm.completion_cost(completion_response=resp))
-        except Exception:  # noqa: BLE001 - model không có trong bảng giá
+        except Exception:  # noqa: BLE001 - the model is not in the price table
             return None
 
     def usage_report(self) -> dict:
-        """Bản sao `usage` để ghi ra result.json; `cost_usd` là null khi có lần gọi không biết giá."""
+        """A copy of `usage` to write to result.json; `cost_usd` is null when some call has an unknown price."""
         report = dict(self.usage)
         if not self.cost_known:
             report["cost_usd"] = None
         return report
 
     def ask(self, prompt: str, temperature: float = 0.0) -> str:
-        """Một câu hỏi, một câu trả lời; lỗi thì in ra stderr và trả chuỗi rỗng (dùng cho các bước chịu được thiếu)."""
+        """One question, one answer; on error prints to stderr and returns an empty string (for steps that tolerate gaps)."""
         try:
             return self.complete([{"role": "user", "content": prompt}], temperature=temperature)[0]
         except LLMError as e:
@@ -216,7 +220,8 @@ class LLM:
 
 
 def _is_rate_limited(e: Exception) -> bool:
-    """Lỗi 429: nhà cung cấp (thường là nhóm dùng chung của OpenRouter) tạm hết lượt, vài chục giây sau thường gọi lại được."""
+    """A 429 error: the provider (usually OpenRouter's shared pool) is temporarily out of quota; calls usually work again after a few tens
+    of seconds."""
     return type(e).__name__ == "RateLimitError" or getattr(e, "status_code", None) == 429
 
 

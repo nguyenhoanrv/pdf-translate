@@ -1,13 +1,14 @@
-"""Phần dở dang của một lần chạy lỗi hoặc bị hủy, để lần chạy lại không trả tiền LLM hai lần.
+"""Partial work of a failed or cancelled run, so the rerun does not pay for the LLM twice.
 
-File `.resume.json` trong thư mục kết quả thật (không phải thư mục tạm của lần dịch thêm hay dựng lại, vốn bị xóa khi hỏng):
-  {"version", "fingerprint", "items": {source_key: {"src", "out", "reviews"?}}, "summary": chữ trả lời tóm tắt của lượt 0 | null,
-   "chunks": {sha1 của khối chữ: [[thuật ngữ, bản dịch], ...]}}
-Các đoạn đã dịch xong (sau soát và chốt chặn) và các khối thuật ngữ đã rút xong được ghi dần trong lúc chạy. `reviews` (có khi lượt soát
-đã sửa hay bị chốt chặn từ chối đoạn đó) là các dòng changed/rejected của review.jsonl, chưa có run_id: lần chạy lại dùng đoạn này thì ghi
-lại chúng dưới run_id mới, để Báo cáo của bản dịch vẫn đủ các chỗ soát của phần đã xong trước khi bị ngắt. Lần chạy sau có cùng dấu vân tay
-(PDF, trang, bảng thuật ngữ, chỗ sửa thuật ngữ, model, lượt soát, phiên bản) dùng lại chúng trước khi gọi LLM; khác dấu vân tay hoặc
-"Dịch lại từ đầu" thì file bị bỏ. Lần chạy xong thì file bị xóa.
+The file `.resume.json` lives in the real output folder (not the temporary folder of an append or rebuild, which is deleted on failure):
+  {"version", "fingerprint", "items": {source_key: {"src", "out", "reviews"?}}, "summary": pass 0's summary answer text | null,
+   "chunks": {sha1 of the text chunk: [[term, translation], ...]}}
+Finished paragraphs (after review and the guards) and finished glossary chunks are written incrementally during the run. `reviews`
+(present when the review pass changed the paragraph or a guard rejected it) are the changed/rejected lines of review.jsonl, without a
+run_id: a rerun that uses this paragraph writes them again under the new run_id, so the translation's Report (Báo cáo) still has every
+review of the part finished before the interruption. A later run with the same fingerprint (PDF, pages, glossary, term edits, model,
+review pass, version) reuses them before calling the LLM; a different fingerprint or "Retranslate from scratch" (Dịch lại từ đầu)
+drops the file. A finished run deletes it.
 """
 
 import hashlib
@@ -20,11 +21,11 @@ from .memory import atomic_write_text
 
 FILE_NAME = ".resume.json"
 VERSION = 1
-SAVE_EVERY_S = 1.0  # ghi cả file sau mỗi lần thêm thì sách dài tốn O(n²); lúc lỗi hay hủy luôn ghi lần cuối (`save(force=True)`)
+SAVE_EVERY_S = 1.0  # rewriting the file on every add is O(n²) for a long book; failure or cancel always writes last (`save(force=True)`)
 
 
 def _clean_item(v: dict) -> dict:
-    """Mục đọc từ file: giữ src, out và các dòng soát là object (bỏ run_id nếu file lỡ có)."""
+    """An entry read from the file: keeps src, out and the review lines that are objects (drops run_id if the file happens to have it)."""
     item: dict = {"src": v["src"], "out": v["out"]}
     reviews = v.get("reviews")
     if isinstance(reviews, list):
@@ -39,7 +40,7 @@ def chunk_key(text: str) -> str:
 
 
 class ResumeStore:
-    """An toàn khi nhiều luồng gọi (proxy và lượt 0 chạy song song)."""
+    """Safe to call from many threads (the proxy and pass 0 run in parallel)."""
 
     def __init__(self, home: Path, fingerprint: dict):
         self.path = home / FILE_NAME
@@ -53,7 +54,8 @@ class ResumeStore:
         self._saved_at = 0.0
 
     def open(self, fresh: bool = False) -> int:
-        """Nạp phần dở dang cùng dấu vân tay; khác dấu vân tay, hỏng, hay `fresh` thì xóa file. Trả về số đoạn nạp được."""
+        """Loads partial work with the same fingerprint; a different fingerprint, a broken file, or `fresh` deletes the file. Returns
+        the number of paragraphs loaded."""
         data = None
         if not fresh:
             try:
@@ -89,13 +91,14 @@ class ResumeStore:
         return item["out"] if item else None
 
     def reviews(self, key: str) -> list[dict]:
-        """Các dòng soát (changed/rejected, chưa có run_id) của đoạn đã dịch xong; [] nếu không có."""
+        """The review lines (changed/rejected, without run_id) of a finished paragraph; [] if none."""
         item = self._items.get(key)
         return list(item.get("reviews", [])) if item else []
 
     def put(self, key: str, src: str, out: str, reviews: list[dict] | None = None) -> None:
-        """Ghi một đoạn đã dịch xong. `reviews` rỗng mà bản dịch không đổi thì giữ các dòng soát đã có (đường bổ sung bộ nhớ ghi lại
-        cùng bản dịch, không qua lượt soát); bản dịch đổi thì dòng soát cũ không còn đúng nên bị bỏ."""
+        """Records a finished paragraph. Empty `reviews` with an unchanged translation keeps the existing review lines (the memory
+        top-up path writes the same translation again without a review pass); a changed translation drops the old review lines, which
+        no longer apply."""
         with self._lock:
             old = self._items.get(key)
             item: dict = {"src": src, "out": out}
@@ -125,7 +128,7 @@ class ResumeStore:
             self._dirty = True
 
     def save(self, force: bool = False) -> None:
-        """Ghi xuống file nếu có thay đổi; không `force` thì nhiều nhất một lần mỗi SAVE_EVERY_S giây."""
+        """Writes to the file if anything changed; without `force`, at most once every SAVE_EVERY_S seconds."""
         with self._io_lock:
             with self._lock:
                 if not self._dirty or (not force and time.monotonic() - self._saved_at < SAVE_EVERY_S):

@@ -1,16 +1,17 @@
-"""Sổ lần chạy `runs.jsonl` trong thư mục kết quả: mỗi lần dịch, dịch thêm hay dựng lại (kể cả lỗi và bị hủy) ghi đúng một dòng.
+"""The run ledger `runs.jsonl` in the output folder: each translation, append or rebuild (failed and cancelled ones included) writes
+exactly one line.
 
-`result.json` bị ghi đè sau mỗi lần dựng lại hay dịch thêm và lần chạy lỗi không giữ số tiền, nên Thống kê và ước tính của app đọc sổ này.
-File chỉ được ghi nối, không bao giờ bị xóa hay viết lại. Lần chạy bị từ chối ngay ở bước kiểm đầu vào (ví dụ dựng lại khi chưa có bản dịch,
-dịch thêm trang đã dịch) không ghi. Mỗi dòng:
-  run_id, kind (translate|append|rebuild), status (ok|error|cancelled), started_at, finished_at, model, review_model (null khi tắt soát),
-  pages (chuỗi trang của lần chạy, số từ 1), page_count, chars (số ký tự lớp chữ của các trang đó, đơn vị của bộ đếm trong ocr.py),
-  usage {glossary, draft, review} (mỗi lượt: prompt_tokens, completion_tokens, calls, cost_usd), cost_usd (null khi có lượt không biết giá),
-  timing (ocr_s, glossary_s, translate_s, map_s luôn có, null khi bước đó không chạy; cùng các bước đo được khác), reviewed_items,
-  changed_items.
+`result.json` is overwritten after every rebuild or append, and a failed run keeps no cost, so the app's Statistics and estimates read
+this ledger. The file is only appended to, never deleted or rewritten. A run rejected right at input validation (for example a rebuild
+with no translation yet, or appending pages already translated) writes nothing. Each line:
+  run_id, kind (translate|append|rebuild), status (ok|error|cancelled), started_at, finished_at, model, review_model (null with review
+  off), pages (the run's page string, 1-based), page_count, chars (text-layer characters of those pages, the unit of the counter in
+  ocr.py), usage {glossary, draft, review} (per pass: prompt_tokens, completion_tokens, calls, cost_usd), cost_usd (null when some pass
+  has an unknown price), timing (ocr_s, glossary_s, translate_s, map_s always present, null when that step did not run; plus the other
+  measured steps), reviewed_items, changed_items.
 
-Hình dạng một dòng: packages/contracts/schema/runs.schema.json (model `contracts.runs.RunRecord`). Dòng được dựng tay, không qua
-`contracts_io.dump`: `cost_usd` là số nguyên `0` khi chưa có lượt nào gọi LLM, model sẽ ghi thành `0.0`.
+Shape of a line: packages/contracts/schema/runs.schema.json (model `contracts.runs.RunRecord`). Lines are built by hand, not through
+`contracts_io.dump`: `cost_usd` is the integer `0` while no pass has called the LLM, which the model would write as `0.0`.
 """
 
 import json
@@ -34,14 +35,15 @@ def now_iso() -> str:
 
 
 def new_run_id() -> str:
-    """Mã lần chạy: thời điểm bắt đầu (sắp theo thứ tự được) cộng phần ngẫu nhiên để hai lần chạy cùng giây không trùng."""
+    """Run id: the start time (sortable) plus a random part so two runs in the same second do not collide."""
     return f"{datetime.now():%Y%m%dT%H%M%S}-{secrets.token_hex(3)}"
 
 
 def usage_of(llms: dict[str, Any]) -> tuple[dict[str, dict], float | None]:
-    """(usage từng lượt, tổng USD) của các `LLM`. Lượt không có lời gọi không tính; có lượt không biết giá thì tổng là None.
+    """(per-pass usage, total USD) of the `LLM`s. A pass with no calls does not count; if some pass has an unknown price the total is None.
 
-    Đọc `usage` không lấy khóa của LLM (`_throttle` ngủ khi giữ khóa); mỗi phép cộng vào `usage` đã nằm trong khóa nên số chỉ tăng."""
+    Reads `usage` without taking the LLM's lock (`_throttle` sleeps while holding it); every addition to `usage` already happens under
+    the lock, so the numbers only grow."""
     usage = {name: llm.usage_report() for name, llm in llms.items()}
     costs = [u["cost_usd"] for u in usage.values() if u["calls"]]
     return usage, None if any(c is None for c in costs) else round(sum(costs), 6)
@@ -49,23 +51,23 @@ def usage_of(llms: dict[str, Any]) -> tuple[dict[str, dict], float | None]:
 
 @dataclass
 class Run:
-    """Một lần chạy của lệnh `translate`, từ lúc bắt đầu tới dòng trong sổ. `home` là thư mục kết quả thật (lần dịch thêm hay dựng lại
-    chạy bên trong một thư mục tạm, nhưng sổ, phần dở dang và `result.json` thuộc về `home`)."""
+    """One run of the `translate` command, from its start to its ledger line. `home` is the real output folder (an append or rebuild runs
+    inside a temporary folder, but the ledger, the partial work and `result.json` belong to `home`)."""
 
     kind: str
     home: Path | None
     model: str | None = None
     review_model: str | None = None
-    fresh: bool = False  # "Dịch lại từ đầu" (--ignore-cache): bỏ phần dở dang của lần trước
+    fresh: bool = False  # "Retranslate from scratch" ("Dịch lại từ đầu", --ignore-cache): drop the previous run's partial work
     run_id: str = field(default_factory=new_run_id)
     started_at: str = field(default_factory=now_iso)
-    llms: dict[str, Any] = field(default_factory=dict)  # glossary, draft, review: gán khi lần chạy bên trong tạo LLM
-    result: RunResult | dict[str, Any] | None = None  # result của lần chạy bên trong (timing, proxy_stats); test gán thẳng một dict
+    llms: dict[str, Any] = field(default_factory=dict)  # glossary, draft, review: set when the inner run creates the LLMs
+    result: RunResult | dict[str, Any] | None = None  # the inner run's result (timing, proxy_stats); tests assign a dict directly
     pages: str = ""
     page_count: int = 0
     chars: int = 0
-    resume: Any = None  # ResumeStore của lần chạy, khi đã mở
-    started: bool = False  # đã qua kiểm đầu vào và bắt đầu làm; lần bị từ chối trước đó không ghi vào sổ
+    resume: Any = None  # the run's ResumeStore, once opened
+    started: bool = False  # passed input validation and started work; a run rejected before that is not written to the ledger
 
     def cost(self) -> float | None:
         return usage_of(self.llms)[1]
@@ -98,14 +100,14 @@ class Run:
         }
 
     def write(self, status: str) -> dict | None:
-        """Ghi nối một dòng vào `home/runs.jsonl`. Lần chạy bị từ chối ngay ở bước kiểm đầu vào (chưa làm gì, chưa tốn gì) không ghi."""
+        """Appends one line to `home/runs.jsonl`. A run rejected right at input validation (nothing done, nothing spent) writes nothing."""
         if not self.started or self.home is None or not self.home.is_dir():
             return None
         record = self.record(status)
         line = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
         fd = os.open(self.home / LEDGER_FILE, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try:
-            os.write(fd, line)  # một lần ghi O_APPEND: dòng không bị xen với lần ghi khác
+            os.write(fd, line)  # a single O_APPEND write: the line does not interleave with other writes
         finally:
             os.close(fd)
         return record

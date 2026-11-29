@@ -1,16 +1,18 @@
-"""Xuất highlight và ghi chú của app ra PDF dạng annotation (mở bằng Preview), dùng PyMuPDF.
+"""Exports the app's highlights and notes into a PDF as annotations (to open in Preview), using PyMuPDF.
 
   pdf-translate annotate <pdf> --notes <out>/notes.json --side src|dst --out <file> [--map <out>/paragraphs.json]
 
 `notes.json`: {"version": 2, "highlights": [{"id", "paragraph_id", "side": "src|dst", "page", "rects": [[x0, y0, x1, y1]], "text", "offset",
-"color": "yellow|blue|red|green", "note", "created_at", "needs_review"}]}, tọa độ chuẩn hóa 0..1 gốc trên trái. Phiên bản khác bị từ chối.
+"color": "yellow|blue|red|green", "note", "created_at", "needs_review"}]}, coordinates normalised to 0..1 with the origin at top left.
+Other versions are rejected.
 
-Màu annotation là màu highlight của app (token `hl-*`, bỏ độ trong: trình xem PDF tự trộn highlight với chữ bên dưới):
-vàng là ý chính, xanh dương là cần xem lại, đỏ là dịch sai, xanh lá là ghi nhớ. Highlight thiếu màu hay màu lạ bị bỏ qua kèm lý do.
+The annotation colour is the app's highlight colour (token `hl-*`, without the transparency: PDF viewers blend highlights with the text
+underneath themselves): yellow is a key point, blue is to review, red is a wrong translation, green is to remember. A highlight with no
+colour or an unknown colour is skipped with a reason.
 
-Highlight làm ở đúng bên `--side` được vẽ theo từng hình chữ nhật đã lưu, trừ highlight "cần xem lại" (chữ không còn tìm thấy sau khi dựng
-lại) thì vẽ cả đoạn. Highlight làm ở bên kia được quy đổi thành highlight cả đoạn tương ứng (khung lấy từ `paragraphs.json`). Ghi chú
-(`note`) thành nội dung của annotation.
+A highlight made on the `--side` side is drawn rectangle by rectangle as saved, except a "needs review" highlight (its text is no longer
+found after a rebuild), which is drawn over the whole paragraph. A highlight made on the other side is converted into a highlight of the
+whole matching paragraph (box taken from `paragraphs.json`). The note (`note`) becomes the annotation's content.
 """
 
 import json
@@ -23,7 +25,7 @@ from .contracts_io import field_valid, valid
 
 MAX_RECTS = 500
 NOTES_VERSION = 2
-COLORS = {  # RGB của token hl-yellow, hl-blue, hl-red, hl-green (design/styles.css)
+COLORS = {  # RGB of the tokens hl-yellow, hl-blue, hl-red, hl-green (design/styles.css)
     "yellow": (255, 205, 0),
     "blue": (56, 132, 255),
     "red": (240, 68, 56),
@@ -48,24 +50,24 @@ def _load(path: Path, what: str) -> dict:
 
 
 def _valid_box(box) -> bool:
-    return valid(Box4, box) and box[2] > box[0] and box[3] > box[1]  # 4 số (không nhận bool), rồi khung không rỗng
+    return valid(Box4, box) and box[2] > box[0] and box[3] > box[1]  # 4 numbers (bools not accepted), then a non-empty box
 
 
 def _to_page(page: pymupdf.Page, box, unrotated: bool = False) -> pymupdf.Rect:
-    """Khung chuẩn hóa → hình chữ nhật trong tọa độ chưa xoay của trang (annotation của PyMuPDF dùng khung này).
+    """Normalised box → rectangle in the page's unrotated coordinates (PyMuPDF annotations use this frame).
 
-    Hình chữ nhật của highlight do app lưu theo khung nhìn đã xoay của trang (`unrotated=False`); khung đoạn trong
-    `paragraphs.json` do lõi ghi theo CropBox chưa xoay (`unrotated=True`)."""
+    Highlight rectangles are saved by the app in the page's rotated view (`unrotated=False`); paragraph boxes in
+    `paragraphs.json` are written by the core in the unrotated CropBox (`unrotated=True`)."""
     x0, y0, x1, y1 = (min(max(float(v), 0.0), 1.0) for v in box)
     if unrotated:
-        base = page.rect * page.derotation_matrix  # trang chưa xoay
+        base = page.rect * page.derotation_matrix  # the unrotated page
         return pymupdf.Rect(base.x0 + x0 * base.width, base.y0 + y0 * base.height, base.x0 + x1 * base.width, base.y0 + y1 * base.height)
     w, h = page.rect.width, page.rect.height
     return pymupdf.Rect(x0 * w, y0 * h, x1 * w, y1 * h) * page.derotation_matrix
 
 
 def _load_highlights(notes_path: Path) -> list:
-    """Danh sách highlight của `notes.json`; phiên bản khác hay thiếu danh sách thì ném AnnotateError."""
+    """The highlight list of `notes.json`; raises AnnotateError for another version or a missing list."""
     notes = _load(notes_path, "file ghi chú")
     if notes.get("version") != NOTES_VERSION:
         raise AnnotateError(
@@ -79,7 +81,7 @@ def _load_highlights(notes_path: Path) -> list:
 
 
 def _load_paragraphs(map_file: Path) -> dict[str, dict]:
-    """Đoạn của bản đồ đoạn theo id; thiếu file hay file hỏng thì rỗng."""
+    """The paragraph map's paragraphs by id; empty when the file is missing or broken."""
     paragraphs: dict[str, dict] = {}
     if map_file.is_file():
         try:
@@ -90,7 +92,7 @@ def _load_paragraphs(map_file: Path) -> dict[str, dict]:
 
 
 def _add_highlight(doc: pymupdf.Document, h: dict, side: str, paragraphs: dict[str, dict]) -> str | None:
-    """Thêm annotation của một highlight vào `doc`. Trả về lý do bỏ qua, hoặc None khi đã thêm."""
+    """Adds one highlight's annotation to `doc`. Returns the reason it was skipped, or None once added."""
     color = h.get("color")
     if not field_valid(Highlight, "color", color) or not isinstance(color, str):
         return f"màu {color!r} không hợp lệ (cần {', '.join(COLORS)})"
@@ -125,7 +127,7 @@ def _add_highlight(doc: pymupdf.Document, h: dict, side: str, paragraphs: dict[s
 
 
 def annotate(pdf: Path, notes_path: Path, side: str, out: Path, map_path: Path | None = None) -> dict:
-    """Ghi PDF có annotation vào `out`. Trả về {"annotations": số đã thêm, "skipped": [{"id", "reason"}]}."""
+    """Writes the annotated PDF to `out`. Returns {"annotations": number added, "skipped": [{"id", "reason"}]}."""
     if side not in ("src", "dst"):
         raise AnnotateError("--side phải là src hoặc dst")
     highlights = _load_highlights(notes_path)
