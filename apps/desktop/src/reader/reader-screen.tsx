@@ -20,7 +20,7 @@ import type { Solo } from "./split-view";
 import { Sidebar } from "./sidebar/sidebar";
 import { discardOverride, RejectedCard } from "./rejected-card";
 
-/** Below this window width the rejected-paragraph card becomes a bottom drawer (section 8 of plans/reports/design-261123-redesign-report.md). */
+/** Below this window width the rejected-paragraph card becomes a bottom drawer (the 560 px breakpoint listed in shell/app-shell.tsx). */
 const COMPACT_QUERY = "(max-width: 559.98px)";
 
 interface Props {

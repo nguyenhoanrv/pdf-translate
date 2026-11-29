@@ -5,7 +5,7 @@
 OCRmyPDF handles the rest as it does with Tesseract: rendering pages, deskewing, building the invisible text layer with fpdf2 and
 merging it into the original PDF. Because it is the same text-layer builder, `pdf_translate.ocr.text_on_top` works unchanged.
 
-Configuration follows plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md and eval-261125-2133-duong-scan-rapidocr.md:
+Configuration from the 2026-11-25 Linux OCR and scan-path evaluations:
 the angle classifier is off, CJK text lines are dropped (only with `-l eng`; `-l jpn` keeps Japanese and groups character boxes
 into words), `Det.unclip_ratio` keeps its default because scanned pages are dense document pages (1.8 makes adjacent lines
 overlap), and reading order is sorted with XY-cut because BabelDOC builds paragraphs in the order of the text in the PDF.

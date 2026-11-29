@@ -2,7 +2,7 @@
 PDF_TRANSLATE_IMAGE_OCR=rapid.
 
 `recognize` returns exactly the type of `vision.recognize`, so the layout and redraw stages after it cannot tell the difference.
-Configuration follows plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md (passed the per-image-group gate, compared with
+Configuration from the 2026-11-25 Linux OCR evaluation (passed the per-image-group gate, compared with
 Vision):
   - the angle classifier is off (it wrongly flips long thin lines), and lines of Han, kana, Hangul are dropped (in `rapid_engine`);
   - `Det.unclip_ratio` 1.8: a wide detection box reads slides and photos more accurately;

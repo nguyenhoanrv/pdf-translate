@@ -1,4 +1,4 @@
-"""Test block grouping and font style recognition (phase 2) on the 3 sample slides.
+"""Test block grouping and font style recognition on the 3 sample slides.
 
   uv run pytest -q packages/core/tests/test_imagepage_layout.py
   IMAGEPAGE_LAYOUT_DEBUG=DIR uv run pytest -q packages/core/tests/test_imagepage_layout.py

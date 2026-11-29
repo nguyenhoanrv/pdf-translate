@@ -5,7 +5,7 @@ the original text and draws the translation onto that same area.
 
 It reuses the image-page path as is: the `PageScan` of an image area has `origin` at the top-left corner of the box and `pt_per_px`
 from the rendered image, so `layout.analyze`, `PageTranslator` and `render_page` need not know it is part of a page. Thresholds were
-measured on Attention, BERT and the PLOS screen-time paper (plans/261127-1408-luat-dich-van-khoa-hoc/reports/spike-chu-trong-hinh.md).
+measured on Attention, BERT and the PLOS screen-time paper.
 """
 
 from __future__ import annotations

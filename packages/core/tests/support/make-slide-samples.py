@@ -1,4 +1,4 @@
-"""Build two sample slide decks as image-only PDFs to measure the image-page redraw route (phase 6).
+"""Build two sample slide decks as image-only PDFs to measure the image-page redraw route.
 
   uv run python packages/core/tests/support/make-slide-samples.py [--out samples/slides]
 

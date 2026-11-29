@@ -275,8 +275,8 @@ def test_japanese_scan(check, sample, scan_env, tmp_path):
             "không có dấu cách giữa hai chữ Nhật trong lớp chữ",
         )
         orig = {t.index: t for t in find_toc_pages(guidebook, [3, 4, 5])}
-    # 目次 pages 4–6 at 300 dpi (at 200 dpi OCR drops the leader dots and page numbers, and page 4 is not recognized:
-    # see the phase 7 report)
+    # 目次 pages 4–6 at 300 dpi (at 200 dpi OCR drops the leader dots and page numbers, and page 4 is not recognized;
+    # measured on the 2026-11-27 run)
     toc = raster_pdf(guidebook, [3, 4, 5], 300, tmp / "ja-toc.pdf")
     ocr_pdf(toc, tmp / "ja-toc-ocr.pdf", lang="jpn")
     found = {t.index + 3: t for t in find_toc_pages(tmp / "ja-toc-ocr.pdf", None, deskew=True)}

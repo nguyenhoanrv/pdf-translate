@@ -87,8 +87,8 @@ def read_image_pages(ctx: RunContext) -> bool:
     ctx.lines, dense = read_lines(ctx.pdf, image_pages, ctx.progress.callback("ocr"), _lang.vision_languages(opts.source_lang))
     ctx.timing["vision_s"] = round(time.monotonic() - vision_start, 1)
     if opts.image_mode == "auto" and len(dense) * 2 >= len(image_pages):
-        # a scanned book or paper (small dense text, formulas): the BabelDOC route lays out better than the redraw route, see
-        # plans/reports/eval-261120-trang-anh-ve-lai-chu.md
+        # a scanned book or paper (small dense text, formulas): the BabelDOC route lays out better than the redraw route (the
+        # redraw route lost on 3/4 such pages in the 2026-11-20 blind evaluation)
         log(
             f"== {len(dense)}/{len(image_pages)} trang ảnh là trang tài liệu dày "
             f"chữ: dùng đường OCR + BabelDOC (ép vẽ lại bằng --image-mode overlay)"

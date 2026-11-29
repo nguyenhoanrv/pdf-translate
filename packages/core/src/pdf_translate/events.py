@@ -4,7 +4,7 @@ Two modes:
   - normal: events print nothing extra, the human-readable log still goes to stdout as before;
   - JSONL (`--progress-json`): stdout holds only JSON, one event per line, flushed immediately; the human-readable log goes to stderr.
 
-Event contract (read by the app, see plans/261119-1547-trinh-doc-song-song/plan.md):
+Event contract (read by the app; schema in packages/contracts/schema/progress-event.schema.json):
   {"type": "stage", "stage": "ocr|glossary|translate", "message": str, "cost_usd": float|null}
   {"type": "progress", "stage": str, "percent": float 0-100, "current": int|null, "total": int|null, "message": str, "cost_usd": float|null}
   {"type": "done", "result": <content of result.json>}

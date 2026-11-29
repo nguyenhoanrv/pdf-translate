@@ -1,4 +1,4 @@
-"""Test the image-page redraw route (phase 4) on the 3 sample slides, without calling an LLM.
+"""Test the image-page redraw route on the 3 sample slides, without calling an LLM.
 
   uv run pytest -q packages/core/tests/test_imagepage_render.py
   IMAGEPAGE_RENDER_COMPARE=DIR uv run pytest -q packages/core/tests/test_imagepage_render.py

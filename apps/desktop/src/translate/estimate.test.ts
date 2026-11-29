@@ -150,7 +150,7 @@ describe("estimate theo ngôn ngữ nguồn", () => {
     const ja = estimate({ pages, chars: flat(3200), history: [], model: M, review: true, sourceLang: "ja" })!;
     expect(ja.rough).toBe(true);
     expect(ja.usd).toBeCloseTo(32000 * JA_DEFAULTS.usdPerChar, 9);
-    expect(ja.usd! / 10).toBeCloseTo(0.0154, 3); // about 0.015 USD per page (measured in phase 7)
+    expect(ja.usd! / 10).toBeCloseTo(0.0154, 3); // about 0.015 USD per page (measured on the 2026-11-27 run)
     expect(ja.seconds).toBeCloseTo(32000 * JA_DEFAULTS.secondsPerChar, 6);
   });
 

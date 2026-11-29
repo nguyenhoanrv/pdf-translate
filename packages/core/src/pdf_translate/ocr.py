@@ -2,7 +2,7 @@
 
 The text recognition engine is RapidOCR (plugin pdf_translate.ocr_rapid), not Tesseract: the scan translation keeps 97.0% of the
 text versus 94.7% for Tesseract + deskew on the 12-page test set, and the machine needs no extra program installed
-(plans/reports/eval-261125-2133-duong-scan-rapidocr.md). OCRmyPDF still handles page splitting, deskewing, building the text layer
+(2026-11-25 evaluation). OCRmyPDF still handles page splitting, deskewing, building the text layer
 and merging it into the PDF.
 
 OCRmyPDF draws the invisible text layer BEFORE the image in the content stream, so when BabelDOC replaces that layer with visible
@@ -11,7 +11,7 @@ text_on_top() reverses the drawing order so the text layer sits above the image.
 
 `--deskew` straightens the page image before recognition. Without it, a scanned page tilted by as little as 0.3-1 degrees gets a
 text layer tilted the same way, and BabelDOC skips tilted text so the whole page is left untranslated
-(plans/reports/eval-261125-2133-duong-scan-rapidocr.md). The straightened image lives in the OCRed PDF, so later steps build pages
+(2026-11-25 evaluation). The straightened image lives in the OCRed PDF, so later steps build pages
 from that PDF rather than from the original scan.
 """
 

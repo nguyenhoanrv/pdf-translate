@@ -20,7 +20,7 @@ list. packages/core/tests/test_babeldoc_fonts.py checks that the symbols really 
 
 Japanese source: the translation is Vietnamese, so the Japanese text left over is only names, quotations and references kept
 verbatim. `GoNotoKurrent` (Regular and Bold) already has both kana and kanji but draws kanji in Chinese shapes (直, 令, 刃, 骨). Per
-the user's choice in the spike (plans/reports/spike-261127-babeldoc-tieng-nhat.md, option C), `SourceHanSansJP-Regular` and `-Bold`
+the user's choice among the font options tried on 2026-11-27, `SourceHanSansJP-Regular` and `-Bold`
 are added (about 11.3 MB): placed before `SourceHanSansCN-Regular` in the "normal" list (where `FontMapper` looks first for regular
 text, and for bold text with the Bold variant) and before `GoNotoKurrent` in the "fallback" list. Vietnamese text and symbols keep
 their fonts: Noto Sans/Serif come before JP in "normal" and have glyphs for Vietnamese; symbols still fall through to Source Han as

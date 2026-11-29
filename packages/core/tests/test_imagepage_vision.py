@@ -1,4 +1,4 @@
-"""Test the Apple Vision text reading route (phase 1): correct word ratio against the hand transcript, detection of image-only pages, the
+"""Test the Apple Vision text reading route: correct word ratio against the hand transcript, detection of image-only pages, the
 hidden text layer.
 
   uv run pytest -q packages/core/tests/test_imagepage_vision.py

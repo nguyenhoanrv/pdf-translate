@@ -4,7 +4,7 @@ A run with `--pages` produces a PDF with every page of the original; pages that 
 the translated pages of the new file and puts them into the book's file while keeping the book's page objects: only `/Contents`,
 `/Resources` and the page size are replaced. That way the PDF outline and link destinations, which point at page objects, are left
 untouched. "Delete the page, then insert a page" (as in `tocpage/render.py`) makes PyMuPDF drop outline entries and links that
-point at the deleted page; see plans/reports/spike-261123-ghep-trang.md.
+point at the deleted page.
 
 BabelDOC writes bilingual output in two layouts: one double-width page (each original page maps to one page), or two interleaved
 pages (original page then translated page, so page i maps to pages 2i and 2i+1). Either layout is recognised from the ratio of

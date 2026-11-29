@@ -6,8 +6,7 @@ Ordinary text paragraphs come from the IL files BabelDOC writes in debug mode (n
     `source_key`), `output` and `pdf_unicode` (source text);
   - `il_translated.json`: the paragraphs (`pdf_paragraph`) with the source `box`, `debug_id` and `unicode` (translated text);
   - `typsetting.json`: the same paragraphs after the translation is typeset, `box` is the real box on the translated page.
-Tracking items are joined to IL paragraphs by `output == unicode` (same page first, then in order); see
-plans/reports/spike-261121-ban-do-doan-va-dung-lai.md.
+Tracking items are joined to IL paragraphs by `output == unicode` (same page first, then in order).
 
 Coordinates are normalized to 0..1 relative to the page CropBox, origin at the top left.
 """

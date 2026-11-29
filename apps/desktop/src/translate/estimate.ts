@@ -9,7 +9,7 @@ import { DEFAULT_SOURCE, type SourceLang } from "./source-lang";
 
 /**
  * Coefficients when there is no history: the BERT run (16 pages) after the cost optimization, 0.2734 USD and 5.1 minutes with the default model
- * (plans/reports/eval-261120-toi-uu-chi-phi.md), over 62,710 characters counted by the pdf.js counter on samples/bert/bert.pdf.
+ * (measured on 2026-11-20), over 62,710 characters counted by the pdf.js counter on samples/bert/bert.pdf.
  */
 export const DEFAULT_CHARS = 62710;
 export const DEFAULT_USD = 0.2734;
@@ -21,7 +21,7 @@ export const IMAGE_PAGE_CHARS = Math.round(DEFAULT_CHARS / 16);
 
 /**
  * Coefficients when there is no Japanese history: measured for real with `pdf-translate translate` (pass 0 auto-extracted, with review pass, default model) on two JXIV papers
- * (plans/reports/kiem-261127-dich-nhat-sang-viet.md): 932 (4 pages, 12,889 characters) 0.0574 USD and 144 s, 936 (7 pages, 21,885 characters) 0.110 USD and
+ * (2026-11-27): 932 (4 pages, 12,889 characters) 0.0574 USD and 144 s, 936 (7 pages, 21,885 characters) 0.110 USD and
  * 169 s, i.e. 0.0045–0.0050 USD and 0.0077–0.011 seconds per source character (about 0.015 USD/page); not converted to tokens. Japanese is denser
  * than English, so the per-character price is higher.
  */

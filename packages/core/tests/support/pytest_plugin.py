@@ -7,8 +7,7 @@ Fixture API (tests must use these instead of spawning the stub or hard-coding po
       Soft assertion, the old scripts' `check()`: prints "  ok   what" or "  FAIL what", records the failure and keeps
       going. The test fails at the end with the list of every `what` that failed. `check.require(ok, what)` is
       counted the same way but stops the test at the first failure (for scripts that used to stop early).
-      The terminal summary prints, per test file, how many checks ran and passed (compare with
-      plans/261128-0333-cai-to-monorepo-turborepo/reports/test-baseline.md).
+      The terminal summary prints, per test file, how many checks ran and passed.
 
   stub_llm(*, log=False, tag_file=None, terms=None, delay=None, fail401=False, fail401_after=None, no_cost=False) -> Stub
       Starts packages/core/tests/support/stub_llm.py on a free port chosen by the OS and waits until it listens. Every flag of the

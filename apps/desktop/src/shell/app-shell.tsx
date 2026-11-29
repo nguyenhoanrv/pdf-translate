@@ -26,7 +26,7 @@ import { useNoticeToasts } from "./use-notice-toasts";
 export type Screen = "library" | "reader" | "stats";
 
 /**
- * App breakpoints (section 8 of plans/reports/design-261123-redesign-report.md), written with the Tailwind prefix `max-[…px]:` (width below the value):
+ * App breakpoints of the redesign, written with the Tailwind prefix `max-[…px]:` (width below the value):
  * 1180 hides the document name subline; 1024 hides the zoom group and the Song song/Song ngữ labels; 900 hides the document name and
  * the sidebar overlays the page; 760 is single-pane, the Translate and status buttons become icon-only; 560 hides Focus and Open PDF
  * becomes icon-only. Only the 760 breakpoint (single pane) is needed in JS here.

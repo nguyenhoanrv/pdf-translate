@@ -1,4 +1,4 @@
-"""Test the block translation route of image pages (phase 3).
+"""Test the block translation route of image pages.
 
   uv run pytest -q packages/core/tests/test_imagepage_translate.py
       # offline, through the LLM stub: structure, all ids present, cache

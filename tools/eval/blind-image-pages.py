@@ -1,4 +1,4 @@
-"""Prepares a per-page blind evaluation of the image-page redraw route (phase 6): the old route (Tesseract + BabelDOC) and the new
+"""Prepares a per-page blind evaluation of the image-page redraw route: the old route (Tesseract + BabelDOC) and the new
 route (Apple Vision, redrawn).
 
   uv run python tools/eval/blind-image-pages.py prepare --runs DIR --out DIR [--seed 7]
