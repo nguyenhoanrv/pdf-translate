@@ -78,8 +78,7 @@ The shards are declared in `packages/core/tests/shards.toml`, which has two layo
 The last shard of each layout, `rest`, is every test not listed, so a new test always runs somewhere. Before it runs,
 the script checks with `--collect-only` that each test is in exactly one shard. It prints the result of each shard and
 the total number of checks per file over all shards. Shards are balanced on measured durations so that every CI job
-stays under 15 minutes; the measurements and the resulting layout are in
-`plans/261128-0333-cai-to-monorepo-turborepo/reports/test-speed-result.md`.
+stays under 15 minutes; the resulting layout is in `packages/core/tests/shards.toml`.
 
 On macOS, the CLI processes the tests spawn run the layout model with onnxruntime's CPU provider, like Linux (about 7
 seconds faster per call); `PDF_TRANSLATE_TEST_COREML=1` keeps CoreML. The switch is in
@@ -237,8 +236,8 @@ Each installer must be built on its own platform, because the core runs only whe
 ## Evaluation
 
 The blind evaluation and the seeded-error test of the review pass are in `tools/eval/` (for example
-`uv run python tools/eval/review-seeded.py`). These call a real model and cost money. Results and decisions are in
-`plans/reports/`.
+`uv run python tools/eval/review-seeded.py`). These call a real model and cost money. Their results are
+working notes kept outside git.
 
 ## Documentation links
 
@@ -252,7 +251,8 @@ python3 tools/check-doc-links.py   # every relative link and anchor in README.md
 - In Vietnamese, on purpose: app UI strings (JSX, toasts, labels), CLI messages, logs and errors users see, the
   argparse help and the docstring of `packages/core/src/pdf_translate/cli.py` (it is the head of
   `pdf-translate --help`), LLM prompts in `packages/core/src/pdf_translate/prompts/` (their hashes are locked by a
-  test), the data tables `data/*.csv`, and `plans/`.
+  test), and the data tables `data/*.csv`.
+- Working notes kept outside git (plans, reports, journals) may be in any language.
 - Directives in comments (`# noqa`, `# type: ignore`, `// eslint-disable…`, `// @ts-…`, `#[allow]`) keep their
   directive; only the reason is translated.
 - Commit messages use conventional-commit prefixes; their text is in Vietnamese.

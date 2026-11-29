@@ -94,8 +94,6 @@ Typical time and cost (measured on 2026-11-20 with the default model `openrouter
 | [apps/desktop/README.md](apps/desktop/README.md) | The app's source layout, UI stack, contract with the core, security |
 | [packages/contracts/README.md](packages/contracts/README.md) | The JSON Schemas and how types are generated from them |
 
-Blind-evaluation numbers and decisions are in `plans/reports/`.
-
 ## Status
 
 Early stage, usable from the command line and through the reader app. Tested on two academic papers (Attention Is
@@ -105,7 +103,7 @@ All You Need, BERT) and a sample scan; real scanned books have not been tried.
   9/9 slide pages beat the OCR + BabelDOC path, at about 0.56 to 0.77 times the LLM cost and the same time (3 pages take
   about 45 to 75 s). Slanted text is drawn straight, and characters outside the Noto fonts become boxes.
 - Scanned book pages dense with small text still go through the OCR path, because the redraw path lost on 3/4 pages
-  (details: `plans/reports/eval-261120-trang-anh-ve-lai-chu.md`).
+  (blind evaluation of 2026-11-20).
 - Line breaks in the middle of words and shrunken text in some paragraphs are limitations of BabelDOC (Noto Serif is
   wider than Times, and it breaks lines per character); prompts cannot fix them.
 

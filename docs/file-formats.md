@@ -119,8 +119,7 @@ to 64 MB (8 MB for the others).
 A secondary BabelDOC run in debug mode produces it (debug mode draws debug frames into the PDF, so its output is not
 used as the result). The secondary run takes every answer from the translation memory, so it does not call the LLM. It
 adds about half the time of a normal BabelDOC run (BERT, 16 pages: about 20 to 50 s) and about 1 GB of temporary
-writes into `~/.cache/babeldoc/working/` (deleted when done). Measurements:
-`plans/reports/spike-261121-ban-do-doan-va-dung-lai.md`.
+writes into `~/.cache/babeldoc/working/` (deleted when done), measured on 2026-11-21.
 
 ### `translations.json`
 

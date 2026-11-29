@@ -55,8 +55,7 @@ core's tags and placeholders (`{v1}`, `<b>`, `<style id='2'>`) that an edit must
 - Notes, chat and questions still use shadcn's `Textarea`.
 
 **Adding a component.** Run `npx shadcn@4.23.0 add <name>` (the CLI is a pinned devDependency; do not use `@latest`).
-Read the generated files and the lockfile's `git diff` before committing, then record any new package in the
-dependencies report of the plan you work under (`plans/.../reports/dependencies.md`). **Do not run `add popover` or
+Read the generated files and the lockfile's `git diff` before committing. **Do not run `add popover` or
 `add dialog` with `--overwrite`**: those two files have hand edits (`popover.tsx` passes `anchor`, `collisionPadding`,
 `collisionAvoidance`, `positionerClassName` down to the Positioner; `dialog.tsx` adds `pt-ui` to the overlay and the
 content).

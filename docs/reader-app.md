@@ -144,5 +144,5 @@ shortcuts behave while typing are in [apps/desktop/README.md](../apps/desktop/RE
   library.
 - Searching Vietnamese text can be off by a few results compared with counting by hand, because BabelDOC breaks lines
   inside words (a known limitation, see the [README status](../README.md#status)).
-- Scrolling very fast through a long document (300 pages) pushes WebKit's memory to about 0.7 GB; see
-  `plans/reports/spike-261120-tauri-pdfjs-sync-scroll.md`.
+- Scrolling very fast through a long document (300 pages) pushes WebKit's memory to about 0.7 GB (measured on
+  2026-11-20).

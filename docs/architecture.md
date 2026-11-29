@@ -66,8 +66,8 @@ the append path. `contracts_io.py` is the only place joining the generated types
    least 60% of its area takes a separate path; mixed documents are split per page.
    - Apple Vision or RapidOCR reads the text. `vision.py` chooses the engine; `rapid.py` is the RapidOCR version
      (detection boxes enlarged 1.8, line boxes shrunk vertically to the ink, word boxes enlarged by 0.16 of the line
-     height). RapidOCR loses to Vision on slides with photo backgrounds; the per-group gate is in
-     `plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md`.
+     height). RapidOCR loses to Vision on slides with photo backgrounds; this configuration passed a per-image-group
+     comparison with Vision (2026-11-25).
    - Lines are grouped into translation blocks (paragraphs, buttons, table cells, labels) with their container, colour,
      Noto Sans or Serif font, weight and size taken from the image (`layout.py`).
    - Blocks go through the same glossary, prompt, draft, review and guard as the BabelDOC path (`translate.py`).
@@ -117,5 +117,5 @@ hand, the core bundled in the app, the repository's `uv run`, then an install on
 ## Reserved: `apps/sync`
 
 A sync backend (sign-in and library sync across devices) has been decided but is not built and is out of scope of the
-monorepo restructure. Its place is `apps/sync/`, which does not exist yet; the only design note recorded in the
-repository is that it targets Cloudflare (`plans/261127-0641-dich-nhat-sang-viet/plan.md`).
+monorepo restructure. Its place is `apps/sync/`, which does not exist yet. The author's stated intent is to host it on
+Cloudflare; its design is otherwise open.
