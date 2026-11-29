@@ -1,5 +1,5 @@
-// Số chữ từng trang của một PDF chưa mở (hộp Dịch gộp của Thư viện): đọc file, mở bằng pdf.js rồi đếm bằng cùng bộ đếm với tài liệu đang
-// mở (`countPage`). File quá lớn thì không đọc, như bìa của Thư viện.
+// Character count of each page of a PDF that is not open (the Library's batch Translate dialog): read the file, open it with pdf.js, then count with the same counter as the open
+// document (`countPage`). Files that are too large are not read, like the Library's covers.
 import { readFile, stat } from "@tauri-apps/plugin-fs";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -10,9 +10,9 @@ import { COUNT_CONCURRENCY, countPageText } from "./use-book-plan";
 
 export interface PdfChars {
   numPages: number;
-  /** Số chữ của trang `i + 1`. */
+  /** Character count of page `i + 1`. */
   chars: number[];
-  /** Ngôn ngữ nguồn đoán từ chính chữ đã đọc (cùng luật với lõi); `lang` null khi chưa đủ chữ (bản scan: lõi tự nhận khi OCR). */
+  /** Source language guessed from the text just read (same rules as the core); `lang` is null when there is not enough text (scans: the core detects it during OCR). */
   detected: Detection;
 }
 
@@ -31,7 +31,7 @@ export const countPdfChars: CountPdf = async (pdf) => {
     const worker = async () => {
       while (next <= doc.numPages) {
         const page = next++;
-        // trang không đọc được chữ: tính như trang ảnh
+        // page with no readable text: counted as an image page
         const counted = await countPageText(doc, page).catch(() => null);
         chars[page - 1] = counted?.chars ?? 0;
         scripts[page - 1] = counted?.script ?? NO_COUNTS;

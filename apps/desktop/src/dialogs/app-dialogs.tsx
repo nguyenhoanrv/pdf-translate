@@ -1,5 +1,5 @@
-// Hộp thoại Dịch (một bài và gộp nhiều bài) và Cài đặt của app, cùng đường đi giữa chúng: "Đổi model…" mở Cài đặt rồi quay lại hộp Dịch
-// với đúng lựa chọn đang dở. Đây là nơi duy nhất (ngoài "Thử lại" của hàng đợi) gọi các lệnh xếp lần dịch của controller.
+// The app's Translate dialogs (single document and batch) and Settings, plus the path between them: "Đổi model…" opens Settings and then returns to
+// the Translate dialog with exactly the in-progress choices. This is the only place (besides the queue's "Thử lại") that calls the controller's translate-enqueue commands.
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { docView } from "../library/library-model";
 import type { Controller } from "../state/controller";
@@ -12,7 +12,7 @@ import { SettingsDialog, type SettingsServices } from "./settings-dialog";
 import { TranslateDialog, type TranslateRequest } from "./translate-dialog";
 import type { BookView } from "./use-book-plan";
 
-/** Xếp lần dịch người dùng vừa chọn trong hộp thoại Dịch. */
+/** Enqueue the translation the user just chose in the Translate dialog. */
 export function startTranslation(controller: Pick<Controller, "translate" | "appendPages">, request: TranslateRequest): Promise<boolean> {
   const { pages, append, numPages, estimate, choice } = request;
   return append && pages ? controller.appendPages(pages, numPages, estimate, choice) : controller.translate(estimate, { ...choice, pages });
@@ -21,9 +21,9 @@ export function startTranslation(controller: Pick<Controller, "translate" | "app
 type Target = { key: number; kind: "doc"; page: number | null } | { key: number; kind: "batch"; pdfs: string[] };
 
 export interface AppDialogs {
-  /** Hộp Dịch của tài liệu đang mở; `page` là trang mở sẵn (băng "chưa dịch"). */
+  /** Translate dialog of the open document; `page` is the preselected page (the "chưa dịch" banner). */
   openTranslate(page?: number | null): void;
-  /** Hộp Dịch gộp cho các bài chọn trong Thư viện. */
+  /** Batch Translate dialog for the documents selected in the Library. */
   openBatch(pdfs: string[]): void;
   openSettings(): void;
   element: ReactNode;
@@ -40,7 +40,7 @@ export function useAppDialogs(controller: Controller, book: BookView, { onOnboar
   const [target, setTarget] = useState<Target | null>(null);
   const [translateOpen, setTranslateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  /** Cài đặt mở từ "Đổi model…": đóng Cài đặt thì mở lại hộp Dịch. */
+  /** Settings opened from "Đổi model…": closing Settings reopens the Translate dialog. */
   const [backToTranslate, setBackToTranslate] = useState(false);
 
   const openTranslate = useCallback((page: number | null = null) => {
@@ -121,7 +121,7 @@ export function useAppDialogs(controller: Controller, book: BookView, { onOnboar
         onSave={(draft) => {
           const { settings } = state;
           controller.changeSettings(draft);
-          // giá trị không đổi thì controller không tự kiểm lại: kiểm lại để Cài đặt và app cùng thấy trạng thái mới (vừa cài lõi, vừa sửa file)
+          // the controller does not re-check by itself when the value is unchanged: re-check so Settings and the app both see the new state (core just installed, file just edited)
           if (draft.corePath === settings.corePath) void controller.recheckCore();
           if (draft.envFile === settings.envFile && draft.model === settings.model) void controller.recheckEnv();
         }}

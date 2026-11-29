@@ -14,21 +14,21 @@ import { BlockerAlert, defaultChoice, effectiveSource, estimateCost, estimateTim
 
 interface Props {
   open: boolean;
-  /** Các bài đã chọn trong Thư viện. */
+  /** Documents selected in the Library. */
   docs: readonly DocView[];
   settings: Settings;
   envCheck: EnvCheck | null;
   core: AppState["core"];
   history: readonly RunRecord[];
   queueBusy?: boolean;
-  /** Đếm chữ từng trang của một PDF chưa mở. */
+  /** Count the characters of each page of a PDF that is not open. */
   countPdf: CountPdf;
   onOpenSettings(): void;
   onStart(items: BatchItem[], choice: RunChoice): void;
   onClose(): void;
 }
 
-/** Bài không vào lần dịch gộp, kèm lý do; null là dịch được (cả tài liệu). */
+/** Why a document is left out of the batch translation; null means it can be translated (whole document). */
 export function batchSkip(doc: DocView): string | null {
   switch (doc.status) {
     case "done":
@@ -47,15 +47,15 @@ export function batchSkip(doc: DocView): string | null {
 type Count = { status: "counting" } | { status: "ok"; value: PdfChars } | { status: "error"; message: string };
 
 /**
- * Hộp Dịch gộp: nhiều bài chọn trong Thư viện, mỗi bài dịch cả tài liệu với cùng lựa chọn. Liệt kê từng bài kèm ước tính và tổng; bài đã
- * dịch, đang trong hàng đợi, mất file hay không đọc được để ước tính thì nêu lý do và không xếp hàng.
+ * Batch Translate dialog: several documents selected in the Library, each translated as a whole document with the same choices. Lists each document with its estimate and the total; documents already
+ * translated, in the queue, with a missing file or unreadable for the estimate get a stated reason and are not enqueued.
  */
 export function BatchTranslateDialog({ open, docs, settings, envCheck, core, history, queueBusy = false, countPdf, onOpenSettings, onStart, onClose }: Props) {
   const [choice, setChoice] = useState<RunChoice>(defaultChoice(!settings.noReview));
   const [counts, setCounts] = useState<ReadonlyMap<string, Count>>(new Map());
 
   const eligible = useMemo(() => docs.filter((d) => batchSkip(d) === null).map((d) => d.recent.pdf), [docs]);
-  // Mỗi PDF đếm một lần cho mỗi lần mở hộp (component dựng lại cho mỗi lần chọn mới); kết quả đến sau khi hộp bị gỡ thì bỏ.
+  // Each PDF is counted once per dialog opening (the component is remounted for each new selection); results arriving after the dialog is unmounted are dropped.
   const started = useRef(new Set<string>());
   const mounted = useRef(true);
   useEffect(() => {
@@ -82,7 +82,7 @@ export function BatchTranslateDialog({ open, docs, settings, envCheck, core, his
     const pdf = doc.recent.pdf;
     const skip = batchSkip(doc);
     const c = skip ? undefined : counts.get(pdf);
-    // mỗi bài tự nhận ngôn ngữ riêng từ phép đếm chữ sẵn có; lựa chọn chung chỉ có hiệu lực khi người dùng đổi khỏi "Tự nhận"
+    // each document detects its own language from the existing character count; the shared choice only takes effect when the user changes it away from "Tự nhận"
     const lang = effectiveSource(choice.sourceLang, c?.status === "ok" ? c.value.detected : null);
     const est: Estimate | null =
       c?.status === "ok" && c.value.numPages > 0

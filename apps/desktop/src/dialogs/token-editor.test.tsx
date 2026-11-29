@@ -44,7 +44,7 @@ describe("tokenLabel", () => {
     expect(tokenLabel("</style>")).toBe("/kiểu");
     expect(tokenLabel("[[x]]")).toBe("[[x]]");
     expect(tokenLabel("%%một chuỗi rất dài vượt giới hạn%%").endsWith("…")).toBe(true);
-    expect(tokenLabel("<a\n  b>")).toBe("<a b>"); // thẻ kéo qua nhiều dòng: nhãn một dòng
+    expect(tokenLabel("<a\n  b>")).toBe("<a b>"); // a tag spanning several lines: single-line label
   });
 });
 
@@ -90,7 +90,7 @@ describe("TokenEditor", () => {
     render(<Harness initial="a{v1}b" />);
     const v = viewOf();
     act(() => v.dispatch({ selection: { anchor: 5 } }));
-    // deleteCharBackward của CodeMirror tôn trọng atomicRanges
+    // CodeMirror's deleteCharBackward respects atomicRanges
     const ev = new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true });
     act(() => {
       doc().dispatchEvent(ev);
@@ -147,13 +147,13 @@ describe("TokenEditor", () => {
     it("các thẻ đứng sát nhau, thẻ rỗng, và chuỗi chỉ toàn thẻ", () => {
       render(<Harness initial="{v1}{v2}<b></b>" />);
       expect(chips()).toEqual(["{v1}", "{v2}", "<b>", "</b>"]);
-      expect(document.querySelector(".font-bold")).toBeNull(); // <b></b> rỗng: không có gì để in đậm
+      expect(document.querySelector(".font-bold")).toBeNull(); // empty <b></b>: nothing to make bold
     });
 
     it("<b> lồng nhau ghép theo ngăn xếp; </b> thừa hay <b> không đóng thì bỏ qua", () => {
       render(<Harness initial="</b>x <b>a <b>b</b> c</b> d <b>e" />);
       const bolds = [...document.querySelectorAll(".font-bold")].map((e) => e.textContent);
-      // vùng ngoài ("a " … chip … " c", textContent gồm cả nhãn chip) và vùng trong ("b")
+      // outer range ("a " … chip … " c", textContent includes the chip label) and inner range ("b")
       expect(bolds.some((t) => t?.startsWith("a ") && t.endsWith(" c"))).toBe(true);
       expect(bolds).toContain("b");
       expect(bolds).toHaveLength(2);
@@ -212,7 +212,7 @@ describe("TokenEditor", () => {
       const ev = key({ key: "Escape" });
       expect(onKey).toHaveBeenCalled();
       expect(ev.defaultPrevented).toBe(false);
-      expect(viewOf().state.selection.main.empty).toBe(false); // vùng chọn trong ô còn nguyên
+      expect(viewOf().state.selection.main.empty).toBe(false); // the selection in the box is intact
       expect(doc().closest(ESC_OWNERS)).not.toBeNull();
     });
 
@@ -249,7 +249,7 @@ describe("TokenEditor", () => {
 
     it("known: chỉ thẻ trong tập mới thành chip; `<` gõ tay rồi `>` ở sau không gói chữ vào chip", () => {
       render(<TokenEditor value="nếu x < y thì <b>đậm</b>" onChange={() => {}} known={["<b>", "</b>"]} />);
-      expect(chips()).toEqual(["</b>"]); // `< y thì <b>` là một chỗ khớp luật thẻ nhưng không phải thẻ hợp lệ: hiện nguyên văn
+      expect(chips()).toEqual(["</b>"]); // `< y thì <b>` matches the tag rule but is not a valid tag: shown verbatim
       expect(doc().textContent).toContain("nếu x < y thì <b>đậm");
     });
 

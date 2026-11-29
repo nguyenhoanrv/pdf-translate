@@ -2,10 +2,10 @@ import { EditorView } from "@codemirror/view";
 import { act } from "@testing-library/react";
 
 /**
- * CodeMirror đo bố cục bằng Range; happy-dom không tính bố cục nên các hàm đo phải trả hộp rỗng.
- * happy-dom còn phát `selectionchange` ngay trong lúc CodeMirror đang cập nhật (CodeMirror báo "update in progress"), và
- * phát lại sau mỗi lần CodeMirror đặt vùng chọn DOM (vòng lặp không dứt khi dời sang tác vụ sau). Trình duyệt thật không như vậy.
- * Test điều khiển ô bằng giao dịch và phím, không cần sự kiện này, nên bỏ nó đi. Gọi trong `beforeAll`.
+ * CodeMirror measures layout with Range; happy-dom does no layout, so the measuring functions must return empty boxes.
+ * happy-dom also fires `selectionchange` while CodeMirror is in the middle of an update (CodeMirror reports "update in progress"), and
+ * fires it again after every time CodeMirror sets the DOM selection (an endless loop when deferred to a later task). Real browsers do not do this.
+ * Tests drive the box through transactions and keys and do not need this event, so it is dropped. Call in `beforeAll`.
  */
 export function stubRangeLayout() {
   const dispatch = document.dispatchEvent.bind(document);
@@ -17,6 +17,6 @@ export function stubRangeLayout() {
 
 export const editorView = () => EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement)!;
 export const editorText = () => editorView().state.doc.toString();
-/** Thay toàn bộ chữ trong ô như người dùng gõ: giao dịch của người dùng nên ô báo `onChange`. */
+/** Replace all text in the box as if the user typed it: a user transaction, so the box reports `onChange`. */
 export const typeInEditor = (value: string) => act(() => editorView().dispatch({ changes: { from: 0, to: editorView().state.doc.length, insert: value } }));
 export const moveCursor = (anchor: number) => act(() => editorView().dispatch({ selection: { anchor } }));

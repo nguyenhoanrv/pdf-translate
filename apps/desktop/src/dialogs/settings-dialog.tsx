@@ -14,10 +14,10 @@ import { modelArg, modelError, modelSource, settingsNotices } from "../state/set
 import type { AppState, Settings } from "../state/store";
 import { checkEnvFile, coreInfo, type CoreInfo, type CoreSource, type EnvCheck } from "../translate/client";
 
-/** Các trường Cài đặt sửa được; áp vào app khi bấm "Lưu cài đặt". */
+/** Editable Settings fields; applied to the app when "Lưu cài đặt" is pressed. */
 export type SettingsDraft = Pick<Settings, "envFile" | "model" | "corePath" | "noReview" | "theme">;
 
-/** Những việc hộp Cài đặt làm với máy (test thay bằng bản giả). Không việc nào đọc giá trị key: Rust chỉ báo có hay không. */
+/** What the Settings dialog does to the machine (tests replace it with a fake). None of it reads the key value: Rust only reports whether it is there. */
 export interface SettingsServices {
   pickFile(title: string): Promise<string | null>;
   checkEnv(envFile: string | null, model: string | null): Promise<EnvCheck>;
@@ -42,9 +42,9 @@ interface Props {
   core: AppState["core"];
   services?: SettingsServices;
   onSave(draft: SettingsDraft): void;
-  /** Xem trước chủ đề ngay khi chọn (không ghi); đóng mà không Lưu thì được gọi lại với chủ đề cũ. */
+  /** Preview the theme as soon as it is picked (not saved); closing without Save calls this again with the old theme. */
   onPreviewTheme(theme: Settings["theme"]): void;
-  /** Mở lại Màn chào (Hướng dẫn cài đặt). */
+  /** Reopen the Welcome screen (setup guide). */
   onOnboarding?(): void;
   onClose(): void;
 }
@@ -89,11 +89,11 @@ function Row({ title, detail, children, className }: { title: string; detail?: R
 }
 
 /**
- * Cài đặt: Kết nối (file cấu hình chứa key, lõi dịch), Model, Giao diện. Thay đổi chỉ áp khi bấm "Lưu cài đặt"; đóng mà không Lưu thì bỏ
- * hết, kể cả chủ đề (chủ đề được xem trước ngay khi chọn). App không đọc giá trị key: Rust chỉ báo file có key cho model hay không.
+ * Settings: Connection (config file holding the key, translation core), Model, Appearance. Changes only apply when "Lưu cài đặt" is pressed; closing without Save discards
+ * everything, including the theme (the theme is previewed as soon as it is picked). The app never reads the key value: Rust only reports whether the file has a key for the model.
  */
 export function SettingsDialog({ open, settings, envCheck, core, services = appSettingsServices, onSave, onPreviewTheme, onOnboarding, onClose }: Props) {
-  // Bản nháp chụp lúc mở hộp; `base` để biết chủ đề cần trả lại khi đóng mà không Lưu.
+  // Draft captured when the dialog opens; `base` tells which theme to restore when closing without Save.
   const [base, setBase] = useState<SettingsDraft>(() => draftOf(settings));
   const [draft, setDraft] = useState<SettingsDraft>(base);
   const [wasOpen, setWasOpen] = useState(open);
@@ -114,7 +114,7 @@ export function SettingsDialog({ open, settings, envCheck, core, services = appS
   }
   const patch = (p: Partial<SettingsDraft>) => setDraft((d) => ({ ...d, ...p }));
 
-  // Kiểm file cấu hình của bản nháp: lúc mở hộp (người dùng có thể vừa sửa file ngoài app) và khi đổi file hay model.
+  // Check the draft's config file: when the dialog opens (the user may have just edited the file outside the app) and when the file or model changes.
   useEffect(() => {
     if (!open) return;
     let stale = false;
@@ -165,7 +165,7 @@ export function SettingsDialog({ open, settings, envCheck, core, services = appS
 
   const check = env.status === "done" ? env.check : null;
   const syntax = modelError(draft.model);
-  // lỗi cú pháp model hiện dưới ô model, không lặp ở nhóm Kết nối
+  // model syntax error is shown under the model field, not repeated in the Connection group
   const notices = syntax ? [] : env.status === "failed" ? [{ level: "error" as const, text: `Không kiểm được file cấu hình: ${env.error}` }] : settingsNotices(draft, check);
   const envError = notices.find((n) => n.level === "error");
   const envChip = !draft.envFile ? ["Chưa chọn", "destructive"] : env.status === "checking" ? ["Đang kiểm…", "outline"] : envError ? [check?.status === "missing_key" ? "Thiếu key" : "Lỗi", "destructive"] : ["Đã có key", "secondary"];

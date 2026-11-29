@@ -18,7 +18,7 @@ const toOverrides = (o: Record<string, { source_key: string; translation: string
   Object.entries(o).flatMap(([id, x]) => (x ? [{ id, source_key: x.source_key, src_text: "", translation: x.translation }] : []));
 const terms = (rows: string[][]): UserTerm[] => rows.map(([source, target]) => ({ source, target }));
 
-// Một đoạn sửa (K1, có ở trang 1 và 3), đoạn trang 4 vừa bỏ chỗ sửa (PDF còn chữ sửa) và một thuật ngữ mới ("masked", có ở trang 2).
+// One edited paragraph (K1, on pages 1 and 3), a page-4 paragraph whose edit was just dropped (the PDF still has the edited text) and one new term ("masked", on page 2).
 const edited = toOverrides(caseOf("sửa một đoạn").overrides).filter((o) => o.source_key === "K1");
 const user = terms(caseOf("thêm thuật ngữ").user_terms);
 const baseline: RebuildBaseline = { applied: [], memory: pendingCases.memory };
@@ -55,7 +55,7 @@ describe("Xem lại trước khi dựng lại", () => {
     const { items } = setup();
     const { onConfirm, confirm } = renderDialog(items);
     expect(confirm().textContent).toBe("Dựng lại 3 mục");
-    // K1 ở trang 1 và 3, trang 4 về bản máy dịch, "masked" ở trang 2 gọi lại LLM
+    // K1 on pages 1 and 3, page 4 reverts to machine translation, "masked" on page 2 calls the LLM again
     const status = screen.getByRole("status").textContent ?? "";
     expect(status).toContain("4 đoạn sẽ dịch lại (3 đoạn áp chỗ sửa tay, 1 đoạn chứa thuật ngữ đã đổi gọi lại LLM)");
     expect(status).toContain(ROUGH_NOTE);
@@ -113,7 +113,7 @@ describe("bỏ chọn rồi bấm: hủy đúng chỗ sửa, Hoàn tác đặt l
     const undo = cancelChanges(items, s, baseline, [])!;
     expect(s.overrides.items.map((o) => [o.id, o.translation])).toEqual([["p4-01-d", "[SUA] epsilon"]]);
     expect(s.glossary.items).toEqual([]);
-    // không còn gì chờ dựng lại
+    // nothing left waiting for a rebuild
     expect(pendingChanges(map, s.overrides.items, s.glossary.items, baseline).total).toBe(0);
     expect(undo()).toBe(true);
     expect(s.overrides.items.map((o) => o.id)).toEqual(["o1"]);

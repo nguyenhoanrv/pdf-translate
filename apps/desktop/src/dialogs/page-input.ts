@@ -1,5 +1,5 @@
-// Ô trang của hộp thoại Dịch: đọc chuỗi người dùng gõ ("1-3, 7", gạch ngang thường hay gạch nối dài) thành tập trang, và nói rõ chỗ sai
-// cùng cách sửa. Để trống là không chọn trang nào bằng tay (hộp thoại hiểu là cả tài liệu, hay mọi trang chưa dịch).
+// Page field of the Translate dialog: parse the string the user types ("1-3, 7", plain hyphen or long dash) into a page set, and state clearly what is wrong
+// and how to fix it. Empty means no pages picked by hand (the dialog reads it as the whole document, or every untranslated page).
 import { emptySet, fromRanges, type PageRange, type PageSet } from "../pdf/page-set";
 
 export const SYNTAX_HINT = "Dùng dấu phẩy hoặc gạch ngang, ví dụ 1-3, 7.";
@@ -8,7 +8,7 @@ export type PageInput = { set: PageSet; error: null } | { set: PageSet; error: s
 
 const PART = /^(\d+)(?:-(\d+))?$/;
 
-/** Đọc ô trang với tài liệu `numPages` trang. Không bao giờ ném lỗi: chỗ sai nằm ở `error` (câu nói lý do và cách sửa). */
+/** Parse the page field for a document with `numPages` pages. Never throws: problems go in `error` (a sentence giving the reason and the fix). */
 export function readPageInput(text: string, numPages: number): PageInput {
   const clean = text.replace(/\s+/g, "").replace(/[–—]/g, "-").replace(/,+$/, "");
   if (!clean) return { set: emptySet, error: null };

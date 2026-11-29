@@ -1,4 +1,4 @@
-// Phần chung của hộp thoại Dịch (một bài) và hộp Dịch gộp (nhiều bài): ba ô ước tính, hai công tắc của lần dịch, lý do khóa nút Bắt đầu.
+// Parts shared by the Translate dialog (single document) and the batch Translate dialog (several documents): the three estimate tiles, the two run switches, the reason the Start button is locked.
 import { Clock, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -14,12 +14,12 @@ import type { EnvCheck } from "../translate/client";
 import { ROUGH_NOTE, type Estimate } from "../translate/estimate";
 import { isSourceChoice, SOURCE_NAMES, type Detection, type SourceChoice, type SourceLang } from "../translate/source-lang";
 
-/** Phần của ước tính mà ba ô cần (hộp gộp cộng nhiều ước tính thành một). */
+/** The part of the estimate the three tiles need (the batch dialog adds several estimates into one). */
 export type EstimateView = Pick<Estimate, "pages" | "usd" | "seconds" | "rough" | "imagePages">;
 
-/** Thời gian ước tính, làm tròn tới phút. */
+/** Estimated time, rounded to the minute. */
 export const estimateTime = (seconds: number): string => (seconds < 90 ? "dưới 2 phút" : `~${formatDuration(Math.round(seconds / 60) * 60)}`);
-/** Chi phí ước tính; null là nhà cung cấp không báo giá ở các lần chạy làm hệ số. */
+/** Estimated cost; null means the provider reported no price on the runs used as coefficients. */
 export const estimateCost = (usd: number | null): string => (usd === null ? "chưa biết giá" : usd < 0.01 ? "dưới 0,01 USD" : `~${formatUsd(usd)}`);
 
 function Stat({ value, label }: { value: string; label: string }) {
@@ -32,8 +32,8 @@ function Stat({ value, label }: { value: string; label: string }) {
 }
 
 /**
- * Ba ô số liệu: số trang sẽ dịch, thời gian và chi phí ước tính (`estimate.ts`). `estimate` null là còn đang đếm chữ; `pages` null là chưa
- * tính được số trang (ô trang sai, tài liệu chưa nạp). Ước tính thô và trang ảnh có lời ghi bên dưới.
+ * Three figures: pages to translate, estimated time and cost (`estimate.ts`). `estimate` null means characters are still being counted; `pages` null means the page count
+ * cannot be computed yet (invalid page field, document not loaded). Rough estimates and image pages get a note underneath.
  */
 export function EstimateStats({ pages, estimate }: { pages: number | null; estimate: EstimateView | null }) {
   const busy = pages !== null && pages > 0 && estimate === null;
@@ -52,21 +52,21 @@ export function EstimateStats({ pages, estimate }: { pages: number | null; estim
   );
 }
 
-/** Lựa chọn của một lần dịch; không ghi vào Cài đặt. */
+/** Choices for one translation; not saved to Settings. */
 export interface RunChoice {
   review: boolean;
   fresh: boolean;
-  /** Ngôn ngữ nguồn: `auto` để lõi tự nhận (app chỉ đoán để hiện). */
+  /** Source language: `auto` lets the core detect it (the app only guesses for display). */
   sourceLang: SourceChoice;
 }
 
-/** Lựa chọn mặc định của hộp thoại Dịch. */
+/** Default choices of the Translate dialog. */
 export const defaultChoice = (review: boolean): RunChoice => ({ review, fresh: false, sourceLang: "auto" });
 
-/** Ngôn ngữ nguồn dùng để ước tính: người dùng chọn tay, không thì điều đoán được, không thì tiếng Anh. */
+/** Source language used for the estimate: the user's manual choice, else what was guessed, else English. */
 export const effectiveSource = (choice: SourceChoice, detected: Detection | null): SourceLang => (choice !== "auto" ? choice : (detected?.lang ?? "en"));
 
-/** Dòng nói ngôn ngữ nguồn đang được hiểu là gì và vì sao, cho ô ngôn ngữ của hộp thoại. */
+/** Line saying what the source language is taken to be and why, for the dialog's language field. */
 export function sourceLangLine(choice: SourceChoice, detected: Detection | null, locked: SourceLang | null): string {
   if (locked) return `Ngôn ngữ nguồn: ${SOURCE_NAMES[locked]} (theo bản dịch đã có)`;
   if (choice !== "auto") return `Ngôn ngữ nguồn: ${SOURCE_NAMES[choice]} (bạn chọn)`;
@@ -77,8 +77,8 @@ export function sourceLangLine(choice: SourceChoice, detected: Detection | null,
 }
 
 /**
- * Ô Ngôn ngữ nguồn: dòng trạng thái và ba lựa chọn Tự nhận / Tiếng Anh / Tiếng Nhật. `locked` là ngôn ngữ của bản dịch đã có (dịch thêm, dựng lại
- * luôn dùng nó): chỉ hiện dòng, không cho chọn. Lõi tự nhận lại lúc chạy và kết quả của lõi là cuối cùng.
+ * Source language field: a status line and three options Tự nhận / Tiếng Anh / Tiếng Nhật (Auto-detect / English / Japanese). `locked` is the language of the existing translation (append and rebuild
+ * always use it): only the line is shown, no choice. The core detects again at run time and the core's result is final.
  */
 export function SourceLangField({ choice, detected, locked = null, line, onChange }: { choice: SourceChoice; detected: Detection | null; locked?: SourceLang | null; line?: string; onChange(next: SourceChoice): void }) {
   return (
@@ -106,7 +106,7 @@ export function SourceLangField({ choice, detected, locked = null, line, onChang
   );
 }
 
-/** Hai công tắc: Soát lại bản dịch, Dịch lại từ đầu. `freshDisabled` kèm lý do khi cờ không có tác dụng (dịch thêm). */
+/** Two switches: review the translation, retranslate from scratch. `freshDisabled` carries the reason when the flag has no effect (append). */
 export function RunSwitches({ choice, onChange, freshDisabled = null }: { choice: RunChoice; onChange(next: RunChoice): void; freshDisabled?: string | null }) {
   return (
     <div className="grid gap-3 rounded-lg border p-3">
@@ -128,13 +128,13 @@ export function RunSwitches({ choice, onChange, freshDisabled = null }: { choice
   );
 }
 
-/** Lý do không cho bắt đầu dịch (thiếu lõi, thiếu file cấu hình hay key, model sai cú pháp), hoặc null. */
+/** Why translation cannot start (core missing, config file or key missing, invalid model syntax), or null. */
 export function startBlocker(settings: Pick<Settings, "envFile" | "model">, envCheck: EnvCheck | null, core: AppState["core"]): string | null {
   if (core.status === "missing") return "Chưa tìm thấy lõi dịch pdf-translate. Cài lõi hoặc chọn đường dẫn tới lõi trong Cài đặt.";
   return settingsNotices(settings, envCheck).find((n) => n.level === "error")?.text ?? null;
 }
 
-/** Lý do khóa nút Bắt đầu kèm "Mở Cài đặt". */
+/** Reason the Start button is locked, with "Mở Cài đặt". */
 export function BlockerAlert({ reason, onOpenSettings }: { reason: string; onOpenSettings(): void }) {
   return (
     <Alert variant="destructive">
@@ -149,7 +149,7 @@ export function BlockerAlert({ reason, onOpenSettings }: { reason: string; onOpe
   );
 }
 
-/** Đang dịch bài khác: lần dịch này vào hàng đợi. */
+/** Another document is translating: this translation goes into the queue. */
 export function QueueAlert({ many = false }: { many?: boolean }) {
   return (
     <Alert>
@@ -159,6 +159,6 @@ export function QueueAlert({ many = false }: { many?: boolean }) {
   );
 }
 
-/** Model sẽ dùng: ô model của Cài đặt, không có thì model lõi báo theo file cấu hình. */
+/** Model that will be used: the Settings model field, otherwise the model the core reports from the config file. */
 export const modelInUse = (settings: Pick<Settings, "model">, envCheck: EnvCheck | null): string | null => settings.model.trim() || envCheck?.model || null;
 

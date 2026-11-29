@@ -9,7 +9,7 @@ import type { PendingChanges } from "../state/edits";
 import { formatEstimate } from "../translate/estimate";
 import { paragraphLabel, readable, type ParagraphItem, type RebuildItem, type RebuildSummary, type TermItem } from "./rebuild-plan";
 
-/** Mô tả các thay đổi, ví dụ "2 đoạn sửa tay, 1 thuật ngữ". */
+/** Description of the changes, e.g. "2 đoạn sửa tay, 1 thuật ngữ". */
 export function describePending(p: Record<keyof Omit<PendingChanges, "total">, readonly unknown[]>): string {
   const parts: string[] = [];
   if (p.edited.length) parts.push(`${p.edited.length} đoạn sửa tay`);
@@ -18,7 +18,7 @@ export function describePending(p: Record<keyof Omit<PendingChanges, "total">, r
   return parts.join(", ");
 }
 
-/** Dòng chân hộp: số đoạn sẽ dịch lại và ước tính của phần gọi LLM. */
+/** Footer line: number of paragraphs to retranslate and the estimate of the LLM part. */
 export function summaryText(s: RebuildSummary): string {
   if (!s.paragraphs) return "Không đoạn nào phải dịch lại; không gọi LLM nên không tốn phí.";
   const parts = [s.applied ? `${s.applied} đoạn áp chỗ sửa tay` : null, s.llm ? `${s.llm} đoạn chứa thuật ngữ đã đổi gọi lại LLM` : null].filter(Boolean);
@@ -30,11 +30,11 @@ interface Props {
   open: boolean;
   items: readonly RebuildItem[];
   map: ParagraphMap | null;
-  /** Số đoạn sẽ dịch lại và ước tính cho các mục đang chọn. */
+  /** Number of paragraphs to retranslate and the estimate for the currently checked items. */
   summarize(selected: readonly RebuildItem[]): RebuildSummary;
-  /** Lý do chưa dựng lại được lúc này (lõi đang chạy trên tài liệu này), hoặc null. */
+  /** Why a rebuild is not possible right now (the core is running on this document), or null. */
   locked: string | null;
-  /** `keep`: mục còn chọn (dựng lại); `drop`: mục bị bỏ chọn (hủy chỗ sửa). */
+  /** `keep`: items still checked (rebuild); `drop`: unchecked items (cancel their edits). */
   onConfirm(keep: RebuildItem[], drop: RebuildItem[]): void;
   onClose(): void;
 }
@@ -75,7 +75,7 @@ function TermRow({ item }: { item: TermItem }) {
 
 const itemLabel = (item: RebuildItem, map: ParagraphMap | null) => (item.kind === "paragraph" ? `Giữ chỗ sửa ở ${paragraphLabel(map, item.paragraph)}` : `Giữ thuật ngữ ${item.source}`);
 
-/** Hộp "Xem lại trước khi dựng lại": các đoạn và thuật ngữ đã sửa (cũ gạch ngang → mới), bỏ chọn mục nào thì hủy chỗ sửa đó. */
+/** The "Xem lại trước khi dựng lại" dialog: edited paragraphs and terms (old struck through → new); unchecking an item cancels that edit. */
 export function RebuildPreviewDialog({ open, items, map, summarize, locked, onConfirm, onClose }: Props) {
   const id = useId();
   const [off, setOff] = useState<ReadonlySet<string>>(() => new Set());

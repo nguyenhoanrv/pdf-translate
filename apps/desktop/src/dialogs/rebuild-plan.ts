@@ -1,5 +1,5 @@
-// Danh sách chỗ sửa của hộp "Xem lại trước khi dựng lại", số đoạn sẽ dịch lại và ước tính, và việc hủy các chỗ sửa bị bỏ chọn. Hàm thuần
-// (trừ `cancelChanges`, ghi qua store); luật chọn đoạn y như lõi (`edits.pending_keys`).
+// The list of edits in the "Xem lại trước khi dựng lại" dialog, the number of paragraphs to retranslate and the estimate, and cancelling unchecked edits. Pure functions
+// (except `cancelChanges`, which writes through the store); the paragraph selection rules are exactly the core's (`edits.pending_keys`).
 import type { GlossaryRow } from "../pdf/glossary-csv";
 import type { ParagraphMap } from "../pdf/parmap";
 import { normTerm, pyStrip, tokenRanges, type OverrideEntry, type OverridesStore, type PendingChanges, type UserGlossaryStore } from "../state/edits";
@@ -7,7 +7,7 @@ import { estimateWords, type Estimate, type EstimateInput } from "../translate/e
 import type { ParagraphRecord, RebuildBaseline, UserTerm } from "../translate/sidecar";
 import { tokenLabel } from "./token-editor";
 
-/** Chữ thô của lõi (còn placeholder và thẻ) thành chữ đọc được: bỏ thẻ kiểu chữ, công thức hiện như chip của ô sửa (`ƒ1`). */
+/** The core's raw text (still with placeholders and tags) to readable text: drop style tags, show formulas like the edit box chips (`ƒ1`). */
 export function readable(raw: string): string {
   let out = "";
   let at = 0;
@@ -18,36 +18,36 @@ export function readable(raw: string): string {
   return (out + raw.slice(at)).replace(/[ \t]{2,}/g, " ").trim();
 }
 
-/** "Trang 3 · đoạn 2": thứ tự của đoạn trong các đoạn cùng trang của bản đồ. */
+/** "Trang 3 · đoạn 2": the paragraph's position among the paragraphs of the same page in the map. */
 export function paragraphLabel(map: ParagraphMap | null, p: Pick<ParagraphRecord, "id" | "page">): string {
   const index = map?.file.paragraphs.filter((x) => x.page === p.page).findIndex((x) => x.id === p.id) ?? -1;
   return index >= 0 ? `Trang ${p.page} · đoạn ${index + 1}` : `Trang ${p.page}`;
 }
 
-/** Một đoạn đã sửa: "cũ → mới" theo chữ đang có trong PDF và chữ sẽ có sau khi dựng lại. */
+/** One edited paragraph: "old → new" from the text currently in the PDF and the text it will have after the rebuild. */
 export interface ParagraphItem {
   kind: "paragraph";
   key: string;
   paragraph: ParagraphRecord;
-  /** Mã của mục trong overrides.json (đoạn sửa); với đoạn về bản máy dịch là mã đoạn. */
+  /** Item key in overrides.json (edited paragraph); for a paragraph reverted to machine translation it is the paragraph id. */
   overrideId: string;
-  /** Chữ đang có trong PDF. */
+  /** Text currently in the PDF. */
   before: string;
-  /** Chữ sau khi dựng lại; null khi không biết bản máy dịch (bộ nhớ dịch hỏng). */
+  /** Text after the rebuild; null when the machine translation is unknown (translation memory broken). */
   after: string | null;
-  /** Đoạn đã bỏ chỗ sửa ("Về bản máy dịch"). */
+  /** Paragraph whose edit was dropped ("Về bản máy dịch"). */
   restore: boolean;
 }
 
-/** Một thuật ngữ đã đổi so với lần chạy gần nhất. */
+/** One glossary term changed since the most recent run. */
 export interface TermItem {
   kind: "term";
   key: string;
   source: string;
   change: "added" | "changed" | "reverted" | "removed";
-  /** Bản lần chạy trước dùng; null khi thuật ngữ mới thêm. */
+  /** Translation the previous run used; null when the term was newly added. */
   before: string | null;
-  /** Bản sẽ dùng; null khi thuật ngữ đã thêm bị xóa. */
+  /** Translation that will be used; null when an added term was deleted. */
   after: string | null;
 }
 
@@ -55,7 +55,7 @@ export type RebuildItem = ParagraphItem | TermItem;
 
 const byNorm = (rows: readonly UserTerm[]) => new Map(rows.map((t) => [normTerm(t.source), t] as const));
 
-/** Các mục của hộp xem trước, từ `pendingChanges`: đoạn theo trang và thứ tự trong bản đồ, rồi thuật ngữ. */
+/** Items of the preview dialog, from `pendingChanges`: paragraphs by page and map order, then glossary terms. */
 export function rebuildItems(
   map: ParagraphMap | null,
   pending: PendingChanges,
@@ -94,21 +94,21 @@ export function rebuildItems(
   return [...paragraphs, ...terms];
 }
 
-/** Số đoạn sẽ dịch lại với các mục được chọn, theo bản đồ đoạn, và ước tính tiền và thời gian của phần gọi LLM. */
+/** Number of paragraphs to retranslate for the checked items, per the paragraph map, and the cost and time estimate of the LLM part. */
 export interface RebuildSummary {
-  /** Đoạn (trong bản đồ) sẽ đổi: mọi đoạn cùng chữ nguồn với đoạn sửa, và đoạn có chữ nguồn chứa thuật ngữ đã đổi. */
+  /** Paragraphs (in the map) that will change: every paragraph with the same source text as an edited one, and paragraphs whose source text contains a changed term. */
   paragraphs: number;
-  /** Đoạn áp chỗ sửa tay hay về bản máy dịch (không gọi LLM). */
+  /** Paragraphs that apply a manual edit or revert to machine translation (no LLM call). */
   applied: number;
-  /** Đoạn chứa thuật ngữ đã đổi, không có chỗ sửa tay: lõi gọi lại LLM. */
+  /** Paragraphs containing a changed term without a manual edit: the core calls the LLM again. */
   llm: number;
-  /** Ước tính cho số chữ của các đoạn gọi lại LLM; null khi không đoạn nào gọi LLM. */
+  /** Estimate for the characters of the paragraphs that call the LLM again; null when no paragraph calls the LLM. */
   estimate: Estimate | null;
 }
 
 /**
- * Tóm tắt các mục được chọn. Đoạn chứa thuật ngữ: chữ nguồn (`src_raw`, không phân biệt hoa thường) chứa thuật ngữ, như lõi. Đoạn có chỗ
- * sửa tay hợp lệ thì lõi dùng chỗ sửa, không gọi LLM. Số chữ đếm mỗi chữ nguồn một lần (bộ nhớ dịch trả lại các đoạn trùng).
+ * Summarize the checked items. Paragraphs containing a term: the source text (`src_raw`, case-insensitive) contains the term, as in the core. Paragraphs with a valid manual
+ * edit use the edit in the core, with no LLM call. Characters are counted once per source text (the translation memory returns duplicate paragraphs).
  */
 export function summarize(
   map: ParagraphMap | null,
@@ -138,9 +138,9 @@ export interface CancelStores {
 }
 
 /**
- * Hủy chỗ sửa của các mục bị bỏ chọn, đưa từng mục về đúng chữ đang có trong PDF: đoạn sửa thì bỏ bản sửa (PDF đang mang bản sửa cũ hơn
- * thì đặt lại bản đó), đoạn về bản máy dịch thì đặt lại chữ sửa trong PDF, thuật ngữ thì về bản lần chạy trước dùng. Trả hàm Hoàn tác
- * (true khi đặt lại được hết); null khi không mục nào hủy được.
+ * Cancel the edits of unchecked items, bringing each item back to exactly the text currently in the PDF: for an edited paragraph drop the edit (if the PDF carries an older edit,
+ * restore that one), for a paragraph reverted to machine translation restore the edited text that is in the PDF, for a term go back to the translation the previous run used. Returns an Undo function
+ * (true when everything could be restored); null when no item could be cancelled.
  */
 export function cancelChanges(items: readonly RebuildItem[], stores: CancelStores, baseline: RebuildBaseline | null, base: readonly GlossaryRow[] | null): (() => boolean) | null {
   const rows = base ?? [];
@@ -156,7 +156,7 @@ export function cancelChanges(items: readonly RebuildItem[], stores: CancelStore
       const entry = stores.overrides.get(item.overrideId);
       if (!entry || !stores.overrides.restore(item.overrideId)) continue;
       const machine = baseline?.memory?.[p.source_key];
-      // PDF đang mang một bản sửa đã áp từ trước (khác bản máy dịch): giữ bản đó
+      // the PDF carries an edit applied earlier (different from the machine translation): keep that one
       const older = typeof machine === "string" && pyStrip(machine) !== pyStrip(p.dst_raw) && stores.overrides.save(p, p.dst_raw) === null;
       undos.push(() => (!older || stores.overrides.restore(p.id)) && stores.overrides.reinstate(entry));
       continue;

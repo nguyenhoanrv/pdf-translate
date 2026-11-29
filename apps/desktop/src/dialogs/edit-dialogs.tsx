@@ -1,5 +1,5 @@
-// Hộp Sửa bản dịch, Xem lại trước khi dựng lại và Các chỗ lượt soát đã sửa của tài liệu đang mở, cùng đường đi giữa chúng: lưu chỗ sửa thì
-// toast "Xem và dựng lại" mở hộp xem trước; "Dựng lại · N" trên thanh tiêu đề cũng mở hộp xem trước thay vì dựng lại ngay.
+// The Edit translation dialog, Review before rebuild, and Review-pass changes of the open document, plus the paths between them: saving an edit makes the
+// "Xem và dựng lại" toast open the preview dialog; "Dựng lại · N" in the title bar also opens the preview dialog instead of rebuilding right away.
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { parseGlossary, type GlossaryRow } from "../pdf/glossary-csv";
@@ -15,13 +15,13 @@ import { RebuildPreviewDialog } from "./rebuild-preview-dialog";
 import { ReviewChangesDialog } from "./review-changes-dialog";
 import { modelInUse } from "./translate-parts";
 
-/** Lý do khóa sửa khi lõi đang chạy trên tài liệu đang mở. */
+/** Why editing is locked while the core is running on the open document. */
 export const EDITS_LOCKED = "Lõi đang dịch hoặc dựng lại tài liệu này; chờ xong rồi sửa.";
 
 const none = () => () => undefined;
 const NO_TERMS = { status: "loading" as const, items: [], error: null };
 
-/** Bảng thuật ngữ của lượt 0 (`<tên>.glossary.csv`) khi `path` khác null; đọc hỏng thì coi như rỗng. */
+/** Glossary of pass 0 (`<name>.glossary.csv`) when `path` is not null; a read failure counts as empty. */
 function useBaseGlossary(path: string | null): GlossaryRow[] | null {
   const [rows, setRows] = useState<{ path: string; rows: GlossaryRow[] } | null>(null);
   useEffect(() => {
@@ -41,15 +41,15 @@ function useBaseGlossary(path: string | null): GlossaryRow[] | null {
 }
 
 export interface EditDialogs {
-  /** Mở "Xem lại trước khi dựng lại". */
+  /** Open "Xem lại trước khi dựng lại" (Review before rebuild). */
   openRebuild(): void;
-  /** Mở "Các chỗ lượt soát đã sửa". */
+  /** Open "Các chỗ lượt soát đã sửa" (Review-pass changes). */
   openReview(): void;
   element: ReactNode;
 }
 
 interface Options {
-  /** "Tới đoạn": nhảy tới đoạn bên bản dịch. */
+  /** "Tới đoạn": jump to the paragraph on the translation side. */
   onGo(paragraphId: string): void;
   loadReview?(outDir: string): Promise<ReviewEntry[]>;
   toasts?: Toasts;
@@ -65,7 +65,7 @@ export function useEditDialogs(controller: Controller, reading: ReturnType<typeo
   const [reviewOpen, setReviewOpen] = useState(false);
   const [review, setReview] = useState<{ entries: ReviewEntry[]; loading: boolean }>({ entries: [], loading: false });
 
-  // đổi tài liệu: đóng các hộp của tài liệu cũ
+  // document changed: close the dialogs of the old document
   useEffect(() => {
     setRebuildKey(null);
     setReviewOpen(false);
@@ -101,7 +101,7 @@ export function useEditDialogs(controller: Controller, reading: ReturnType<typeo
     };
   }, [reviewOpen, outDir, loadReview, toasts]);
 
-  /** Bấm nút chân hộp xem trước: hủy chỗ sửa của mục bị bỏ chọn (toast Hoàn tác, khóa khi lõi đã bắt đầu), dựng lại các mục còn chọn. */
+  /** Preview dialog footer button pressed: cancel the edits of unchecked items (Undo toast, locked once the core has started), rebuild the items still checked. */
   const confirm = (keep: RebuildItem[], drop: RebuildItem[]) => {
     setRebuildKey(null);
     const undo = drop.length && overrides && userGlossary ? cancelChanges(drop, { overrides, glossary: userGlossary }, baseline, base) : null;

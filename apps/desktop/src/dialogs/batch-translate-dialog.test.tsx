@@ -33,7 +33,7 @@ const recent = (pdf: string, over: Partial<RecentView> = {}): RecentView => ({
   ...over,
 });
 
-/** Bộ đếm giả: mỗi bài có số trang riêng, mỗi trang 1000 chữ; `resolve` trả kết quả khi test muốn. */
+/** Fake counter: each document has its own page count, 1000 characters per page; `resolve` returns the result when the test wants. */
 function fakeCounter(pages: Record<string, number | Error>) {
   const pending = new Map<string, (v: PdfChars | Error) => void>();
   const countPdf = vi.fn<CountPdf>(
@@ -87,7 +87,7 @@ describe("hộp Dịch gộp", () => {
     expect(list.getByText("Bài A")).toBeTruthy();
     expect(list.getByText(/^100 trang · /)).toBeTruthy();
     expect(list.getByText(/^60 trang · /)).toBeTruthy();
-    // tổng 160 trang × 1000 chữ, chưa có lịch sử: hệ số mặc định
+    // 160 pages × 1000 characters in total, no history yet: default coefficient
     expect(stat("trang sẽ dịch")).toBe("160");
     expect(stat("chi phí ước tính")).toBe(usd(160000 * DEFAULT_USD_PER_CHAR));
     expect(stat("thời gian ước tính")).toBe(`~${Math.round((160000 * DEFAULT_SECONDS_PER_CHAR) / 60)} phút`);

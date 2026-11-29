@@ -45,7 +45,7 @@ describe("Cài đặt", () => {
     expect(screen.getByText("Đã có key")).toBeTruthy();
     expect(screen.getByText("Sẵn sàng")).toBeTruthy();
     expect(screen.getByText(/bản cài trên máy · 0\.9\.0/)).toBeTruthy();
-    // kiểm lại file lúc mở (người dùng có thể vừa sửa file ngoài app)
+    // re-check the file on open (the user may have just edited the file outside the app)
     await waitFor(() => expect(services.checkEnv).toHaveBeenCalledWith("/x/main.env", null));
   });
 

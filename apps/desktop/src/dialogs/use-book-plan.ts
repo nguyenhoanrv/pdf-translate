@@ -1,6 +1,6 @@
-// Dữ liệu cho hộp Dịch của một cuốn sách: chương (từ mục lục của bản gốc ở khung trái), số chữ từng trang (đếm bằng pdf.js
-// trên bản gốc), tập trang đã dịch và đang chờ. Mọi thứ gắn với tài liệu đang mở: đổi tài liệu, hay nạp lại sau dịch thêm hoặc
-// dựng lại, thì chương và số chữ được tính lại.
+// Data for a book's Translate dialog: chapters (from the original's table of contents in the left pane), character count per page (counted with pdf.js
+// on the original), sets of translated and pending pages. Everything is tied to the open document: when the document changes, or reloads after an append or
+// rebuild, chapters and character counts are recomputed.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { buildChapters, type Chapter } from "../pdf/chapters";
@@ -13,31 +13,31 @@ import { pendingPagesFor, type QueueState } from "../state/queue";
 import type { Translation } from "../state/store";
 
 export interface BookView {
-  /** Số trang của bản gốc; 0 khi chưa mở gì. */
+  /** Page count of the original; 0 when nothing is open. */
   numPages: number;
   chapters: Chapter[];
-  /** Các trang đã dịch (bản dịch đang mở) và các trang đã có trong hàng đợi. */
+  /** Pages already translated (the open translation) and pages already in the queue. */
   translated: PageSet;
   queued: PageSet;
   segments: Segment[];
-  /** Số chữ của một trang (từ 1) theo bộ đếm duy nhất của app; null khi chưa đếm xong. */
+  /** Character count of a page (1-based) from the app's single counter; null while not counted yet. */
   chars(page: number): number | null;
-  /** Yêu cầu đếm chữ các trang này (bỏ qua trang đã đếm). */
+  /** Request character counts for these pages (pages already counted are skipped). */
   request(pages: PageSet): void;
-  /** Đổi mỗi khi có thêm số đếm, để giao diện tính lại ước tính. */
+  /** Changes whenever more counts arrive, so the UI recomputes the estimate. */
   version: number;
-  /** Ngôn ngữ nguồn đoán từ chữ pdf.js của các trang đã đếm (cùng luật với lõi); `lang` null khi chưa đủ chữ. */
+  /** Source language guessed from the pdf.js text of the counted pages (same rules as the core); `lang` is null when there is not enough text. */
   detected: Detection;
 }
 
 export const COUNT_CONCURRENCY = 6;
 
-/** Số chữ của một trang: tổng độ dài các đoạn chữ pdf.js đọc được (bộ đếm duy nhất của app cho ước tính). */
+/** Character count of a page: total length of the text items pdf.js reads (the app's single counter for estimates). */
 export async function countPage(doc: PDFDocumentProxy, page: number): Promise<number> {
   return (await countPageText(doc, page)).chars;
 }
 
-/** Số chữ của một trang cùng số chữ theo hệ chữ (kana, kanji, Latin) trên chính chữ đó, để đoán ngôn ngữ nguồn mà không đọc lại trang. */
+/** Character count of a page together with counts per script (kana, kanji, Latin) on that same text, to guess the source language without rereading the page. */
 export async function countPageText(doc: PDFDocumentProxy, page: number): Promise<{ chars: number; script: ScriptCounts }> {
   const content = await (await doc.getPage(page)).getTextContent();
   const text = content.items.map((item) => ("str" in item ? item.str : "")).join("");
@@ -64,7 +64,7 @@ export function useBookPlan(reader: Reader | null, translation: Translation | nu
     };
   }, [doc, snap.docs, stamp]);
 
-  // Cache số chữ theo trang, của tài liệu và bản dịch hiện tại.
+  // Cache of character counts per page, for the current document and translation.
   const cache = useRef({ key: "", doc: null as PDFDocumentProxy | null, counts: new Map<number, number>(), scripts: new Map<number, ScriptCounts>(), pending: new Set<number>() });
   const [version, setVersion] = useState(0);
   if (cache.current.doc !== doc || cache.current.key !== stamp) cache.current = { key: stamp, doc, counts: new Map(), scripts: new Map(), pending: new Set() };
@@ -88,7 +88,7 @@ export function useBookPlan(reader: Reader | null, translation: Translation | nu
             state.scripts.set(page, counted.script);
             state.counts.set(page, counted.chars);
           } catch {
-            state.counts.set(page, 0); // trang không đọc được chữ: tính như trang ảnh
+            state.counts.set(page, 0); // page with no readable text: counted as an image page
           }
           state.pending.delete(page);
           if (next % 10 === 0) setVersion((v) => v + 1);
@@ -96,7 +96,7 @@ export function useBookPlan(reader: Reader | null, translation: Translation | nu
       };
       void Promise.all(Array.from({ length: Math.min(COUNT_CONCURRENCY, wanted.length) }, worker)).then(() => cache.current === state && setVersion((v) => v + 1));
     },
-    // cache.current đổi theo doc và stamp
+    // cache.current changes with doc and stamp
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [doc, stamp],
   );
@@ -125,7 +125,7 @@ export function useBookPlan(reader: Reader | null, translation: Translation | nu
 
   const detected = useMemo(
     () => detectPages([...cache.current.counts].sort(([a], [b]) => a - b).map(([page, n]) => ({ chars: n, script: cache.current.scripts.get(page) ?? NO_COUNTS }))),
-    // cache.current đổi theo doc và stamp; `version` đổi khi có thêm số đếm
+    // cache.current changes with doc and stamp; `version` changes when more counts arrive
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [version, doc, stamp],
   );

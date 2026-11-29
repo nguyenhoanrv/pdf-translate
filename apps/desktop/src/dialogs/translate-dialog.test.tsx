@@ -28,7 +28,7 @@ const translation = (pages: string | null): Translation => ({
 });
 
 const zero = { prompt_tokens: 0, completion_tokens: 0, calls: 0, cost_usd: 0 };
-/** Một dòng runs.jsonl cùng model: 22 000 chữ, 0,42 USD, 420 giây. */
+/** One runs.jsonl line with the same model: 22 000 characters, 0.42 USD, 420 seconds. */
 const run: RunRecord = {
   pdf: "/a/sach.pdf",
   out_dir: "/a/sach-vi",
@@ -230,7 +230,7 @@ describe("hộp Dịch: ước tính", () => {
   it("có lịch sử cùng model: ước tính theo hệ số của các lần đó, không ghi thô", () => {
     setup({ translation: translation("21-42"), book: { translated: fromRanges([[21, 42]]), chars: () => 1000 }, runs: [run] });
     fireEvent.click(checkbox("Derivatives and Gradients"));
-    // 22 000 chữ tốn 0,42 USD trong 420 giây; 20 trang mới × 1000 chữ = 20 000 chữ
+    // 22 000 characters cost 0.42 USD in 420 seconds; 20 new pages × 1000 characters = 20 000 characters
     expect(stat("trang sẽ dịch")).toBe("20");
     expect(stat("chi phí ước tính")).toBe("~0,38 USD");
     expect(stat("thời gian ước tính")).toBe("~6 phút");

@@ -20,11 +20,11 @@ import { sourceLangOf } from "../translate/source-lang";
 import { BlockerAlert, defaultChoice, effectiveSource, EstimateStats, modelInUse, QueueAlert, RunSwitches, SourceLangField, startBlocker, type RunChoice } from "./translate-parts";
 import type { BookView } from "./use-book-plan";
 
-/** Một lần dịch người dùng đã chọn trong hộp thoại. */
+/** A translation the user has chosen in the dialog. */
 export interface TranslateRequest {
-  /** Dải trang; null là cả tài liệu (hay mọi trang của bản dịch đang có, khi dịch lại cả bản). */
+  /** Page range; null means the whole document (or every page of the existing translation, when retranslating the whole thing). */
   pages: string | null;
-  /** true: dịch các trang `pages` (thêm vào bản dịch đã có, hay lần dịch đầu chỉ các trang đó); false: dịch cả tài liệu hoặc dịch lại cả bản. */
+  /** true: translate the `pages` pages (appended to the existing translation, or a first translation of just those pages); false: translate the whole document or retranslate the whole thing. */
   append: boolean;
   numPages: number;
   estimate: Estimate | null;
@@ -33,19 +33,19 @@ export interface TranslateRequest {
 
 interface Props {
   open: boolean;
-  /** Tên file của tài liệu đang mở. */
+  /** File name of the open document. */
   fileName: string;
   settings: Settings;
   envCheck: EnvCheck | null;
   core: AppState["core"];
-  /** Sổ lần chạy của Thư viện (hệ số ước tính). */
+  /** The Library's run log (estimate coefficients). */
   history: readonly RunRecord[];
   translation: Translation | null;
-  /** Chương, tập trang đã dịch và đang chờ, số chữ của tài liệu đang mở. */
+  /** Chapters, sets of translated and pending pages, and character counts of the open document. */
   book: BookView;
-  /** Trang mở sẵn khi hộp mở từ băng "chưa dịch": chương chứa trang đó được chọn sẵn (không có mục lục thì điền vào ô trang). */
+  /** Preselected page when the dialog is opened from the "chưa dịch" banner: the chapter containing it is preselected (without a table of contents it is filled into the page field). */
   preselectPage?: number | null;
-  /** Đang dịch bài khác: lần dịch này vào hàng đợi. */
+  /** Another document is translating: this translation goes into the queue. */
   queueBusy?: boolean;
   onOpenSettings(): void;
   onStart(request: TranslateRequest): void;
@@ -55,19 +55,19 @@ interface Props {
 type Mode = "append" | "redo";
 type RowStatus = "done" | "queued" | "partial" | "none";
 
-/** Cây chương thành danh sách phẳng (cả cấp 1 lẫn cấp con). */
+/** Flatten the chapter tree into a list (both top level and children). */
 const flatten = (chapters: Chapter[]): Chapter[] => chapters.flatMap((c) => [c, ...flatten(c.children)]);
 const range = (c: Chapter) => (c.start === c.end ? `tr. ${c.start}` : `tr. ${c.start}–${c.end}`);
 
 const ROW_BADGE: Record<Exclude<RowStatus, "none">, string> = { done: "Đã dịch", queued: "Trong hàng đợi", partial: "Dịch một phần" };
 
-/** Không bắt Enter khi focus nằm trên một nút hay ô chọn (Enter của chúng là bấm); ô nhập tự gửi form. */
+/** Do not capture Enter when focus is on a button or a select (Enter presses them); input fields submit the form themselves. */
 const OWNS_ENTER = "button, a, input, textarea, select, [role=switch], [role=checkbox], [role=radio], [contenteditable=true]";
 
 /**
- * Hộp thoại Dịch của tài liệu đang mở: cửa duy nhất để bắt đầu một lần dịch tốn tiền (dịch, dịch thêm, dịch lại). Ba ô ước tính cập nhật
- * theo chương, trang gõ tay và lượt soát; ô trang kiểm khi rời ô. Lượt soát và "Dịch lại từ đầu" chỉ áp cho lần này, không ghi vào Cài đặt.
- * Trạng thái của hộp giữ nguyên khi đóng tạm để mở Cài đặt ("Đổi model…") rồi quay lại; mở hộp mới thì người gọi dựng lại component.
+ * Translate dialog of the open document: the only way to start a paid translation (translate, append, retranslate). The three estimate tiles update
+ * with the chapters, hand-typed pages and the review pass; the page field is validated on blur. The review pass and "Dịch lại từ đầu" only apply to this run and are not saved to Settings.
+ * The dialog's state is kept when it is closed temporarily to open Settings ("Đổi model…") and then comes back; for a new dialog the caller remounts the component.
  */
 export function TranslateDialog({ open, fileName, settings, envCheck, core, history, translation, book, preselectPage = null, queueBusy = false, onOpenSettings, onStart, onClose }: Props) {
   const { numPages, chapters, translated, queued, request, chars, version, detected } = book;
@@ -82,7 +82,7 @@ export function TranslateDialog({ open, fileName, settings, envCheck, core, hist
   const [choice, setChoice] = useState<RunChoice>(defaultChoice(!settings.noReview));
   const input = useRef<HTMLInputElement>(null);
 
-  // Mục lục nạp sau khi hộp mở: chọn chương chứa trang mở sẵn, thay cho số trang đã điền.
+  // The table of contents loads after the dialog opens: select the chapter containing the preselected page, replacing the page number that was filled in.
   const preselected = useRef(false);
   useEffect(() => {
     if (preselected.current || preselectPage === null || !chapters.length) return;
@@ -98,7 +98,7 @@ export function TranslateDialog({ open, fileName, settings, envCheck, core, hist
   const done = useMemo(() => union(translated, queued), [translated, queued]);
   const selection = useMemo(() => all.filter((c) => chosen.has(c.id)).reduce<PageSet>((acc, c) => union(acc, chapterSet(c)), typed.set), [all, chosen, typed.set]);
 
-  // Lần dịch đầu không chọn gì: cả tài liệu. Dịch thêm không chọn gì: mọi trang chưa dịch và chưa chờ. Dịch lại: các trang đã dịch.
+  // First translation with nothing selected: whole document. Append with nothing selected: every page neither translated nor pending. Retranslate: the translated pages.
   const wholeFirst = !hasTranslation && isEmpty(selection) && isEmpty(queued);
   const pages = useMemo<PageSet>(() => {
     if (!numPages) return [];
@@ -111,12 +111,12 @@ export function TranslateDialog({ open, fileName, settings, envCheck, core, hist
   }, [open, numPages, pages, request]);
 
   const model = modelInUse(settings, envCheck);
-  // Dịch thêm dùng ngôn ngữ của bản dịch đã có (lõi không dò lại); các lần dịch đầu và dịch lại cả bản theo lựa chọn hay điều đoán được.
+  // Append uses the language of the existing translation (the core does not detect it again); first translations and whole retranslations follow the choice or what was guessed.
   const locked = hasTranslation && activeMode === "append" ? sourceLangOf(translation.result) : null;
   const sourceLang = locked ?? effectiveSource(choice.sourceLang, detected);
   const estimate = useMemo(
     () => (numPages && !isEmpty(pages) ? estimateOf({ pages, chars, history, model, review: choice.review, sourceLang }) : null),
-    // `version` đổi khi có thêm số đếm chữ
+    // `version` changes when more character counts arrive
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [pages, chars, version, history, model, choice.review, numPages, sourceLang],
   );

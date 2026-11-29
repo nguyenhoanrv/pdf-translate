@@ -6,25 +6,25 @@ import type { ParagraphMap } from "../pdf/parmap";
 import type { ReviewEntry } from "../translate/sidecar";
 import { paragraphLabel, readable } from "./rebuild-plan";
 
-/** Một chỗ lượt soát đã sửa, nối với đoạn của bản đồ qua `source_key`. */
+/** One change made by the review pass, linked to a paragraph of the map via `source_key`. */
 export interface ReviewRow {
   key: string;
-  /** Đoạn đầu tiên (theo bản đồ) có chữ nguồn này; null khi không nối được. */
+  /** First paragraph (in map order) with this source text; null when it could not be linked. */
   paragraphId: string | null;
   page: number | null;
-  /** "Trang 3 · đoạn 2"; null khi không nối được. */
+  /** "Trang 3 · đoạn 2"; null when it could not be linked. */
   label: string | null;
   draft: string;
   final: string;
   reason: string | null;
 }
 
-/** Lý do lõi ghi bằng tiếng Anh (`review.py`) và lời hiện cho người đọc. */
+/** Reason written by the core in English (`review.py`) and the text shown to the reader. */
 const REASONS: Record<string, string> = { "reference kept verbatim": "giữ nguyên văn tài liệu tham khảo" };
 
 /**
- * Các chỗ lượt soát đã sửa (`status: changed` của `load_review`, Rust đã lọc lần chạy còn hiệu lực và lấy dòng mới nhất mỗi đoạn), nối với
- * bản đồ đoạn qua `source_key`, xếp theo trang rồi thứ tự trong bản đồ; dòng không nối được nằm cuối.
+ * Changes made by the review pass (`status: changed` from `load_review`; Rust has already filtered to the runs still in effect and taken the newest line per paragraph), linked to
+ * the paragraph map via `source_key`, sorted by page and then map order; lines that could not be linked come last.
  */
 export function reviewRows(map: ParagraphMap | null, entries: readonly ReviewEntry[]): ReviewRow[] {
   const paragraphs = map?.file.paragraphs ?? [];
@@ -46,13 +46,13 @@ interface Props {
   open: boolean;
   map: ParagraphMap | null;
   entries: readonly ReviewEntry[];
-  /** Đang đọc `review.jsonl`. */
+  /** Reading `review.jsonl`. */
   loading: boolean;
   onGo(paragraphId: string): void;
   onClose(): void;
 }
 
-/** Hộp "Các chỗ lượt soát đã sửa": bản nháp gạch ngang, bản sau khi soát, lý do; lọc theo trang; "Tới đoạn" nhảy tới đoạn trong bản dịch. */
+/** The "Các chỗ lượt soát đã sửa" dialog: struck-through draft, reviewed version, reason; filter by page; "Tới đoạn" jumps to the paragraph in the translation. */
 export function ReviewChangesDialog({ open, map, entries, loading, onGo, onClose }: Props) {
   const rows = useMemo(() => reviewRows(map, entries), [map, entries]);
   const [filter, setFilter] = useState("all");

@@ -37,8 +37,8 @@ describe("EditParagraphDialog", () => {
     expect(screen.getByLabelText("Chữ gốc (chỉ đọc)").textContent).toBe(p.src_text);
     expect(screen.getByLabelText("Chữ gốc (chỉ đọc)").tagName).not.toBe("TEXTAREA");
     expect(editorText()).toBe(p.dst_raw);
-    expect(save.disabled).toBe(true); // chưa đổi gì
-    // thẻ hiện thành chip ngay trong ô sửa (không còn khối xem trước riêng); chuỗi thô vẫn là giá trị
+    expect(save.disabled).toBe(true); // nothing changed yet
+    // tags show as chips right inside the edit box (no separate preview block any more); the raw string is still the value
     expect(screen.getByRole("textbox", { name: "Bản dịch" })).toBeTruthy();
     expect([...document.querySelectorAll(".cm-token")].map((c) => (c as HTMLElement).dataset.token)).toEqual(["{v1}", "<style id='2'>", "</style>"]);
     expect(screen.queryByLabelText("Xem trước")).toBeNull();

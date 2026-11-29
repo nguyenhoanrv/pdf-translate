@@ -5,7 +5,7 @@ import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
 import { cn } from "cn";
 import { tokenRanges } from "../state/edits";
 
-/** Nhãn ngắn của chip cho một placeholder/thẻ; chữ thô luôn nằm ở `title`. */
+/** Short chip label for a placeholder/tag; the raw text is always in `title`. */
 export function tokenLabel(token: string): string {
   const formula = /^\{v?(\p{Nd}+)\}$/u.exec(token);
   if (formula) return `ƒ${formula[1]}`;
@@ -25,7 +25,7 @@ class ChipWidget extends WidgetType {
   eq(other: ChipWidget) {
     return other.token === this.token;
   }
-  // Để editor xử lý chuột trên chip (đặt con trỏ trước hoặc sau chip), không bỏ qua sự kiện.
+  // Let the editor handle the mouse on chips (place the cursor before or after the chip); do not ignore the event.
   ignoreEvent() {
     return false;
   }
@@ -41,14 +41,14 @@ class ChipWidget extends WidgetType {
 
 const bold = Decoration.mark({ class: "font-bold" });
 
-/** Chip cho mọi placeholder/thẻ (nguyên khối: con trỏ nhảy qua, Backspace xóa cả chip) và chữ đậm giữa `<b>` và `</b>`. */
+/** Chips for every placeholder/tag (atomic: the cursor jumps over it, Backspace deletes the whole chip) and bold text between `<b>` and `</b>`. */
 function build(text: string, known: ReadonlySet<string> | null): { chips: DecorationSet; all: DecorationSet } {
-  // Có `known` thì chỉ thẻ nằm trong tập đó mới thành chip; chữ khác khớp regex (người dùng gõ `<` rồi `>` sau đó) hiện nguyên văn
-  // để thấy và sửa được, thay vì bị gói vào một chip nuốt chữ.
+  // With `known`, only tags in that set become chips; other text matching the regex (the user types `<` and later `>`) is shown verbatim
+  // so it can be seen and fixed, instead of being wrapped into a chip that swallows text.
   const ranges = tokenRanges(text).filter((r) => !known || known.has(r.text));
   const widgets = ranges.map((r) => Decoration.replace({ widget: new ChipWidget(r.text) }).range(r.from, r.to));
   const marks = [];
-  const open: number[] = []; // `<b>` lồng nhau ghép theo ngăn xếp; `</b>` thừa hay `<b>` không đóng thì không đậm
+  const open: number[] = []; // nested `<b>` are paired with a stack; a stray `</b>` or an unclosed `<b>` is not bold
   for (const r of ranges) {
     if (r.text === "<b>") open.push(r.to);
     else if (r.text === "</b>") {
@@ -59,8 +59,8 @@ function build(text: string, known: ReadonlySet<string> | null): { chips: Decora
   return { chips: Decoration.set(widgets, true), all: Decoration.set([...widgets, ...marks], true) };
 }
 
-// StateField chứ không phải plugin: một thẻ có thể kéo qua nhiều dòng (`<` … `>` ở hai dòng), và chỉ trang trí từ
-// state mới được thay chỗ xuống dòng. Chỉ chip là nguyên khối; vùng chữ đậm thì con trỏ vẫn đi vào được.
+// A StateField rather than a plugin: a tag can span several lines (`<` … `>` on two lines), and only decorations from
+// state may replace line breaks. Only chips are atomic; the cursor can still move into bold ranges.
 const tokens = (known: ReadonlySet<string> | null) =>
   StateField.define<{ chips: DecorationSet; all: DecorationSet }>({
     create: (state) => build(state.doc.toString(), known),
@@ -78,11 +78,11 @@ const theme = EditorView.theme({
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": { background: "color-mix(in oklab, var(--primary) 25%, transparent)" },
 });
 
-/** Ghi chú của `EditorView.updateListener`: thay đổi do `value` từ ngoài không được báo ngược lại `onChange`. */
+/** Marker for `EditorView.updateListener`: changes caused by an external `value` are not reported back to `onChange`. */
 const External = Annotation.define<boolean>();
 
 export interface TokenEditorHandle {
-  /** Thay vùng chọn bằng `text`, đặt con trỏ ngay sau và lấy focus. */
+  /** Replace the selection with `text`, put the cursor right after it and take focus. */
   insert(text: string): void;
   focus(): void;
 }
@@ -90,19 +90,19 @@ export interface TokenEditorHandle {
 interface Props {
   value: string;
   onChange(next: string): void;
-  /** `id` của phần tử đặt tên cho ô (ô là `contenteditable`, không có `<label for>`). */
+  /** `id` of the element that names the box (the box is `contenteditable`, with no `<label for>`). */
   labelledBy?: string;
   invalid?: boolean;
   autoFocus?: boolean;
-  /** Các thẻ hợp lệ (đúng chữ). Có thì chỉ chúng thành chip; không có thì mọi chỗ khớp luật thẻ thành chip. */
+  /** Valid tags (exact text). When given, only these become chips; otherwise every match of the tag rule becomes a chip. */
   known?: readonly string[];
   className?: string;
   ref?: Ref<TokenEditorHandle>;
 }
 
 /**
- * Ô sửa chữ có placeholder và thẻ (`{v1}`, `<b>`, `<style id='2'>`…): hiện chúng thành chip nguyên khối, giữ chuỗi thô làm giá trị.
- * Cmd+Enter và Esc không bị bắt: nổi bọt lên hộp thoại (lưu, đóng).
+ * Text edit box with placeholders and tags (`{v1}`, `<b>`, `<style id='2'>`…): shows them as atomic chips, keeps the raw string as the value.
+ * Cmd+Enter and Esc are not captured: they bubble up to the dialog (save, close).
  */
 export function TokenEditor({ value, onChange, labelledBy, invalid, autoFocus, known, className, ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -131,7 +131,7 @@ export function TokenEditor({ value, onChange, labelledBy, invalid, autoFocus, k
         doc: value,
         extensions: [
           history(),
-          // Mod-Enter mặc định chèn dòng trống và Escape thu gọn vùng chọn (nuốt phím): cả hai phải nổi bọt lên hộp thoại.
+          // By default Mod-Enter inserts a blank line and Escape collapses the selection (swallowing the key): both must bubble up to the dialog.
           keymap.of([...defaultKeymap.filter((k) => k.key !== "Mod-Enter" && k.key !== "Escape"), ...historyKeymap]),
           EditorView.lineWrapping,
           tokenExt.current.of(tokens(known ? new Set(known) : null)),
@@ -149,7 +149,7 @@ export function TokenEditor({ value, onChange, labelledBy, invalid, autoFocus, k
       v.destroy();
       view.current = null;
     };
-    // chỉ tạo một lần; giá trị và thuộc tính sau đó đồng bộ ở hai effect dưới
+    // created only once; the value and props are synced afterwards in the two effects below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -158,7 +158,7 @@ export function TokenEditor({ value, onChange, labelledBy, invalid, autoFocus, k
     if (v && v.state.doc.toString() !== value) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, annotations: [External.of(true), Transaction.addToHistory.of(false)] });
   }, [value]);
 
-  // Tập thẻ hợp lệ đổi (đoạn khác) thì dựng lại trang trí.
+  // When the set of valid tags changes (another paragraph), rebuild the decorations.
   useEffect(() => {
     view.current?.dispatch({ effects: tokenExt.current.reconfigure(tokens(known ? new Set(known) : null)) });
     // eslint-disable-next-line react-hooks/exhaustive-deps

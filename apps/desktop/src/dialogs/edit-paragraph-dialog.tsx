@@ -15,27 +15,27 @@ interface Props {
   paragraph: ParagraphRecord;
   /** "Trang 3 · đoạn 2" (`paragraphLabel`). */
   label: string;
-  /** Bản sửa đang có của đoạn (overrides.json), null nếu đoạn đang dùng bản máy dịch. */
+  /** The paragraph's current edit (overrides.json), null if the paragraph uses the machine translation. */
   current: OverrideEntry | null;
-  /** Lý do lõi từ chối bản sửa này ở lần chạy gần nhất. */
+  /** Why the core rejected this edit on the most recent run. */
   rejected: string | null;
-  /** Lý do đang khóa việc sửa (lõi đang chạy trên tài liệu này), hoặc null. */
+  /** Why editing is currently locked (the core is running on this document), or null. */
   locked: string | null;
-  /** Số đoạn khác cùng chữ nguồn (`sameSourceCount`): chỗ sửa khóa theo chữ nguồn nên chúng đổi theo. */
+  /** Number of other paragraphs with the same source text (`sameSourceCount`): edits are keyed by source text, so they change too. */
   sameSource?: number;
-  /** Lưu; trả lý do nếu không lưu được. */
+  /** Save; returns the reason if it could not be saved. */
   onSave(translation: string): string | null;
-  /** Đã lưu bằng "Lưu chỗ sửa" (không dựng lại ngay). */
+  /** Saved via "Lưu chỗ sửa" (no immediate rebuild). */
   onSaved?(): void;
   onRestore(): void;
   onClose(): void;
-  /** Có thì hiện nút "Lưu và dựng lại": lưu xong gọi hàm này để dựng lại PDF ngay. */
+  /** When present, shows the "Lưu và dựng lại" button: after saving, this is called to rebuild the PDF right away. */
   onRebuild?: () => void;
 }
 
 const list = (xs: string[]) => xs.join(", ");
 
-/** Lời giải thích người đọc được cho lý do của chốt chặn, kèm placeholder/thẻ và chữ số đang thiếu hay thừa. */
+/** Reader-facing explanation of the guard's reason, with the placeholders/tags and digits that are missing or extra. */
 export function explainProblem(problem: string, tokens: { missing: string[]; extra: string[] }, numbers: { missing: string[]; extra: string[] } = { missing: [], extra: [] }): string {
   if (problem === REASON_EMPTY) return "Bản dịch đang trống. Gõ nội dung hoặc bấm Hủy để giữ bản cũ.";
   if (problem === REASON_TOKENS) {
@@ -56,11 +56,11 @@ export function explainProblem(problem: string, tokens: { missing: string[]; ext
 const textSchema = z.object({ text: z.string() });
 
 /**
- * Hộp Sửa bản dịch: bên trái chữ gốc chỉ đọc, bên phải ô sửa chữ dịch thô (placeholder và thẻ là chip, hàng nút chèn lại thẻ đã xóa).
- * Kiểm ngay khi gõ theo đúng chốt chặn của lõi; Lưu chỗ sửa, Lưu và dựng lại, Về bản máy dịch, Hủy.
+ * Edit translation dialog: read-only source text on the left, edit box for the raw translated text on the right (placeholders and tags are chips, a row of buttons re-inserts deleted tags).
+ * Checks while typing with exactly the core's guard; Save edit, Save and rebuild, Revert to machine translation, Cancel.
  */
 export function EditParagraphDialog({ paragraph, label, current, rejected, locked, sameSource = 0, onSave, onSaved, onRestore, onClose, onRebuild }: Props) {
-  // CodeMirror chuẩn hóa xuống dòng về \n; so "chưa đổi" trên cùng dạng chuẩn hóa.
+  // CodeMirror normalizes line breaks to \n; compare "unchanged" on the same normalized form.
   const initial = (current?.translation ?? paragraph.dst_raw).replace(/\r\n?/g, "\n");
   const { control, handleSubmit, setError, clearErrors, formState } = useForm({ resolver: zodResolver(textSchema), defaultValues: { text: initial } });
   const text = useWatch({ control, name: "text" });
@@ -74,13 +74,13 @@ export function EditParagraphDialog({ paragraph, label, current, rejected, locke
   const saveError = formState.errors.root?.message ?? null;
   const why = unchanged ? "Chưa có thay đổi" : undefined;
 
-  // Chèn vào chỗ con trỏ của ô sửa; ô báo thay đổi qua `onChange` nên giá trị của form tự cập nhật.
+  // Insert at the edit box's cursor; the box reports changes through `onChange`, so the form value updates by itself.
   const insert = (token: string) => {
     clearErrors("root");
     editor.current?.insert(token);
   };
 
-  // `rebuild`: lưu xong dựng lại PDF ngay. Lý do từ store hiện bằng lỗi `root`, hộp vẫn mở.
+  // `rebuild`: rebuild the PDF right after saving. A reason from the store is shown as the `root` error, and the dialog stays open.
   const save = (rebuild: boolean) =>
     handleSubmit((v) => {
       if (!canSave) return;
