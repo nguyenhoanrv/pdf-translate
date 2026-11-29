@@ -1,13 +1,13 @@
-"""Phân tích chuỗi `--pages` theo đúng cú pháp của pdf2zh_next (BabelDOC): "1,3,5-8", "5-" (tới hết), "-3" (từ trang 1).
+"""Parse the `--pages` string with exactly the syntax of pdf2zh_next (BabelDOC): "1,3,5-8", "5-" (to the end), "-3" (from page 1).
 
-Mọi hàm nhận `total` (số trang của tài liệu) và giới hạn trang trong [1, total] trước khi duyệt, nên "1-999999999" không
-làm vòng lặp chạy hàng tỷ lần. Các hàm tập hợp làm việc trên chỉ số trang từ 0 (như `parse_pages`)."""
+Every function takes `total` (the document's page count) and clamps pages to [1, total] before iterating, so "1-999999999" does not
+make the loop run billions of times. The set functions work on 0-based page indexes (like `parse_pages`)."""
 
 from collections.abc import Iterable
 
 
 def _ranges(spec: str, total: int) -> list[tuple[int, int]]:
-    """Các khoảng [first, last] (số trang từ 1, đã cắt vào [1, total], bỏ khoảng rỗng) của `spec`. Cú pháp sai thì ValueError."""
+    """The [first, last] ranges of `spec` (1-based, clamped to [1, total], empty ranges dropped). Bad syntax raises ValueError."""
     out: list[tuple[int, int]] = []
     for part in spec.split(","):
         part = part.strip()
@@ -26,7 +26,7 @@ def _ranges(spec: str, total: int) -> list[tuple[int, int]]:
 
 
 def parse_pages(spec: str | None, total: int) -> list[int] | None:
-    """Chỉ số trang (từ 0, tăng dần, không trùng, bỏ trang ngoài tài liệu). None khi không giới hạn trang."""
+    """Page indexes (0-based, ascending, unique, pages outside the document dropped). None when pages are not restricted."""
     if not spec or not spec.strip():
         return None
     chosen: set[int] = set()
@@ -36,7 +36,7 @@ def parse_pages(spec: str | None, total: int) -> list[int] | None:
 
 
 def to_spec(indexes: Iterable[int]) -> str:
-    """Chuỗi chuẩn hóa từ chỉ số trang (từ 0): các khoảng liền nhau gộp lại, ví dụ [0,1,2,3] → "1-4", [0,2,3] → "1,3-4"."""
+    """Canonical string from page indexes (0-based): consecutive runs are merged, e.g. [0,1,2,3] → "1-4", [0,2,3] → "1,3-4"."""
     pages = sorted(set(indexes))
     parts: list[str] = []
     i = 0
@@ -50,12 +50,12 @@ def to_spec(indexes: Iterable[int]) -> str:
 
 
 def covered(spec: str | None, total: int) -> set[int]:
-    """Tập chỉ số trang mà `spec` phủ; `spec` rỗng hoặc None là cả tài liệu."""
+    """The set of page indexes `spec` covers; an empty or None `spec` means the whole document."""
     chosen = parse_pages(spec, total)
     return set(range(total)) if chosen is None else set(chosen)
 
 
 def canonical(indexes: set[int] | list[int], total: int) -> str | None:
-    """Giá trị `pages` của result.json: None khi phủ cả tài liệu, không thì chuỗi chuẩn hóa."""
+    """The `pages` value of result.json: None when the whole document is covered, otherwise the canonical string."""
     pages = set(indexes)
     return None if pages >= set(range(total)) else to_spec(pages)

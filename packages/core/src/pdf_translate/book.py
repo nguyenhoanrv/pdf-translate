@@ -1,15 +1,15 @@
-"""Cuốn sách dịch dần: `translate --append` dịch thêm một số trang rồi ghép vào bản dịch của cả cuốn.
+"""A book translated piece by piece: `translate --append` translates some more pages and splices them into the whole book's translation.
 
-Một cuốn sách là một thư mục kết quả (`out_dir`) có bản dịch của một phần các trang; mỗi lần dịch thêm thêm một phần. Lần dịch thêm
-chạy pipeline hiện có trên các trang mới trong một thư mục tạm cạnh `out_dir`, ghép trang mới vào PDF của cả cuốn (`splice.py`),
-gộp bản đồ đoạn, bộ nhớ dịch và bảng thuật ngữ, rồi đổi chỗ nguyên tử, giống cách `--rebuild` làm. Hỏng hay bị hủy giữa chừng thì
-mọi file của cuốn sách còn nguyên.
+A book is one result directory (`out_dir`) holding the translation of part of its pages; each append adds another part. An append
+runs the existing pipeline on the new pages in a temporary directory next to `out_dir`, splices the new pages into the whole book's
+PDF (`splice.py`), merges the paragraph map, the translation memory and the glossary, then swaps the files in atomically, the same
+way `--rebuild` does. If it fails or is cancelled midway, every file of the book stays intact.
 
-`result.json` của cuốn sách có thêm (xem README):
-  pages          chuỗi chuẩn hóa của mọi trang đã dịch ("1-4", không bao giờ "1-2,3-4"); null là cả cuốn
-  segments       [{pages, model, finished_at, translate_s, setup_s, glossary_usd, translate_usd}] mỗi phần một mục
-  source_sha256  sha256 của PDF gốc, để lần dịch thêm sau kiểm đúng cuốn sách
-  book_rev       tăng một mỗi lần commit; cũng nằm trong paragraphs.json để biết hai file thuộc cùng một lần commit
+The book's `result.json` gains (see README):
+  pages          normalised spec of every translated page ("1-4", never "1-2,3-4"); null means the whole book
+  segments       [{pages, model, finished_at, translate_s, setup_s, glossary_usd, translate_usd}] one entry per part
+  source_sha256  sha256 of the original PDF, so a later append can check it is the same book
+  book_rev       incremented on every commit; also stored in paragraphs.json to tell that both files belong to the same commit
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ MEMORY_FILE = "translations.json"
 MEMORY_TMP = ".translations.new.json"
 CACHE_FILE = "imagepage-cache.json"
 REVIEW_FILE = "review.jsonl"
-KEEP = {edits.OVERRIDES_FILE, edits.USER_GLOSSARY_FILE, "notes.json", "chat.json"}  # file của app: dịch thêm và dựng lại không đụng tới
+KEEP = {edits.OVERRIDES_FILE, edits.USER_GLOSSARY_FILE, "notes.json", "chat.json"}  # app-owned files: append and rebuild never touch them
 SEED = [MEMORY_FILE, edits.OVERRIDES_FILE, edits.USER_GLOSSARY_FILE, edits.APPLIED_FILE]
 NOT_COMMITTED = KEEP | {
     edits.APPLIED_FILE,
@@ -48,8 +48,8 @@ NOT_COMMITTED = KEEP | {
     "result.json",
     "last-run.json",
     MEMORY_TMP,
-}  # còn lại trong thư mục tạm thì đổi chỗ vào out_dir
-NOT_COMMITTED_REBUILD = NOT_COMMITTED - {edits.APPLIED_FILE}  # chỉ dựng lại mới ghi nhận chỗ sửa thuật ngữ là đã áp
+}  # everything else in the temporary directory is swapped into out_dir
+NOT_COMMITTED_REBUILD = NOT_COMMITTED - {edits.APPLIED_FILE}  # only a rebuild records glossary edits as applied
 FIRST_RUN_KEYS = (
     "model",
     "review_model",
@@ -66,12 +66,12 @@ RETRANSLATE_HINT = 'hãy dịch lại phần đã có bằng "Dịch lại" (ho�
 
 
 class BookError(RuntimeError):
-    """Lần dịch thêm bị từ chối trước khi chạy; thông báo dành cho người dùng."""
+    """An append rejected before it runs; the message is meant for the user."""
 
 
 def result_ok(result: dict | None) -> TypeGuard[dict]:
-    """result.json của một lần chạy thành công theo định dạng hiện tại: có `status` "ok" và `finished_at`. Bản cũ chưa có
-    `status` không được coi là tốt (app cũng xếp thư mục đó vào loại phải dịch lại)."""
+    """result.json of a successful run in the current format: it has `status` "ok" and `finished_at`. An old file without
+    `status` does not count as good (the app also classes such a directory as needing a retranslation)."""
     return isinstance(result, dict) and result.get("status") == "ok" and isinstance(result.get("finished_at"), str)
 
 
@@ -91,9 +91,9 @@ def page_count(pdf: Path) -> int:
 
 
 def segment_of(result: dict, pages: str | None) -> dict:
-    """Một phần của cuốn sách từ `result` của lần chạy tạo ra nó. USD là None khi nhà cung cấp không báo giá.
+    """One part of the book, built from the `result` of the run that produced it. USD is None when the provider reports no price.
 
-    `setup_s` là phần thời gian còn lại ngoài các bước đo được (khởi động, kiểm tra, ghép), không tỷ lệ với số chữ."""
+    `setup_s` is the time left over outside the measured steps (startup, checks, splicing); it does not scale with the amount of text."""
     timing = result.get("timing") or {}
     usage = result.get("usage") or {}
 
@@ -115,13 +115,13 @@ def segment_of(result: dict, pages: str | None) -> dict:
 
 
 def first_run_of(old: dict) -> dict:
-    """`first_run` của bản dịch mới từ result.json cũ: của bản cũ nếu có, không thì các khóa `FIRST_RUN_KEYS` mà bản cũ (lần dịch đầu)
-    có."""
+    """`first_run` of the new translation from the old result.json: the old one's own if present, otherwise the `FIRST_RUN_KEYS` keys
+    that the old one (the first run) has."""
     return old.get("first_run") or {k: old[k] for k in FIRST_RUN_KEYS if k in old}
 
 
 def segments_of(result: dict, total: int) -> list[dict]:
-    """Các phần của một `result.json`; bản dịch chưa có `segments` được coi là một phần duy nhất."""
+    """The parts of a `result.json`; a translation without `segments` counts as a single part."""
     segments = result.get("segments")
     if isinstance(segments, list) and segments:
         return segments
@@ -129,14 +129,15 @@ def segments_of(result: dict, total: int) -> list[dict]:
 
 
 def stale_workdirs(out_dir: Path) -> None:
-    """Thư mục tạm của lần dịch thêm hay dựng lại bị tắt cứng (SIGKILL) trước đó."""
+    """Temporary directories of an earlier append or rebuild that was hard-killed (SIGKILL)."""
     for p in out_dir.parent.glob(f".{out_dir.name}.*-*"):
         if p.is_dir() and (".append-" in p.name or ".rebuild-" in p.name):
             shutil.rmtree(p, ignore_errors=True)
 
 
 def check_not_overwriting(out_dir: Path, pdf_total: int, pages_spec: str | None) -> None:
-    """Lần dịch thường vào thư mục đã có hơn một phần phải phủ mọi trang đã dịch: không thì nó biến các phần còn lại về tiếng Anh."""
+    """A normal run into a directory that already has more than one part must cover every translated page: otherwise it turns the
+    remaining parts back into English."""
     old = read_result(out_dir)
     if not result_ok(old):
         return
@@ -154,9 +155,9 @@ def check_not_overwriting(out_dir: Path, pdf_total: int, pages_spec: str | None)
 
 @dataclasses.dataclass
 class BookJob:
-    """Một lần dịch thêm hay dựng lại theo trang, chạy bao quanh `pipeline._run` trong một thư mục tạm cạnh `out_dir`. `old` là result.json
-    hiện có (đọc từ đĩa, vẫn là dict), `pages` các trang chạy lần này (chỉ số từ 0), `glossary` bảng thuật ngữ của cuốn sách, `start` là
-    `time.monotonic()` lúc lệnh bắt đầu (`elapsed_s`)."""
+    """One append or per-page rebuild, wrapped around `pipeline._run` in a temporary directory next to `out_dir`. `old` is the existing
+    result.json (read from disk, still a dict), `pages` the pages run this time (0-based), `glossary` the book's glossary, `start` the
+    `time.monotonic()` value when the command started (`elapsed_s`)."""
 
     pdf: Path
     settings: Settings
@@ -171,7 +172,7 @@ class BookJob:
 
 @dataclasses.dataclass
 class Book:
-    """Cuốn sách đã qua kiểm đầu vào: trạng thái hiện có và các trang cần dịch."""
+    """A book that passed the input checks: its current state and the pages to translate."""
 
     out_dir: Path
     name: str
@@ -183,7 +184,7 @@ class Book:
 
 
 def open_book(pdf: Path, out_dir: Path, pages_spec: str | None) -> Book:
-    """Kiểm đầu vào của `--append`; ném BookError khi không dịch thêm được."""
+    """Input checks for `--append`; raises BookError when the append cannot be done."""
     if not pages_spec or not pages_spec.strip():
         raise BookError("--append cần --pages: hãy chọn trang cần dịch thêm")
     old = read_result(out_dir)
@@ -235,8 +236,8 @@ def open_book(pdf: Path, out_dir: Path, pages_spec: str | None) -> Book:
 
 
 def _merge_cache(old: Path, work: Path) -> None:
-    """Cache vẽ lại trang ảnh: mục cũ giữ, mục mới của lần chạy thắng. Lần chạy con không đọc cache (nó bỏ qua cache) nên file của nó chỉ có
-    mục mới."""
+    """Image-page redraw cache: old entries are kept, the run's new entries win. The child run does not read the cache (it ignores the
+    cache), so its file holds only new entries."""
     try:
         base = json.loads(old.read_text(encoding="utf-8"))
         extra = json.loads(work.read_text(encoding="utf-8")) if work.is_file() else {"version": base.get("version"), "entries": {}}
@@ -251,10 +252,10 @@ def _merge_cache(old: Path, work: Path) -> None:
 
 
 def fail_on_request_errors(result: RunResult, work: Path, action: str) -> None:
-    """BabelDOC nuốt lỗi của từng request và để nguyên chữ Anh: lần chạy con (`action`: "dịch thêm", "dựng lại") có request lỗi thì trang
-    của nó không được coi là đã dịch, và không được thay bản tốt bằng bản thiếu đoạn. Ghi result.json lỗi vào `work` (người gọi chép
-    thành last-run.json) rồi ném lỗi."""
-    assert result.proxy_stats is not None  # `_run` xong là đã có (bước dịch ghi trong `finally`)
+    """BabelDOC swallows per-request errors and leaves the English text in place: if a child run (`action`: "dịch thêm", "dựng lại")
+    had failed requests, its pages do not count as translated, and a good translation must not be replaced by one with missing
+    paragraphs. Write the error result.json into `work` (the caller copies it to last-run.json), then raise."""
+    assert result.proxy_stats is not None  # set once `_run` returns (the translate step writes it in `finally`)
     errors = result.proxy_stats["errors"]
     if errors:
         result.status = "error"
@@ -264,7 +265,7 @@ def fail_on_request_errors(result: RunResult, work: Path, action: str) -> None:
 
 
 def run_append(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress) -> RunResult:
-    """Dịch thêm `opts.pages` vào cuốn sách ở `opts.out_dir`. Người gọi (`pipeline.translate`) phát sự kiện `done`."""
+    """Append `opts.pages` to the book in `opts.out_dir`. The caller (`pipeline.translate`) emits the `done` event."""
     from . import pipeline as P
 
     start = time.monotonic()
@@ -316,7 +317,7 @@ def run_append(pdf: Path, settings: Settings, opts: TranslateOptions, progress: 
         except BaseException:
             failed = work / "result.json"
             if failed.is_file():
-                shutil.copyfile(failed, out_dir / "last-run.json")  # lần dịch thêm hỏng hay bị hủy không che mất bản dịch đang có
+                shutil.copyfile(failed, out_dir / "last-run.json")  # a failed or cancelled append must not hide the existing translation
             raise
         result = _commit(job, book, work, result)
     finally:
@@ -325,10 +326,11 @@ def run_append(pdf: Path, settings: Settings, opts: TranslateOptions, progress: 
 
 
 def _merge_into_work(pdf: Path, book: Book, work: Path, mode: str = "append") -> None:
-    """Mọi việc gộp và ghép trong thư mục tạm: chưa đụng `out_dir`. Mất bao lâu cũng được, hỏng thì bỏ cả thư mục tạm."""
+    """All merging and splicing happens in the temporary directory: `out_dir` is not touched yet. It may take as long as it needs; on
+    failure the whole temporary directory is discarded."""
     out_dir, name, total = book.out_dir, book.name, book.total
     new_idx = book.new_pages
-    # PDF: ghép các trang mới vào bản sao của cuốn sách
+    # PDF: splice the new pages into a copy of the book
     for kind in ("mono", "dual"):
         target = work / f"{name}.vi.{kind}.pdf"
         base = out_dir / f"{name}.vi.{kind}.pdf"
@@ -338,7 +340,7 @@ def _merge_into_work(pdf: Path, book: Book, work: Path, mode: str = "append") ->
             os.replace(merged, target)
         elif base.is_file():
             raise RuntimeError(f"lần dịch thêm không tạo {target.name}")
-    # bản đồ đoạn
+    # paragraph map
     old_map, new_map = parmap.read_map(out_dir), parmap.read_map(work)
     if old_map is None or new_map is None:
         raise RuntimeError("thiếu bản đồ đoạn để gộp")
@@ -346,11 +348,12 @@ def _merge_into_work(pdf: Path, book: Book, work: Path, mode: str = "append") ->
     records = parmap.merge_records(old_map["paragraphs"], new_map["paragraphs"], pages_1)
     started = datetime.fromisoformat(new_map["run_started_at"]).timestamp() if new_map.get("run_started_at") else time.time()
     parmap.write_map(work, pdf.name, records, started, book_rev=book.book_rev)
-    # bộ nhớ dịch: bản trong thư mục tạm đã có mục cũ (nạp lúc bắt đầu) cộng mục mới; mọi đoạn của bản đồ phải có mục
+    # translation memory: the copy in the temporary directory has the old entries (seeded at start) plus the new ones; every
+    # paragraph of the map must have an entry
     memory = TranslationMemory(work / MEMORY_FILE, source_lang=book.old.get("source_lang") or "en")
     if not memory.load() or any(r["source_key"] not in memory.sources() for r in records):
         raise RuntimeError("bộ nhớ dịch sau khi gộp thiếu mục của bản đồ đoạn")
-    # bảng thuật ngữ và báo cáo của nó
+    # glossary and its report
     glossary_name = f"{name}.glossary.csv"
     report_new, report_old = work / f"{name}.glossary.report.json", out_dir / f"{name}.glossary.report.json"
     if mode == "append" and report_new.is_file():
@@ -358,7 +361,7 @@ def _merge_into_work(pdf: Path, book: Book, work: Path, mode: str = "append") ->
         report_new.write_text(json.dumps(merged_report, ensure_ascii=False, indent=2), encoding="utf-8")
     if not (work / glossary_name).is_file():
         shutil.copyfile(out_dir / glossary_name, work / glossary_name)
-    # nhật ký soát và cache trang ảnh
+    # review log and image-page cache
     old_review = out_dir / REVIEW_FILE
     if old_review.is_file():
         fresh = (work / REVIEW_FILE).read_text(encoding="utf-8") if (work / REVIEW_FILE).is_file() else ""
@@ -376,15 +379,16 @@ def _load_json(path: Path) -> dict:
 
 
 def _commit(job: BookJob, book: Book, work: Path, result: RunResult, mode: str = "append") -> RunResult:
-    """Đổi chỗ thư mục tạm vào `out_dir`: trong vùng chặn SIGTERM chỉ còn `os.replace`, `result.json` đổi sau cùng.
+    """Swap the temporary directory into `out_dir`: inside the SIGTERM-deferred region only `os.replace` remains, `result.json` is
+    swapped last.
 
-    `mode` "append": các trang mới thêm một phần vào `segments`. "rebuild": các trang dựng lại đã nằm trong cuốn sách; `segments` không đổi
-    (chi phí của lần đầu không bị thay bằng chi phí phát lại gần 0) và chỗ sửa thuật ngữ được ghi nhận là đã áp."""
+    `mode` "append": the new pages add one part to `segments`. "rebuild": the rebuilt pages are already in the book; `segments` stays
+    as is (the first run's cost is not replaced by the near-zero replay cost) and glossary edits are recorded as applied."""
     from . import pipeline as P
 
     out_dir, total, old = book.out_dir, book.total, book.old
     final = RunResult.from_data(json.loads(dump_result(result).replace(str(work), str(out_dir))))
-    assert final.run_id is not None  # `_run` ghi lúc tạo result
+    assert final.run_id is not None  # `_run` sets it when creating the result
     if mode == "append":
         final.segments = [*segments_of(old, total), segment_of(result_data(final), to_spec(book.new_pages))]
         final.appended = to_spec(book.new_pages)
@@ -396,11 +400,11 @@ def _commit(job: BookJob, book: Book, work: Path, result: RunResult, mode: str =
     final.out_dir = str(out_dir)
     final.total_pages = total
     final.source_sha256 = book.sha
-    final.source_lang = old.get("source_lang") or "en"  # như source_sha256: của cuốn sách, không đổi theo lần dịch thêm
+    final.source_lang = old.get("source_lang") or "en"  # like source_sha256: belongs to the book, does not change with an append
     final.book_rev = book.book_rev
     final.first_run = first_run_of(old)
-    final.run_ids = [*(old.get("run_ids") or []), final.run_id]  # nhật ký soát của mọi lần chạy còn góp vào bản dịch này
-    merged_map = parmap.read_map(work)  # bản đồ đã gộp: trang 1 có thể không nằm trong lần chạy này
+    final.run_ids = [*(old.get("run_ids") or []), final.run_id]  # review logs of every run that still contributes to this translation
+    merged_map = parmap.read_map(work)  # the merged map: page 1 may not be part of this run
     title = P.document_title(Path(final.input), merged_map["paragraphs"] if merged_map else [])
     final.title, final.title_vi = title["title"], title["title_vi"]
     final.elapsed_s = round(time.monotonic() - job.start)
@@ -417,9 +421,9 @@ def _commit(job: BookJob, book: Book, work: Path, result: RunResult, mode: str =
 
 
 def rebuild_pages(job: BookJob) -> RunResult:
-    """Dựng lại chỉ các trang `job.pages` (chỉ số từ 0) của cuốn sách đã dịch: chạy chúng trong thư mục tạm với bộ nhớ dịch phát lại và chỗ
-    người dùng sửa, ghép vào PDF của cuốn (thay đúng các trang đó), gộp bản đồ đoạn theo trang rồi đổi chỗ. Các trang khác giữ nguyên file.
-    Người gọi phát sự kiện `done`."""
+    """Rebuild only pages `job.pages` (0-based) of a translated book: run them in a temporary directory with the translation memory
+    replayed and the user's edits, splice them into the book's PDF (replacing exactly those pages), merge the paragraph map by page,
+    then swap. The other pages keep their files untouched. The caller emits the `done` event."""
     from . import pipeline as P
 
     pdf, out_dir, old, pages, glossary, progress = job.pdf, job.out_dir, job.old, job.pages, job.glossary, job.progress

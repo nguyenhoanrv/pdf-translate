@@ -1,8 +1,8 @@
-"""pdf-translate: dịch PDF Anh→Việt giữ bố cục bằng pdf2zh_next (BabelDOC) cộng lớp tiếng Việt.
+"""pdf-translate: translates English PDFs into Vietnamese, keeping the layout, with pdf2zh_next (BabelDOC) plus a Vietnamese layer.
 
-Lớp tiếng Việt gồm ba phần: bảng thuật ngữ rút và soát trước khi dịch (glossary.py), proxy OpenAI-compatible
-đứng giữa BabelDOC và nhà cung cấp LLM để soát bản dịch (review.py), và OCR cho PDF scan (ocr.py).
-pipeline.py nối các phần lại; cli.py là lệnh `pdf-translate`.
+The Vietnamese layer has three parts: a glossary extracted and reviewed before translating (glossary.py), an OpenAI-compatible
+proxy sitting between BabelDOC and the LLM provider to review the translation (review.py), and OCR for scanned PDFs (ocr.py).
+pipeline.py ties the parts together; cli.py is the `pdf-translate` command.
 """
 
 from importlib import resources
@@ -12,9 +12,9 @@ from . import babeldoc_fonts
 
 __version__ = "0.1.0"
 
-babeldoc_fonts.install()  # ở cấp gói để cả tiến trình con BabelDOC (spawn, import lại pdf_translate) cũng có bảng font đã cắt
+babeldoc_fonts.install()  # at package level so BabelDOC child processes (spawn, re-importing pdf_translate) also get the trimmed font table
 
 
 def resource_path(*parts: str) -> Path:
-    """Đường dẫn tới file dữ liệu đóng gói (data/ai-vi.csv, prompts/system-vi.txt)."""
+    """Path to a packaged data file (data/ai-vi.csv, prompts/system-vi.txt)."""
     return Path(str(resources.files("pdf_translate").joinpath(*parts)))

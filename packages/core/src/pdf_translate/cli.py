@@ -51,14 +51,14 @@ def settings_of(args) -> Settings:
 
 
 def isolate_stdout():
-    """Giữ stdout thật cho JSONL: mọi thứ khác ghi vào fd 1 (kể cả tiến trình con) bị đổi hướng sang stderr."""
+    """Keep the real stdout for JSONL: everything else written to fd 1 (child processes included) is redirected to stderr."""
     events = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
     os.dup2(2, 1)
     return events
 
 
 def raise_on_sigterm(signum, frame):
-    # `uv run` chuyển tiếp SIGTERM và app cũng gửi cho cả group: bỏ qua tín hiệu thứ hai để dọn dẹp không bị ngắt giữa chừng.
+    # `uv run` forwards SIGTERM and the app also signals the whole group: ignore the second signal so cleanup is not cut short.
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     cancel_requested.set()
     raise KeyboardInterrupt
@@ -68,9 +68,9 @@ ONNX_TEMP = re.compile(r"^onnxruntime-[0-9A-Fa-f-]{36}-(\d+)-")
 
 
 def sweep_onnx_temp(own_pid: int | None = None) -> int:
-    """onnxruntime (CoreML) để lại ~13 MB mỗi lần chạy trong thư mục tạm của hệ thống và không tự xóa; macOS bỏ qua TMPDIR đổi giữa chừng
-    nên không gom được vào thư mục riêng. Tên file mang pid của tiến trình tạo ra: xóa file của tiến trình đã chết hoặc của chính tiến trình
-    này, giữ file của tiến trình khác còn sống. Trả về số mục đã xóa."""
+    """onnxruntime (CoreML) leaves ~13 MB per run in the system temp directory and never deletes it; macOS ignores a TMPDIR changed
+    mid-process, so the files cannot be collected into a private directory. The file name carries the pid of the creating process:
+    delete files of dead processes or of this process, keep files of other live processes. Returns the number of entries deleted."""
     own_pid = os.getpid() if own_pid is None else own_pid
     removed = 0
     for entry in Path(tempfile.gettempdir()).glob("onnxruntime-*"):
@@ -81,7 +81,7 @@ def sweep_onnx_temp(own_pid: int | None = None) -> int:
         if pid != own_pid:
             try:
                 os.kill(pid, 0)
-                continue  # còn sống: của tiến trình khác
+                continue  # alive: belongs to another process
             except ProcessLookupError:
                 pass
             except PermissionError:
@@ -95,7 +95,7 @@ def sweep_onnx_temp(own_pid: int | None = None) -> int:
 
 
 def cmd_translate(args):
-    sweep_onnx_temp()  # dọn phần của các lần chạy trước bị kill cứng
+    sweep_onnx_temp()  # clean up after earlier runs that were hard-killed
     try:
         _cmd_translate(args)
     finally:
@@ -110,7 +110,7 @@ def _ocr_lang(value: str) -> str:
 
 
 def _source_lang_arg(args) -> str:
-    """`--source-lang`, hoặc `--ocr-lang` (bí danh cũ: eng là en, jpn là ja); hai cờ truyền cùng lúc mà khác nhau là lỗi."""
+    """`--source-lang`, or `--ocr-lang` (old alias: eng is en, jpn is ja); passing both flags with different values is an error."""
     if args.ocr_lang is None:
         return args.source_lang
     alias = source_lang.from_ocr_code(args.ocr_lang)
@@ -123,8 +123,8 @@ def _cmd_translate(args):
     from .pipeline import TranslateOptions, translate
 
     progress = Progress(jsonl=args.progress_json, out=isolate_stdout() if args.progress_json else None)
-    signal.signal(signal.SIGTERM, raise_on_sigterm)  # app hủy bằng SIGTERM: dọn tiến trình con rồi thoát mã 130
-    if args.cancel_on_stdin_eof:  # Windows: app hủy bằng cách đóng stdin
+    signal.signal(signal.SIGTERM, raise_on_sigterm)  # the app cancels with SIGTERM: clean up child processes, then exit with code 130
+    if args.cancel_on_stdin_eof:  # Windows: the app cancels by closing stdin
         cancel_on_stdin_eof()
     opts = TranslateOptions(
         out_dir=args.out,
@@ -151,9 +151,9 @@ def _cmd_translate(args):
     except KeyboardInterrupt:
         progress.error("Đã hủy", cancelled=True)
         progress.log("đã hủy")
-        sweep_onnx_temp()  # os._exit bỏ qua finally
-        os._exit(130)  # không chờ các luồng LLM đang dở
-    except (Exception, SystemExit) as e:  # SystemExit: argparse của pdf2zh_next thoát khi nhận tham số thêm sai
+        sweep_onnx_temp()  # os._exit skips finally
+        os._exit(130)  # do not wait for in-flight LLM threads
+    except (Exception, SystemExit) as e:  # SystemExit: pdf2zh_next's argparse exits on a bad extra argument
         if not args.progress_json:
             raise
         run_log = (args.out or args.pdf.resolve().parent / f"{args.pdf.stem}-vi") / "run.log"
@@ -197,7 +197,7 @@ def cmd_proxy(args):
     from .review import Proxy, ProxyConfig, ProxyState
 
     s = settings_of(args)
-    # pdf2zh_next tự giới hạn --qps ở phía nó; proxy không giới hạn thêm
+    # pdf2zh_next enforces --qps on its side; the proxy adds no further limit
     state = ProxyState.from_config(
         ProxyConfig(
             LLM(s.model, qps=0, api_base=s.api_base),
@@ -227,7 +227,8 @@ def cmd_annotate(args):
 
 
 def check_connection(env_file: Path, model: str | None) -> dict:
-    """Đọc cấu hình rồi gửi một yêu cầu rẻ nhất (một token ra) tới model. Không ném lỗi: mọi lỗi nằm trong `error`, đã che key."""
+    """Read the configuration, then send the cheapest request (one output token) to the model. Never raises: every error goes into
+    `error`, with keys redacted."""
     from .config import redact
     from .llm import LLM
 
@@ -237,21 +238,21 @@ def check_connection(env_file: Path, model: str | None) -> dict:
             raise RuntimeError(f"không đọc được file cấu hình {env_file}")
         s = Settings.from_env(env_file, model=model)
         report["model"] = s.model
-        llm = LLM(s.model, qps=0, api_base=s.api_base, retries=1)  # kiểm kết nối: không thử lại, lỗi báo ngay
+        llm = LLM(s.model, qps=0, api_base=s.api_base, retries=1)  # connection check: no retries, report errors immediately
         started = time.monotonic()
         llm.complete([{"role": "user", "content": "ping"}], max_tokens=1)
         report["latency_s"] = round(time.monotonic() - started, 2)
         report["price_known"] = llm.usage_report()["cost_usd"] is not None
         report["ok"] = True
-    except Exception as e:  # noqa: BLE001 - thiếu key, sai model, lỗi mạng hay xác thực đều là kết quả của lệnh kiểm
+    except Exception as e:  # noqa: BLE001 - missing key, wrong model, network or auth errors are all results of the check
         report["error"] = redact(str(e) or type(e).__name__)
-        if report["model"] is None:  # cấu hình hỏng trước khi có Settings: model mà lần dịch sẽ dùng (file đã được nạp vào môi trường)
+        if report["model"] is None:  # config broke before Settings: the model a translation would use (the file is already in the env)
             report["model"] = os.environ.get("PDF_TRANSLATE_MODEL") or DEFAULT_MODEL
     return report
 
 
 def cmd_check(args):
-    out = isolate_stdout()  # LiteLLM có thể in ra stdout: stdout chỉ còn một dòng JSON
+    out = isolate_stdout()  # LiteLLM may print to stdout: stdout carries only the one JSON line
     report = check_connection(args.env_file, args.model)
     out.write(json.dumps(report, ensure_ascii=False) + "\n")
     out.flush()
@@ -279,7 +280,7 @@ def _add_translate(sub) -> None:
         help="ngôn ngữ của tài liệu: auto = tự nhận từ chữ của PDF (bản scan: OCR nhanh vài trang đầu), en tiếng Anh, ja tiếng Nhật (chữ "
         "ngang). Dựng lại và dịch thêm dùng ngôn ngữ của bản dịch đã có",
     )
-    t.add_argument("--ocr-lang", default=None, type=_ocr_lang, help=argparse.SUPPRESS)  # bí danh cũ của --source-lang: eng là en, jpn là ja
+    t.add_argument("--ocr-lang", default=None, type=_ocr_lang, help=argparse.SUPPRESS)  # old alias of --source-lang: eng is en, jpn is ja
     t.add_argument(
         "--image-mode",
         choices=["auto", "overlay", "babeldoc"],
@@ -403,14 +404,14 @@ def build_parser() -> argparse.ArgumentParser:
         _add_annotate,
         _add_assist,
         _add_check,
-    ):  # thứ tự lệnh con trong --help
+    ):  # order of subcommands in --help
         add(sub)
     return ap
 
 
 def main(argv: list[str] | None = None):
     os.environ["LITELLM_MODE"] = (
-        "PRODUCTION"  # ở chế độ DEV, litellm tự nạp file .env của thư mục hiện tại: cấu hình chỉ được đến từ --env-file
+        "PRODUCTION"  # in DEV mode litellm loads the current directory's .env by itself: config must come only from --env-file
     )
     install_redaction()
     args = build_parser().parse_args(argv)

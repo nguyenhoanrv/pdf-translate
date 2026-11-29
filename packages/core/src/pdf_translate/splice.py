@@ -1,13 +1,14 @@
-"""Ghép trang của một lần dịch con vào PDF của cả cuốn sách (mono hoặc song ngữ).
+"""Splice the pages of a partial translation run into the PDF of the whole book (mono or bilingual).
 
-Một lần dịch với `--pages` cho ra PDF đủ số trang của bản gốc; trang không chọn giữ tiếng Anh. Ghép lấy các trang đã dịch của
-file mới đặt vào file của cuốn sách, giữ nguyên các đối tượng trang của cuốn sách: chỉ thay `/Contents`, `/Resources` và kích thước
-trang. Nhờ vậy mục lục PDF và các điểm đích (destination) của link, vốn trỏ vào đối tượng trang, không bị đụng tới. Cách "xóa trang
-rồi chèn trang" (như `tocpage/render.py`) làm PyMuPDF xóa mục lục và link trỏ tới trang bị xóa; xem
-plans/reports/spike-261123-ghep-trang.md.
+A run with `--pages` produces a PDF with every page of the original; pages that were not selected stay in English. Splicing takes
+the translated pages of the new file and puts them into the book's file while keeping the book's page objects: only `/Contents`,
+`/Resources` and the page size are replaced. That way the PDF outline and link destinations, which point at page objects, are left
+untouched. "Delete the page, then insert a page" (as in `tocpage/render.py`) makes PyMuPDF drop outline entries and links that
+point at the deleted page; see plans/reports/spike-261123-ghep-trang.md.
 
-Song ngữ của BabelDOC có hai kiểu: một trang rộng gấp đôi (mỗi trang gốc ứng với một trang), hoặc hai trang xen kẽ (trang gốc rồi
-trang dịch, nên trang thứ i ứng với hai trang 2i và 2i+1). Kiểu nào cũng nhận ra từ tỉ lệ số trang của file với `total`.
+BabelDOC writes bilingual output in two layouts: one double-width page (each original page maps to one page), or two interleaved
+pages (original page then translated page, so page i maps to pages 2i and 2i+1). Either layout is recognised from the ratio of
+the file's page count to `total`.
 """
 
 from pathlib import Path
@@ -16,21 +17,21 @@ import pikepdf
 
 
 def _page_slots(n_pages: int, total: int, index: int) -> list[int]:
-    """Các vị trí trang trong file ứng với trang gốc `index`."""
+    """The page positions in the file that correspond to original page `index`."""
     factor = n_pages // total
     return [index] if factor <= 1 else [index * factor + k for k in range(factor)]
 
 
 def splice_pages(base: Path, new: Path, pages: list[int], total: int, out: Path) -> None:
-    """Ghi `out` = `base` với các trang gốc `pages` (chỉ số từ 0) lấy từ `new`. `base` và `new` cùng là mono hoặc cùng là song ngữ.
+    """Write `out` = `base` with the original pages `pages` (0-based) taken from `new`. `base` and `new` are both mono or both bilingual.
 
-    Lỗi (số trang hai file không khớp, file hỏng) thì không ghi gì vào `out`."""
+    On error (the two files' page counts do not match, a corrupt file) nothing is written to `out`."""
     with pikepdf.open(str(base)) as book, pikepdf.open(str(new)) as fresh:
         if len(book.pages) != len(fresh.pages) or len(book.pages) % total or not 1 <= len(book.pages) // total <= 2:
             raise ValueError(f"số trang không khớp: cuốn sách {len(book.pages)}, bản mới {len(fresh.pages)}, bản gốc {total}")
 
         def indirect(obj: pikepdf.Object) -> pikepdf.Object:
-            return obj if obj.is_indirect else fresh.make_indirect(obj)  # copy_foreign chỉ nhận đối tượng gián tiếp
+            return obj if obj.is_indirect else fresh.make_indirect(obj)  # copy_foreign only accepts indirect objects
 
         for index in pages:
             if not 0 <= index < total:
@@ -48,7 +49,7 @@ def splice_pages(base: Path, new: Path, pages: list[int], total: int, out: Path)
                     dst.obj["/Rotate"] = int(src.obj["/Rotate"])
                 elif "/Rotate" in dst.obj:
                     del dst.obj["/Rotate"]
-                # Link của trang cũ trỏ vào chữ cũ: bỏ; trang mới mang annotation của chính nó (BabelDOC giữ rất ít)
+                # The old page's links point at the old text: drop them; the new page brings its own annotations (BabelDOC keeps very few)
                 if "/Annots" in dst.obj:
                     del dst.obj["/Annots"]
                 if "/Annots" in src.obj:
@@ -66,13 +67,14 @@ def splice_pages(base: Path, new: Path, pages: list[int], total: int, out: Path)
 
 
 def _compact(src: Path, dst: Path) -> None:
-    """Gộp các tập con font mà mỗi lần dịch nhúng riêng và bỏ đối tượng mồ côi. Không có bước này file lớn thêm khoảng 0,45 MB mỗi chương;
-    có nó file nhỏ hơn cả bản gốc (đo trên optimization.pdf, chữ và hình vẽ giống hệt). Lỗi font lạ thì giữ bản chưa gộp."""
+    """Merge the font subsets that each run embeds separately and drop orphaned objects. Without this step the file grows by about
+    0.45 MB per chapter; with it the file is smaller than the original (measured on optimization.pdf, text and drawings identical).
+    On an unusual-font error the unmerged file is kept."""
     import pymupdf
 
     with pymupdf.open(str(src)) as doc:
         try:
             doc.subset_fonts()
-        except Exception:  # noqa: BLE001 - không có fonttools hoặc font lạ: chấp nhận file lớn hơn
+        except Exception:  # noqa: BLE001 - no fonttools or an unusual font: accept a larger file
             pass
         doc.save(str(dst), garbage=4, deflate=True)

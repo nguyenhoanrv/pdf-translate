@@ -1,13 +1,13 @@
-"""Lượt 0 của lớp tiếng Việt: rút và soát bảng thuật ngữ cho một PDF trước khi dịch.
+"""Pass 0 of the Vietnamese layer: extract and review a glossary for a PDF before translating it.
 
-Các bước:
-  1. Trích text theo trang (pypdfium2), chia khối cỡ 600 token như BabelDOC.
-  2. Tóm tắt tài liệu và đoán ngành từ phần đầu (1 lần gọi LLM).
-  3. Rút thuật ngữ từng khối (song song), có bảng ngành làm tham chiếu.
-  4. Gộp: không phân biệt hoa thường, gộp số nhiều về số ít, bỏ mục không xuất hiện trong văn bản,
-     bầu bản dịch theo phiếu, bảng ngành thắng khi xung đột.
-  5. Soát bằng LLM theo luật (giữ tên riêng, dùng thuật ngữ chuẩn, bỏ mục không phải thuật ngữ).
-  6. Ghi CSV source,target,tgt_lng cho pdf2zh_next (--glossaries) và JSON báo cáo cạnh đó.
+Steps:
+  1. Extract text per page (pypdfium2), split into chunks of about 600 tokens like BabelDOC.
+  2. Summarise the document and guess its field from the opening part (1 LLM call).
+  3. Extract terms from each chunk (in parallel), with the field glossary as reference.
+  4. Merge: case-insensitive, plurals folded into the singular, entries that do not occur in the text dropped,
+     translation chosen by vote, the field glossary wins on conflict.
+  5. Review with the LLM by rules (keep proper names, use standard terms, drop entries that are not terms).
+  6. Write the source,target,tgt_lng CSV for pdf2zh_next (--glossaries) and a JSON report next to it.
 """
 
 import csv
@@ -28,13 +28,13 @@ from .llm import LLM
 if TYPE_CHECKING:
     from .resume import ResumeStore
 
-CHUNK_TOKENS = 600  # như BabelDOC; thử 1200 làm bảng mất thuật ngữ và dịch "task" lẫn "nhiệm vụ", "tác vụ"
-BASE_CHUNK_TOKENS = 600  # cỡ khối mà giới hạn 30 thuật ngữ mỗi khối được định cho
+CHUNK_TOKENS = 600  # as in BabelDOC; trying 1200 lost terms and translated "task" as both "nhiệm vụ" and "tác vụ"
+BASE_CHUNK_TOKENS = 600  # the chunk size the 30-terms-per-chunk limit was set for
 CHARS_PER_TOKEN = 4
 REVIEW_BATCH = 60
-MAX_TRIMMED_SHARE = 0.3  # cắt phần tham khảo mà bỏ quá 30% văn bản thì coi là nhận nhầm tiêu đề, không cắt
-# Bài báo tiếng Nhật ngắn (JXIV, 4–7 trang) có danh sách tham khảo chiếm 33–56% chữ (đo ở spike): ngưỡng rộng hơn; tiêu đề 文献/参考文献
-# đứng riêng một dòng đã đủ chắc
+MAX_TRIMMED_SHARE = 0.3  # if cutting the references would remove over 30% of the text, the heading was misdetected: do not cut
+# Short Japanese papers (JXIV, 4–7 pages) have reference lists taking 33–56% of the text (measured in the spike): a looser
+# threshold; a 文献/参考文献 heading on a line of its own is reliable enough
 MAX_TRIMMED_SHARE_BY_LANG = {"en": MAX_TRIMMED_SHARE, "ja": 0.7}
 
 EXTRACT_PROMPT = """You are an expert terminologist for the field: {domain}. Extract key terms from the text below and translate them into Vietnamese.
@@ -145,13 +145,13 @@ Trả về ONLY một JSON array, mỗi phần tử {{"src": "...", "tgt": "..."
 
 EXTRACT_PROMPTS = {"en": EXTRACT_PROMPT, "ja": EXTRACT_PROMPT_JA}
 REVIEW_PROMPTS = {"en": REVIEW_PROMPT, "ja": REVIEW_PROMPT_JA}
-CHARS_PER_TOKEN_BY_LANG = {"en": CHARS_PER_TOKEN, "ja": 1}  # tiếng Nhật: khoảng một ký tự mỗi token, nên khối 600 token là 600 ký tự
+CHARS_PER_TOKEN_BY_LANG = {"en": CHARS_PER_TOKEN, "ja": 1}  # Japanese: about one char per token, so a 600-token chunk is 600 characters
 
 VIET_CHARS = set("ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ")
 
 
 def raw_page_texts(pdf: Path) -> list[str]:
-    """Chữ từng trang, còn giữ xuống dòng (để nhận ra tiêu đề đứng riêng một dòng)."""
+    """Text of each page, with line breaks kept (to recognise headings that stand on a line of their own)."""
     import pypdfium2 as pdfium
 
     doc = pdfium.PdfDocument(str(pdf))
@@ -161,13 +161,13 @@ def raw_page_texts(pdf: Path) -> list[str]:
         raw = re.sub(r"-\n(?=[a-z])", "", raw)
         pages.append(
             strip_cjk_spaces(raw.replace("￾", "").replace("­", ""))
-        )  # PDF Nhật: dấu cách chèn ở chỗ xuống dòng làm tiêu đề "文 献" không khớp
+        )  # Japanese PDFs: a space inserted at a line break makes the heading "文 献" fail to match
     return pages
 
 
 def flatten(raw: str) -> str:
-    """Một dòng liền: khoảng trắng gộp thành một dấu cách, riêng giữa hai ký tự CJK không còn dấu cách (xuống dòng giữa chữ Nhật không phải
-    ranh giới từ)."""
+    """One continuous line: whitespace collapsed into one space, except that no space is left between two CJK characters (a line
+    break inside Japanese text is not a word boundary)."""
     return strip_cjk_spaces(re.sub(r"\s+", " ", raw.replace("\n", " ")).strip())
 
 
@@ -185,10 +185,11 @@ APPENDIX_HEADING = re.compile(
 
 
 def split_references(raw_pages: list[str], source_lang: str = "en") -> tuple[list[str], str]:
-    """Bỏ phần danh sách tham khảo: từ tiêu đề References/Bibliography (hay 参考文献, 引用文献, 文献) đứng riêng một dòng (lần xuất hiện
-    cuối cùng) tới hết tài liệu, trừ phần phụ lục (tiêu đề Appendix, 付録 hoặc "A Tên mục") nếu có sau đó. Trả về (các trang đã cắt, chữ
-    phần đã bỏ; rỗng nếu không cắt). Không cắt khi phần bỏ quá `MAX_TRIMMED_SHARE_BY_LANG` văn bản (tiêu đề nằm giữa thân bài)."""
-    joined = PAGE_SEP.join(raw_pages)  # dấu ngắt trang nằm giữa hai xuống dòng để tiêu đề đầu trang vẫn nằm ở đầu dòng
+    """Drop the reference list: from a References/Bibliography (or 参考文献, 引用文献, 文献) heading on a line of its own (its last
+    occurrence) to the end of the document, except an appendix (an Appendix, 付録 or "A Section name" heading) if one follows.
+    Returns (the trimmed pages, the text removed; empty if nothing was cut). Does not cut when the removed part exceeds
+    `MAX_TRIMMED_SHARE_BY_LANG` of the text (the heading sits in the body)."""
+    joined = PAGE_SEP.join(raw_pages)  # the page break sits between two newlines so a heading at the top of a page still starts a line
     found = list(REFERENCES_HEADING.finditer(joined))
     if not found:
         return raw_pages, ""
@@ -201,13 +202,14 @@ def split_references(raw_pages: list[str], source_lang: str = "en") -> tuple[lis
 
 
 def trim_references(raw_pages: list[str], source_lang: str = "en") -> tuple[list[str], int]:
-    """Như `split_references`; trả về (các trang đã cắt, số ký tự bỏ)."""
+    """Like `split_references`; returns (the trimmed pages, the number of characters removed)."""
     pages, removed = split_references(raw_pages, source_lang)
     return pages, len(removed)
 
 
 def reference_region(pdf: Path) -> str:
-    """Chữ phần danh sách tham khảo của `pdf` đã bỏ mọi khoảng trắng ("" nếu không có): proxy dùng để nhận mục tham khảo tiếng Nhật."""
+    """Text of the reference list of `pdf` with all whitespace removed ("" if none): the proxy uses it to recognise Japanese
+    reference entries."""
     return re.sub(r"\s+", "", split_references(raw_page_texts(pdf), "ja")[1])
 
 
@@ -215,8 +217,9 @@ TERM_MAX_CHARS = 60
 
 
 def glossary_terms(path: Path | None) -> dict[str, str]:
-    """Thuật ngữ có chữ CJK của bảng thuật ngữ `path` ở dạng an toàn để chèn vào bảng Markdown trong request: bỏ mục có `|`, `#` hay xuống
-    dòng ở chữ nguồn, bản dịch cũng bỏ các ký tự đó và cắt ở 60 ký tự."""
+    """Terms containing CJK characters from the glossary `path`, in a form safe to insert into a Markdown table in a request: entries
+    with `|`, `#` or a line break in the source are dropped; those characters are also removed from the translation, which is cut
+    at 60 characters."""
     from .cjk import has_cjk
 
     out: dict[str, str] = {}
@@ -230,7 +233,7 @@ def glossary_terms(path: Path | None) -> dict[str, str]:
     return out
 
 
-SENTENCE_END = re.compile(r"(?<=[。．！？])|(?<=[.!?])\s+")  # câu Nhật hết ở 。．！？ và không có dấu cách sau đó
+SENTENCE_END = re.compile(r"(?<=[。．！？])|(?<=[.!?])\s+")  # Japanese sentences end at 。．！？ with no space after
 
 
 def chunks_of(pages: list[str], chunk_tokens: int = CHUNK_TOKENS, chars_per_token: int = CHARS_PER_TOKEN) -> list[str]:
@@ -266,7 +269,7 @@ CORE_TABLES = {"en": "ai-vi.csv", "ja": "ai-vi.ja.csv"}
 
 
 def core_table(source_lang: str = "en") -> Path:
-    """Bảng ngành đi kèm của ngôn ngữ nguồn (`--core` ghi đè)."""
+    """The bundled field glossary for the source language (`--core` overrides it)."""
     return resource_path("data", CORE_TABLES[source_lang])
 
 
@@ -302,12 +305,12 @@ def looks_vietnamese(s: str) -> bool:
 
 
 def is_proper_like(src: str) -> bool:
-    """Tên riêng, viết tắt hoặc cụm viết hoa: được phép giữ nguyên tiếng Anh."""
+    """A proper name, acronym or capitalised phrase: allowed to stay in English."""
     return src.isupper() or all(w[:1].isupper() or not w[:1].isalpha() for w in src.split())
 
 
 def suspicious_fix(src: str, before: str, after: str) -> bool:
-    """'Sửa' biến bản dịch tiếng Việt của một cụm danh từ thường thành tiếng Anh: bỏ qua."""
+    """A 'fix' that turns the Vietnamese translation of an ordinary noun phrase into English: ignore it."""
     return looks_vietnamese(before) and not looks_vietnamese(after) and not is_proper_like(src)
 
 
@@ -320,7 +323,7 @@ def reference_block(core: dict, text: str) -> str:
 
 
 def write_glossary_csv(path: Path, core: dict, entries: list[dict]) -> int:
-    """Ghi CSV cho pdf2zh_next: bảng ngành trước, rồi thuật ngữ của tài liệu. Trả về số dòng."""
+    """Write the CSV for pdf2zh_next: the field glossary first, then the document's terms. Returns the number of rows."""
     path.parent.mkdir(parents=True, exist_ok=True)
     seen = set()
     with open(path, "w", encoding="utf-8", newline="") as f:
@@ -341,8 +344,8 @@ def _read_rows(path: Path | None) -> list[tuple[str, str]]:
 
 
 def merge_book_glossary(book_csv: Path | None, new_csv: Path, out_csv: Path) -> int:
-    """Gộp bảng thuật ngữ của các trang mới vào bảng của cuốn sách: hàng đã có trong `book_csv` giữ nguyên bản dịch, hàng mới (theo `norm`)
-    được thêm. Ghi `out_csv` (được phép trùng `new_csv`). Trả về số dòng."""
+    """Merge the glossary of the new pages into the book's glossary: rows already in `book_csv` keep their translation, new rows (by
+    `norm`) are added. Writes `out_csv` (may be the same file as `new_csv`). Returns the number of rows."""
     rows: dict[str, tuple[str, str]] = {}
     for src, tgt in [*_read_rows(book_csv), *_read_rows(new_csv)]:
         if src and tgt:
@@ -357,8 +360,9 @@ def merge_book_glossary(book_csv: Path | None, new_csv: Path, out_csv: Path) -> 
 
 
 def merge_book_reports(old: dict, new: dict, pages_spec: str) -> dict:
-    """Báo cáo lượt 0 của cuốn sách sau khi dịch thêm: giữ tóm tắt, ngành và dấu vân tay của phần đầu (dấu vân tay không còn khóa `pages`
-    vì bảng giờ là của cả cuốn), thêm mục thuật ngữ và thay đổi của các trang mới, ghi lại lượt rút của phần mới trong `appended`."""
+    """The book's pass-0 report after an append: keeps the summary, field and fingerprint of the first part (the fingerprint no longer
+    has a `pages` key since the glossary now covers the whole book), adds the new pages' term entries and changes, and records the
+    new part's extraction in `appended`."""
     if not old:
         return new
     seen = {norm(str(e.get("src", ""))) for e in old.get("entries", [])}
@@ -402,9 +406,9 @@ def fingerprint(  # noqa: PLR0913 - positional interface used by the pipeline an
     chunk_tokens: int = CHUNK_TOKENS,
     source_lang: str = "en",
 ) -> dict:
-    """Mọi thứ làm đổi kết quả lượt 0: hai lần chạy có cùng dấu vân tay thì dùng lại được bảng thuật ngữ.
+    """Everything that changes the result of pass 0: two runs with the same fingerprint can reuse the glossary.
 
-    `source_lang` chỉ vào dấu vân tay khi khác `en`: báo cáo cũ (không có khóa) vẫn là của tiếng Anh."""
+    `source_lang` enters the fingerprint only when it is not `en`: old reports (without the key) are still English."""
     return {
         "pdf_sha256": sha256_of(pdf),
         "pages": pages_spec or None,
@@ -418,20 +422,20 @@ def fingerprint(  # noqa: PLR0913 - positional interface used by the pipeline an
 
 
 def reusable_glossary(out_csv: Path, expected: dict) -> bool:
-    """Bảng thuật ngữ đã có ở `out_csv`, và báo cáo cạnh đó ghi cùng dấu vân tay."""
+    """A glossary already exists at `out_csv`, and the report next to it records the same fingerprint."""
     report = out_csv.with_suffix(".report.json")
     if not out_csv.is_file() or not report.is_file():
         return False
     try:
         saved = json.loads(report.read_text(encoding="utf-8"))
-        return saved.get("fingerprint") == expected and saved.get("failed_calls", 1) == 0  # bảng có lời gọi lỗi thì không dùng lại
+        return saved.get("fingerprint") == expected and saved.get("failed_calls", 1) == 0  # a glossary with failed calls is not reused
     except (OSError, ValueError):
         return False
 
 
 @dataclass
 class GlossaryJob:
-    """Đầu vào của lượt 0. `run()` làm đúng việc của `extract_glossary`, nhận cùng các tham số dưới dạng trường."""
+    """Inputs of pass 0. `run()` does exactly what `extract_glossary` does, taking the same parameters as fields."""
 
     pdf: Path
     out_csv: Path
@@ -449,13 +453,14 @@ class GlossaryJob:
     source_lang: str = "en"
 
     def run(self) -> dict:
-        """`progress(current, total)` được gọi sau mỗi khối rút xong (từ nhiều luồng, đã khóa).
+        """`progress(current, total)` is called after each chunk is extracted (from several threads, under a lock).
 
-        `pages` là chỉ số trang (từ 0) sẽ được dịch; chỉ các trang đó, và không kể phần tham khảo, được dùng để rút thuật ngữ.
-        Tóm tắt và đoán ngành vẫn đọc phần đầu tài liệu để có ngữ cảnh.
-        `identity` là PDF gốc dùng để tính dấu vân tay khi `pdf` là bản đã qua OCR (bản OCR có thể khác byte giữa các lần chạy).
-        `resume` (ResumeStore): tóm tắt và các khối đã rút xong ở lần chạy trước bị lỗi hay hủy được dùng lại, không gọi LLM; khối mới rút
-        xong được ghi vào đó."""
+        `pages` are the page indexes (0-based) that will be translated; only those pages, excluding the references, are used to extract
+        terms. The summary and field guess still read the opening part of the document for context.
+        `identity` is the original PDF used for the fingerprint when `pdf` is an OCR'd copy (the OCR output can differ byte-wise
+        between runs).
+        `resume` (ResumeStore): the summary and the chunks already extracted by an earlier failed or cancelled run are reused without
+        calling the LLM; newly extracted chunks are written to it."""
         log = self.log
         raw_pages = raw_page_texts(self.pdf)
         all_pages = [flatten(r) for r in raw_pages]
@@ -520,19 +525,19 @@ class GlossaryJob:
         return report
 
     def _summarize(self, summary_text: str) -> tuple[str, str]:
-        """Ngành và tóm tắt của tài liệu: 1 lần gọi LLM, hoặc lấy lại từ `resume`."""
+        """The document's field and summary: 1 LLM call, or taken back from `resume`."""
         resume = self.resume
         summary_answer = resume.summary() if resume is not None else None
         if summary_answer is None:
             summary_answer = self.llm.ask(SUMMARY_PROMPT.format(text=summary_text))
-            if resume is not None and summary_answer:  # chuỗi rỗng là lời gọi lỗi: lần sau hỏi lại
+            if resume is not None and summary_answer:  # an empty string means the call failed: ask again next time
                 resume.put_summary(summary_answer)
         summary_raw = parse_json_array(summary_answer)
         summary_obj = summary_raw[0] if summary_raw and isinstance(summary_raw[0], dict) else {}
         return summary_obj.get("domain") or "không rõ", summary_obj.get("summary") or ""
 
     def _extract_all(self, chunks: list[str], core: dict, domain: str, summary: str) -> list[tuple[str, str]]:
-        """Cặp thuật ngữ thô của mọi khối, rút song song, giữ thứ tự khối."""
+        """Raw term pairs of every chunk, extracted in parallel, in chunk order."""
         max_terms = 30 * self.chunk_tokens // BASE_CHUNK_TOKENS
         resume, progress = self.resume, self.progress
         done_chunks = 0
@@ -552,7 +557,7 @@ class GlossaryJob:
                         src, tgt = str(it["src"]).strip(), str(it["tgt"]).strip()
                         if 0 < len(src) < 100 and tgt:
                             pairs.append((src, tgt))
-                if resume is not None and answer:  # chuỗi rỗng là lời gọi lỗi: lần sau rút lại khối này
+                if resume is not None and answer:  # an empty string means the call failed: extract this chunk again next time
                     resume.put_chunk(chunk, pairs)
                     resume.save()
             if progress:
@@ -564,14 +569,15 @@ class GlossaryJob:
         pool = ThreadPoolExecutor(max_workers=self.workers)
         try:
             raw = [p for lst in pool.map(extract, chunks) for p in lst]
-        except BaseException:  # hủy (KeyboardInterrupt) hoặc lỗi: bỏ các khối chưa chạy thay vì chờ hết rồi mới thoát
+        except BaseException:  # cancel (KeyboardInterrupt) or error: drop unstarted chunks instead of waiting for all of them to finish
             pool.shutdown(wait=False, cancel_futures=True)
             raise
         pool.shutdown()
         return raw
 
     def _review(self, doc_entries: list[dict], core: dict, domain: str, summary: str) -> list[dict]:
-        """Soát các mục của tài liệu bằng LLM theo đợt. Sửa `doc_entries` tại chỗ (`tgt`, `dropped`), trả về danh sách thay đổi."""
+        """Review the document's entries with the LLM in batches. Modifies `doc_entries` in place (`tgt`, `dropped`), returns the list of
+        changes."""
         ref_lines = "\n".join(f"- {s} → {t}" for s, t in core.values()) or "(không có)"
         batches = [doc_entries[i : i + REVIEW_BATCH] for i in range(0, len(doc_entries), REVIEW_BATCH)]
 
@@ -586,7 +592,7 @@ class GlossaryJob:
                 or []
             )
 
-        with ThreadPoolExecutor(max_workers=self.workers) as review_pool:  # các đợt độc lập nhau; áp kết quả theo thứ tự để ổn định
+        with ThreadPoolExecutor(max_workers=self.workers) as review_pool:  # batches are independent; apply results in order for stability
             reviews = list(review_pool.map(review_batch, batches))
         changes: list[dict] = []
         for batch, result in zip(batches, reviews):
@@ -595,8 +601,9 @@ class GlossaryJob:
 
 
 def _merge_pairs(raw: list[tuple[str, str]], full_text: str, core: dict) -> tuple[list[dict], int, int]:
-    """Gộp cặp thô: không phân biệt hoa thường, số nhiều về số ít, bỏ mục không có trong văn bản, bầu bản dịch theo phiếu,
-    bảng ngành thắng khi xung đột. Trả về (mục đã gộp xếp theo số lần xuất hiện, số mục bị bỏ, số mục trùng bảng ngành)."""
+    """Merge raw pairs: case-insensitive, plurals folded into the singular, entries absent from the text dropped, translation chosen
+    by vote, the field glossary wins on conflict. Returns (merged entries sorted by occurrence count, number of entries dropped,
+    number of entries matching the field glossary)."""
     low_text = full_text.lower()
     groups: dict[str, dict] = {}
     for src, tgt in raw:
@@ -633,7 +640,7 @@ def _merge_pairs(raw: list[tuple[str, str]], full_text: str, core: dict) -> tupl
 
 
 def _apply_review(batch: list[dict], result: list, changes: list[dict]) -> None:
-    """Áp kết quả soát của một đợt lên các mục của đợt đó, nối thay đổi vào `changes`."""
+    """Apply one batch's review result to that batch's entries, appending the changes to `changes`."""
     by_src = {norm(str(r.get("src", ""))): r for r in result if isinstance(r, dict)}
     for m in batch:
         r = by_src.get(norm(m["src"]))
@@ -668,7 +675,7 @@ def extract_glossary(  # noqa: PLR0913 - keeps the keyword interface the pipelin
     resume=None,
     source_lang: str = "en",
 ) -> dict:
-    """Chạy lượt 0 (xem `GlossaryJob.run`)."""
+    """Run pass 0 (see `GlossaryJob.run`)."""
     return GlossaryJob(
         pdf, out_csv, llm, core_csv, workers, review, log, progress, pages, pages_spec, chunk_tokens, identity, resume, source_lang
     ).run()

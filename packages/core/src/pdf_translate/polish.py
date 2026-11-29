@@ -1,10 +1,11 @@
-"""Sửa các lỗi lặp lại của bản dịch từ nguồn tiếng Nhật mà model và lượt soát hay bỏ qua (chỉ áp cho nguồn `ja`).
+"""Fix recurring errors in translations from Japanese sources that the model and the review pass tend to miss (applied to `ja` source only).
 
-Mỗi luật chỉ chạm vào chỗ đã biết là sai và có chứng cứ trong nguồn:
-  - số thập phân bị đổi (2.1 thành 2.0): nguồn có đúng một số thập phân mà bản dịch thiếu, bản dịch có đúng một số thập phân lạ cùng phần
-    nguyên;
-  - "năm", "Chú thích", "mục"... dính liền với số vì BabelDOC tách chữ và số thành hai đoạn style (`năm</style>2022`);
-  - mục liệt kê "(1) ... (2) ..." dính vào chữ trước vì PDF Nhật xuống dòng không có dấu cách và BabelDOC không chèn lại.
+Each rule touches only a spot known to be wrong, with evidence in the source:
+  - a changed decimal number (2.1 becomes 2.0): the source has exactly one decimal the translation lacks, and the translation has exactly
+    one unknown decimal with the same integer part;
+  - "năm", "Chú thích", "mục"... glued to a number because BabelDOC splits the word and the number into two style runs (`năm</style>2022`);
+  - list items "(1) ... (2) ..." glued to the preceding word because Japanese PDFs break lines without a space and BabelDOC does not add
+    one back.
 """
 
 import unicodedata
@@ -29,13 +30,13 @@ def _decimals(text: str) -> list[str]:
 
 
 def repair_decimals(source: str, output: str) -> tuple[str, str | None]:
-    """Sửa số thập phân bị đổi. Trả về (bản dịch, lý do) với lý do None khi không sửa.
+    """Fix a changed decimal number. Returns (translation, reason), with reason None when nothing was fixed.
 
-    So khớp có đếm: nguồn thiếu đúng một số trong bản dịch, bản dịch thừa đúng một số cùng phần nguyên. Số thừa có thể cũng là một số đúng ở
-    chỗ khác (2.0 trong "Apache-2.0"), nên chỉ sửa chỗ có ba ký tự đứng trước không xuất hiện trước số đó trong nguồn, và chỉ khi có đúng
-    một chỗ như vậy."""
+    Counted matching: the translation lacks exactly one number from the source, and has exactly one extra number with the same integer
+    part. The extra number may also be correct elsewhere (2.0 in "Apache-2.0"), so only a spot whose three preceding characters never
+    precede that number in the source is fixed, and only when there is exactly one such spot."""
     src, out = Counter(_decimals(source)), Counter(_decimals(output))
-    missing = [d for d in (src - out) if d.replace(".", ",") not in output]  # "2,1" là cách viết khác của 2.1, không phải lỗi
+    missing = [d for d in (src - out) if d.replace(".", ",") not in output]  # "2,1" is another way to write 2.1, not an error
     extra = list(out - src)
     if len(missing) != 1 or len(extra) != 1 or (src - out)[missing[0]] != 1 or (out - src)[extra[0]] != 1:
         return output, None
@@ -52,7 +53,7 @@ def repair_decimals(source: str, output: str) -> tuple[str, str | None]:
 
 
 def repair_ja_output(source: str, output: str) -> tuple[str, list[str]]:
-    """Áp mọi luật lên một bản dịch. Trả về (bản dịch đã sửa, danh sách lý do đã sửa)."""
+    """Apply every rule to one translation. Returns (fixed translation, list of fix reasons)."""
     reasons: list[str] = []
     text, why = repair_decimals(source, output)
     if why:

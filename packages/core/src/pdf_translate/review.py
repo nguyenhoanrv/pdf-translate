@@ -1,9 +1,10 @@
-"""Proxy OpenAI-compatible đứng giữa BabelDOC và nhà cung cấp LLM: dịch nháp rồi soát trước khi trả về.
+"""OpenAI-compatible proxy sitting between BabelDOC and the LLM provider: drafts a translation, then reviews it before returning.
 
-BabelDOC chỉ nói chuyện với endpoint OpenAI-compatible, nên proxy này vừa là bộ chuyển đổi sang mọi nhà cung cấp
-LiteLLM hỗ trợ, vừa là chỗ đặt lượt soát của lớp tiếng Việt. Với mỗi request dịch, proxy lấy bản nháp từ model
-dịch, rồi cho một "biên tập viên" soát lỗi nghĩa, số, thuật ngữ và câu thiếu/thừa. Chốt chặn so bản soát với ĐOẠN
-NGUỒN (placeholder, số, tỷ lệ độ dài); hỏng thì trả lại nháp. Mục tham khảo được trả nguyên văn, không gọi LLM.
+BabelDOC only talks to an OpenAI-compatible endpoint, so this proxy is both the adapter to every provider LiteLLM
+supports and the place for the Vietnamese layer's review pass. For each translation request the proxy gets a draft from
+the translation model, then has an "editor" check it for meaning, number, terminology and missing/extra sentence errors.
+A guard compares the reviewed text with the SOURCE PARAGRAPH (placeholders, numbers, length ratio); on failure the draft
+is returned. Reference entries are returned verbatim without calling the LLM.
 """
 
 import json
@@ -107,7 +108,7 @@ Trả về MỘT mảng JSON cùng độ dài và cùng "id", mỗi phần tử 
 {draft}
 """  # noqa: E501 - LLM prompt text, its line breaks are part of the prompt
 
-REVIEW_PROMPTS = {"en": (REVIEW_PROMPT, BATCH_REVIEW_PROMPT), "ja": (REVIEW_PROMPT_JA, BATCH_REVIEW_PROMPT_JA)}  # (một đoạn, theo lô)
+REVIEW_PROMPTS = {"en": (REVIEW_PROMPT, BATCH_REVIEW_PROMPT), "ja": (REVIEW_PROMPT_JA, BATCH_REVIEW_PROMPT_JA)}  # (single paragraph, batch)
 
 BATCH_MARKER = "## Here is the input:"
 SINGLE_MARKER = "Now translate the following text:"
@@ -117,10 +118,11 @@ NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
 PLACEHOLDER_RE = re.compile(r"\{v\d+\}")
 SEPARATOR_RE = re.compile(r"(?<=\d)[.,](?=\d)")
 
-# Mục tham khảo. BabelDOC gửi số thứ tự "[1]" thành placeholder {v1}, gộp nhiều mục vào một đoạn, chèn thẻ <style>,
-# và một mục có thể bị cắt ngang cột thành mảnh không có tên tác giả. Nhận dạng theo nội dung sau khi bỏ thẻ/placeholder:
-#   (a) mở đầu bằng danh sách tác giả "Tên Họ, Tên Họ, and Tên Họ." / "Tên Họ. 2018."  hoặc
-#   (b) có dấu hiệu nơi xuất bản (arXiv, CoRR, In Proceedings..., pages 12–34, 9(8):1735) và không phải văn thân bài.
+# Reference entries. BabelDOC sends the ordinal "[1]" as placeholder {v1}, merges several entries into one paragraph, inserts
+# <style> tags, and an entry can be cut across a column into a fragment without author names. Detection is by content after
+# stripping tags/placeholders:
+#   (a) starts with an author list "First Last, First Last, and First Last." / "First Last. 2018."  or
+#   (b) has publication-venue markers (arXiv, CoRR, In Proceedings..., pages 12–34, 9(8):1735) and is not body prose.
 TAG_RE = re.compile(r"</?style[^>]*>|\{v\d+\}|^\s*\[\d+\]\s*")
 NAME = r"[A-ZÀ-Ý][\w\-'’.]*(?:\s+[A-ZÀ-Ý][\w\-'’.]*){0,4}"
 AUTHORS_RE = re.compile(rf"^\s*{NAME}(?:,\s*{NAME})*(?:,?\s+and\s+{NAME})?\.\s+(?:(?:19|20)\d\d[a-z]?\.\s+)?[A-Z]")
@@ -130,7 +132,7 @@ VENUE_RE = re.compile(
 YEAR_RE = re.compile(r"\b(?:19|20)\d\d\b")
 BODY_RE = re.compile(r"\b(?:we|our|this paper|this work|these|which|that|can|is|are)\b", re.I)
 
-# Tiếng Nhật: năm viết "2023年" liền chữ, nên không dùng `\b`; chữ Hán và kana không có ranh giới từ
+# Japanese: years are written "2023年" glued to the text, so `\b` is not used; Han and kana have no word boundaries
 JA_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)")
 JA_VOLPAGE_RE = re.compile(r"[\d０-９]+\s*[巻号頁]|第\s*[\d０-９]+\s*[巻号]|(?<![A-Za-z])(?:pp?|vol|no)\.\s*\d", re.I)
 JA_LATIN_VOLPAGE_RE = re.compile(r"(?<![A-Za-z])(pp?|vol|no)\.\s*\d", re.I)
@@ -143,8 +145,8 @@ LATIN_AUTHOR_YEAR_RE = re.compile(
 JA_BODY_RE = re.compile(r"本研究|本稿|本論文|我々|私たち|である|であり|します|している|された|ことが|示した|提案")
 JA_ENTRY_NUMBER_RE = re.compile(
     r"^\s*(?:\{v\d+\}|[\[［]\s*[\d０-９]+\s*[\]］])"
-)  # "[12]" ở đầu mục (BabelDOC gửi số này thành placeholder {vN})
-REGION_MIN_CHARS = 20  # đoạn ngắn hơn không đủ chắc để coi là nằm trong phần tham khảo
+)  # "[12]" at the start of an entry (BabelDOC sends this number as placeholder {vN})
+REGION_MIN_CHARS = 20  # shorter paragraphs are not reliable enough to count as inside the references section
 
 
 def _nospace(text: str) -> str:
@@ -152,12 +154,13 @@ def _nospace(text: str) -> str:
 
 
 def is_ja_reference_entry(text: str, plain: str, region: str | None) -> bool:
-    """Đoạn tiếng Nhật là mục tham khảo khi (1) nằm trong phần sau tiêu đề 参考文献/引用文献/文献 của chính tài liệu (`region`: chữ phần đó
-    đã bỏ khoảng trắng; đoạn thân bài không bao giờ trùng), hoặc (2) có năm và ít nhất hai tín hiệu mạnh: danh sách tác giả kèm năm,
-    巻/号/pp./Vol., tên hội nghị hay nơi xuất bản Latin. Dấu 「」 không phải tín hiệu (thân bài cũng trích câu ví dụ)."""
+    """A Japanese paragraph is a reference entry when (1) it lies in the section after the document's own 参考文献/引用文献/文献 heading
+    (`region`: that section's text with whitespace removed; a body paragraph never matches), or (2) it has a year and at least two strong
+    signals: an author list with a year, 巻/号/pp./Vol., or a Latin conference or venue name. 「」 quotes are not a signal (body text also
+    quotes example sentences)."""
     squeezed = _nospace(plain)
     if region and len(squeezed) >= REGION_MIN_CHARS and squeezed in region and (JA_YEAR_RE.search(plain) or JA_ENTRY_NUMBER_RE.match(text)):
-        return True  # chú thích cuối trang đứng sau tiêu đề trong chuỗi chữ không có năm hay số thứ tự nên không bị coi là mục tham khảo
+        return True  # footnotes after the heading in the text stream have no year or ordinal, so they are not taken as references
     if not JA_YEAR_RE.search(plain) or len(JA_BODY_RE.findall(plain)) >= 2:
         return False
     signals = sum(
@@ -168,7 +171,7 @@ def is_ja_reference_entry(text: str, plain: str, region: str | None) -> bool:
             VENUE_RE.search(plain),
         )
     )
-    # kiểu IEICE "著者, “tên bài,” tên tạp chí, vol.30, no.2, pp.273–274, 2023.": hai trong ba dấu vol./no./pp. là tín hiệu thứ hai
+    # IEICE style "著者, “title,” journal, vol.30, no.2, pp.273–274, 2023.": two of the three markers vol./no./pp. are the second signal
     signals += len({m.group(1).lower() for m in JA_LATIN_VOLPAGE_RE.finditer(plain)}) >= 2
     return signals >= 2
 
@@ -200,18 +203,19 @@ def parse_json_array(text: str):
 
 
 def acceptable(source_text: str, draft_text: str, edited_text: str, source_lang: str = "en") -> str | None:
-    """None nếu bản soát chấp nhận được, ngược lại là lý do từ chối. So với ĐOẠN NGUỒN, vì nháp có thể chứa chính lỗi cần sửa.
+    """None if the reviewed text is acceptable, otherwise the rejection reason. Compares with the SOURCE PARAGRAPH, because the draft may
+    contain the very error to fix.
 
-    Tiếng Nhật: chữ số toàn chiều rộng (４) và thường (4) coi như một (NFKC); độ dài so với BẢN NHÁP chứ không với nguồn, vì bản Việt dài
-    gấp 1,8 đến 2,4 lần chữ Nhật (đo ở spike) nên ngưỡng 0,5–1,7 so với nguồn chặn gần hết bản sửa đúng; nguồn chỉ còn cận dưới 0,5 để chặn
-    bản sửa rỗng."""
+    Japanese: full-width (４) and ordinary (4) digits count as the same (NFKC); length is compared with the DRAFT, not the source, because
+    Vietnamese text is 1.8 to 2.4 times as long as Japanese (measured in the spike), so a 0.5–1.7 threshold against the source blocks
+    nearly all correct edits; against the source only the 0.5 lower bound remains, to block empty edits."""
     ja = source_lang == "ja"
     fold = (lambda s: unicodedata.normalize("NFKC", s)) if ja else (lambda s: s)
     if sorted(STRICT_RE.findall(edited_text)) != sorted(STRICT_RE.findall(draft_text)):
         return "placeholder"
     src_numbers = sorted(NUMBER_RE.findall(fold(source_text))) if source_text else None
     if src_numbers is not None and sorted(NUMBER_RE.findall(fold(edited_text))) != src_numbers:
-        if sorted(NUMBER_RE.findall(fold(draft_text))) == src_numbers:  # nháp vốn đúng số, bản soát làm lệch
+        if sorted(NUMBER_RE.findall(fold(draft_text))) == src_numbers:  # the draft had the right numbers, the review broke them
             return "numbers"
     if ja and draft_text:
         ratio = len(edited_text) / max(1, len(draft_text))
@@ -228,18 +232,18 @@ def acceptable(source_text: str, draft_text: str, edited_text: str, source_lang:
 
 
 def override_problem(source: str | None, text: str) -> str | None:
-    """Chốt chặn cho bản sửa tay: None nếu dùng được, ngược lại là lý do.
+    """Guard for manual edits: None if usable, otherwise the reason.
 
-    Placeholder và thẻ (`{v1}`, `<style id='2'>`) phải giữ đúng như chữ nguồn, vì BabelDOC dùng chúng để dựng công thức và kiểu chữ.
-    Số phải giữ nguyên chữ số (dấu phân cách thập phân hay hàng nghìn được đổi tự do: 3.5 hay 3,5; chữ số toàn chiều rộng như ４ tính bằng
-    4)."""
+    Placeholders and tags (`{v1}`, `<style id='2'>`) must stay exactly as in the source, because BabelDOC uses them to rebuild formulas
+    and text styles. Numbers must keep their digits (decimal or thousands separators may change freely: 3.5 or 3,5; full-width digits
+    such as ４ count as 4)."""
     if not text.strip():
         return "bản dịch rỗng"
     if source is None:
         return None
     if sorted(STRICT_RE.findall(text)) != sorted(STRICT_RE.findall(source)):
         return "placeholder hoặc thẻ khác chữ nguồn"
-    digits = lambda s: sorted(SEPARATOR_RE.sub("", n) for n in NUMBER_RE.findall(unicodedata.normalize("NFKC", STRICT_RE.sub(" ", s))))  # noqa: E731  NFKC: ４章 và "Chương 4" cùng một số
+    digits = lambda s: sorted(SEPARATOR_RE.sub("", n) for n in NUMBER_RE.findall(unicodedata.normalize("NFKC", STRICT_RE.sub(" ", s))))  # noqa: E731  NFKC: ４章 and "Chương 4" are the same number
     if digits(text) != digits(source):
         return "số khác chữ nguồn"
     return None
@@ -257,7 +261,7 @@ def sources_of_batch(request_text: str) -> dict[str, str]:
 
 
 def request_kind(request_text: str) -> str | None:
-    """'single' cho mẫu một đoạn, 'batch' cho mẫu mảng JSON nhiều đoạn, None nếu không phải request dịch."""
+    """'single' for the one-paragraph template, 'batch' for the multi-paragraph JSON array template, None if not a translation request."""
     if BATCH_MARKER in request_text:
         return "batch"
     if SINGLE_MARKER in request_text:
@@ -266,12 +270,12 @@ def request_kind(request_text: str) -> str | None:
 
 
 def is_connectivity_probe(request_text: str) -> bool:
-    """Lời gọi thử kết nối của pdf2zh_next: dịch đúng chữ "Hello" bằng khuôn "machine translation engine"."""
+    """pdf2zh_next's connectivity probe: translating exactly "Hello" with the "machine translation engine" template."""
     return "machine translation engine" in request_text and request_text.rstrip().endswith("Hello")
 
 
 def split_batch(request_text: str) -> tuple[str, list[dict], str] | None:
-    """Tách chữ của request theo lô thành (phần trước mảng, các mục, phần sau mảng); None nếu không đọc được mảng."""
+    """Split a batch request's text into (text before the array, the items, text after the array); None if the array cannot be read."""
     if BATCH_MARKER not in request_text:
         return None
     head, rest = request_text.split(BATCH_MARKER, 1)
@@ -286,7 +290,7 @@ def split_batch(request_text: str) -> tuple[str, list[dict], str] | None:
 
 
 def _with_batch_items(messages: list[dict], items: list[dict]) -> list[dict]:
-    """Bản sao `messages` trong đó mảng đầu vào của lô (ở message có BATCH_MARKER) chỉ còn `items`."""
+    """A copy of `messages` in which the batch input array (in the message holding BATCH_MARKER) contains only `items`."""
     out = []
     for m in messages:
         content = str(m.get("content", ""))
@@ -307,11 +311,12 @@ GLOSSARY_RULE = (
 
 
 def _inject_terms(content: str, terms: dict[str, str], source_text: str) -> str:
-    """Thêm vào mục glossary của request những thuật ngữ khớp với nguồn (đã bỏ dấu cách lạc) mà BabelDOC bỏ sót vì thuật ngữ vắt qua chỗ
-    xuống dòng.
+    """Add to the request's glossary section the terms that match the source (with stray spaces removed) but that BabelDOC missed because
+    the term spans a line break.
 
-    BabelDOC dựng mục này là bảng Markdown (`| Source Term | Target Term |`): lô ở `## Glossary Tables`, request đơn ở `## Glossary`; khi
-    không khớp thuật ngữ nào thì không có mục. Chỉ chèn thuật ngữ có chữ CJK (thuật ngữ Latin BabelDOC khớp được)."""
+    BabelDOC builds this section as a Markdown table (`| Source Term | Target Term |`): batches under `## Glossary Tables`, single
+    requests under `## Glossary`; when no term matches there is no section. Only terms with CJK characters are inserted (BabelDOC
+    matches Latin terms fine)."""
     present = {m.group(1) for m in GLOSSARY_ROW_RE.finditer(content)}
     missing = {s: t for s, t in terms.items() if s in source_text and s not in present}
     if not missing:
@@ -329,9 +334,9 @@ def _inject_terms(content: str, terms: dict[str, str], source_text: str) -> str:
 
 
 def cjk_message(content: str, terms: dict[str, str] | None = None) -> str:
-    """Chữ gửi LLM của một message theo nguồn tiếng Nhật: xóa dấu cách lạc giữa hai chữ CJK trong phần đoạn nguồn (giá trị `input` của mảng
-    JSON của lô, hoặc phần sau SINGLE_MARKER của request đơn) và bổ sung glossary. Chỉ phần gửi đi bị sửa: khóa bộ nhớ, `review.jsonl` và
-    bản đồ đoạn vẫn theo chữ BabelDOC gửi."""
+    """The text sent to the LLM for one message with a Japanese source: removes stray spaces between two CJK characters in the source
+    paragraphs (the `input` values of a batch's JSON array, or the text after SINGLE_MARKER in a single request) and adds glossary terms.
+    Only what is sent is changed: memory keys, `review.jsonl` and the paragraph map still follow the text BabelDOC sent."""
     parts = split_batch(content)
     if parts is not None:
         head, items, tail = parts
@@ -347,7 +352,7 @@ def cjk_message(content: str, terms: dict[str, str] | None = None) -> str:
 
 @dataclass
 class ProxyConfig:
-    """Tham số dựng `ProxyState` (xem `ProxyState.from_config`); nghĩa của từng trường như tham số cùng tên của `ProxyState`."""
+    """Parameters for building a `ProxyState` (see `ProxyState.from_config`); each field means the same-named `ProxyState` parameter."""
 
     llm: LLM
     review_llm: LLM | None = None
@@ -366,18 +371,18 @@ class ProxyConfig:
 
 
 class ProxyState:
-    """Trạng thái của proxy: model, bộ nhớ dịch, chỗ người dùng sửa và các bộ đếm.
+    """Proxy state: models, translation memory, user edits and counters.
 
-        `lookup(key)` là chỗ tra duy nhất cho mọi đường (BabelDOC, trang ảnh, trang mục lục): chỗ người dùng sửa
-        (`overrides`) luôn thắng; bộ nhớ dịch chỉ được dùng khi `replay` bật (dựng lại và lượt lấy bản đồ đoạn); còn
-        lại mới gọi LLM. `token` khác None thì mọi request phải mang `Authorization: Bearer <token>`.
+    `lookup(key)` is the single lookup for every path (BabelDOC, image pages, contents pages): user edits (`overrides`) always win;
+    translation memory is used only when `replay` is on (rebuild and the paragraph-map pass); only otherwise is the LLM called. When
+    `token` is not None, every request must carry `Authorization: Bearer <token>`.
 
-        `resume` (ResumeStore) là phần dở dang của lần chạy trước bị lỗi hay hủy cùng dấu vân tay: được tra sau chỗ sửa và bộ nhớ dịch, kể
-        cả khi không `replay`, và mọi bản dịch mới được ghi thêm vào đó cùng các dòng changed/rejected của đoạn. Đoạn lấy từ phần dở dang
-        thì các
-    dòng soát đã lưu được ghi lại vào `review.jsonl` dưới `run_id` của lần này (mỗi đoạn một lần), nên Báo cáo không mất phần soát của
-    lần bị ngắt; các bộ đếm (reviewed_items, changed_items, dòng `items`) chỉ tính phần lần này thật sự soát. `run_id` được ghi vào mọi dòng
-    của `review.jsonl`."""
+    `resume` (ResumeStore) is the partial output of a previous run with the same fingerprint that failed or was cancelled: it is looked up
+    after edits and translation memory, even without `replay`, and every new translation is appended to it together with the paragraph's
+    changed/rejected lines. For a paragraph taken from the partial output, its saved review lines are written again to `review.jsonl`
+    under this run's `run_id` (once per paragraph), so the Report ("Báo cáo") does not lose the review of the interrupted run; the counters
+    (reviewed_items, changed_items, `items` lines) count only what this run actually reviewed. `run_id` is written to every line of
+    `review.jsonl`."""
 
     def __init__(  # noqa: PLR0913 - keeps the keyword interface that the tests and the pipeline call; new code uses from_config
         self,
@@ -398,8 +403,8 @@ class ProxyState:
     ):
         self.llm = llm
         self.source_lang = source_lang
-        self.glossary_terms = glossary_terms or {}  # nguồn Nhật: thuật ngữ CJK của bảng thuật ngữ để chèn vào request khi BabelDOC bỏ sót
-        self.reference_region = reference_region  # nguồn Nhật: chữ (bỏ khoảng trắng) của phần sau tiêu đề 参考文献, để nhận mục tham khảo
+        self.glossary_terms = glossary_terms or {}  # Japanese source: CJK glossary terms to insert into requests when BabelDOC misses them
+        self.reference_region = reference_region  # Japanese source: unspaced text after the 参考文献 heading, to detect references
         self.review_llm = review_llm or llm
         self.review = review
         self.log_path = log_path
@@ -411,10 +416,10 @@ class ProxyState:
         self.token = token
         self.resume = resume
         self.run_id = run_id
-        self.rejected: dict[str, str] = {}  # source_key -> lý do chỗ sửa bị chốt chặn từ chối
-        self._pending_reviews: dict[str, list[dict]] = {}  # source_key -> dòng soát chưa gắn vào phần dở dang (chờ remember)
-        self._replayed: set[str] = set()  # source_key đã ghi lại dòng soát từ phần dở dang trong lần này
-        # reviewed, rejected: đếm theo request (lô); changed, reviewed_items, changed_items: đếm theo đoạn
+        self.rejected: dict[str, str] = {}  # source_key -> reason the guard rejected the edit
+        self._pending_reviews: dict[str, list[dict]] = {}  # source_key -> review lines not yet in the partial output (awaiting remember)
+        self._replayed: set[str] = set()  # source_keys whose review lines from the partial output were rewritten in this run
+        # reviewed, rejected: counted per request (batch); changed, reviewed_items, changed_items: counted per paragraph
         self.stats = {
             "requests": 0,
             "reviewed": 0,
@@ -432,14 +437,15 @@ class ProxyState:
 
     @classmethod
     def from_config(cls, config: "ProxyConfig") -> "ProxyState":
-        """Dựng từ một `ProxyConfig` (cùng các tham số của `__init__`, dưới dạng trường)."""
+        """Build from a `ProxyConfig` (the same parameters as `__init__`, as fields)."""
         return cls(**{f.name: getattr(config, f.name) for f in fields(config)})
 
     def lookup(self, key: str, source_text: str | None = None) -> tuple[str, str] | None:
-        """(bản dịch, nguồn) nếu đã có chỗ sửa, (khi `replay`) bộ nhớ dịch, hoặc phần dở dang; nguồn là "override", "memory" hoặc "resume".
+        """(translation, origin) if there is an edit, (with `replay`) a translation-memory hit, or partial output; origin is "override",
+        "memory" or "resume".
 
-        Chỗ sửa qua được chốt chặn (placeholder, số) so với `source_text` thì mới dùng; không thì bị ghi vào `rejected` và coi như không
-        có."""
+        An edit is used only if it passes the guard (placeholders, numbers) against `source_text`; otherwise it is recorded in `rejected`
+        and treated as absent."""
         if key in self.overrides:
             reason = override_problem(source_text, self.overrides[key])
             if not reason:
@@ -465,7 +471,7 @@ class ProxyState:
             self.resume.put(key, source.strip(), final, reviews=reviews)
 
     def log(self, record: dict):
-        """Ghi một dòng vào review.jsonl. Dòng của một đoạn (có source_key) được giữ lại để gắn vào phần dở dang khi đoạn đó xong."""
+        """Write one line to review.jsonl. A paragraph's line (with source_key) is held for the partial output until it is done."""
         key = record.get("source_key")
         if self.resume is not None and isinstance(key, str):
             with self.lock:
@@ -473,8 +479,9 @@ class ProxyState:
         self._write_log(record)
 
     def _write_log(self, record: dict) -> None:
-        """Hình dạng một dòng: packages/contracts/schema/review.schema.json. Dựng tay, không qua `contracts_io.dump`: lệnh `proxy` chạy
-        không có `run_id` (ghi null, schema đòi chuỗi ở dòng changed/rejected), và dòng lấy lại từ phần dở dang được ghi nguyên văn."""
+        """Line shape: packages/contracts/schema/review.schema.json. Built by hand, not via `contracts_io.dump`: the `proxy` command runs
+        without a `run_id` (writes null, while the schema requires a string on changed/rejected lines), and lines replayed from the
+        partial output are written verbatim."""
         if not self.log_path:
             return
         line = json.dumps({**record, "run_id": self.run_id}, ensure_ascii=False)
@@ -483,8 +490,8 @@ class ProxyState:
                 f.write(line + "\n")
 
     def _replay_reviews(self, key: str) -> None:
-        """Ghi lại các dòng soát đã lưu của đoạn lấy từ phần dở dang, dưới run_id của lần này; mỗi đoạn chỉ một lần dù được tra nhiều
-        lần."""
+        """Rewrite the saved review lines of a paragraph taken from the partial output, under this run's run_id; once per paragraph even if
+        it is looked up several times."""
         assert self.resume is not None
         with self.lock:
             if key in self._replayed:
@@ -497,13 +504,13 @@ class ProxyState:
         with self.lock:
             self.stats[key] = (
                 self.stats.get(key, 0) + n
-            )  # khóa mới (placeholder_retries) chỉ xuất hiện khi dùng, nên số liệu của nguồn en không đổi
+            )  # new keys (placeholder_retries) only appear when used, so the stats for an en source stay unchanged
 
     def review_batch(self, request_text: str, draft: str, llm_request: str | None = None) -> tuple[str, str]:
-        """Soát mảng JSON nhiều đoạn. Trả về (JSON cuối, trạng thái): kept | changed:N | rejected.
+        """Review a multi-paragraph JSON array. Returns (final JSON, status): kept | changed:N | rejected.
 
-        `request_text` là chữ BabelDOC gửi (khóa, nguồn của chốt chặn); `llm_request` là chữ đã chuẩn hóa gửi cho người soát (mặc định như
-        `request_text`)."""
+        `request_text` is the text BabelDOC sent (keys, the guard's source); `llm_request` is the normalized text sent to the reviewer
+        (defaults to `request_text`)."""
         draft_items = parse_json_array(draft)
         if not draft_items or not all(isinstance(it, dict) and "id" in it and "output" in it for it in draft_items):
             return draft, "rejected"
@@ -561,14 +568,14 @@ class ProxyState:
             final_items.append({"id": it["id"], "output": d})
         self.log(
             {"ts": time.time(), "status": "items", "items": outcomes}
-        )  # mọi đoạn đã soát, kể cả đoạn không đổi: dữ liệu để chọn luật soát chọn lọc
+        )  # every reviewed paragraph, unchanged ones included: data for choosing a selective review rule
         self.bump("changed_items", changed)
         if changed == 0:
             return draft, "kept"
         return json.dumps(final_items, ensure_ascii=False), f"changed:{changed}"
 
     def review_single(self, request_text: str, draft: str, llm_request: str | None = None) -> tuple[str, str]:
-        """Trả về (bản cuối, trạng thái): kept | changed | rejected. `llm_request`: như ở `review_batch`."""
+        """Returns (final text, status): kept | changed | rejected. `llm_request`: as in `review_batch`."""
         src = source_of_single(request_text)
         if src and is_reference_entry(src, self.source_lang, self.reference_region):
             self.bump("reviewed_items")
@@ -605,9 +612,9 @@ class ProxyState:
         return edited, "changed"
 
     def _draft_and_review(self, messages: list[dict], req: dict, request_text: str, kind: str | None) -> tuple[str, str, dict]:
-        """Gọi LLM lấy bản nháp rồi soát. Trả về (bản cuối, trạng thái, usage). Ném LLMError nếu nhà cung cấp lỗi."""
+        """Call the LLM for a draft, then review it. Returns (final text, status, usage). Raises LLMError if the provider fails."""
         llm_messages, llm_request = messages, None
-        if self.source_lang == "ja" and kind:  # chỉ chữ gửi LLM được chuẩn hóa; mọi khóa và chốt chặn dưới đây vẫn theo `request_text`
+        if self.source_lang == "ja" and kind:  # only the text sent to the LLM is normalized; keys and guards below still use `request_text`
             llm_messages = [{**m, "content": cjk_message(str(m.get("content", "")), self.glossary_terms)} for m in messages]
             llm_request = "\n\n".join(str(m.get("content", "")) for m in llm_messages)
         draft, usage = self.llm.complete(
@@ -623,7 +630,7 @@ class ProxyState:
                     if kind == "batch"
                     else self.review_single(request_text, draft, llm_request)
                 )
-            except Exception as e:  # noqa: BLE001 - lỗi lượt soát không được làm hỏng bản dịch
+            except Exception as e:  # noqa: BLE001 - a review-pass failure must not break the translation
                 final, status = draft, f"review_error: {e}"
             self.bump("reviewed")
             if status.startswith("changed"):
@@ -648,8 +655,9 @@ class ProxyState:
         return final, status, usage
 
     def _restore_placeholders(self, messages: list[dict], req: dict, kind: str, llm_text: str, draft: str, usage: dict) -> tuple[str, dict]:
-        """Model đôi khi bỏ mất placeholder {vN} (số mũ, công thức, dấu chú thích, cả chữ số của "2.1"), và chữ sau đó mất hẳn khỏi bản
-        dịch. Gặp vậy thì dịch lại riêng các đoạn đó một lần, nhắc giữ placeholder; chỉ nhận bản mới khi nó đủ placeholder."""
+        """The model sometimes drops {vN} placeholders (exponents, formulas, footnote marks, even the digits of "2.1"), and that text
+        vanishes from the translation. When that happens, retranslate just those paragraphs once with a reminder to keep placeholders;
+        the new version is accepted only if it has all placeholders."""
 
         def lost_of(src: str, out: str) -> list[str]:
             return sorted((Counter(PLACEHOLDER_RE.findall(src)) - Counter(PLACEHOLDER_RE.findall(out))).elements())
@@ -705,13 +713,13 @@ class ProxyState:
             ]
             return json.dumps(merged, ensure_ascii=False), total(usage, u2)
         except LLMError:
-            return draft, usage  # lượt nhắc lỗi thì giữ bản nháp đầu
+            return draft, usage  # if the reminder call fails, keep the first draft
 
     def _polish(self, request_text: str, final: str, kind: str) -> str:
-        """Sửa lỗi lặp lại của bản dịch từ nguồn Nhật (số thập phân bị đổi, thiếu dấu cách quanh số), ghi mỗi chỗ sửa vào sổ soát."""
+        """Fix recurring errors of translations from a Japanese source (changed decimals, missing spaces around numbers); logs each fix."""
 
         def fix(src: str, out: str) -> str:
-            if not src or out.strip() == src.strip():  # mục tham khảo giữ nguyên văn
+            if not src or out.strip() == src.strip():  # reference entries are kept verbatim
                 return out
             fixed, reasons = repair_ja_output(src, out)
             if reasons:
@@ -761,10 +769,10 @@ class ProxyState:
         return self._answer(final, status, usage)
 
     def _handle_batch(self, messages: list[dict], req: dict, request_text: str) -> tuple[int, dict]:
-        """Request theo lô: đoạn đã có chỗ sửa hoặc bộ nhớ được trả thẳng, chỉ các đoạn còn thiếu mới gửi cho LLM."""
+        """Batch request: paragraphs with an edit or a memory hit are answered directly; only the remaining ones are sent to the LLM."""
         zero = {"prompt_tokens": 0, "completion_tokens": 0}
         parts = split_batch(request_text)
-        if parts is None:  # không đọc được mảng: đi đường cũ, không có bộ nhớ
+        if parts is None:  # array unreadable: take the old path, without memory
             self.bump("llm_items")
             final, status, usage = self._draft_and_review(messages, req, request_text, "batch")
             return self._answer(final, status, usage)
@@ -782,7 +790,7 @@ class ProxyState:
             )
         self.bump("llm_items", len(missing))
         sub_text, sub_messages = request_text, messages
-        if resolved:  # thay mảng đầu vào bằng các mục còn thiếu, giữ nguyên id để ghép lại
+        if resolved:  # replace the input array with the missing items, keeping ids to merge back
             sub_messages = _with_batch_items(messages, missing)
             sub_text = "\n\n".join(str(m.get("content", "")) for m in sub_messages)
         final, status, usage = self._draft_and_review(sub_messages, req, sub_text, "batch")
@@ -797,12 +805,12 @@ class ProxyState:
             if resolved and all(str(it["id"]) in by_id for it in missing):
                 merged = [{"id": it["id"], "output": resolved.get(str(it["id"]), by_id.get(str(it["id"]), ""))} for it in items]
                 final = json.dumps(merged, ensure_ascii=False)
-            # LLM bỏ sót id: không ghép (sẽ có đoạn rỗng). Trả nguyên câu trả lời thiếu để BabelDOC thử lại từng đoạn, đường đó cũng tra bộ
-            # nhớ
+            # the LLM dropped ids: do not merge (there would be empty paragraphs). Return the incomplete answer as is so BabelDOC retries
+            # each paragraph; that path also consults memory
         return self._answer(final, status, usage)
 
     def handle(self, req: dict) -> tuple[int, dict]:
-        """Xử lý một request chat/completions. Trả về (mã HTTP, payload JSON)."""
+        """Handle one chat/completions request. Returns (HTTP status, JSON payload)."""
         self.bump("requests")
         messages = req.get("messages", [])
         request_text = "\n\n".join(str(m.get("content", "")) for m in messages)
@@ -814,7 +822,7 @@ class ProxyState:
                 code, payload = self._handle_batch(messages, req, request_text)
             elif self.replay and is_connectivity_probe(
                 request_text
-            ):  # dựng lại không được tốn tiền, kể cả lời gọi thử "Hello" mà pdf2zh_next gửi mỗi lần khởi động
+            ):  # a rebuild must cost nothing, including the "Hello" probe that pdf2zh_next sends at every start
                 code, payload = self._answer("Xin chào", "probe", {"prompt_tokens": 0, "completion_tokens": 0})
             else:
                 final, status, usage = self._draft_and_review(messages, req, request_text, None)
@@ -835,7 +843,7 @@ class ProxyState:
 
 def make_handler(state: ProxyState):
     class Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"  # keep-alive; với HTTP/1.0 client OpenAI trong BabelDOC gặp "server disconnected" rồi retry
+        protocol_version = "HTTP/1.1"  # keep-alive; with HTTP/1.0 the OpenAI client in BabelDOC hits "server disconnected" and retries
 
         def log_message(self, fmt, *args):
             pass
@@ -881,14 +889,14 @@ def make_handler(state: ProxyState):
 
 
 class Proxy:
-    """Proxy chạy trong một luồng nền của tiến trình hiện tại. Dùng với `with Proxy(state, port) as p: p.base_url`."""
+    """Proxy running in a background thread of the current process. Use as `with Proxy(state, port) as p: p.base_url`."""
 
     def __init__(self, state: ProxyState, port: int = 8765, host: str = "127.0.0.1"):
         self.state = state
         try:
             self.server = ThreadingHTTPServer((host, port), make_handler(state))
         except OSError:
-            self.server = ThreadingHTTPServer((host, 0), make_handler(state))  # cổng bận: lấy cổng trống bất kỳ
+            self.server = ThreadingHTTPServer((host, 0), make_handler(state))  # port busy: take any free port
         self.port = self.server.server_address[1]
         self.base_url = f"http://{host}:{self.port}/v1"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
