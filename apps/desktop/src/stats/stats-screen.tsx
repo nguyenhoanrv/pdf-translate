@@ -13,12 +13,12 @@ import { ModelCompare } from "./model-compare";
 import { docsWithoutRuns, longMonth, modelRows, monthHint, rangeView, spanLabel, usd, usdPerPage, type StatsRange } from "./stats-data";
 
 interface Props {
-  /** Sổ lần chạy của mọi bài trong Thư viện; null khi chưa đọc xong. */
+  /** Run logs of all Library documents; null until reading finishes. */
   stats: RunStats | null;
   recents: readonly RecentView[];
   onLibrary(): void;
   onOpen(): void;
-  /** Mốc "hôm nay" (test truyền vào để cố định tháng hiện tại). */
+  /** The "today" reference (tests pass it in to pin the current month). */
   now?: Date;
 }
 
@@ -38,7 +38,7 @@ function Tile({ label, value, sub }: { label: string; value: string; sub: string
   );
 }
 
-/** Màn Thống kê: chi phí theo tháng, theo lượt, so sánh model, tính từ `runs.jsonl` của các bài trong Thư viện. */
+/** Stats screen: cost by month, by pass, and model comparison, computed from the `runs.jsonl` of Library documents. */
 export function StatsScreen({ stats, recents, onLibrary, onOpen, now: fixedNow }: Props) {
   const [range, setRange] = useState<StatsRange>(6);
   const now = useMemo(() => fixedNow ?? new Date(), [fixedNow]);

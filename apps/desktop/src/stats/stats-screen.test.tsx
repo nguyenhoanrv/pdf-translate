@@ -40,7 +40,7 @@ function setup(stats: RunStats | null = { runs: RUNS, skipped: 0 }, recents: Rec
   return { ...view, onLibrary, onOpen };
 }
 
-// Ô số liệu đứng đầu màn, trước khối so sánh model có cùng tên chỉ số
+// Metric tiles at the top of the screen, before the model comparison blocks with the same metric names
 const tile = (label: string) => screen.getAllByText(label)[0].parentElement!;
 
 describe("StatsScreen", () => {
@@ -85,7 +85,7 @@ describe("StatsScreen", () => {
   it("chi phí theo lượt cộng usage của từng lần chạy", () => {
     setup();
     const card = screen.getByText("Chi phí theo lượt").closest("[data-slot=card]") as HTMLElement;
-    // thuật ngữ 0,04 + 0,05 + 0,02 + 0,01; nháp 0,1 + 0,002 + 0,12 + 0,01 + 0,05 + 0,04; soát 0,13 + 0,18 + 0,06
+    // glossary 0.04 + 0.05 + 0.02 + 0.01; draft 0.1 + 0.002 + 0.12 + 0.01 + 0.05 + 0.04; review 0.13 + 0.18 + 0.06
     expect(within(card).getByText("Rút thuật ngữ").nextElementSibling!.textContent).toBe("0,12 USD");
     expect(within(card).getByText("Dịch nháp").nextElementSibling!.textContent).toBe("0,32 USD");
     expect(within(card).getByText("Soát").nextElementSibling!.textContent).toBe("0,37 USD");
@@ -96,13 +96,13 @@ describe("StatsScreen", () => {
     setup();
     const cost = screen.getByRole("region", { name: "Chi phí mỗi trang" });
     expect(within(cost).getAllByText("thấp nhất")).toHaveLength(1);
-    // deepseek: (0,27 + 0,002 + 0,1) / 21 trang = 0,018; claude: 0,49 / 42 = 0,012; model lạ: 0,05 / 4 = 0,0125
+    // deepseek: (0.27 + 0.002 + 0.1) / 21 pages = 0.018; claude: 0.49 / 42 = 0.012; unknown model: 0.05 / 4 = 0.0125
     expect(within(cost).getByText("0,012 USD").parentElement!.textContent).toContain("thấp nhất");
     const time = screen.getByRole("region", { name: "Thời gian mỗi trang" });
-    // claude: (264 + 240) giây / 42 trang = 12 giây; model lạ 60 / 4 = 15; deepseek (300 + 120) / 21 = 20
+    // claude: (264 + 240) seconds / 42 pages = 12 seconds; unknown model 60 / 4 = 15; deepseek (300 + 120) / 21 = 20
     expect(within(time).getByText("12 giây").parentElement!.textContent).toContain("thấp nhất");
     const fix = screen.getByRole("region", { name: "Đoạn phải sửa khi soát" });
-    // claude 14 / 300; deepseek 50 / 350; model lạ không soát
+    // claude 14 / 300; deepseek 50 / 350; unknown model has no review
     expect(within(fix).getByText("4,7%").parentElement!.textContent).toContain("thấp nhất");
     expect(within(fix).getByText("chưa có số")).toBeTruthy();
   });

@@ -1,5 +1,6 @@
-// Màn chào: ba bước (chọn file cấu hình, kiểm tra cấu hình và kết nối, dịch thử một trang). Tự hiện lúc khởi động khi thiếu file
-// cấu hình, key hay lõi (`useOnboarding`), mở lại được từ Cài đặt ("Hướng dẫn cài đặt").
+// Welcome screen: three steps (pick the config file, check the configuration and connection, trial-translate one page). Shown
+// automatically at startup when the config file, key or core is missing (`useOnboarding`); can be reopened from Settings
+// ("Hướng dẫn cài đặt").
 import { useCallback, useState } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { StepPickEnv } from "./step-pick-env";
 import { StepTrial } from "./step-trial";
 
 export const STEPS = ["Chọn file cấu hình", "Kiểm tra kết nối", "Dịch thử một trang"] as const;
-/** Nhãn nút Tiếp tục của từng bước. */
+/** Continue button label for each step. */
 export const NEXT_LABELS = ["Sang bước kiểm tra", "Sang bước dịch thử", "Vào Thư viện"] as const;
 
 type OnboardingController = Pick<Controller, "state" | "dispatch" | "changeSettings" | "openPdf" | "cancelJob">;
@@ -22,7 +23,7 @@ type OnboardingController = Pick<Controller, "state" | "dispatch" | "changeSetti
 interface Props {
   controller: OnboardingController;
   services?: OnboardingServices;
-  /** Rời Màn chào (Bỏ qua, xong, hay mở bài vừa dịch thử). */
+  /** Leave the Welcome screen (Skip, done, or open the trial-translated document). */
   onClose(): void;
 }
 

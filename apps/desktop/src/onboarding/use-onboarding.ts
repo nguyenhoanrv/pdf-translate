@@ -4,13 +4,13 @@ import type { AppState } from "../state/store";
 
 export interface OnboardingGate {
   open: boolean;
-  /** Mở lại Màn chào (Hướng dẫn cài đặt trong Cài đặt). */
+  /** Reopens the Welcome screen (Hướng dẫn cài đặt in Settings). */
   show(): void;
-  /** Đóng (Bỏ qua hay xong); lần mở app này không tự hiện lại. */
+  /** Closes it (Skip or done); it does not show again automatically during this app session. */
   close(): void;
 }
 
-/** Màn chào tự hiện một lần lúc khởi động, khi kiểm xong file cấu hình và lõi mà thiếu một trong hai (`onboardingNeeded`). */
+/** The Welcome screen shows once at startup, when the config file and core checks finish and either is missing (`onboardingNeeded`). */
 export function useOnboarding(state: Pick<AppState, "settingsLoaded" | "envCheck" | "core">): OnboardingGate {
   const [open, setOpen] = useState(false);
   const decided = useRef(false);

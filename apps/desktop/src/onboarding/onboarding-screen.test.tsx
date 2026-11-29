@@ -80,7 +80,7 @@ describe("Màn chào tự hiện", () => {
     expect(onboardingNeeded({ ...base, envCheck: envNoKey })).toBe(true);
     expect(onboardingNeeded({ ...base, core: { status: "missing" } })).toBe(true);
     expect(onboardingNeeded(base)).toBe(false);
-    // model sai cú pháp không phải thiếu cấu hình: Cài đặt báo
+    // a malformed model is not missing configuration: Settings reports it
     expect(onboardingNeeded({ ...base, envCheck: { ...envOk, status: "invalid_model" } })).toBe(false);
   });
 
@@ -162,7 +162,7 @@ describe("Màn chào: các bước", () => {
     expect(services.copyEnvTemplate).toHaveBeenCalledWith("/home/u/.config/pdf-translate/.env");
     expect(vi.mocked(services.copyEnvTemplate).mock.calls.flat().some((a) => String(a).includes(".env.example"))).toBe(false);
     expect(changeSettings).not.toHaveBeenCalled();
-    // lệnh Tauri chỉ mang chỗ lưu: đường dẫn file mẫu do Rust tự tìm
+    // the Tauri command only carries the save location: Rust finds the template file path itself
     const { copyEnvTemplate } = await import("../translate/client");
     await copyEnvTemplate("/home/u/.config/pdf-translate/.env");
     expect(invoke).toHaveBeenCalledWith("copy_env_template", { dest: "/home/u/.config/pdf-translate/.env" });
@@ -211,7 +211,7 @@ describe("Màn chào: các bước", () => {
 
   it("bước 2: không có file cấu hình thì dòng File lỗi và Key chờ", async () => {
     setup(loaded({}, { envFile: null }), fakeServices({ checkEnv: vi.fn(async () => envNoFile) }));
-    // bước 1 khóa Tiếp tục khi chưa có file: tới bước 2 bằng cách chọn file rồi file đó biến mất
+    // step 1 locks Continue without a file: reach step 2 by picking a file that then disappears
     fireEvent.click(next("Chọn file .env…"));
     await waitFor(() => expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(next("Sang bước kiểm tra"));

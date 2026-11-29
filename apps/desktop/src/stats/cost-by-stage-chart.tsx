@@ -13,7 +13,7 @@ const config = {
   review: { label: LABELS.review, color: "var(--chart-1)" },
 } satisfies ChartConfig;
 
-/** Chi phí theo lượt (theo `usage` của từng lần chạy): một thanh chia phần, chú giải có số, câu gợi ý về lượt soát. */
+/** Cost by pass (from each run's `usage`): one segmented bar, a legend with numbers, and a hint sentence about the review pass. */
 export function CostByStageChart({ passes }: { passes: PassStats[] }) {
   const total = passes.reduce((s, p) => s + p.usd, 0);
   const unpriced = passes.reduce((s, p) => s + p.unpricedRuns, 0);

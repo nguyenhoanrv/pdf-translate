@@ -12,7 +12,7 @@ import { baseName, defaultOutDir, STAGE_LABELS } from "../translate/client";
 import { estimate as estimateRun } from "../translate/estimate";
 import { errorText, type OnboardingServices } from "./onboarding-services";
 
-/** Trang dịch thử. */
+/** The trial translation page. */
 export const TRIAL_PAGES = "1";
 
 type Doc =
@@ -24,17 +24,18 @@ type Doc =
 interface Props {
   controller: Pick<Controller, "state" | "dispatch" | "openPdf" | "cancelJob">;
   services: OnboardingServices;
-  /** Lõi báo có giá của model ở bước kiểm tra; null khi không biết. */
+  /** The core reported a price for the model at the check step; null when unknown. */
   priceKnown: boolean | null;
-  /** Đang dịch thử (khóa "Vào Thư viện"). */
+  /** Trial translation in progress (locks "Vào Thư viện"). */
   onBusy(busy: boolean): void;
-  /** Dịch thử xong hay mở bài đã dịch: mở bài và rời Màn chào. */
+  /** Trial done or an already translated document opened: open it and leave the Welcome screen. */
   onOpened(): void;
 }
 
 /**
- * Bước 3: chọn một PDF, xem model và ước tính tiền của trang 1 (`estimate.ts`), bấm "Dịch thử" mới xếp lần dịch trang 1 vào hàng đợi
- * thật; xong thì mở bài. PDF đã có bản dịch thì không dịch thử (lần dịch trang 1 sẽ thay bản dịch đang có).
+ * Step 3: pick a PDF, see the model and the cost estimate for page 1 (`estimate.ts`); only clicking "Dịch thử" enqueues the page 1
+ * translation in the real queue; when done, the document opens. A PDF that already has a translation is not trial-translated (the
+ * page 1 translation would replace the existing one).
  */
 export function StepTrial({ controller, services, priceKnown, onBusy, onOpened }: Props) {
   const { state, dispatch, openPdf, cancelJob } = controller;

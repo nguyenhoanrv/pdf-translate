@@ -1,26 +1,26 @@
-// Số liệu của màn Thống kê dựng từ sổ lần chạy: lọc theo khoảng tháng, dãy tháng liền nhau (tháng không chạy là 0), câu gợi ý và
-// thời gian mỗi trang theo model. Phần cộng tiền, trang, tỉ lệ soát nằm ở `state/run-stats.ts`.
+// Stats screen data built from the run log: filtering by month range, a contiguous month series (months without runs are 0), the hint
+// sentence, and time per page by model. Summing cost, pages and review rate lives in `state/run-stats.ts`.
 import type { RecentView } from "../translate/client";
 import type { RunRecord, RunStats } from "../translate/sidecar";
 import { monthOf, summarizeRuns, type MonthStats, type RunStatsSummary } from "../state/run-stats";
 
-/** Khoảng thời gian: số tháng gần nhất (tính cả tháng hiện tại) hay toàn bộ. */
+/** Time range: the most recent N months (including the current month) or everything. */
 export type StatsRange = 3 | 6 | "all";
 
 const money2 = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money3 = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 const number = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 
-/** Tiền tổng: "1,84 USD". */
+/** Total cost: "1,84 USD". */
 export const usd = (v: number): string => `${money2.format(v)} USD`;
-/** Tiền tổng không kèm đơn vị, cho nhãn trên cột: "1,84". */
+/** Total cost without the unit, for bar labels: "1,84". */
 export const usdNumber = (v: number): string => money2.format(v);
-/** Tiền mỗi trang: "0,017 USD". */
+/** Cost per page: "0,017 USD". */
 export const usdPerPage = (v: number): string => `${money3.format(v)} USD`;
 export const percent = (x: number): string => `${number.format(x * 100)}%`;
 export const formatNumber = (v: number): string => number.format(v);
 
-/** "YYYY-MM" theo giờ địa phương của máy. */
+/** "YYYY-MM" in the machine's local time. */
 export const monthKey = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
 function shiftMonth(key: string, delta: number): string {
@@ -28,42 +28,42 @@ function shiftMonth(key: string, delta: number): string {
   return monthKey(new Date(y, m - 1 + delta, 1));
 }
 
-/** "T11"; kèm năm ("T11/2025") khi khác năm hiện tại. */
+/** "T11"; with the year ("T11/2025") when it differs from the current year. */
 export function shortMonth(key: string, currentYear: number): string {
   const [y, m] = key.split("-").map(Number);
   return y === currentYear ? `T${m}` : `T${m}/${y}`;
 }
 
-/** Khoảng tháng ngắn gọn: "T6–T11/2026", hay "T11/2025–T2/2026" khi qua năm. */
+/** Compact month range: "T6–T11/2026", or "T11/2025–T2/2026" across years. */
 export function spanLabel(first: string, last: string): string {
   const [y1, m1] = first.split("-").map(Number);
   const [y2, m2] = last.split("-").map(Number);
   return y1 === y2 ? `T${m1}–T${m2}/${y2}` : `T${m1}/${y1}–T${m2}/${y2}`;
 }
 
-/** "Tháng 11/2026". */
+/** Formats as "Tháng 11/2026". */
 export function longMonth(key: string): string {
   const [y, m] = key.split("-").map(Number);
   return `Tháng ${m}/${y}`;
 }
 
 export interface MonthRow extends MonthStats {
-  /** Số bài có trang dịch xong trong tháng. */
+  /** Number of documents with pages translated in the month. */
   docs: number;
 }
 
 export interface RangeView {
-  /** Tháng liền nhau từ cũ tới mới, tháng không có lần chạy nào là 0. */
+  /** Contiguous months from oldest to newest; months without any run are 0. */
   months: MonthRow[];
   summary: RunStatsSummary;
-  /** Số bài có trang dịch xong trong khoảng. */
+  /** Number of documents with pages translated in the range. */
   docs: number;
-  /** Số tháng có dữ liệu ít hơn khoảng đã chọn: số tháng từ lần chạy đầu tiên tới nay; null khi đủ. */
+  /** When fewer months have data than the selected range: the number of months from the first run until now; null when complete. */
   shortOf: number | null;
   current: string;
 }
 
-/** Lần chạy góp trang mới (dịch thường hay dịch thêm thành công). */
+/** A run that contributes new pages (a successful normal translate or translate-more). */
 const addsPages = (r: RunRecord): boolean => r.status === "ok" && r.kind !== "rebuild" && r.page_count > 0;
 
 const docsOf = (runs: readonly RunRecord[]): number => new Set(runs.filter(addsPages).map((r) => r.pdf)).size;
@@ -72,7 +72,7 @@ function emptyMonth(month: string): MonthRow {
   return { month, docs: 0, runs: 0, failedRuns: 0, usd: 0, unpricedRuns: 0, pages: 0, usdPerPage: null, reviewedItems: 0, changedItems: 0, changedRate: null };
 }
 
-/** Lọc sổ theo khoảng tháng và gộp lại. Lần chạy có ngày hỏng không thuộc tháng nào nên chỉ được tính ở "Tất cả". */
+/** Filters the log by month range and aggregates it. Runs with an invalid date belong to no month, so they only count under "Tất cả". */
 export function rangeView(all: readonly RunRecord[], range: StatsRange, now: Date): RangeView {
   const current = monthKey(now);
   const dated = all.map((r) => [r, monthOf(r)] as const);
@@ -102,7 +102,7 @@ export function rangeView(all: readonly RunRecord[], range: StatsRange, now: Dat
   return { months, summary, docs: docsOf(runs), shortOf, current };
 }
 
-/** Câu gợi ý: tháng này so với trung bình các tháng trước trong khoảng. */
+/** Hint sentence: this month compared with the average of earlier months in the range. */
 export function monthHint(view: RangeView): string {
   const now = view.months.find((m) => m.month === view.current);
   const before = view.months.filter((m) => m.month < view.current);
@@ -117,7 +117,7 @@ export function monthHint(view: RangeView): string {
   return `Tháng này ${usd(spent)}, ${diff > 0 ? "cao" : "thấp"} hơn ${percent(Math.abs(diff))} so với ${span}.`;
 }
 
-/** Thời gian thật của lần chạy (giây); null khi mốc hỏng. */
+/** Wall-clock duration of the run (seconds); null when a timestamp is invalid. */
 function wallSeconds(r: RunRecord): number | null {
   const s = (Date.parse(r.finished_at) - Date.parse(r.started_at)) / 1000;
   return Number.isFinite(s) && s > 0 ? s : null;
@@ -132,7 +132,7 @@ export interface ModelRow {
   changedRate: number | null;
 }
 
-/** Mỗi model một hàng, theo thứ tự của `summarizeRuns` (tốn tiền nhất trước). */
+/** One row per model, in `summarizeRuns` order (most expensive first). */
 export function modelRows(all: readonly RunRecord[]): ModelRow[] {
   return summarizeRuns(all).models.map((m) => {
     const own = all.filter((r) => r.model === m.model && addsPages(r));
@@ -153,8 +153,8 @@ export function modelRows(all: readonly RunRecord[]): ModelRow[] {
 }
 
 /**
- * Số bài trong Thư viện không đủ số liệu: đã dịch mà thư mục bản dịch không có lần chạy nào trong sổ (dịch trước khi có sổ, hay
- * sổ bị xóa), cộng các bài Rust không đọc được sổ.
+ * Number of Library documents with incomplete data: translated, but the translation directory has no run in the log (translated before
+ * the log existed, or the log was deleted), plus documents whose log Rust could not read.
  */
 export function docsWithoutRuns(stats: RunStats, recents: readonly RecentView[]): number {
   const logged = new Set(stats.runs.map((r) => r.out_dir));

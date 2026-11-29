@@ -8,13 +8,13 @@ import type { Action, Settings } from "../state/store";
 import type { ConnectionCheck, CoreInfo, EnvCheck, EnvStatus } from "../translate/client";
 import { errorText, type OnboardingServices } from "./onboarding-services";
 
-/** Trạng thái của file cấu hình mà dòng "File cấu hình" coi là chưa có file. */
+/** Config file states that the "File cấu hình" row treats as no file. */
 export const NO_FILE: readonly EnvStatus[] = ["no_file", "not_found", "unreadable"];
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: string };
 const settle = <T,>(p: Promise<T>): Promise<Settled<T>> => p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error: errorText(error) }));
 
-/** Kết quả của ba lần kiểm; undefined là đang kiểm, "skipped" là không kiểm kết nối vì file, key hay lõi chưa đạt. */
+/** Results of the three checks; undefined means checking, "skipped" means no connection check because the file, key or core failed. */
 interface Results {
   env?: Settled<EnvCheck>;
   core?: Settled<CoreInfo>;
@@ -27,19 +27,19 @@ export interface CheckRow {
   title: string;
   state: RowState;
   detail: string;
-  /** Cách sửa khi lỗi. */
+  /** How to fix on failure. */
   fix?: string;
 }
 
 export interface CheckOutcome {
-  /** Cả bốn dòng đạt. */
+  /** All four rows pass. */
   ok: boolean;
   connection: ConnectionCheck | null;
 }
 
 const seconds = (s: number) => s.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
 
-/** Bốn dòng từ kết quả: File cấu hình và Key (`check_env_file`), Lõi dịch (`core_info`), Model (`check_connection`). */
+/** Four rows from the results: config file and key (`check_env_file`), core (`core_info`), model (`check_connection`). */
 export function checkRows(r: Results, envFile: string | null): CheckRow[] {
   const env = r.env;
   const file: CheckRow = !env
@@ -94,12 +94,12 @@ interface Props {
   settings: Pick<Settings, "envFile" | "model" | "corePath">;
   services: OnboardingServices;
   dispatch: Dispatch<Action>;
-  /** Người dùng chọn đường dẫn lõi (dòng Lõi dịch lỗi); kiểm lại tự chạy khi Cài đặt đổi. */
+  /** The user picks the core path (when the core row fails); the recheck runs automatically when Settings change. */
   onCorePath(path: string): void;
   onOutcome(outcome: CheckOutcome): void;
 }
 
-/** Bước 2: kiểm file cấu hình, key, lõi rồi gọi thử model qua lõi; kết quả cũng cập nhật trạng thái của app. */
+/** Step 2: checks the config file, key and core, then test-calls the model through the core; results also update app state. */
 export function StepCheck({ settings, services, dispatch, onCorePath, onOutcome }: Props) {
   const { envFile, model, corePath } = settings;
   const [results, setResults] = useState<Results>({});

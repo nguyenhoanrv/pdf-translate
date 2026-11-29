@@ -10,13 +10,13 @@ const config = { usd: { label: "Chi phí", color: "var(--chart-1)" } } satisfies
 
 interface Props {
   months: MonthRow[];
-  /** Tháng hiện tại ("YYYY-MM"): luôn có nhãn giá trị. */
+  /** Current month ("YYYY-MM"): always has a value label. */
   current: string;
 }
 
 /**
- * Biểu đồ cột chi phí theo tháng: nhãn giá trị trên cột cao nhất và cột tháng hiện tại, tooltip khi rê chuột hay Tab vào biểu
- * đồ rồi dùng phím mũi tên (lớp trợ năng của Recharts), "Xem bảng số" cho người không đọc được biểu đồ.
+ * Bar chart of cost by month: value labels on the tallest bar and the current month's bar, a tooltip on hover or when tabbing into the
+ * chart and using arrow keys (Recharts' accessibility layer), and "Xem bảng số" for people who cannot read the chart.
  */
 export function CostByMonthChart({ months, current }: Props) {
   const year = Number(current.slice(0, 4));

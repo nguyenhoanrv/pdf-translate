@@ -14,18 +14,18 @@ const METRICS: { key: Metric; title: string; format(v: number): string }[] = [
 
 const UNKNOWN_MODEL = "Không rõ model";
 
-/** Tên ngắn để đọc (phần sau dấu "/" cuối); tên đầy đủ nằm trong title. */
+/** Short readable name (the part after the last "/"); the full name is in the title. */
 const shortName = (model: string | null): string => (model ? model.split("/").filter(Boolean).pop() || model : UNKNOWN_MODEL);
 
 /**
- * Màu mỗi model qua `ChartConfig`. Khóa là chỉ số (`m0`, `m1`…), không bao giờ là tên model: `ChartStyle` ghép khóa vào thẻ
- * `<style>`, còn tên model đọc từ file và chỉ được hiện như chữ thường của React.
+ * Per-model color via `ChartConfig`. Keys are indices (`m0`, `m1`…), never model names: `ChartStyle` interpolates keys into a
+ * `<style>` tag, while model names are read from files and must only be rendered as plain React text.
  */
 export function modelChartConfig(rows: readonly ModelRow[]): ChartConfig {
   return Object.fromEntries(rows.map((row, i) => [`m${i}`, { label: shortName(row.model), color: `var(--chart-${(i % 5) + 1})` }]));
 }
 
-/** So sánh model: mỗi chỉ số một khối, mỗi model một hàng có thanh; thấp hơn là tốt hơn, giá trị thấp nhất được đánh dấu. */
+/** Model comparison: one block per metric, one row with a bar per model; lower is better, and the lowest value is marked. */
 export function ModelCompare({ rows }: { rows: ModelRow[] }) {
   const id = `models-${useId().replace(/:/g, "")}`;
   const config = modelChartConfig(rows);
