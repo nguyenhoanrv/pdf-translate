@@ -6,7 +6,7 @@ import { platformKeys } from "@/lib/platform";
 type Combo = readonly string[];
 type Row = readonly [label: string, ...combos: Combo[]];
 
-/** Bảng tra: chỉ những phím app đang xử lý (`shortcuts.ts`). */
+/** Cheat sheet: only the keys the app actually handles (`shortcuts.ts`). */
 const GROUPS: readonly (readonly [title: string, rows: readonly Row[]])[] = [
   [
     "Chung",

@@ -6,21 +6,21 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { docJob, useAppState } from "../state/store";
 import { defaultOutDir, joinPath } from "../translate/client";
 
-/** Đuôi nhật ký chụp lúc lỗi (`AppError`), để xem lại sau khi job đã kết thúc. */
+/** Log tail captured at error time (`AppError`), to review after the job has ended. */
 export interface LogSnapshot {
   tail: string[];
   logPath: string | null;
 }
 
-/** Mở thư mục chứa nhật ký trong Finder (chọn sẵn file run.log nếu có). */
+/** Opens the folder containing the log in Finder (with run.log preselected if present). */
 export async function revealLog(logPath: string | null, pdfPath: string | null): Promise<void> {
   const target = logPath ?? (pdfPath ? joinPath(defaultOutDir(pdfPath), "run.log") : null);
   if (target) await revealItemInDir(target);
 }
 
 /**
- * Nhật ký của lõi: đang có job chạy trên tài liệu đang mở thì hiện stderr của nó và cập nhật trực tiếp; không thì hiện đuôi
- * nhật ký đã chụp lúc lỗi (`snapshot`).
+ * Core log: when a job is running on the open document, shows its stderr with live updates; otherwise shows the log tail captured at
+ * error time (`snapshot`).
  */
 export function LogDialog({ open, snapshot, onClose }: { open: boolean; snapshot: LogSnapshot | null; onClose(): void }) {
   const state = useAppState();
@@ -28,7 +28,7 @@ export function LogDialog({ open, snapshot, onClose }: { open: boolean; snapshot
   const live = job !== null && job.stderr.length > 0;
   const lines = live ? job.stderr : (snapshot?.tail ?? []);
   const end = useRef<HTMLDivElement>(null);
-  // không trả kết quả của scrollIntoView: Chrome mới trả về Promise, React coi đó là hàm dọn và sập
+  // do not return scrollIntoView's result: newer Chrome returns a Promise, which React treats as a cleanup function and crashes
   useEffect(() => {
     if (open) end.current?.scrollIntoView({ block: "end" });
   }, [open, lines.length]);

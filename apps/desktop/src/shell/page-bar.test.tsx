@@ -17,7 +17,7 @@ afterEach(() => {
 function fakeReader(snap: Partial<ReaderSnapshot> = {}) {
   const value: ReaderSnapshot = { page: 3, pages: 10, scale: 1.25, syncOn: true, docs: 1, ...snap };
   const reader = { subscribe: () => () => undefined, getSnapshot: () => value, goToPage: vi.fn(), zoomBy: vi.fn(), setZoom: vi.fn(), setSync: vi.fn() };
-  // chỉ các phần thanh trang dùng tới
+  // only the parts the page bar uses
   return reader as typeof reader & Reader;
 }
 
@@ -44,7 +44,7 @@ describe("thanh trang", () => {
     act(() => void fireEvent.scroll(screen.getByTestId("scroller")));
     expect(bar().dataset.hidden).toBe("true");
     act(() => vi.advanceTimersByTime(PAGE_BAR_IDLE_MS - 100));
-    // cuộn tiếp: đếm lại từ đầu
+    // scrolling again: the count restarts
     act(() => void fireEvent.scroll(screen.getByTestId("scroller")));
     act(() => vi.advanceTimersByTime(PAGE_BAR_IDLE_MS - 100));
     expect(bar().dataset.hidden).toBe("true");
@@ -104,7 +104,7 @@ describe("lớp pt-ui của thanh trang", () => {
       await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
     });
     overlay.destroy();
-    // chỉ lần thả lên vùng thường (đối chứng) mới đọc vùng chọn
+    // only the release over a normal area (control case) reads the selection
     expect(spy).toHaveBeenCalledTimes(1);
   });
 });

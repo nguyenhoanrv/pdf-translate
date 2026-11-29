@@ -4,10 +4,13 @@ import { docJob, type Action, type AppState } from "../state/store";
 import type { LogSnapshot } from "./log-dialog";
 
 export const INSTALL_COMMAND = "uv tool install --from /đường/dẫn/tới/pdf-translate pdf-translate";
-/** Phạm vi của toast "chưa tìm thấy lõi": đóng khi lõi được tìm thấy. */
+/** Scope of the "chưa tìm thấy lõi" toast: closed once the core is found. */
 const CORE_SCOPE = "core-missing";
 
-/** Hai file của cuốn sách dịch dần không cùng một lần ghi (app hay máy bị tắt đột ngột lúc lõi đang đổi chỗ file): bản đồ đoạn có thể lệch với PDF. */
+/**
+ * The two files of an incrementally translated book are not from the same write (app or machine shut down abruptly while the core was
+ * swapping files): the segment map may not match the PDF.
+ */
 export function bookRevMismatch(result: { book_rev?: number } | undefined, file: { book_rev?: number } | undefined): boolean {
   return !!result && !!file && (result.book_rev ?? 0) !== (file.book_rev ?? 0);
 }
@@ -15,15 +18,15 @@ export function bookRevMismatch(result: { book_rev?: number } | undefined, file:
 interface Handlers {
   onShowLog(snapshot: LogSnapshot): void;
   onOpenSettings(): void;
-  /** Mở hộp thoại Dịch (không chạy thẳng). */
+  /** Opens the Translate dialog (does not run directly). */
   onTranslate(): void;
 }
 
 /**
- * Thông báo của app thành toast (không còn dải banner đẩy vùng đọc): lỗi (kèm "Xem nhật ký" khi có nhật ký lõi, không tự tắt),
- * thông báo thường, lõi chưa cài ("Mở Cài đặt"), bản đồ đoạn lệch với PDF ("Dịch lại…" mở hộp thoại Dịch). Bản dịch không có bản đồ đoạn
- * không thành toast: nút trạng thái nêu "Làm sáng chéo đang tắt" kèm lý do.
- * Lỗi và thông báo đã hiện thì được xóa khỏi state, để lần sau cùng nội dung vẫn hiện lại.
+ * App notices as toasts (no more banner strip pushing the reading area): errors (with "Xem nhật ký" when a core log exists, not
+ * auto-dismissed), plain notices, core not installed ("Mở Cài đặt"), segment map out of sync with the PDF ("Dịch lại…" opens the
+ * Translate dialog). A translation without a segment map does not become a toast: the status button states "Làm sáng chéo đang tắt"
+ * with the reason. Errors and notices already shown are cleared from state, so the same content shows again next time.
  */
 export function useNoticeToasts(state: AppState, dispatch: Dispatch<Action>, handlers: Handlers, toasts: Toasts = appToasts): void {
   const latest = useRef(handlers);
@@ -56,7 +59,7 @@ export function useNoticeToasts(state: AppState, dispatch: Dispatch<Action>, han
     });
   }, [core.status, core.error, toasts]);
 
-  // Mỗi cảnh báo một lần cho mỗi bản dịch (thư mục và lần ghi); toast gắn với thư mục nên đổi tài liệu thì nó đóng.
+  // Each warning once per translation (directory and write); the toast is tied to the directory, so switching documents closes it.
   const running = docJob(state) !== null;
   const outDir = translation?.result.out_dir ?? null;
   const shownRev = useRef<string | null>(null);

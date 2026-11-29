@@ -11,12 +11,12 @@ import type { Reader } from "../pdf/reader";
 import { useReaderSnapshot } from "../reader/use-reader";
 import { keyHint } from "@/lib/platform";
 
-/** Ngừng cuộn bao lâu thì thanh trang hiện lại. */
+/** How long after scrolling stops the page bar reappears. */
 export const PAGE_BAR_IDLE_MS = 1000;
-/** Rê chuột vào dải này ở đáy vùng đọc thì thanh trang hiện lại. */
+/** Hovering this strip at the bottom of the reading area brings the page bar back. */
 const REVEAL_ZONE_PX = 110;
 
-/** Ô số trang: số nguyên từ 1 đến tổng số trang của khung trái. */
+/** Page number field: an integer from 1 to the left pane's page count. */
 const pageSchema = (pages: number) =>
   z.object({
     page: z.string().superRefine((value, ctx) => {
@@ -25,7 +25,7 @@ const pageSchema = (pages: number) =>
     }),
   });
 
-/** Nhảy tới trang: đồng bộ với trang đang đọc (`values`), Enter để nhảy, rời ô thì trả về trang hiện tại. */
+/** Go to page: synced with the current page (`values`), Enter jumps, leaving the field reverts to the current page. */
 function PageJump({ reader, page, pages }: { reader: Reader | null; page: number; pages: number }) {
   const schema = useMemo(() => pageSchema(pages), [pages]);
   const current = String(page);
@@ -66,8 +66,8 @@ function PageJump({ reader, page, pages }: { reader: Reader | null; page: number
 }
 
 /**
- * Ẩn khi đang cuộn trong `area`, hiện lại sau `PAGE_BAR_IDLE_MS` ngừng cuộn hay khi rê chuột xuống đáy vùng đọc; không ẩn khi
- * focus đang nằm trong thanh. `scroll` không nổi bọt nên nghe ở pha capture.
+ * Hidden while scrolling in `area`, shown again after `PAGE_BAR_IDLE_MS` without scrolling or when hovering the bottom of the reading
+ * area; not hidden while focus is inside the bar. `scroll` does not bubble, so it is listened to in the capture phase.
  */
 function useAutoHide(area: HTMLElement | null, bar: React.RefObject<HTMLElement | null>): [hidden: boolean, show: () => void] {
   const [hidden, setHidden] = useState(false);
@@ -104,13 +104,13 @@ function useAutoHide(area: HTMLElement | null, bar: React.RefObject<HTMLElement 
 
 interface Props {
   reader: Reader | null;
-  /** Vùng đọc chứa hai khung: nơi nghe cuộn và rê chuột. */
+  /** Reading area containing both panes: where scroll and hover are listened to. */
   area: HTMLElement | null;
-  /** Có hai khung để cuộn đồng bộ (ẩn nút ở chế độ một khung). */
+  /** Two panes exist for synced scrolling (the button is hidden in single-pane mode). */
   canSync: boolean;
 }
 
-/** Thanh trang nổi ở đáy vùng đọc: cuộn đồng bộ, trang trước/sau, ô số trang, zoom (ẩn ở cửa sổ ≤1024px). */
+/** Floating page bar at the bottom of the reading area: synced scrolling, previous/next page, page field, zoom (hidden at ≤1024px). */
 export function PageBar({ reader, area, canSync }: Props) {
   const snap = useReaderSnapshot(reader);
   const bar = useRef<HTMLDivElement>(null);

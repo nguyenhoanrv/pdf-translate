@@ -9,7 +9,7 @@ import { formatDuration, formatUsd } from "../state/run-cost";
 import type { AppState } from "../state/store";
 import { STAGE_LABELS } from "../translate/client";
 
-/** Dạng của nút trạng thái trên thanh tiêu đề, theo thứ tự ưu tiên giảm dần. */
+/** Kinds of the title bar status button, in decreasing priority. */
 export type StatusView =
   | { kind: "busy"; job: QueueJob }
   | { kind: "queued"; job: QueueJob }
@@ -19,22 +19,22 @@ export type StatusView =
   | null;
 
 export interface StatusInput {
-  /** Job đang chạy trên tài liệu đang mở (dịch, dịch thêm hay dựng lại). */
+  /** Job running on the open document (translate, translate more, or rebuild). */
   job: QueueJob | null;
-  /** Job đang chờ trong hàng đợi cho tài liệu đang mở. */
+  /** Job waiting in the queue for the open document. */
   waiting: QueueJob | null;
-  /** Chỗ sửa bị lõi từ chối ở lần chạy gần nhất (mã đoạn → lý do). */
+  /** Edits rejected by the core in the latest run (segment id → reason). */
   rejected: ReadonlyMap<string, string>;
   map: ParagraphMap | null;
-  /** Số chỗ sửa chưa dựng lại. */
+  /** Number of edits not yet rebuilt. */
   pending: number;
-  /** Bản đồ đoạn mới đang nạp sau khi dựng lại: số đếm theo bản đồ cũ có thể sai, nên chưa hiện "Dựng lại". */
+  /** The new segment map is loading after a rebuild: counts based on the old map may be wrong, so "Dựng lại" is not shown yet. */
   mapLoading: boolean;
-  /** Lý do làm sáng chéo đang tắt (bản dịch không có bản đồ đoạn hay file hỏng); null khi bật. */
+  /** Why cross-highlighting is off (the translation has no segment map, or the file is broken); null when on. */
   linkOff?: string | null;
 }
 
-/** Bản dịch đang mở ở hai khung mà không có bản đồ đoạn (`paragraph_map_error` của lõi, hay file hỏng): lý do để nút trạng thái nêu. */
+/** The two-pane translation has no segment map (core's `paragraph_map_error`, or a broken file): the reason the status button shows. */
 export function linkOffReason(state: Pick<AppState, "translation" | "parmap" | "view">): string | null {
   const { translation, parmap, view } = state;
   if (!translation?.mono || view !== "split" || (parmap.status !== "missing" && parmap.status !== "error")) return null;
@@ -42,14 +42,14 @@ export function linkOffReason(state: Pick<AppState, "translation" | "parmap" | "
   return translation.result.paragraph_map_error ? `Lõi không dựng được bản đồ đoạn: ${translation.result.paragraph_map_error}` : "Bản dịch này không có bản đồ đoạn (paragraphs.json).";
 }
 
-/** Đoạn bị từ chối đứng đầu tài liệu (theo trang, rồi theo thứ tự trong bản đồ). */
+/** The first rejected segment in the document (by page, then by order in the map). */
 function firstRejected(rejected: ReadonlyMap<string, string>, map: ParagraphMap | null): string {
   const ids = [...rejected.keys()];
   const page = (id: string) => map?.byId(id)?.page ?? Number.POSITIVE_INFINITY;
   return ids.reduce((best, id) => (page(id) < page(best) ? id : best), ids[0]);
 }
 
-/** Đang dịch hay dựng lại bài này > dựng lại đã xếp hàng > chỗ sửa bị từ chối > "Dựng lại · N" > làm sáng chéo đang tắt. */
+/** Translating or rebuilding this document > rebuild queued > rejected edits > "Dựng lại · N" > cross-highlighting off. */
 export function statusOf({ job, waiting, rejected, map, pending, mapLoading, linkOff = null }: StatusInput): StatusView {
   if (job) return { kind: "busy", job };
   if (waiting) return { kind: "queued", job: waiting };
@@ -61,7 +61,7 @@ export function statusOf({ job, waiting, rejected, map, pending, mapLoading, lin
 
 const VERB: Record<QueueJob["kind"], string> = { translate: "Đang dịch", append: "Đang dịch thêm", rebuild: "Đang dựng lại" };
 
-/** Tên bước và phần trăm; null khi lõi chưa báo bước nào. */
+/** Step name and percentage; null when the core has not reported any step yet. */
 function stageOf(job: QueueJob): { label: string; percent: number | null } {
   if (job.phase === "cancelling") return { label: "Đang dừng…", percent: null };
   if (job.phase !== "running" || !job.stage) return { label: "Đang khởi động lõi dịch…", percent: null };
@@ -87,7 +87,7 @@ interface Props {
   onShowLog(): void;
 }
 
-/** Nhãn dài (ẩn ở cửa sổ ≤760px) và số ngắn (chỉ hiện ở cửa sổ ≤760px). */
+/** Long label (hidden in windows ≤760px) and short number (shown only in windows ≤760px). */
 function Label({ long, short }: { long: string; short?: string | number }) {
   return (
     <>
@@ -169,7 +169,7 @@ function QueuedStatus({ job, onUnqueue }: { job: QueueJob; onUnqueue(id: string)
   );
 }
 
-/** Nút trạng thái của tài liệu đang mở; không hiện gì khi không có việc gì cần báo. */
+/** Status button of the open document; renders nothing when there is nothing to report. */
 export function StatusButton({ view, onStop, onUnqueue, onShowRejected, onRebuild, onShowLog }: Props) {
   if (!view) return null;
   switch (view.kind) {

@@ -10,7 +10,7 @@ afterEach(cleanup);
 
 const noop = () => undefined;
 
-/** Trạng thái giả của khung: Tập trung, số lần mở bảng tra, trang đang đọc, số lần Esc tới bộ nghe. */
+/** Fake shell state: Focus, cheat sheet open count, current page, number of Esc presses reaching the listener. */
 function Harness({ children }: { children?: React.ReactNode }) {
   const [focus, setFocus] = useState(false);
   const [help, setHelp] = useState(0);
@@ -45,7 +45,7 @@ function Harness({ children }: { children?: React.ReactNode }) {
     <div>
       <output data-testid="state">{`focus=${focus} help=${help} page=${page} esc=${esc} solo=${solo} fit=${fit}`}</output>
       <textarea aria-label="ghi chú" />
-      {/* ô soạn của CodeMirror là một div contenteditable */}
+      {/* CodeMirror's editor is a contenteditable div */}
       <div className="cm-content" contentEditable suppressContentEditableWarning role="textbox" aria-label="bản dịch">
         đoạn
       </div>
@@ -146,7 +146,7 @@ describe("phím tắt", () => {
     expect(state()).toContain("solo=dst");
     key(document.body, { key: "!", code: "Digit1", ctrlKey: true, shiftKey: true });
     expect(state()).toContain("solo=src");
-    // bàn phím gõ số bằng Shift: key là "0" nhưng có Shift, vẫn là về hai khung chứ không phải vừa khung
+    // keyboards that type digits with Shift: key is "0" with Shift held, which still means back to two panes, not fit to pane
     key(document.body, { key: "0", code: "Digit0", metaKey: true, shiftKey: true });
     expect(state()).toContain("solo=both");
     expect(state()).toContain("fit=0");

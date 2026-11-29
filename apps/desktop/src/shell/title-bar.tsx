@@ -6,10 +6,10 @@ import { docJob, useAppState } from "../state/store";
 import { baseName } from "../translate/client";
 import { keyHint } from "@/lib/platform";
 
-/** Khung đang xem khi cửa sổ chỉ đủ một khung. */
+/** The pane being viewed when the window only fits one pane. */
 export type NarrowPane = "src" | "dst";
 
-/** Tên bài hai dòng: tên tiếng Việt (hay tên gốc, hay tên file) và dòng phụ là tên gốc hay tên file. */
+/** Two-line document name: the Vietnamese title (or original title, or file name) and a subline with the original title or file name. */
 export function docTitle(path: string, title: string | null | undefined, titleVi: string | null | undefined): { main: string; sub: string | null } {
   const file = baseName(path);
   const main = titleVi?.trim() || title?.trim() || file;
@@ -17,7 +17,7 @@ export function docTitle(path: string, title: string | null | undefined, titleVi
   return { main, sub };
 }
 
-/** Nhãn nút Dịch theo trạng thái bản dịch: chưa có, có một phần, hay đủ cả cuốn. */
+/** Translate button label by translation state: none, partial, or the whole book. */
 export type TranslateLabel = "Dịch" | "Dịch thêm" | "Dịch lại";
 
 interface ReaderProps {
@@ -27,7 +27,7 @@ interface ReaderProps {
   onTranslate(): void;
   onSettings(): void;
   onView(view: "split" | "dual"): void;
-  /** Một khung (cửa sổ ≤760px): nút Gốc/Dịch thay cho nút chọn cách xem. */
+  /** Single pane (windows ≤760px): Gốc/Dịch buttons replace the view mode toggle. */
   narrow: boolean;
   pane: NarrowPane;
   onPane(pane: NarrowPane): void;
@@ -45,7 +45,7 @@ function SettingsButton({ onSettings }: { onSettings(): void }) {
   );
 }
 
-/** Thanh tiêu đề của Thư viện và Thống kê: thương hiệu, Mở PDF (chỉ icon ở cửa sổ ≤560px), Thống kê, Cài đặt; nút nào không có hàm thì ẩn. */
+/** Title bar of Library and Stats: brand, Open PDF (icon-only in windows ≤560px), Stats, Settings; buttons without a handler are hidden. */
 export function LibraryTitleBar({ onOpen, onStats, onSettings }: { onOpen?(): void; onStats?(): void; onSettings(): void }) {
   return (
     <header className={BAR}>
@@ -72,9 +72,9 @@ export function LibraryTitleBar({ onOpen, onStats, onSettings }: { onOpen?(): vo
 }
 
 /**
- * Thanh tiêu đề của Trình đọc. Trái: về Thư viện, thanh bên, tên bài (dòng phụ ẩn ở ≤1180px, cả tên ẩn ở ≤900px). Giữa: Song song /
- * Song ngữ (khóa khi chưa có bản dịch), hay Gốc / Dịch ở một khung. Phải: trạng thái, Tập trung (ẩn ở ≤560px), Dịch (chỉ icon ở
- * ≤760px), Cài đặt.
+ * Reader title bar. Left: back to Library, sidebar, document name (subline hidden at ≤1180px, the whole name hidden at ≤900px).
+ * Center: Song song / Song ngữ (locked when there is no translation), or Gốc / Dịch in single pane. Right: status, Focus (hidden at
+ * ≤560px), Translate (icon-only at ≤760px), Settings.
  */
 export function ReaderTitleBar(props: ReaderProps) {
   const state = useAppState();
