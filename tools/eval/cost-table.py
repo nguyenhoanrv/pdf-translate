@@ -1,8 +1,8 @@
-"""In bảng Markdown phút và USD theo lượt từ một hoặc nhiều result.json của pdf-translate.
+"""Print a Markdown table of minutes and USD per pass from one or more pdf-translate result.json files.
 
-Dùng:  uv run python tools/eval/cost-table.py /tmp/cost/base-bert/result.json /tmp/cost/base-att/result.json
-Cột phút: OCR, lượt 0 (thuật ngữ), dịch (nháp và soát chạy đan xen nên chung một thời gian), tổng.
-Cột USD: từng lượt và tổng; "?" là lượt không biết giá, "-" là lượt không có lời gọi.
+Usage:  uv run python tools/eval/cost-table.py /tmp/cost/base-bert/result.json /tmp/cost/base-att/result.json
+Minute columns: OCR, pass 0 (glossary), translation (draft and review run interleaved, so they share one time), total.
+USD columns: each pass and the total; "?" is a pass with an unknown price, "-" is a pass that made no calls.
 """
 import json
 import sys

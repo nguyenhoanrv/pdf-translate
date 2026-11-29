@@ -1,12 +1,14 @@
-"""Đo xem luật "chỉ soát đoạn có chữ số hoặc dài" tiết kiệm được bao nhiêu và bỏ lỡ bao nhiêu sửa có ích.
+"""Measure how much the rule "only review passages that have digits or are long" saves, and how many useful edits it misses.
 
-Đọc các dòng `status: items` trong review.jsonl (mỗi đoạn đã soát có độ dài nguồn, cờ có chữ số thật sự và cờ có được sửa),
-nên chạy trên log của một lần dịch thật (hoặc lần chạy stub để lấy phân bố độ dài, khi đó cột "sửa" luôn bằng 0).
+Reads the `status: items` lines in review.jsonl (each reviewed passage has its source length, a flag for real digits and a flag
+for whether it was edited), so run it on the log of a real translation (or of a stub run to get the length distribution, in
+which case the edit counts are always 0).
 
-Dùng:  uv run python tools/eval/review-selectivity.py /tmp/cost/final-bert/review.jsonl [...]
-Mỗi hàng là một ngưỡng độ dài T: đoạn KHÔNG có chữ số và ngắn hơn T ký tự sẽ không được soát.
-Cột "tiết kiệm" là phần ký tự nguồn không phải soát (xấp xỉ phần token vào của lượt soát); "bỏ lỡ" là số sửa đã được chấp nhận
-nằm trong các đoạn bị bỏ qua. Plan chọn ngưỡng khi tiết kiệm trên 20% mà bỏ lỡ tối đa 10%.
+Usage:  uv run python tools/eval/review-selectivity.py /tmp/cost/final-bert/review.jsonl [...]
+Each row is a length threshold T: passages WITHOUT digits and shorter than T characters would not be reviewed.
+The "tiết kiệm" (saved) column is the share of source characters that need no review (roughly the share of the review pass's input
+tokens); "sửa bị bỏ lỡ" (missed edits) is the number of accepted edits inside the skipped passages. The plan picks a threshold when it saves
+over 20% while missing at most 10%.
 """
 import json
 import sys

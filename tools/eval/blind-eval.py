@@ -1,13 +1,14 @@
-"""Bộ chấm mù cho bản dịch Anh→Việt.
+"""Blind evaluation of English→Vietnamese translations.
 
-Lệnh:
-  build                         rút các đoạn mẫu từ PDF nguồn vào tools/eval/passages.json
-  translate --system TÊN        dịch mọi đoạn bằng prompt tools/eval/prompts/TÊN.txt, ghi tools/eval/outputs/TÊN.json
-  render --round N --systems a,b   tạo tools/eval/rounds/round-N.html (A/B xáo ngẫu nhiên) và round-N.key.json
-  score --round N               đọc tools/eval/rounds/round-N.answers.json và tính tỷ lệ thắng
+Commands:
+  build                         extract the sample passages from the source PDFs into tools/eval/passages.json
+  translate --system NAME       translate every passage with the prompt tools/eval/prompts/NAME.txt, write tools/eval/outputs/NAME.json
+  render --round N --systems a,b   create tools/eval/rounds/round-N.html (A/B randomly shuffled) and round-N.key.json
+  score --round N               read tools/eval/rounds/round-N.answers.json and compute the win rates
 
-Prompt file: phần system, rồi dòng ---USER--- , rồi mẫu user message có {text}. Không có ---USER--- thì user message là {text}.
-Key và endpoint lấy từ biến môi trường OPENROUTER_API_KEY, LLM_BASE_URL, LLM_MODEL (chạy qua spike/with-env.sh).
+Prompt file: the system part, then a ---USER--- line, then the user message template with {text}. Without ---USER--- the user
+message is {text}.
+Key and endpoint come from the environment variables OPENROUTER_API_KEY, LLM_BASE_URL, LLM_MODEL (run through spike/with-env.sh).
 """
 import argparse
 import html

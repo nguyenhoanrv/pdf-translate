@@ -1,16 +1,18 @@
-"""Kiểm lõi đóng gói của app chạy đủ mọi đường lệnh trong môi trường sạch (PATH tối thiểu, thư mục người dùng rỗng, mạng bị chặn
-trừ LLM giả cục bộ) và in kích thước của lõi. Bằng chứng lõi tự chứa: không uv, không repo, không tải gì lúc chạy. Chạy được trên
-macOS và Windows.
+"""Check that the app's bundled core runs every command route in a clean environment, and print the core's size.
+
+The environment has a minimal PATH, an empty user directory, and a network blocked except for a local fake LLM. This is the proof
+that the core is self-contained: no uv, no repo, nothing downloaded at run time. Runs on macOS and Windows.
 
   uv run python tools/build-core/checks/bundled-core-check.py
-  uv run python tools/build-core/checks/bundled-core-check.py --core ".../PDF Translate.app/Contents/Resources/core"   # lõi đã nằm trong app
-  uv run python tools/build-core/checks/bundled-core-check.py --trace     # thêm: ghi module mọi tiến trình đã nạp, liệt kê gói không đường nào dùng
-  uv run python tools/build-core/checks/bundled-core-check.py --samples <thư mục>   # PDF mẫu khác (text.pdf, scan.pdf, slides.pdf)
+  uv run python tools/build-core/checks/bundled-core-check.py --core ".../PDF Translate.app/Contents/Resources/core"   # core inside the app
+  uv run python tools/build-core/checks/bundled-core-check.py --trace     # also: log modules every process loaded, list unused packages
+  uv run python tools/build-core/checks/bundled-core-check.py --samples <directory>   # other sample PDFs (text.pdf, scan.pdf, slides.pdf)
 
-PDF mẫu mặc định là ba file thật trong samples/ khi có đủ (bert, attention bản scan, dark-deck); không có (máy build của CI) thì
-dựng ba PDF tổng hợp bằng packages/core/tests/support/make-ci-samples.py.
-Các đường: translate (PDF có chữ, PDF scan --ocr force, slide ảnh), glossary, ocr, annotate, assist (explain và chat), check.
-Chạy lại sau mỗi lần đổi build-core.py hay nâng pdf2zh_next, BabelDOC, litellm-core: danh sách gói bị cắt dựa vào bài này.
+The default sample PDFs are three real files in samples/ when all are present (bert, the scanned attention paper, dark-deck);
+without them (the CI build machine) three synthetic PDFs are built with packages/core/tests/support/make-ci-samples.py.
+Routes: translate (PDF with text, scanned PDF with --ocr force, image slides), glossary, ocr, annotate, assist (explain and chat), check.
+Rerun after every change to build-core.py or upgrade of pdf2zh_next, BabelDOC, litellm-core: the list of pruned packages relies
+on this check.
 """
 import argparse
 import gzip
