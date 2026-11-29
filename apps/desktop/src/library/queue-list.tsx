@@ -7,7 +7,7 @@ interface Props extends QueueItemActions {
   titleOf(pdf: string): string;
 }
 
-/** Đồng hồ cho thời gian đã chạy và còn lại: chỉ chạy khi có việc đang chạy. */
+/** Clock for elapsed and remaining time: ticks only while a job is running. */
 function useNow(ticking: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -19,7 +19,7 @@ function useNow(ticking: boolean): number {
   return now;
 }
 
-/** Mục "Đang dịch": việc đang chạy, đang chờ, và thẻ lỗi; việc đã xong rời danh sách (toast "Đã dịch xong"). */
+/** The "Đang dịch" section: running jobs, queued jobs and error cards; finished jobs leave the list (toast "Đã dịch xong"). */
 export function QueueList({ jobs, titleOf, ...actions }: Props) {
   const shown = jobs.filter((j) => j.phase !== "done");
   const now = useNow(shown.some((j) => isActivePhase(j.phase)));

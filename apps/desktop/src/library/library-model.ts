@@ -1,5 +1,5 @@
-// Phần thuần của màn Thư viện: trạng thái của từng bài suy từ mục thư viện (`recents.json`) và hàng đợi, năm bộ lọc, tìm không dấu,
-// hàng Đọc tiếp và số của các ô tóm tắt tháng (từ sổ lần chạy `runs.jsonl`).
+// Pure part of the Library screen: per-document status derived from library entries (`recents.json`) and the queue, the five filters,
+// diacritic-insensitive search, the Continue reading row, and the numbers of the monthly summary tiles (from the run log `runs.jsonl`).
 import { count, parseSpec } from "../pdf/page-set";
 import { foldText } from "../state/library";
 import { isActivePhase, type QueueJob, type QueueState } from "../state/queue";
@@ -17,40 +17,40 @@ export const FILTERS: readonly { value: LibraryFilter; label: string }[] = [
   { value: "issue", label: "Cần xử lý" },
 ];
 
-/** Trạng thái hiện trên thẻ tài liệu, theo thứ tự ưu tiên khi nhiều điều cùng đúng. */
+/** Status shown on the document card, in priority order when several apply at once. */
 export type DocStatus = "missing_pdf" | "running" | "waiting" | "needs_retranslate" | "error" | "missing_outputs" | "new" | "partial" | "done";
 
-/** Giọng của chấm trạng thái: ok xanh, busy màu nhấn, danger đỏ, none xám. */
+/** Tone of the status dot: ok green, busy accent color, danger red, none gray. */
 export type StatusTone = "ok" | "busy" | "danger" | "none";
 
 export interface DocView {
   recent: RecentView;
   status: DocStatus;
-  /** "Đã dịch", "Đã dịch trang 1–12", "Đang dịch"… */
+  /** e.g. "Đã dịch", "Đã dịch trang 1–12", "Đang dịch"… */
   label: string;
   tone: StatusTone;
-  /** Tên hiện ra: `title_vi`, rồi `title`, rồi tên file. */
+  /** Displayed name: `title_vi`, then `title`, then the file name. */
   title: string;
 }
 
-/** Tên của bài: tên tiếng Việt do lõi ghi, không có thì tên gốc, không có nữa thì tên file. */
+/** Document name: the Vietnamese title written by the core, else the original title, else the file name. */
 export function docTitle(r: Pick<RecentView, "pdf" | "title" | "title_vi">): string {
   return r.title_vi?.trim() || r.title?.trim() || baseName(r.pdf);
 }
 
-/** Bản dịch không phủ hết cuốn: dải trang đã dịch dạng "1–12, 20–24"; phủ hết hay không đọc được thì null. */
+/** Translation does not cover the whole book: translated page ranges like "1–12, 20–24"; null when it covers all or is unreadable. */
 export function partialPages(r: Pick<RecentView, "pages" | "total_pages">): string | null {
   if (!r.pages) return null;
   if (!r.total_pages) return r.pages.replace(/-/g, "–");
   try {
     if (count(parseSpec(r.pages, r.total_pages)) >= r.total_pages) return null;
   } catch {
-    // chuỗi trang lạ: vẫn hiện nguyên văn
+    // unrecognized page string: still shown verbatim
   }
   return r.pages.replace(/-/g, "–").replace(/,/g, ", ");
 }
 
-/** Job đang chờ hay đang chạy của `pdf` (đang chạy trước), hoặc job lỗi mới nhất khi không có. */
+/** The queued or running job of `pdf` (running first), or the latest failed job when there is none. */
 function jobOf(queue: QueueState, pdf: string): QueueJob | null {
   const mine = queue.jobs.filter((j) => j.pdf === pdf);
   return mine.find((j) => isActivePhase(j.phase)) ?? mine.find((j) => j.phase === "waiting") ?? mine.filter((j) => j.phase === "error").pop() ?? null;
@@ -97,7 +97,7 @@ export function docView(r: RecentView, queue: QueueState): DocView {
   return { recent: r, status, label, tone: TONES[status], title: docTitle(r) };
 }
 
-/** Đang đọc dở: có trang đang đọc và chưa tới trang cuối (không biết số trang thì coi là chưa tới). */
+/** In progress: has a current page and has not reached the last page (unknown page count counts as not reached). */
 export const isReading = (r: Pick<RecentView, "last_page" | "total_pages">): boolean => r.last_page !== null && (r.total_pages === null || r.last_page < r.total_pages);
 
 const ISSUES: readonly DocStatus[] = ["error", "needs_retranslate", "missing_pdf", "missing_outputs"];
@@ -117,7 +117,7 @@ export function matchesFilter(d: DocView, filter: LibraryFilter): boolean {
   }
 }
 
-/** Mỗi từ của ô tìm phải có trong tên bài (tiếng Việt, gốc, tên file) hoặc tác giả; không phân biệt dấu và hoa thường. */
+/** Every search word must appear in the document name (Vietnamese, original, file name) or the author; diacritic- and case-insensitive. */
 export function matchesQuery(d: DocView, query: string, author: string | null = null): boolean {
   const words = foldText(query).split(" ").filter(Boolean);
   if (!words.length) return true;
@@ -125,18 +125,18 @@ export function matchesQuery(d: DocView, query: string, author: string | null = 
   return words.every((w) => hay.includes(w));
 }
 
-/** Thời điểm (ms) của chuỗi ISO; hỏng hay thiếu thì 0. */
+/** Timestamp (ms) of an ISO string; 0 when invalid or missing. */
 const time = (iso: string | null): number => {
   const t = iso ? Date.parse(iso) : NaN;
   return Number.isNaN(t) ? 0 : t;
 };
 
-/** Bài mở gần nhất trước. */
+/** Most recently opened first. */
 export const byOpened = (a: RecentView, b: RecentView): number => time(b.opened_at) - time(a.opened_at);
 
 export const CONTINUE_MAX = 3;
 
-/** Hàng Đọc tiếp: tối đa ba bài đang đọc dở còn file gốc, đọc gần nhất trước. */
+/** Continue reading row: at most three in-progress documents whose source file still exists, most recently read first. */
 export function continueReading(recents: readonly RecentView[]): RecentView[] {
   return recents
     .filter((r) => r.pdf_exists && isReading(r))
@@ -144,7 +144,7 @@ export function continueReading(recents: readonly RecentView[]): RecentView[] {
     .slice(0, CONTINUE_MAX);
 }
 
-/** "YYYY-MM" của một thời điểm theo giờ máy. */
+/** "YYYY-MM" of a timestamp in local machine time. */
 export const monthKey = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
 export interface MonthTiles {
@@ -152,13 +152,13 @@ export interface MonthTiles {
   previousMonth: string;
   current: RunSummary & { docs: number };
   previous: RunSummary;
-  /** Số bài đang đọc dở. */
+  /** Number of documents in progress. */
   reading: number;
 }
 
 const EMPTY: RunSummary = summarizeRuns([]).total;
 
-/** Số của các ô tóm tắt: tháng này (theo `now`) và tháng trước, từ sổ lần chạy. */
+/** Numbers for the summary tiles: this month (per `now`) and last month, from the run log. */
 export function monthTiles(runs: readonly RunRecord[], recents: readonly RecentView[], now: Date): MonthTiles {
   const month = monthKey(now);
   const previousMonth = monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
@@ -168,7 +168,7 @@ export function monthTiles(runs: readonly RunRecord[], recents: readonly RecentV
   return { month, previousMonth, current: { ...find(month), docs }, previous: find(previousMonth), reading: recents.filter(isReading).length };
 }
 
-/** Thời điểm đọc, gọn: "14:30 hôm nay", "hôm qua", hay ngày. */
+/** Compact read time: "14:30 hôm nay", "hôm qua", or a date. */
 export function readAt(iso: string | null, now: Date): string {
   const t = time(iso);
   if (!t) return "";
@@ -180,7 +180,7 @@ export function readAt(iso: string | null, now: Date): string {
   return `ngày ${d.toLocaleDateString("vi-VN", { day: "numeric", month: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" })}`;
 }
 
-/** "0,27 USD"; dưới 0,01 thì ghi gọn hơn; null là "chưa biết giá". */
+/** "0,27 USD"; below 0.01 it is written more compactly; null means "chưa biết giá" (price unknown). */
 export function formatUsd(usd: number | null): string {
   if (usd === null || !Number.isFinite(usd)) return "chưa biết giá";
   const digits = usd !== 0 && Math.abs(usd) < 0.01 ? 4 : 2;

@@ -17,9 +17,9 @@ import { SummaryTiles } from "./summary-tiles";
 
 export interface LibraryScreenProps {
   controller: Controller;
-  /** Mở hộp thoại Dịch cho `pdf` (không dịch thẳng). */
+  /** Opens the Translate dialog for `pdf` (does not translate directly). */
   onTranslate(pdf: string): void;
-  /** Mở hộp Dịch gộp cho các bài đã chọn (không dịch thẳng); không có thì thẻ không có ô chọn. */
+  /** Opens the batch Translate dialog for the selected documents (does not translate directly); when absent, cards have no checkbox. */
   onTranslateMany?(pdfs: string[]): void;
   onSettings(): void;
   onShowLog(snapshot: LogSnapshot): void;
@@ -29,10 +29,10 @@ export interface LibraryScreenProps {
   now?: () => Date;
 }
 
-/** Mục thư viện ghi lại được (bỏ hai trường Rust tự tính). */
+/** A writable library entry (without the two fields Rust computes itself). */
 const entryOf = ({ pdf_exists: _p, outputs_exist: _o, ...entry }: RecentView): RecentEntry => entry;
 
-/** Màn Thư viện: lọc và tìm, ô tóm tắt tháng, Đọc tiếp, hàng đợi ba bước, lưới tài liệu có bìa. */
+/** Library screen: filter and search, monthly summary tiles, Continue reading, the three-step queue, the document grid with covers. */
 export function LibraryScreen({ controller, onTranslate, onTranslateMany, onSettings, onShowLog, onStats, covers = appCovers, toasts = appToasts, now = () => new Date() }: LibraryScreenProps) {
   const { state, dispatch } = controller;
   const { recents, queue, runStats } = state;
@@ -49,7 +49,7 @@ export function LibraryScreen({ controller, onTranslate, onTranslateMany, onSett
   }, []);
 
   const docs = useMemo(() => [...recents].sort(byOpened).map((r) => docView(r, queue)), [recents, queue]);
-  // Bài đã chọn mà không còn trong Thư viện (bị Quên) thì bỏ khỏi lựa chọn
+  // Drop selected documents that are no longer in the Library (Forgotten) from the selection
   const selected = useMemo(() => new Set([...picked].filter((pdf) => recents.some((r) => r.pdf === pdf))), [picked, recents]);
   const select = useCallback((pdf: string, on: boolean) => {
     setPicked((s) => {

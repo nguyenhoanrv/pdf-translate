@@ -1,5 +1,5 @@
-// Phần thuần của một việc trong hàng đợi: ba bước suy từ chuỗi sự kiện `stage` thật của lõi, thời gian còn lại theo từng bước (ước tính
-// thời gian từng bước của `estimate.ts` chụp lúc xếp hàng), số trang đã dịch, và lời giải thích lỗi bằng câu dễ hiểu.
+// Pure part of a queue job: three steps derived from the core's real `stage` event stream, remaining time per step (the per-step time
+// estimate from `estimate.ts` captured at enqueue time), the number of translated pages, and error explanations in plain language.
 import { count, parseSpec } from "../pdf/page-set";
 import type { QueueJob } from "../state/queue";
 import type { Stage } from "../translate/client";
@@ -10,14 +10,14 @@ export const STEPS: readonly { stage: Stage; label: string }[] = [
   { stage: "translate", label: "Dịch và dựng PDF" },
 ];
 
-/** done: đã qua; active: đang chạy; skip: bước sau đã chạy mà bước này không (PDF có lớp chữ, dùng lại bảng thuật ngữ); todo: chưa tới. */
+/** done: passed; active: running; skip: a later step ran but this one did not (PDF has text layer, glossary reused); todo: not reached. */
 export type StepState = "done" | "active" | "skip" | "todo";
 
 export interface StepView {
   stage: Stage;
   label: string;
   state: StepState;
-  /** Phần trăm của bước (0–100). */
+  /** Step percentage (0–100). */
   percent: number;
 }
 
@@ -38,10 +38,10 @@ export function stepViews(job: Pick<QueueJob, "stage" | "percent" | "stageStarte
   });
 }
 
-/** Bước dịch đã tới 100%: lõi đang dựng bản đồ đoạn và ghi kết quả. */
+/** The translate step reached 100%: the core is building the segment map and writing results. */
 export const isFinishing = (job: Pick<QueueJob, "phase" | "stage" | "percent">): boolean => job.phase === "running" && job.stage === "translate" && job.percent >= 100;
 
-/** Giây còn lại của job đang chạy; null khi thiếu số liệu (không có ước tính từng bước, hay một bước cần tới chưa từng đo được). */
+/** Seconds left for the running job; null when data is missing (no per-step estimate, or a step still ahead was never measured). */
 export function remainingSeconds(job: Pick<QueueJob, "stage" | "percent" | "stageStartedAt" | "phase" | "estimate">): number | null {
   const steps = job.estimate?.steps;
   if (!steps || isFinishing(job)) return null;
@@ -49,7 +49,7 @@ export function remainingSeconds(job: Pick<QueueJob, "stage" | "percent" | "stag
   for (const step of stepViews(job)) {
     if (step.state === "done" || step.state === "skip") continue;
     const seconds = steps[step.stage];
-    // OCR chỉ chạy khi có trang ảnh: ước tính không có trang ảnh thì bước này không tính
+    // OCR only runs when there are image pages: if the estimate has no image pages, this step does not count
     if (step.stage === "ocr" && step.state === "todo" && !job.estimate!.imagePages) continue;
     if (seconds === null) return null;
     left += step.state === "active" ? seconds * (1 - Math.min(Math.max(step.percent, 0), 100) / 100) : seconds;
@@ -58,7 +58,7 @@ export function remainingSeconds(job: Pick<QueueJob, "stage" | "percent" | "stag
   return left + steps.map;
 }
 
-/** Phần đã xong của cả job (0–100) theo thời gian ước tính; không có số liệu thì là phần trăm của bước đang chạy. */
+/** Completed share of the whole job (0–100) by estimated time; without data, the percentage of the running step. */
 export function overallPercent(job: QueueJob, now: number): number | null {
   if (job.phase === "waiting" || job.phase === "starting" || !job.stage) return null;
   if (isFinishing(job)) return 100;
@@ -68,10 +68,10 @@ export function overallPercent(job: QueueJob, now: number): number | null {
   return Math.min(100, (100 * ran) / (ran + left));
 }
 
-/** Giây đã chạy kể từ khi lõi bắt đầu. */
+/** Seconds elapsed since the core started. */
 export const elapsedSeconds = (job: Pick<QueueJob, "startedAt">, now: number): number | null => (job.startedAt === null ? null : Math.max(0, (now - job.startedAt) / 1000));
 
-/** "1 giờ 05 phút", "12 phút", "45 giây". */
+/** Formats as "1 giờ 05 phút", "12 phút", "45 giây". */
 export function formatDuration(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return `${s} giây`;
@@ -80,7 +80,7 @@ export function formatDuration(seconds: number): string {
   return `${Math.floor(m / 60)} giờ ${String(m % 60).padStart(2, "0")} phút`;
 }
 
-/** Số trang của job: ước tính lúc xếp hàng, hay dải trang chụp lúc xếp hàng; null khi không biết. */
+/** Page count of the job: from the estimate at enqueue time, or the page range captured at enqueue time; null when unknown. */
 export function jobPages(job: Pick<QueueJob, "estimate" | "pages" | "numPages">): number | null {
   if (job.estimate) return job.estimate.pages;
   if (job.pages && job.numPages) {
@@ -94,8 +94,8 @@ export function jobPages(job: Pick<QueueJob, "estimate" | "pages" | "numPages">)
 }
 
 /**
- * Số trang đã dịch lúc job dừng, suy từ phần trăm của sự kiện `progress` cuối của bước dịch (BabelDOC báo tiến độ trên cả các trang);
- * null khi không biết số trang.
+ * Pages translated when the job stopped, derived from the percentage of the last `progress` event of the translate step (BabelDOC
+ * reports progress across all pages); null when the page count is unknown.
  */
 export function pagesDone(job: QueueJob): { done: number; total: number } | null {
   const total = jobPages(job);
@@ -107,16 +107,16 @@ export function pagesDone(job: QueueJob): { done: number; total: number } | null
 export type ErrorFix = "settings" | "retry" | "core";
 
 export interface ErrorExplanation {
-  /** Nguyên nhân bằng câu dễ hiểu. */
+  /** Cause in plain language. */
   title: string;
-  /** Cách xử lý. */
+  /** How to fix it. */
   hint: string;
   fix: ErrorFix;
 }
 
 /**
- * Bảng chuyển thông báo của lõi (và của Rust khi không chạy được lõi) sang câu cho người đọc. Lõi báo nguyên văn lỗi của LiteLLM
- * (tên lớp lỗi, mã HTTP) hay câu tiếng Việt của chính nó; dòng đầu khớp được thì thắng.
+ * Table mapping core messages (and Rust's, when the core cannot run) to sentences for the reader. The core reports LiteLLM errors
+ * verbatim (error class name, HTTP code) or its own Vietnamese sentences; the first matching row wins.
  */
 const ERROR_TABLE: readonly { test: RegExp; explain: ErrorExplanation }[] = [
   { test: /thiếu key|missing.*api[_ ]?key|api[_ ]?key.*(not set|missing)|chưa chọn file cấu hình/i, explain: { title: "Thiếu key của nhà cung cấp", hint: "Thêm key vào file cấu hình rồi bấm Thử lại.", fix: "settings" } },

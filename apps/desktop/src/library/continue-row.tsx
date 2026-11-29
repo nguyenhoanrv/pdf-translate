@@ -5,8 +5,9 @@ import type { CoverLoader } from "./doc-cover";
 import { docTitle, readAt } from "./library-model";
 
 /**
- * Hàng Đọc tiếp: tối đa ba bài đọc gần nhất, "Trang X/Y · đọc lúc …" và thanh tiến độ mảnh; bấm thì mở bài (trình đọc mở lại đúng trang
- * đang đọc). Ở cửa sổ ≤900px hàng cuộn ngang trong chính nó, không đẩy lưới rộng hơn màn hình.
+ * Continue reading row: at most three most recently read documents, "Trang X/Y · đọc lúc …" and a thin progress bar; clicking opens the
+ * document (the reader reopens at the current page). In windows ≤900px the row scrolls horizontally within itself instead of pushing
+ * the grid wider than the screen.
  */
 export function ContinueRow({ items, loader, now, onOpen }: { items: readonly RecentView[]; loader: CoverLoader; now: Date; onOpen(pdf: string): void }) {
   if (!items.length) return null;

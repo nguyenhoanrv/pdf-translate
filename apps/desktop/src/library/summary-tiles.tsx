@@ -18,7 +18,7 @@ function Tile({ label, value, sub, className }: { label: string; value: ReactNod
   );
 }
 
-/** Bốn ô tóm tắt đầu Thư viện: chi phí tháng này so với tháng trước, trang đã dịch tháng này, số bài đang đọc dở, lối tới Thống kê. */
+/** Four summary tiles atop the Library: this month's cost vs last month, pages translated this month, documents in progress, Stats link. */
 export function SummaryTiles({ tiles, onReading, onStats }: { tiles: MonthTiles; onReading(): void; onStats?(): void }) {
   const { current, previous } = tiles;
   const trend = current.usd === previous.usd ? "" : current.usd < previous.usd ? "↓ " : "↑ ";

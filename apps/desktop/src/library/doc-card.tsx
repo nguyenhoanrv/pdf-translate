@@ -14,7 +14,7 @@ import type { DocView, StatusTone } from "./library-model";
 const DOT: Record<StatusTone, string> = { ok: "bg-success", busy: "bg-primary", danger: "bg-destructive", none: "bg-muted-foreground/40" };
 const TEXT: Record<StatusTone, string> = { ok: "text-foreground/80", busy: "text-primary", danger: "text-destructive", none: "text-muted-foreground" };
 
-/** Chấm trạng thái kèm chữ. */
+/** Status dot with a label. */
 export function StatusDot({ tone, label }: { tone: StatusTone; label: string }) {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5 text-sm whitespace-nowrap", TEXT[tone])} data-tone={tone}>
@@ -25,8 +25,9 @@ export function StatusDot({ tone, label }: { tone: StatusTone; label: string }) 
 }
 
 /**
- * Ảnh trang 1 của PDF: dựng khi phần tử vào khung nhìn (`IntersectionObserver`), `skeleton` trong lúc dựng; dựng lỗi hay file quá lớn thì hiện
- * ô chữ có tên bài. `onCover` báo kết quả (để ô tìm đọc được tác giả).
+ * Page 1 image of the PDF: rendered when the element enters the viewport (`IntersectionObserver`), with a `skeleton` while rendering; on
+ * render failure or an oversized file, a text tile with the document name is shown. `onCover` reports the result (so search can read
+ * the author).
  */
 export function CoverImage({ pdf, title, loader, onCover, small = false }: { pdf: string; title: string; loader: CoverLoader; onCover?(pdf: string, cover: Cover): void; small?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -93,13 +94,13 @@ interface CardProps {
   onTranslate(pdf: string): void;
   onForget(doc: DocView): void;
   onCover?(pdf: string, cover: Cover): void;
-  /** Chọn nhiều bài để dịch gộp: có `onSelect` thì thẻ có ô chọn (hiện khi rê chuột, luôn hiện khi đang chọn). */
+  /** Multi-select documents for batch translation: with `onSelect` the card has a checkbox (shown on hover, always while selected). */
   selected?: boolean;
   selecting?: boolean;
   onSelect?(pdf: string, on: boolean): void;
 }
 
-/** Thẻ tài liệu: bìa (nhãn VI khi đã dịch), tên, số trang, tiến độ đọc, chấm trạng thái, menu Mở, Dịch…, Quên. */
+/** Document card: cover (VI badge when translated), name, page count, reading progress, status dot, menu Open, Translate…, Forget. */
 export function DocCard({ doc, loader, onOpen, onTranslate, onForget, onCover, selected = false, selecting = false, onSelect }: CardProps) {
   const r = doc.recent;
   const translated = doc.status === "done" || doc.status === "partial";

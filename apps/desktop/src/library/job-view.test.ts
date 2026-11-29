@@ -7,16 +7,16 @@ import fresh from "./fixtures/progress-fresh.jsonl?raw";
 import reused from "./fixtures/progress-glossary-reused.jsonl?raw";
 import { explainError, formatDuration, isFinishing, overallPercent, pagesDone, remainingSeconds, stepViews } from "./job-view";
 
-// Hai chuỗi sự kiện ghi thật từ `pdf-translate translate --progress-json` (BERT trang 1-2, model giả lập qua packages/core/tests/support/stub_llm.py):
-// lần đầu (PDF có lớp chữ nên không OCR) và lần chạy lại cùng thư mục (dùng lại bảng thuật ngữ nên không rút thuật ngữ).
-// `t` là giây kể từ lúc tiến trình bắt đầu.
+// Two event streams recorded for real from `pdf-translate translate --progress-json` (BERT pages 1-2, model stubbed via
+// packages/core/tests/support/stub_llm.py): the first run (the PDF has a text layer, so no OCR) and a rerun in the same directory (the
+// glossary is reused, so no term extraction). `t` is seconds since the process started.
 type Line = { t: number; event: TranslateEvent };
 const parse = (raw: string): Line[] => raw.trim().split("\n").map((l) => JSON.parse(l) as Line);
 
 const estimate: Estimate = { pages: 2, chars: 8000, usd: 0.002, seconds: 21, steps: { ocr: null, glossary: 2, translate: 10, map: 9 }, rough: false, imagePages: 0, runs: 3 };
 const options = { model: "openai/stub", noReview: false, ignoreCache: false };
 
-/** Phát lại chuỗi sự kiện tới (và gồm) dòng đầu tiên thỏa `until`; trả job lúc đó. */
+/** Replays the event stream up to (and including) the first line matching `until`; returns the job at that point. */
 function replay(lines: Line[], until: (l: Line) => boolean = () => false, est: Estimate | null = estimate): QueueJob {
   let q: QueueState = queueReducer(emptyQueue, { type: "add", id: "j", pdf: "/fixture/bert.pdf", outDir: "/fixture/bert-vi", options, estimate: est });
   q = queueReducer(q, { type: "starting", id: "j", now: 0 });
@@ -54,7 +54,7 @@ describe("hàng đợi với chuỗi sự kiện thật của lõi", () => {
     const paragraphs = replay(run, (l) => l.event.type === "progress" && l.event.message === "Translate Paragraphs");
     expect(paragraphs.percent).toBe(40.5);
     expect(remainingSeconds(paragraphs)).toBeCloseTo(10 * (1 - 0.405) + 9);
-    // bước dịch đã chạy nên OCR và rút thuật ngữ không còn tính, dù ước tính có số cho chúng
+    // the translate step has run, so OCR and term extraction no longer count, even though the estimate has numbers for them
     const reusedHalf = replay(again, (l) => l.event.type === "progress" && l.event.percent >= 50, { ...estimate, steps: { ...estimate.steps!, ocr: 30 }, imagePages: 1 });
     expect(remainingSeconds(reusedHalf)).toBeCloseTo(10 * (1 - reusedHalf.percent / 100) + 9);
     expect(overallPercent(paragraphs, 10_100)).toBeGreaterThan(0);

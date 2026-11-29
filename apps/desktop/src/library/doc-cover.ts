@@ -1,9 +1,10 @@
-// Bìa của thẻ tài liệu: ảnh trang 1 dựng bằng PDF.js ở độ rộng nhỏ, kèm tác giả trong metadata PDF (đọc cùng lúc).
+// Document card cover: page 1 rendered with PDF.js at a small width, plus the author from the PDF metadata (read at the same time).
 //
-// - Dựng lần lượt từng bìa (một hàng đợi), chỉ khi thẻ vào khung nhìn (component tự gọi `load`).
-// - File lớn hơn `MAX_COVER_BYTES` không đọc (`stat` trước); `getDocument` có giới hạn ảnh và vùng canvas; mỗi bìa có hạn giờ.
-// - Bìa lỗi được nhớ theo `mtime` trong `covers.json` ở thư mục dữ liệu app: lần sau mở app không thử lại PDF đó (một PDF hỏng không
-//   làm treo màn đầu mỗi lần mở app); file đổi (`mtime` khác) thì thử lại.
+// - Covers are rendered one at a time (a queue), only when the card enters the viewport (the component calls `load` itself).
+// - Files larger than `MAX_COVER_BYTES` are not read (`stat` first); `getDocument` has image and canvas-area limits; each cover has a
+//   timeout.
+// - Failed covers are remembered by `mtime` in `covers.json` in the app data directory: the next app launch does not retry that PDF (so one
+//   broken PDF does not hang the first screen on every launch); a changed file (different `mtime`) is retried.
 import { stat, readFile } from "@tauri-apps/plugin-fs";
 import { load as loadStore } from "@tauri-apps/plugin-store";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
@@ -12,9 +13,9 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 export const MAX_COVER_BYTES = 200 * 1024 * 1024;
 export const COVER_TIMEOUT_MS = 15_000;
-/** Độ rộng ảnh bìa (px ảnh, đã gồm mật độ màn Retina). */
+/** Cover image width (image px, already including Retina screen density). */
 export const COVER_WIDTH = 360;
-/** Ảnh trong PDF lớn hơn ngần này điểm ảnh thì PDF.js bỏ qua; canvas không quá ngần này byte. */
+/** PDF.js skips images in the PDF with more pixels than this; the canvas may not exceed this many bytes. */
 export const MAX_IMAGE_PIXELS = 4096 * 4096;
 export const CANVAS_MAX_BYTES = 32 * 1024 * 1024;
 
@@ -25,7 +26,7 @@ export interface Rendered {
   author: string | null;
 }
 
-/** Danh sách bìa đã lỗi, theo đường dẫn và `mtime` (ms) của file lúc lỗi. */
+/** List of failed covers, keyed by path, with the file's `mtime` (ms) at the time of failure. */
 export interface FailedCovers {
   get(pdf: string): Promise<number | null>;
   set(pdf: string, mtime: number): Promise<void>;
@@ -34,16 +35,16 @@ export interface FailedCovers {
 export interface CoverDeps {
   stat(pdf: string): Promise<{ size: number; mtime: number | null }>;
   read(pdf: string): Promise<Uint8Array>;
-  /** Dựng trang 1; `signal` bị hủy khi quá hạn giờ (phải dừng PDF.js). */
+  /** Renders page 1; `signal` is aborted on timeout (PDF.js must stop). */
   render(data: Uint8Array, signal: AbortSignal): Promise<Rendered>;
   failed: FailedCovers;
   timeoutMs?: number;
 }
 
 export interface CoverLoader {
-  /** Bìa của `pdf`; gọi nhiều lần chỉ dựng một lần. Không bao giờ ném lỗi. */
+  /** Cover of `pdf`; calling it many times renders only once. Never throws. */
   load(pdf: string): Promise<Cover>;
-  /** Bìa đã dựng xong (để hiện ngay, không qua khung chờ). */
+  /** An already rendered cover (shown immediately, without the placeholder). */
   peek(pdf: string): Cover | undefined;
 }
 
@@ -102,7 +103,7 @@ export function createCoverLoader(deps: CoverDeps): CoverLoader {
   };
 }
 
-/** `covers.json` trong thư mục dữ liệu app (plugin store). */
+/** `covers.json` in the app data directory (store plugin). */
 function storeFailedCovers(): FailedCovers {
   let store: ReturnType<typeof loadStore> | null = null;
   const open = () => (store ??= loadStore("covers.json", { defaults: {}, autoSave: true }));
@@ -125,7 +126,7 @@ function storeFailedCovers(): FailedCovers {
   };
 }
 
-/** Dựng trang 1 bằng PDF.js ra ảnh JPEG nhỏ. */
+/** Renders page 1 with PDF.js into a small JPEG image. */
 async function renderFirstPage(data: Uint8Array, signal: AbortSignal): Promise<Rendered> {
   if (!GlobalWorkerOptions.workerSrc) GlobalWorkerOptions.workerSrc = workerUrl;
   const task = getDocument({ data, ...PDFJS_ASSETS, maxImageSize: MAX_IMAGE_PIXELS, canvasMaxAreaInBytes: CANVAS_MAX_BYTES });
@@ -152,7 +153,7 @@ async function renderFirstPage(data: Uint8Array, signal: AbortSignal): Promise<R
   }
 }
 
-/** Bộ dựng bìa dùng chung của app. */
+/** The app-wide shared cover renderer. */
 export const covers: CoverLoader = createCoverLoader({
   stat: async (pdf) => {
     const info = await stat(pdf);

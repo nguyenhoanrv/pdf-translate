@@ -56,7 +56,7 @@ const options = { model: "openai/cu", noReview: true, ignoreCache: true };
 const queueOf = (actions: QueueAction[]): QueueState => actions.reduce(queueReducer, emptyQueue);
 const estimate: Estimate = { pages: 2, chars: 8000, usd: 0.002, seconds: 21, steps: { ocr: null, glossary: 2, translate: 10, map: 9 }, rough: false, imagePages: 0, runs: 3 };
 
-/** Job đang dịch sau một phần chuỗi sự kiện thật (tới lúc bước dịch bắt đầu dịch đoạn). */
+/** A job being translated after part of a real event stream (up to when the translate step starts translating segments). */
 function runningQueue(): QueueState {
   let q = queueOf([
     { type: "add", id: "run", pdf: "/a/bert.pdf", outDir: "/a/bert-vi", options, estimate },
@@ -289,7 +289,7 @@ describe("hàng đợi trong Thư viện", () => {
     expect(last(shown).message).toBe("Đã bỏ “cho2.pdf” khỏi hàng đợi.");
     await act(async () => last(shown).data.action!.onClick({} as never));
     expect(controller.restoreJob).toHaveBeenCalledWith({ job: queue.jobs[2], index: 2 });
-    // trong hàng đợi thật: đặt lại đúng vị trí cũ
+    // in the real queue: restored to its exact previous position
     const removed = queueReducer(queue, { type: "cancel", id: "wait2" });
     const back = queueReducer(removed, { type: "restore", job: queue.jobs[2], index: 2 });
     expect(back.jobs.map((j) => j.id)).toEqual(["run", "wait", "wait2"]);
@@ -323,7 +323,7 @@ describe("hàng đợi trong Thư viện", () => {
     expect(controller.removeJob).toHaveBeenCalledWith("e");
     await act(async () => last(shown).data.action!.onClick({} as never));
     expect(controller.restoreJob).toHaveBeenCalledWith({ job: queue.jobs[0], index: 0 });
-    // trong hàng đợi thật, thẻ lỗi bị bỏ cũng đặt lại được
+    // in the real queue, a dismissed error card can be restored too
     const gone = queueReducer(queue, { type: "remove", id: "e" });
     expect(queueReducer(gone, { type: "restore", job: queue.jobs[0], index: 0 }).jobs.map((j) => j.id)).toEqual(["e"]);
   });

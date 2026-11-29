@@ -52,11 +52,11 @@ describe("bìa của thẻ tài liệu", () => {
     const d = deps({ render: vi.fn<CoverDeps["render"]>(async () => Promise.reject(new Error("Invalid PDF structure"))) });
     expect(await createCoverLoader(d).load("/hong.pdf")).toEqual({ status: "failed" });
     expect(d.failed.data.get("/hong.pdf")).toBe(111);
-    // lần mở app sau (bộ dựng mới, cùng covers.json): không đọc file nữa
+    // next app launch (new renderer, same covers.json): the file is not read again
     const again = createCoverLoader(d);
     expect(await again.load("/hong.pdf")).toEqual({ status: "failed" });
     expect(d.read).toHaveBeenCalledTimes(1);
-    // file đã đổi
+    // the file has changed
     d.stat.mockResolvedValue({ size: 1000, mtime: 222 });
     d.render.mockResolvedValue({ url: "blob:moi", author: null });
     expect(await createCoverLoader(d).load("/hong.pdf")).toEqual({ status: "ok", url: "blob:moi", author: null });

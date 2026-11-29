@@ -10,7 +10,7 @@ import type { LogSnapshot } from "../shell/log-dialog";
 import { elapsedSeconds, explainError, formatDuration, isFinishing, jobPages, overallPercent, pagesDone, remainingSeconds, STEPS, stepViews, type StepView } from "./job-view";
 import { formatUsd } from "./library-model";
 
-/** Lần bấm Dừng đầu tiên chỉ đổi nhãn; bấm lần nữa trong ngần này mới dừng. */
+/** The first Stop click only changes the label; a second click within this time actually stops. */
 export const STOP_ARM_MS = 3000;
 
 export interface QueueItemActions {
@@ -26,7 +26,7 @@ export interface QueueItemActions {
 interface Props extends QueueItemActions {
   job: QueueJob;
   title: string;
-  /** Thứ tự trong các việc đang chờ (từ 1). */
+  /** Position among queued jobs (from 1). */
   position: number;
   now: number;
 }
@@ -51,7 +51,7 @@ function StepCell({ step }: { step: StepView }) {
   );
 }
 
-/** Dòng phụ của việc đang chạy: bước hiện tại và thời gian còn lại. */
+/** Subline of the running job: current step and remaining time. */
 function runningLine(job: QueueJob): { text: string; left: number | null } {
   if (job.phase === "starting" || !job.stage) return { text: "Đang khởi động lõi dịch…", left: null };
   if (job.phase === "cancelling") return { text: "Đang dừng…", left: null };
@@ -108,7 +108,7 @@ function ErrorCard({ job, title, onRetry, onDismiss, onSettings, onShowLog }: Pr
   );
 }
 
-/** Một việc trong hàng đợi: đang chờ, đang chạy (ba bước mở ra được), hoặc thẻ lỗi. */
+/** One queue job: queued, running (three expandable steps), or an error card. */
 export function QueueItem(props: Props) {
   const { job, title, position, now, onOpen, onStop, onUnqueue } = props;
   const [armed, setArmed] = useState(false);

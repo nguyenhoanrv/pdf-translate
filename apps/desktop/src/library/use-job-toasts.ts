@@ -10,9 +10,9 @@ import { baseName } from "../translate/client";
 const DONE: Record<QueueJob["kind"], string> = { translate: "Đã dịch xong", rebuild: "Đã dựng lại xong", append: "Đã dịch thêm xong" };
 
 /**
- * Việc trong hàng đợi kết thúc, mỗi việc một lần (kể cả khi đang ở trình đọc): xong thì toast "Đã dịch xong · X USD" có nút Mở và việc rời
- * hàng đợi; lỗi hay bị dừng thì thẻ lỗi ở lại Thư viện, kèm toast lỗi không tự tắt. Việc của tài liệu đang mở đã được store báo
- * (toast lỗi, "Đã dừng…") nên ở đây chỉ báo việc của tài liệu khác.
+ * Queue jobs finishing, once per job (even while in the reader): on success a "Đã dịch xong · X USD" toast with an Open button, and the
+ * job leaves the queue; on failure or stop the error card stays in the Library, with an error toast that does not auto-dismiss. Jobs of
+ * the open document are already reported by the store (error toast, "Đã dừng…"), so this only reports jobs of other documents.
  */
 export function useJobToasts(controller: Pick<Controller, "state" | "openPdf" | "removeJob">, toasts: Toasts = appToasts): void {
   const { state, openPdf, removeJob } = controller;
@@ -31,7 +31,7 @@ export function useJobToasts(controller: Pick<Controller, "state" | "openPdf" | 
       seen.current.add(job.id);
       const title = titleOf(job.pdf);
       if (job.phase === "done") {
-        // dựng lại: tóm tắt nguồn của đoạn (sửa tay, bộ nhớ dịch, gọi LLM) từ `proxy_stats`
+        // rebuild: summary of segment sources (manual edits, translation memory, LLM calls) from `proxy_stats`
         const sources = job.kind === "rebuild" && job.result ? paragraphSources(job.result) : "";
         toasts.show(`${DONE[job.kind]} · ${formatUsd(job.costUsd)}`, { description: sources ? `${title} · ${sources}` : title, action: { label: "Mở", onClick: () => openPdf(job.pdf) } });
         removeJob(job.id);
