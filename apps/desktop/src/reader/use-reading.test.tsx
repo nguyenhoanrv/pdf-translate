@@ -20,7 +20,7 @@ afterEach(() => {
   toast.dismiss();
 });
 
-/** Trình đọc giả: giữ bộ nghe chọn chữ và bấm đoạn để test phát sự kiện như `Overlay`. */
+/** Fake reader: keeps the selection and paragraph-click listeners so tests can fire events like `Overlay` does. */
 function fakeReader() {
   const on: { select?: (s: PaneSelection | null) => void; click?: (c: ParagraphClick | null) => void } = {};
   const overlay = {
@@ -36,7 +36,7 @@ function fakeReader() {
     onDismiss: () => () => undefined,
   };
   const snapshot = { page: 1, pages: 1, scale: 1, syncOn: true, docs: 1 };
-  // chỉ những phần `useReading` dùng; phần còn lại của Reader không được gọi trong các ca này
+  // only the parts `useReading` uses; the rest of Reader is not called in these cases
   const reader = { overlay, rightTag: null, subscribe: () => () => undefined, getSnapshot: () => snapshot } as unknown as Reader;
   return { reader, overlay, select: (s: PaneSelection | null) => act(() => on.select!(s)), click: (c: ParagraphClick | null) => act(() => on.click!(c)) };
 }
@@ -47,7 +47,7 @@ async function setup() {
   await notes.load();
   const result = { out_dir: "/d" } as TranslateResult;
   const dispatch = vi.fn();
-  // Controller giả: `useReading` chỉ đọc state, notes, chat, dispatch, overrides, userGlossary, baseline
+  // Fake controller: `useReading` only reads state, notes, chat, dispatch, overrides, userGlossary, baseline
   const controller = {
     state: { ...initialState, view: "split", translation: { mono: "/d/a.vi.pdf", dual: null, result, date: "2026-11-24" } },
     dispatch,
@@ -143,7 +143,7 @@ describe("useReading: highlight 4 màu", () => {
     await t.notes.flush();
     expect(t.files["/d"].highlights[0].color).toBe("blue");
     expect(t.hook.result.current.lastColor).toBe("blue");
-    // highlight bị xóa từ chỗ khác (tab Ghi chú) thì thẻ đóng
+    // a highlight deleted elsewhere (Notes tab) closes the card
     act(() => t.notes.remove(id));
     expect(t.hook.result.current.composing).toBeNull();
   });

@@ -10,7 +10,7 @@ import { useReaderSnapshot } from "../use-reader";
 import { pageThumbs, type Thumb, type ThumbLoader } from "./page-thumbs";
 import { PanelBody, PanelHead, PanelNote } from "./panel";
 
-/** Dấu của từng trang: màu highlight, chỗ sửa chưa dựng lại, chỗ sửa bị từ chối, mục cần kiểm tra. */
+/** Per-page marks: highlight colors, edits not yet rebuilt, rejected edits, items to check. */
 export interface PageFlags {
   colors: HighlightColor[];
   highlights: number;
@@ -29,7 +29,7 @@ export interface PageMarks {
 const COLOR_ORDER = HIGHLIGHT_META.map((m) => m.color);
 const DOT: Record<HighlightColor, string> = Object.fromEntries(HIGHLIGHT_META.map((m) => [m.color, m.swatch])) as Record<HighlightColor, string>;
 
-/** Dấu của trang `page` (màu theo thứ tự cố định của bốn màu). */
+/** Marks of page `page` (colors in the fixed order of the four colors). */
 export function flagsOf(marks: PageMarks, page: number): PageFlags {
   const here = marks.highlights.filter((h) => h.page === page);
   const colors = COLOR_ORDER.filter((c) => here.some((h) => h.color === c));
@@ -50,21 +50,21 @@ function labelOf(page: number, f: PageFlags): string {
 
 interface Props {
   reader: Reader | null;
-  /** Khung dựng ảnh: khung trái (bản gốc, hay bản song ngữ) hoặc khung phải (bản dịch). */
+  /** Pane to render from: the left pane (original or bilingual edition) or the right pane (translation). */
   side: "left" | "right";
   marks: PageMarks;
   loader?: ThumbLoader;
 }
 
-/** Tab Các trang: lưới ảnh nhỏ của khung đang chọn, số trang và các dấu; bấm để tới trang. */
+/** Pages tab: a thumbnail grid of the selected pane, with page numbers and marks; click to go to the page. */
 export function PagesTab({ reader, side, marks, loader = pageThumbs }: Props) {
   const snap = useReaderSnapshot(reader);
   const { doc, view } = useAppState();
   const pane = reader ? (side === "right" && reader.right.doc ? reader.right : reader.left) : null;
   const pdf = pane?.doc ?? null;
-  // bản song ngữ đánh số trang khác bản gốc: không đặt dấu theo trang
+  // the bilingual edition numbers pages differently from the original: no per-page marks
   const marked = view === "split";
-  // ảnh trang 1 của bản gốc là bìa của Thư viện (đã dựng sẵn thì dùng lại)
+  // page 1 of the original is the Library cover (reuse it when already rendered)
   const cover = pane === reader?.left && view === "split" && doc ? covers.peek(doc.path) : undefined;
   const coverUrl = cover?.status === "ok" ? cover.url : undefined;
   const pages = useMemo(() => Array.from({ length: pdf?.numPages ?? 0 }, (_, i) => i + 1), [pdf]);
@@ -124,7 +124,7 @@ interface ThumbProps {
   doc: PDFDocumentProxy;
   page: number;
   loader: ThumbLoader;
-  /** Ảnh có sẵn (bìa của Thư viện). */
+  /** A ready-made image (the Library cover). */
   preset: string | undefined;
   current: boolean;
   flags: PageFlags | null;
@@ -139,7 +139,7 @@ function PageThumb({ doc, page, loader, preset, current, flags, onGo }: ThumbPro
     setThumb(preset ?? loader.peek(doc, page));
   }, [doc, page, loader, preset]);
 
-  // dựng lười: chỉ khi ô sắp vào khung nhìn
+  // lazy rendering: only when the cell is about to enter the viewport
   const loaded = thumb !== undefined;
   useEffect(() => {
     if (loaded) return;

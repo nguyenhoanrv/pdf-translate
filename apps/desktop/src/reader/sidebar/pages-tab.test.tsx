@@ -16,7 +16,7 @@ import type { ThumbLoader } from "./page-thumbs";
 import { flagsOf, PagesTab, type PageMarks } from "./pages-tab";
 import { withState } from "./test-utils";
 
-/** IntersectionObserver giả: ô chỉ dựng ảnh khi test báo nó vào khung nhìn. */
+/** Fake IntersectionObserver: a cell renders its image only when the test reports it entering the viewport. */
 const observed: { el: Element; fire: () => void }[] = [];
 class FakeObserver {
   constructor(private readonly cb: IntersectionObserverCallback) {}
@@ -70,9 +70,9 @@ describe("tab Các trang", () => {
     const grid = screen.getByRole("list", { name: "Các trang" });
     const buttons = within(grid).getAllByRole("button");
     expect(buttons).toHaveLength(3);
-    // trang 1 dùng lại bìa của Thư viện, không dựng lại
+    // page 1 reuses the Library cover, not re-rendered
     expect(buttons[0].querySelector("img")?.getAttribute("src")).toBe("blob:bia");
-    // dựng lười: chưa vào khung nhìn thì chưa dựng
+    // lazy rendering: nothing is rendered before entering the viewport
     expect(l.load).not.toHaveBeenCalled();
     await act(async () => {
       observed.forEach((o) => o.fire());

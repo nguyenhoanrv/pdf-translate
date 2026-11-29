@@ -7,7 +7,7 @@ import { discardOverride, RejectedCard } from "./rejected-card";
 
 afterEach(cleanup);
 
-/** Bản sửa bị chốt chặn từ chối (thiếu số 3,5 của chữ gốc): vẫn phải đặt lại được khi Hoàn tác. */
+/** An edit rejected by the guard (missing the number 3,5 from the source text): Undo must still be able to restore it. */
 const rejected: OverrideEntry = { id: "p1-03", source_key: "k3", src_text: "Value 3.5 here", translation: "Giá trị ở đây" };
 const other: OverrideEntry = { id: "p2-01", source_key: "k4", src_text: "Other", translation: "Khác" };
 

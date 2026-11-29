@@ -1,13 +1,13 @@
-// Hiển thị câu trả lời của LLM (Explain, Chat, ghi chú đã lưu) dạng markdown AN TOÀN.
+// Renders LLM answers (Explain, Chat, saved notes) as SAFE markdown.
 //
-// Câu trả lời có thể mang chữ do người viết PDF cài vào (lệnh độc trong tài liệu), nên coi là dữ liệu không tin cậy:
-// - không bao giờ dùng innerHTML hay dangerouslySetInnerHTML, không dùng rehype-raw: mọi thứ thành phần tử React;
-// - HTML thô trong câu trả lời hiện nguyên văn thành chữ (react-markdown không bật `skipHtml`);
-// - link chỉ hiện nhãn thành chữ, không có thẻ <a>; `urlTransform` trả rỗng cho mọi URL;
-// - ảnh không bao giờ được tải: chỉ hiện chữ alt;
-// - chỉ các thẻ trong danh sách cho phép được dựng, và mỗi thẻ chỉ nhận phần con: mọi thuộc tính (id, class, style, href...)
-//   bị bỏ, nên footnote hay task list của GFM không tạo `id` hay `<input>` do chữ trong PDF chọn;
-// - tiêu đề h1 đến h6 thành đoạn đậm như chữ thường, để không dựng được "thông báo" lớn giả dạng của app.
+// An answer may carry text planted by the PDF's author (malicious instructions in the document), so it is treated as untrusted data:
+// - never use innerHTML or dangerouslySetInnerHTML, no rehype-raw: everything becomes React elements;
+// - raw HTML in the answer is shown verbatim as text (react-markdown does not enable `skipHtml`);
+// - links show only their label as text, with no <a> tag; `urlTransform` returns empty for every URL;
+// - images are never loaded: only the alt text is shown;
+// - only allow-listed tags are rendered, and each tag receives only its children: every attribute (id, class, style, href...)
+//   is dropped, so GFM footnotes or task lists cannot create an `id` or `<input>` chosen by text in the PDF;
+// - headings h1 to h6 become bold paragraphs like normal text, so no large fake "notice" in the app's style can be built.
 import { Component, createElement, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -15,7 +15,7 @@ import remarkGfm from "remark-gfm";
 
 type Children = { children?: ReactNode };
 
-/** Thẻ chỉ nhận phần con, bỏ mọi thuộc tính khác mà trình phân tích gắn vào (id, className, style, href, node...). */
+/** A tag that receives only its children, dropping every other attribute the parser attaches (id, className, style, href, node...). */
 const only =
   (tag: string, className?: string) =>
   ({ children }: Children) =>
@@ -62,9 +62,10 @@ const allowedElements = [
 ];
 
 /**
- * react-markdown dựng cây bằng đệ quy: đầu vào lồng quá sâu (`> > > …` hay `- - - …` vài nghìn cấp, vài KB chữ) làm tràn ngăn xếp
- * và ném `RangeError` lúc render. Không có chốt chặn thì cả cửa sổ trắng, và câu trả lời đã lưu (chat, ghi chú) làm lỗi lặp lại mỗi
- * lần mở lại. Lỗi render thì hiện đúng chữ gốc dạng chữ thường; chữ đổi (đang stream) thì thử dựng lại.
+ * react-markdown builds the tree recursively: overly nested input (`> > > …` or `- - - …` a few thousand levels deep, a few KB of
+ * text) overflows the stack and throws `RangeError` during render. Without a boundary the whole window goes blank, and a saved
+ * answer (chat, note) repeats the crash on every reopen. On a render error show the original text as plain text; when the text
+ * changes (still streaming) try rendering again.
  */
 class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, { failed: boolean; text: string }> {
   state = { failed: false, text: this.props.text };
@@ -79,7 +80,7 @@ class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, 
   }
 }
 
-/** Câu trả lời của LLM, hiển thị an toàn (xem đầu file). */
+/** An LLM answer, rendered safely (see the top of the file). */
 export function SafeMarkdown({ text }: { text: string }) {
   return (
     <MarkdownBoundary text={text}>

@@ -5,7 +5,7 @@ import type { Translation } from "../state/store";
 import type { TranslateResult } from "../translate/client";
 import { SplitView, toggleSolo, twoPanes } from "./split-view";
 
-// happy-dom không dàn trang: cho nhóm khung bề rộng 1000px để react-resizable-panels tính được bố cục.
+// happy-dom does no layout: give the panel group a 1000px width so react-resizable-panels can compute the layout.
 const realRect = HTMLElement.prototype.getBoundingClientRect;
 const realWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
 beforeAll(() => {

@@ -26,7 +26,7 @@ interface TabDef {
   icon: LucideIcon;
 }
 
-/** Nhóm Đọc và nhóm Làm việc, cách nhau một vạch. */
+/** The Reading group and the Working group, separated by a divider. */
 const READ_TABS: TabDef[] = [
   { id: "outline", label: "Mục lục", hint: "Mục lục", icon: List },
   { id: "search", label: "Tìm trong tài liệu", hint: `Tìm (${keyHint(["⌘", "F"])})`, icon: SearchIcon },
@@ -39,11 +39,11 @@ const WORK_TABS: TabDef[] = [
   { id: "chat", label: "Hỏi AI", hint: "Hỏi AI về tài liệu", icon: Sparkles },
 ];
 
-/** Tab chỉ dùng được khi đã có bản dịch: bài chưa dịch mà đang ở một tab này thì chuyển sang Mục lục. */
+/** Tabs usable only once a translation exists: an untranslated document on one of these tabs switches to Contents. */
 export const NEEDS_TRANSLATION: ReadonlySet<SidebarTab> = new Set(["glossary", "notes", "chat"]);
-/** Cửa sổ hẹp hơn mức này: mở tài liệu thì thanh bên đóng sẵn. */
+/** Windows narrower than this: the sidebar starts closed when a document opens. */
 export const OPEN_BY_DEFAULT_QUERY = "(min-width: 1100px)";
-/** Từ mức này trở xuống thanh bên phủ lên trang (sheet) thay vì đẩy vùng đọc. */
+/** At or below this width the sidebar overlays the page (sheet) instead of pushing the reading area. */
 export const OVERLAY_QUERY = "(max-width: 900px)";
 
 const matches = (query: string) => typeof window.matchMedia === "function" && window.matchMedia(query).matches;
@@ -66,30 +66,30 @@ export interface SidebarProps {
   notes: NotesStore | null;
   chat: ChatStore | null;
   glossary: UserGlossaryStore | null;
-  /** Bản sửa đoạn bị lõi từ chối (mã đoạn → lý do). */
+  /** Paragraph edits rejected by the core (paragraph id → reason). */
   rejected: ReadonlyMap<string, string>;
-  /** Đoạn có chỗ sửa chưa dựng lại. */
+  /** Paragraphs with edits not yet rebuilt. */
   edited: readonly string[];
-  /** Khung mà tab Các trang dựng ảnh. */
+  /** The pane the Pages tab renders thumbnails from. */
   pagesSide: "left" | "right";
-  /** Chế độ Tập trung: ẩn thanh bên (vẫn giữ trạng thái của nó). */
+  /** Focus mode: hides the sidebar (its state is kept). */
   hidden: boolean;
   onExport(side: "src" | "dst"): Promise<ExportReport | null>;
   onOpenExported(path: string): Promise<void>;
-  /** Mở hộp thoại Dịch. */
+  /** Opens the Translate dialog. */
   onTranslate(): void;
   onRetry(jobId: string): void;
-  /** Mở thẻ Ghi chú nổi của một highlight. */
+  /** Opens the floating Note card of a highlight. */
   onEditNote(id: string): void;
-  /** Mở hộp thoại các chỗ lượt soát đã sửa. */
+  /** Opens the dialog of review-pass fixes. */
   onOpenReview?(): void;
-  /** Đọc `review.jsonl` (test thay bằng bản giả). */
+  /** Reads `review.jsonl` (tests substitute a fake). */
   loadReview?(outDir: string): Promise<ReviewEntry[]>;
 }
 
 /**
- * Thanh bên của Trình đọc: cột icon 52px (tab dọc, tooltip, mũi tên chuyển tab) và khung của tab đang chọn. Mở tài liệu ở cửa sổ hẹp
- * hơn 1100px thì đóng sẵn; ≤900px mở dạng sheet phủ lên trang.
+ * Reader sidebar: a 52px icon column (vertical tabs, tooltips, arrows that switch tabs) and the panel of the selected tab. Opening
+ * a document in a window narrower than 1100px starts it closed; at ≤900px it opens as a sheet over the page.
  */
 export function Sidebar(props: SidebarProps) {
   const { reader, notes, rejected, edited, hidden } = props;
@@ -102,15 +102,15 @@ export function Sidebar(props: SidebarProps) {
   const review = useReview(translation?.result ?? null, props.loadReview);
   const map = parmap.map;
 
-  // mở tài liệu: thanh bên mở sẵn khi cửa sổ đủ rộng
+  // document opened: the sidebar starts open when the window is wide enough
   useEffect(() => {
     if (docPath) dispatch({ type: "set_sidebar", open: matches(OPEN_BY_DEFAULT_QUERY) });
   }, [docPath, dispatch]);
-  // bài chưa dịch mà đang ở tab cần bản dịch: về Mục lục
+  // untranslated document on a tab that needs a translation: go back to Contents
   const untranslated = !translation;
   useEffect(() => {
     if (docPath && untranslated && NEEDS_TRANSLATION.has(sidebar.tab)) dispatch({ type: "set_sidebar", tab: "outline" });
-    // chỉ xét khi đổi bài hay bản dịch, để người dùng vẫn bấm vào tab đó xem lời giải thích
+    // only checked when the document or translation changes, so the user can still click that tab to read the explanation
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docPath, untranslated, dispatch]);
 

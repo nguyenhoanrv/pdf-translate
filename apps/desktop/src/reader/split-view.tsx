@@ -5,27 +5,27 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import type { AppState } from "../state/store";
 import type { NarrowPane } from "../shell/title-bar";
 
-/** Tỉ lệ khung gốc (phần trăm): mặc định chia đều, kéo trong khoảng 25–75. */
+/** Original pane share (percent): split evenly by default, draggable within 25–75. */
 export const SPLIT_DEFAULT = 50;
 export const SPLIT_MIN = 25;
 export const SPLIT_MAX = 75;
 
-/** Vuốt ngang tối thiểu (px) để chuyển khung; trackpad cộng dồn `deltaX` của `wheel`. */
+/** Minimum horizontal swipe (px) to switch panes; on a trackpad the `deltaX` of `wheel` events is accumulated. */
 const SWIPE_PX = 60;
 const WHEEL_PX = 90;
 const WHEEL_LOCK_MS = 600;
 
 const EVEN: Layout = { left: SPLIT_DEFAULT, right: 100 - SPLIT_DEFAULT };
 
-/** Xem một bên hết vùng đọc ("chỉ bản gốc", "chỉ bản dịch"); null là hai khung. */
+/** Show one side across the reading area ("original only", "translation only"); null means two panes. */
 export type Solo = NarrowPane | null;
 
-/** Bấm nút hay phím của một bên: đang xem riêng bên đó thì về hai khung, không thì xem riêng nó. */
+/** Pressing one side's button or key: if that side is shown alone, return to two panes; otherwise show it alone. */
 export const toggleSolo = (current: Solo, side: NarrowPane): Solo => (current === side ? null : side);
 
 /**
- * Có hai khung (bản gốc và khung bản dịch): chế độ Song song, có bản mono hay chưa có bản dịch (khung bản dịch báo trạng thái).
- * Song ngữ, hay bản dịch chỉ có bản dual, là một khung.
+ * Two panes (original and translation pane): Side-by-side mode, with a mono PDF or with no translation yet (the translation pane
+ * shows the status). Bilingual, or a translation that has only the dual PDF, is a single pane.
  */
 export const twoPanes = (view: AppState["view"], translation: AppState["translation"]): boolean =>
   view === "split" && (!translation || translation.mono !== null);
@@ -33,29 +33,31 @@ export const twoPanes = (view: AppState["view"], translation: AppState["translat
 interface Props {
   left: ReactNode;
   right: ReactNode;
-  /** Có bản dịch để xem hai khung; không thì khung phải thu về 0. */
+  /** There is a translation to show in two panes; otherwise the right pane collapses to 0. */
   split: boolean;
-  /** Cửa sổ hẹp: chỉ hiện một khung (`pane`), vuốt để chuyển. */
+  /** Narrow window: only one pane (`pane`) is shown; swipe to switch. */
   narrow: boolean;
   pane: NarrowPane;
   /**
-   * Xem riêng một bên ở cửa sổ rộng: khung kia ẩn, vạch chia ẩn. Bố cục của nhóm khung không đổi (chỉ CSS), nên về hai khung là đúng tỉ lệ cũ.
-   * Bỏ qua khi chỉ có một khung (`split` tắt) hay ở cửa sổ hẹp (đã một khung, theo `pane`).
+   * Show one side alone in a wide window: the other pane and the divider are hidden. The panel group layout does not change (CSS only),
+   * so returning to two panes restores the previous ratio. Ignored with a single pane (`split` off) or in a narrow window (already one
+   * pane, following `pane`).
    */
   solo?: Solo;
-  /** Vuốt sang trái (`next`, tới bản dịch) hay sang phải (`prev`, về bản gốc). */
+  /** Swipe left (`next`, to the translation) or right (`prev`, back to the original). */
   onSwipe(direction: "next" | "prev"): void;
 }
 
-/** Khung cuộn ngang được (trang đang phóng to): vuốt ngang trên đó là để cuộn, không phải chuyển khung. */
+/** A horizontally scrollable pane (zoomed-in page): a horizontal swipe on it scrolls instead of switching panes. */
 const pansSideways = (target: EventTarget | null) => {
   const scroller = target instanceof Element ? target.closest("[data-pane-scroll]") : null;
   return !!scroller && scroller.scrollWidth > scroller.clientWidth + 1;
 };
 
 /**
- * Hai khung chia bằng vạch kéo được (`react-resizable-panels`): mũi tên đổi 5%, Home/End tới biên, bấm đúp hay Enter về 50%.
- * Xem riêng một bên (`solo`) và cửa sổ hẹp dùng chung cách hiện một khung: hai khung chồng lên nhau (vẫn đủ bề rộng để PDF.js dựng trang và cuộn đồng bộ), chỉ khung `pane` hiện.
+ * Two panes split by a draggable divider (`react-resizable-panels`): arrows change it by 5%, Home/End go to the limits, double-click
+ * or Enter returns to 50%. Solo view (`solo`) and the narrow window share the same single-pane display: the two panes are stacked
+ * (still full width, so PDF.js can lay out pages and sync scrolling), and only the `pane` pane is visible.
  */
 export function SplitView({ left, right, split, narrow, pane, solo = null, onSwipe }: Props) {
   const group = useGroupRef();
@@ -64,8 +66,8 @@ export function SplitView({ left, right, split, narrow, pane, solo = null, onSwi
   const single = narrow && split;
   const only: Solo = single ? pane : split ? solo : null;
 
-  // Khung phải co về 0 khi chưa có bản dịch. Chạy ở layout effect, trước effect mở file của cha, để PDF.js tính "page-width"
-  // theo bề rộng thật.
+  // The right pane collapses to 0 when there is no translation. Runs in a layout effect, before the parent's file-opening effect, so
+  // PDF.js computes "page-width" from the real width.
   useLayoutEffect(() => {
     if (split) rightPanel.current?.resize(`${100 - SPLIT_DEFAULT}%`);
     else rightPanel.current?.collapse();
@@ -73,7 +75,7 @@ export function SplitView({ left, right, split, narrow, pane, solo = null, onSwi
 
   const reset = () => group.current?.setLayout(EVEN);
 
-  // Vuốt: ngón tay hay bút (chuột thì kéo để chọn chữ), và vuốt hai ngón trên trackpad (`wheel` có `deltaX`).
+  // Swipe: finger or pen (a mouse drag selects text), and two-finger swipe on a trackpad (`wheel` with `deltaX`).
   const swipeRef = useRef(onSwipe);
   swipeRef.current = onSwipe;
   const groupEl = useRef<HTMLDivElement>(null);
@@ -105,7 +107,7 @@ export function SplitView({ left, right, split, narrow, pane, solo = null, onSwi
       window.clearTimeout(resetTimer);
       resetTimer = window.setTimeout(() => (acc = 0), 180);
       if (Math.abs(acc) > WHEEL_PX) {
-        // vuốt hai ngón sang trái cho deltaX dương: giống ngón tay kéo trang sang trái
+        // a two-finger swipe to the left gives a positive deltaX: like a finger dragging the page to the left
         fire(-acc);
         lockUntil = Date.now() + WHEEL_LOCK_MS;
         acc = 0;
@@ -131,13 +133,13 @@ export function SplitView({ left, right, split, narrow, pane, solo = null, onSwi
       data-pane={only ?? undefined}
       className={cn(
         "absolute inset-0",
-        // một khung: hai khung chồng lên nhau, khung kia ẩn (visibility) nhưng vẫn giữ bố cục
+        // single pane: the two panes are stacked, the other one is hidden (visibility) but keeps its layout
         "data-single:[&_[data-group]>[data-panel]]:absolute data-single:[&_[data-group]>[data-panel]]:inset-0 data-single:[&_[data-group]>[role=separator]]:hidden",
         "data-[pane=src]:[&_[data-group]>#right]:invisible data-[pane=dst]:[&_[data-group]>#left]:invisible",
       )}
     >
     <ResizablePanelGroup orientation="horizontal" groupRef={group} onLayoutChange={(layout) => setLeftSize(Math.round(layout.left ?? SPLIT_DEFAULT))}>
-      {/* chưa có bản dịch thì khung trái chiếm hết (khung phải thu về 0) */}
+      {/* without a translation the left pane takes all the space (the right pane collapses to 0) */}
       <ResizablePanel id="left" minSize={`${SPLIT_MIN}%`} maxSize={split ? `${SPLIT_MAX}%` : "100%"} defaultSize={`${SPLIT_DEFAULT}%`}>
         {left}
       </ResizablePanel>
@@ -154,7 +156,7 @@ export function SplitView({ left, right, split, narrow, pane, solo = null, onSwi
           reset();
         }}
       />
-      {/* collapsedThreshold bằng minSize: kéo tay không bao giờ làm sập khung phải; chỉ collapse() trong code mới thu nó về 0 */}
+      {/* collapsedThreshold equals minSize: dragging never collapses the right pane; only collapse() in code shrinks it to 0 */}
       <ResizablePanel
         id="right"
         panelRef={rightPanel}

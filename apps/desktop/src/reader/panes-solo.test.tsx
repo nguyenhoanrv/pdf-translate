@@ -8,7 +8,7 @@ import type { Solo } from "./split-view";
 vi.mock("../state/toasts", () => ({ toasts: { show: vi.fn(), error: vi.fn(), deleted: vi.fn(), closeScope: vi.fn(), setDocument: vi.fn() } }));
 vi.mock("@tauri-apps/plugin-fs", () => ({ readFile: vi.fn(async () => new Uint8Array([1, 2, 3])) }));
 
-/** Reader giả: ghi lại các lần mở, khung trái có số trang và trang đang đọc. */
+/** Fake Reader: records opens; the left pane has a page count and a current page. */
 class FakeReader {
   openLeftCalls: (number | null | undefined)[] = [];
   goToPage = vi.fn((page: number) => {

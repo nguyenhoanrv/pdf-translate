@@ -17,18 +17,18 @@ import { PanelBody, PanelHead, PanelNote } from "./panel";
 const PASS_LABELS: Record<PassName, string> = { glossary: "Rút thuật ngữ", draft: "Dịch nháp", review: "Soát" };
 const PASSES: PassName[] = ["glossary", "draft", "review"];
 
-/** Một mục "Cần kiểm tra": chỗ sửa tay bị lõi từ chối, hay chỗ lượt soát bị chốt chặn từ chối (giữ bản nháp). */
+/** One "Cần kiểm tra" (needs checking) item: a manual edit rejected by the core, or a review-pass fix rejected by the guard (draft kept). */
 export interface CheckItem {
   key: string;
   kind: "override" | "review";
   paragraphId: string | null;
-  /** Trang của đoạn; null khi đoạn không còn trong bản đồ. */
+  /** The paragraph's page; null when the paragraph is no longer in the map. */
   page: number | null;
   title: string;
   detail: string;
 }
 
-/** Các mục cần kiểm tra, xếp theo trang. Chỉ dùng dữ liệu lõi có: `override_rejected` và dòng `rejected` của `review.jsonl`. */
+/** Items needing checking, sorted by page. Uses only data the core provides: `override_rejected` and the `rejected` lines of `review.jsonl`. */
 export function checkItems(map: ParagraphMap | null, rejected: ReadonlyMap<string, string>, review: readonly ReviewEntry[]): CheckItem[] {
   const items: CheckItem[] = [];
   for (const [id, reason] of rejected) {
@@ -54,33 +54,33 @@ export function checkItems(map: ParagraphMap | null, rejected: ReadonlyMap<strin
 export interface PassCost {
   pass: PassName;
   label: string;
-  /** null khi không biết giá. */
+  /** null when the price is unknown. */
   usd: number | null;
   calls: number;
 }
 
-/** Số liệu của tab Bản dịch. */
+/** Figures for the Translation tab. */
 export interface TranslationReport {
   model: string | null;
-  /** Thời gian của lần dịch đầu (giây); null khi không rõ. */
+  /** Duration of the first translation run (seconds); null when unknown. */
   elapsed: number | null;
-  /** Chi phí ba lượt của lần dịch đầu của bản dịch này. */
+  /** Cost of the three passes of this translation's first run. */
   passes: PassCost[];
-  /** Tổng tiền mọi lần chạy của bài (cả lần lỗi, bị hủy, dựng lại, dịch thêm); null khi không biết. */
+  /** Total cost of all runs of the document (including failed, cancelled, rebuild and append runs); null when unknown. */
   totalUsd: number | null;
   runs: number;
   unpricedRuns: number;
-  /** Đoạn lượt soát đã soát và đã sửa (các lần chạy còn góp vào bản dịch); null khi không có số liệu. */
+  /** Paragraphs the review pass reviewed and fixed (across runs that still contribute to the translation); null when there are no figures. */
   reviewed: number | null;
   changed: number | null;
-  /** Đoạn lượt soát bị chốt chặn từ chối. */
+  /** Review-pass paragraphs rejected by the guard. */
   reviewRejected: number;
   reviewOff: boolean;
 }
 
 const byStart = (a: RunRecord, b: RunRecord) => a.started_at.localeCompare(b.started_at);
 
-/** Gộp `result.json` với sổ lần chạy (`runs.jsonl`) của bài; thiếu sổ thì lấy số của `result.json`. */
+/** Merges `result.json` with the document's run log (`runs.jsonl`); without the log, the figures of `result.json` are used. */
 export function reportOf(result: TranslateResult, runs: readonly RunRecord[] | null, review: readonly ReviewEntry[]): TranslationReport {
   const docRuns = (runs ?? []).filter((r) => r.out_dir === result.out_dir).sort(byStart);
   const current = docRuns.filter((r) => result.run_ids.includes(r.run_id));
@@ -110,7 +110,7 @@ export function reportOf(result: TranslateResult, runs: readonly RunRecord[] | n
   };
 }
 
-/** `review.jsonl` của bản dịch đang mở (đọc lại khi có lần chạy mới); lỗi đọc thì coi như rỗng và ghi cảnh báo. */
+/** `review.jsonl` of the open translation (re-read when a new run appears); a read error counts as empty and logs a warning. */
 export function useReview(result: TranslateResult | null, load: (outDir: string) => Promise<ReviewEntry[]> = loadReview): ReviewEntry[] {
   const [entries, setEntries] = useState<ReviewEntry[]>([]);
   const outDir = result?.out_dir ?? null;
@@ -129,7 +129,7 @@ export function useReview(result: TranslateResult | null, load: (outDir: string)
   return entries;
 }
 
-/** Bài chưa có bản dịch: đang dịch, đang chờ, lỗi, hay chưa dịch. */
+/** A document without a translation: translating, queued, failed, or not translated. */
 function pendingState(state: AppState): { kind: "running" | "waiting" | "error" | "new"; jobId: string | null } {
   if (docJob(state)) return { kind: "running", jobId: null };
   if (docWaiting(state)) return { kind: "waiting", jobId: null };
@@ -154,11 +154,11 @@ interface Props {
   review: readonly ReviewEntry[];
   onTranslate(): void;
   onRetry(jobId: string): void;
-  /** Mở hộp thoại các chỗ lượt soát đã sửa; không có thì không hiện nút. */
+  /** Opens the dialog of review-pass fixes; without it the button is hidden. */
   onOpenReview?(): void;
 }
 
-/** Tab Bản dịch: cần kiểm tra, lượt soát, chi phí và thời gian của bản dịch đang mở. */
+/** Translation tab: items to check, review pass, cost and time of the open translation. */
 export function ReportTab({ reader, map, rejected, review, onTranslate, onRetry, onOpenReview }: Props) {
   const state = useAppState();
   const { translation, runStats } = state;

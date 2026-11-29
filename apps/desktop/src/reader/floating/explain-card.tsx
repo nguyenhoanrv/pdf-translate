@@ -13,7 +13,7 @@ import { FloatingCard } from "./floating";
 
 export type AskFn = (request: AskRequest) => AskHandle;
 
-/** Phần được giải thích: chữ, bên và đoạn chứa nó (nếu có bản đồ đoạn), chỗ neo trên màn hình. */
+/** What is being explained: the text, its side and containing paragraph (if there is a paragraph map), and the on-screen anchor. */
 export interface ExplainTarget {
   text: string;
   side: Side | null;
@@ -25,27 +25,28 @@ interface Props {
   target: ExplainTarget;
   outDir: string;
   model: string;
-  /** Tiến trình trợ lý đã chết hẳn (Rust báo `failed`): câu trả lời đang chờ chuyển thành lỗi. */
+  /** The assistant process died for good (Rust reports `failed`): a pending answer turns into an error. */
   assistDown: string | null;
   onClose(): void;
-  /** Lưu lời giải thích thành ghi chú; trả false nếu không lưu được. */
+  /** Saves the explanation as a note; returns false if it could not be saved. */
   onSaveNote(explanation: string): Promise<boolean>;
   onFollowUp(explanation: string): void;
   ask?: AskFn;
 }
 
-/** Phần trích dài hơn chừng này ký tự thì rút gọn và có "Xem thêm". */
+/** An excerpt longer than this many characters is truncated with "Xem thêm" (show more). */
 const LONG_QUOTE = 160;
 
-/** Phần đã chọn khi mở hết: chỉ phần được gửi cho trợ lý (lõi cũng cắt ở cùng độ dài). */
+/** The selection when expanded: only the part sent to the assistant (the core truncates at the same length). */
 export const clipQuote = (text: string): string => (text.length > MAX_SELECTION ? `${text.slice(0, MAX_SELECTION)} […]` : text);
 
-/** Tên model hiển thị: model rỗng thì lõi dùng model của file cấu hình. */
+/** Displayed model name: with an empty model the core uses the model from the config file. */
 const modelLabel = (model: string): string => model.trim() || "model trong file cấu hình";
 
 /**
- * Thẻ Giải thích: giải thích phần đã chọn theo ngữ cảnh, câu trả lời chạy ra dần. Gắn `key` mới cho mỗi lần mở: thẻ cũ unmount
- * thì request cũ bị hủy (mỗi lúc chỉ một thẻ). Đóng bằng ✕ hoặc Esc; bấm ra ngoài không đóng để không mất câu trả lời đang chạy.
+ * Explain card: explains the selection in context, with the answer streaming in. Give it a new `key` on every open: unmounting the
+ * old card cancels the old request (only one card at a time). Closes with ✕ or Esc; clicking outside does not close it, so a
+ * streaming answer is not lost.
  */
 export function ExplainCard({ target, outDir, model, assistDown, onClose, onSaveNote, onFollowUp, ask = realAsk }: Props) {
   const [answer, dispatch] = useReducer(answerReducer, initialAnswer);
@@ -56,7 +57,7 @@ export function ExplainCard({ target, outDir, model, assistDown, onClose, onSave
   const saveButton = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    // Model rỗng thì lõi dùng PDF_TRANSLATE_MODEL của file env; không có cả hai thì lõi báo lỗi rõ ràng.
+    // With an empty model the core uses PDF_TRANSLATE_MODEL from the env file; with neither, the core reports a clear error.
     const h = ask({
       mode: "explain",
       model: model.trim(),
@@ -73,7 +74,7 @@ export function ExplainCard({ target, outDir, model, assistDown, onClose, onSave
       h.cancel();
       handle.current = null;
     };
-    // một thẻ = một request; thẻ mới có key mới
+    // one card = one request; a new card has a new key
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -86,8 +87,8 @@ export function ExplainCard({ target, outDir, model, assistDown, onClose, onSave
 
   const finished = answer.status === "done" || (answer.status === "stopped" && answer.text.trim() !== "");
 
-  // Trả lời xong: đưa focus tới nút lưu mà không cuộn (focus thường làm thẻ tự cuộn, mất phần đầu câu trả lời);
-  // vị trí được tính lại theo cỡ mới của thẻ qua `layoutKey`.
+  // Answer finished: move focus to the save button without scrolling (a plain focus scrolls the card and hides the start of the answer);
+  // the position is recomputed for the card's new size via `layoutKey`.
   useEffect(() => {
     if (finished) saveButton.current?.focus({ preventScroll: true });
   }, [finished]);

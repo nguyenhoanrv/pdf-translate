@@ -19,9 +19,9 @@ const NO_TERMS = { status: "loading" as const, items: [], error: null };
 const noSub = () => () => undefined;
 
 /**
- * Tab Thuật ngữ: bảng gộp = bảng của lượt 0 (`<tên>.glossary.csv`) với chỗ người dùng sửa đè lên. Sửa cột bản dịch ngay
- * tại chỗ (Enter lưu, Esc hủy); chỉ các dòng đã sửa hoặc thêm được ghi vào `glossary-user.csv`. Bỏ chỗ sửa thì dòng quay
- * về bản của lượt 0.
+ * Glossary tab: merged table = the pass-0 table (`<name>.glossary.csv`) with the user's edits layered on top. The translation
+ * column is edited in place (Enter saves, Esc cancels); only edited or added rows are written to `glossary-user.csv`. Removing
+ * an edit reverts the row to the pass-0 version.
  */
 export function GlossaryTab({ store }: { store: UserGlossaryStore | null }) {
   const state = useAppState();
@@ -85,7 +85,7 @@ export function GlossaryTab({ store }: { store: UserGlossaryStore | null }) {
   const commit = (source: string, target: string) => {
     if (store?.setTarget(base, source, target)) setEditing(null);
   };
-  // bảng hiệu lực (lượt 0 gộp chỗ sửa đã áp) khi lõi đã ghi; không thì bảng của lượt 0
+  // the effective table (pass 0 merged with applied edits) once the core has written it; otherwise the pass-0 table
   const csv = translation?.result.glossary_effective ?? path;
   return (
     <>
@@ -136,10 +136,10 @@ export function GlossaryTab({ store }: { store: UserGlossaryStore | null }) {
   );
 }
 
-/** Ô bản dịch của một thuật ngữ: không được rỗng sau khi cắt khoảng trắng như lõi (`pyStrip`). */
+/** A term's translation field: must not be empty after trimming whitespace the way the core does (`pyStrip`). */
 const termTargetSchema = z.object({ target: z.string().refine((v) => pyStrip(v) !== "", "Bản dịch không được để trống") });
 
-/** Sửa tại chỗ: Enter lưu, Esc hủy, rời ô thì lưu nếu đã đổi. */
+/** In-place edit: Enter saves, Esc cancels, leaving the field saves if changed. */
 function TermEditor({ row, onCancel, onCommit }: { row: MergedTerm; onCancel(): void; onCommit(target: string): void }) {
   const { control, handleSubmit, getValues, reset } = useForm({ resolver: zodResolver(termTargetSchema), defaultValues: { target: row.target } });
   const save = handleSubmit((v) => onCommit(v.target));
@@ -202,13 +202,13 @@ function TermRow({ row, editable, editing, onEdit, onCancel, onCommit, onReset }
   );
 }
 
-/** Thêm thuật ngữ: cả hai ô phải khác rỗng sau khi cắt khoảng trắng. */
+/** Add term: both fields must be non-empty after trimming whitespace. */
 const addTermSchema = z.object({
   source: z.string().refine((v) => pyStrip(v) !== ""),
   target: z.string().refine((v) => pyStrip(v) !== ""),
 });
 
-/** Thêm thuật ngữ; thuật ngữ gốc đã có trong bảng (không phân biệt hoa thường, khoảng trắng) thì báo trùng, không thêm. */
+/** Add a term; if the source term is already in the table (ignoring case and whitespace), report a duplicate and do not add it. */
 function AddTerm({ exists, onAdd }: { exists(source: string): boolean; onAdd(source: string, target: string): boolean }) {
   const { control, handleSubmit, reset, setError } = useForm({ resolver: zodResolver(addTermSchema), defaultValues: { source: "", target: "" } });
   const [source, target] = useWatch({ control, name: ["source", "target"] });

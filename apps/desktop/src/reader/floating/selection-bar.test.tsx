@@ -22,7 +22,7 @@ const actions = (over: Partial<SelectionActions> = {}): SelectionActions => ({
   ...over,
 });
 
-/** Khung PDF.js giả tối thiểu: đủ cho `Overlay` đăng ký bộ nghe. */
+/** Minimal fake PDF.js container: just enough for `Overlay` to register its listeners. */
 function fakePane(): PdfPane {
   const container = document.createElement("div");
   document.body.append(container);
@@ -37,7 +37,7 @@ describe("SelectionBar khi bôi chọn", () => {
     expect(bar.closest(".pt-ui")).not.toBeNull();
     const swatches = within(screen.getByRole("group", { name: "Highlight theo màu" })).getAllByRole("button");
     expect(swatches.map((b) => b.getAttribute("aria-label"))).toEqual(["Highlight vàng: Ý chính", "Highlight xanh dương: Cần xem lại", "Highlight đỏ: Dịch sai", "Highlight xanh lá: Ghi nhớ"]);
-    // màu gần nhất có dấu và ghi phím H
+    // the most recent colour is marked and labelled with the H key
     const red = screen.getByRole("button", { name: "Highlight đỏ: Dịch sai" });
     expect(red.dataset.last).toBe("true");
     expect(red.title).toBe("Dịch sai (H)");
@@ -99,7 +99,7 @@ describe("SelectionBar khi bôi chọn", () => {
     await act(async () => {
       await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
     });
-    // điều kiện đối chứng: thả chuột lên phần tử thường thì có đọc
+    // control case: a mouseup on a regular element is read
     const plain = document.createElement("div");
     document.body.append(plain);
     expect(read).not.toHaveBeenCalled();

@@ -8,15 +8,15 @@ import type { AnchorRect } from "./anchor";
 import { Floating } from "./floating";
 import { HIGHLIGHT_META } from "./highlight-colors";
 
-/** Nút có thể bị khóa: `blocked` là lý do (hiện ở tooltip), null thì bấm được. */
+/** A button that can be disabled: `blocked` is the reason (shown in the tooltip), null means clickable. */
 export interface Gate {
   blocked: string | null;
 }
 
 export interface SelectionActions {
-  /** Lý do không highlight hay ghi chú được (một khung, ghi chú chưa nạp, file hỏng); null thì bật. */
+  /** Reason highlighting or noting is unavailable (single pane, notes not loaded, corrupt file); null means enabled. */
   highlightBlocked: string | null;
-  /** Màu dùng gần nhất: phím H dùng màu này, ô của nó có viền. */
+  /** Most recently used colour: the H key uses it, and its swatch has a border. */
   lastColor: HighlightColor;
   onHighlight(color: HighlightColor): void;
   onNote(): void;
@@ -26,16 +26,16 @@ export interface SelectionActions {
 
 interface Props {
   anchor: AnchorRect;
-  /** Có khi bôi chọn: ô màu, Ghi chú, Giải thích, Hỏi. Không có khi chỉ bấm vào một đoạn. */
+  /** Present on a selection: colour swatches, Note, Explain, Ask. Absent when a paragraph was only clicked. */
   selection?: SelectionActions;
-  /** Sửa bản dịch của đoạn (chỉ bên bản dịch). */
+  /** Edit the paragraph's translation (translated side only). */
   edit?: Gate & { onEdit(): void };
 }
 
 /**
- * Thanh nổi duy nhất trên trang: khi bôi chọn (4 ô màu highlight, Ghi chú, Giải thích, Hỏi, và Sửa bản dịch bên bản dịch) và
- * khi bấm một đoạn bên bản dịch (Sửa bản dịch). Nút không lấy focus khi bấm để vùng chọn của trang còn nguyên tới lúc xử lý.
- * Cửa sổ hẹp thì các nút tự xuống dòng.
+ * The single floating bar on the page: on a selection (4 highlight colour swatches, Note, Explain, Ask, and Edit translation on the
+ * translated side) and on a click on a translated paragraph (Edit translation). Buttons do not take focus on click, so the page
+ * selection stays intact until it is handled. In a narrow window the buttons wrap.
  */
 export function SelectionBar({ anchor, selection, edit }: Props) {
   if (!selection && !edit) return null;

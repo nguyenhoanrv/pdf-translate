@@ -10,18 +10,18 @@ import { SOURCE_LABELS, type SourceLang } from "../translate/source-lang";
 
 interface Props {
   side: NarrowPane;
-  /** Một khung (cửa sổ ≤760px có bản dịch): thay chữ bên phải bằng gợi ý vuốt và hai chấm chỉ khung đang xem. */
+  /** Single pane (window ≤760px with a translation): replace the right-hand text with a swipe hint and two dots showing the visible pane. */
   single: boolean;
-  /** Chữ bên phải: tên file (bản gốc) hay "model · ngày dịch" (bản dịch). */
+  /** Right-hand text: file name (original) or "model · translation date" (translation). */
   detail: string | null;
-  /** Chế độ Tập trung: đầu khung mờ đi, rê chuột vào khung thì hiện lại. */
+  /** Focus mode: the pane header fades out and reappears when hovering the pane. */
   focus?: boolean;
   /**
-   * Nút xem riêng khung này hết vùng đọc (cửa sổ rộng). `active`: đang xem riêng nó (bấm để về hai khung); `disabled`: lý do không dùng được
-   * (Song ngữ đã là một khung). Không truyền thì không có nút.
+   * Button to show only this pane across the reading area (wide window). `active`: it is shown alone (click to return to two panes);
+   * `disabled`: reason it cannot be used (Bilingual is already a single pane). Omitted means no button.
    */
   solo?: { active: boolean; disabled?: string | null; onToggle(): void };
-  /** Ngôn ngữ của bản gốc (nhãn ô bản gốc: EN, JA); thiếu là tiếng Anh. */
+  /** Language of the original (label of the original pane: EN, JA); missing means English. */
   sourceLang?: SourceLang;
 }
 
@@ -30,7 +30,7 @@ const LABEL: Record<NarrowPane, { tag: string; name: string; hint: string }> = {
   dst: { tag: "VI", name: "Bản dịch", hint: "Vuốt sang phải để xem bản gốc" },
 };
 
-/** Nhãn và phím của nút xem riêng (khớp `soloKeyFor` trong shell/shortcuts.ts). */
+/** Label and key of the solo-view button (matches `soloKeyFor` in shell/shortcuts.ts). */
 const SOLO: Record<NarrowPane, { label: string; key: string }> = {
   src: { label: "Chỉ xem bản gốc", key: "1" },
   dst: { label: "Chỉ xem bản dịch", key: "2" },
@@ -71,7 +71,7 @@ function SoloButton({ side, active, disabled = null, onToggle }: { side: NarrowP
   );
 }
 
-/** Đầu khung đọc: nhãn ngôn ngữ và tên khung, bên phải là tên file hay model và ngày dịch. */
+/** Reading pane header: language label and pane name; on the right, the file name or the model and translation date. */
 export function PaneHead({ side, single, detail, focus = false, solo, sourceLang = "en" }: Props) {
   const { tag: fixedTag, name, hint } = LABEL[side];
   const tag = side === "src" ? SOURCE_LABELS[sourceLang] : fixedTag;
@@ -111,7 +111,7 @@ export function PaneHead({ side, single, detail, focus = false, solo, sourceLang
   );
 }
 
-/** "model · ngày dịch" của bản dịch; thiếu model thì chỉ ngày. */
+/** "model · translation date" of the translation; only the date when the model is missing. */
 export function translationDetail(model: string | null | undefined, date: string | null | undefined): string | null {
   const d = date ? new Date(date) : null;
   const day = d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("vi-VN", { dateStyle: "medium" }) : null;

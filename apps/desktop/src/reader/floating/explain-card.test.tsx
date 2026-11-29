@@ -155,7 +155,7 @@ describe("ExplainCard", () => {
     await flush();
     expect(a.requests).toHaveLength(2);
     expect(a.cancels).toEqual([a.requests[0].id]);
-    // sự kiện muộn của request cũ không lọt vào thẻ mới
+    // late events from the old request do not leak into the new card
     await act(async () => {
       a.emit({ type: "delta", text: "của thẻ cũ" }, 0);
       await settle();

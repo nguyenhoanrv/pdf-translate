@@ -1,7 +1,7 @@
-// Vị trí của thanh nổi và thẻ nổi trên trang: hình chữ nhật neo (theo viewport), mép trên được phép dùng (dưới thanh tiêu đề),
-// hướng mở chốt một lần lúc mở, và cửa sổ hẹp thì thẻ thành ngăn kéo từ đáy.
+// Positioning of the floating bar and floating cards on the page: the anchor rectangle (viewport coordinates), the usable top edge
+// (below the title bar), the opening side fixed once at open time, and in a narrow window the card becomes a bottom drawer.
 
-/** Hình chữ nhật (px, theo viewport) mà thành phần nổi bám vào: vùng chọn, chỗ vừa bấm (top = bottom, left = right). */
+/** Rectangle (px, viewport coordinates) the floating element attaches to: the selection, or the spot just clicked (top = bottom, left = right). */
 export interface AnchorRect {
   top: number;
   bottom: number;
@@ -9,28 +9,28 @@ export interface AnchorRect {
   right: number;
 }
 
-/** Cửa sổ hẹp hơn mức này thì thẻ Giải thích và Ghi chú trượt lên từ đáy (mục 8 của design/redesign-report.md). */
+/** Below this window width the Explain and Note cards slide up from the bottom (section 8 of design/redesign-report.md). */
 export const COMPACT_QUERY = "(max-width: 559.98px)";
 
-/** Khoảng cách giữ với mép cửa sổ và với vùng neo (px). */
+/** Gap kept from the window edges and from the anchor (px). */
 export const EDGE = 8;
 
-/** Thẻ không bao giờ thấp hơn chừng này, kể cả khi chỗ trống ít hơn (px). */
+/** A card is never shorter than this, even when less space is available (px). */
 const MIN_CARD_HEIGHT = 160;
 
 export const isCompact = (): boolean => typeof window.matchMedia === "function" && window.matchMedia(COMPACT_QUERY).matches;
 
-/** Anchor ảo cho Base UI: Floating UI đọc lại hình chữ nhật mỗi lần tính vị trí. */
+/** Virtual anchor for Base UI: Floating UI re-reads the rectangle on every position computation. */
 export function virtualAnchor({ top, bottom, left, right }: AnchorRect): { getBoundingClientRect(): DOMRect } {
   return { getBoundingClientRect: () => new DOMRect(left, top, right - left, bottom - top) };
 }
 
-/** Điểm bấm thành hình chữ nhật rỗng. */
+/** Turns a click point into an empty rectangle. */
 export const pointAnchor = (x: number, y: number): AnchorRect => ({ top: y, bottom: y, left: x, right: x });
 
 /**
- * Mép dưới của thanh tiêu đề đang hiện (px, theo viewport); 0 khi không có (chế độ Tập trung). Thành phần nổi không được
- * nằm đè lên thanh tiêu đề.
+ * Bottom edge of the visible title bar (px, viewport coordinates); 0 when there is none (Focus mode). Floating elements must not
+ * cover the title bar.
  */
 export function topLimit(doc: Document = document): number {
   for (const header of doc.querySelectorAll<HTMLElement>("header")) {
@@ -40,18 +40,19 @@ export function topLimit(doc: Document = document): number {
   return 0;
 }
 
-/** Khoảng đệm khi tránh mép: phía trên tính từ mép dưới thanh tiêu đề. */
+/** Padding used when avoiding edges: the top is measured from the bottom edge of the title bar. */
 export const collisionPadding = (limit: number) => ({ top: limit + EDGE, left: EDGE, right: EDGE, bottom: EDGE });
 
 export interface Placement {
   side: "top" | "bottom";
-  /** Chiều cao tối đa của thẻ ở hướng đã chọn, để thẻ dài thêm (câu trả lời đang chạy) không tràn khỏi cửa sổ. */
+  /** Maximum card height on the chosen side, so a growing card (streaming answer) does not overflow the window. */
   maxHeight: number;
 }
 
 /**
- * Hướng mở của thẻ, chốt một lần lúc mở: phía trên nếu đủ chỗ cho `needed` px hoặc phía trên rộng hơn phía dưới, không thì
- * phía dưới. Mép gần vùng neo đứng yên nên phần dài thêm lan ra xa chữ đang chọn thay vì che nó, và thẻ không nhảy qua lại.
+ * Opening side of the card, fixed once at open time: above if there is room for `needed` px or more room above than below,
+ * otherwise below. The edge next to the anchor stays put, so growth extends away from the selected text instead of covering it,
+ * and the card does not flip back and forth.
  */
 export function placeCard(anchor: AnchorRect, needed: number, limit: number, viewportHeight: number = window.innerHeight): Placement {
   const above = anchor.top - limit - EDGE;
@@ -60,7 +61,7 @@ export function placeCard(anchor: AnchorRect, needed: number, limit: number, vie
   return { side: "bottom", maxHeight: Math.max(MIN_CARD_HEIGHT, below - 2 * EDGE) };
 }
 
-/** Khung bao các ô sáng của highlight `id` đang vẽ trên trang; null khi trang của nó chưa vẽ. */
+/** Bounding box of the drawn highlight boxes of highlight `id` on the page; null when its page is not rendered yet. */
 export function highlightRect(id: string, doc: Document = document): AnchorRect | null {
   let out: AnchorRect | null = null;
   for (const el of doc.querySelectorAll<HTMLElement>(`[data-highlight="${CSS.escape(id)}"]`)) {
@@ -71,5 +72,5 @@ export function highlightRect(id: string, doc: Document = document): AnchorRect 
   return out;
 }
 
-/** Giữa cửa sổ, dưới thanh tiêu đề: chỗ neo khi không biết highlight nằm đâu trên màn hình. */
+/** Centre of the window, below the title bar: the anchor when it is unknown where the highlight is on screen. */
 export const centerAnchor = (): AnchorRect => pointAnchor(window.innerWidth / 2, Math.max(topLimit() + 120, window.innerHeight / 3));

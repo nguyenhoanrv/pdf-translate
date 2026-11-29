@@ -15,7 +15,7 @@ import { Sidebar, type SidebarProps } from "./sidebar";
 import { translationOf } from "./test-utils";
 
 let width = 1400;
-/** matchMedia theo bề rộng cửa sổ giả (chỉ hai dạng min-width / max-width của thanh bên). */
+/** matchMedia driven by a fake window width (only the two min-width / max-width forms the sidebar uses). */
 function stubWidth(w: number) {
   width = w;
   vi.stubGlobal("matchMedia", (query: string) => {
@@ -78,7 +78,7 @@ describe("thanh bên", () => {
     const tabs = within(rail).getAllByRole("tab");
     expect(tabs.map((t) => t.getAttribute("aria-label"))).toEqual(["Mục lục", "Tìm trong tài liệu", "Ảnh các trang", "Thông tin bản dịch", "Thuật ngữ", "Highlight và ghi chú, 2 mục", "Hỏi AI"]);
     expect(tabs[5].textContent).toContain("2");
-    // vạch ngăn nằm giữa nhóm Đọc và nhóm Làm việc
+    // the divider sits between the Reading group and the Working group
     expect(tabs[2].nextElementSibling?.getAttribute("aria-hidden")).toBe("true");
     expect(screen.getByRole("heading", { name: "Mục lục" })).toBeTruthy();
     fireEvent.click(tabs[3]);

@@ -43,7 +43,7 @@ describe("ảnh thu nhỏ của trang", () => {
     const d = doc("a");
     await loader.load(d, 1);
     await loader.load(d, 2);
-    await loader.load(d, 1); // trang 1 vừa dùng lại
+    await loader.load(d, 1); // page 1 was just reused
     await loader.load(d, 3);
     expect(revoke).toHaveBeenCalledWith("blob:2");
     expect(loader.peek(d, 2)).toBeUndefined();

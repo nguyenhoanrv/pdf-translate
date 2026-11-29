@@ -115,7 +115,7 @@ describe("tab Hỏi AI", () => {
   });
 
   it("trả lời dài quá hai dòng: rút gọn, Xem thêm mở ra, Thu gọn đóng lại; trả lời vừa hai dòng thì không có nút", () => {
-    // happy-dom không dàn trang: giả chiều cao để chữ tràn khung hai dòng hay không
+    // happy-dom does no layout: fake the height to decide whether the text overflows the two-line box
     const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(200);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(48);
     const { unmount } = render(<LongAnswer text={"Đoạn một.\n\nĐoạn hai."} />);

@@ -24,13 +24,13 @@ const none = () => () => undefined;
 
 export const useChat = (store: ChatStore | null): ChatSnapshot => useSyncExternalStore(store?.subscribe ?? none, store?.getSnapshot ?? (() => EMPTY));
 
-/** Câu hỏi: bỏ khoảng trắng đầu cuối, 1 đến 8000 ký tự (lõi cũng cắt ở 8000). */
+/** Question: trimmed, 1 to 8000 characters (the core also cuts at 8000). */
 const questionSchema = z.object({ question: z.string().trim().min(1, "Nhập câu hỏi").max(8000, "Câu hỏi dài tối đa 8000 ký tự") });
 
-/** Gợi ý khi chưa hỏi gì: câu hỏi chung, không gắn với bài cụ thể. */
+/** Suggestions before anything is asked: generic questions, not tied to a specific document. */
 export const SUGGESTIONS = ["Tóm tắt ý chính của tài liệu này", "Giải thích các thuật ngữ quan trọng", "Tài liệu đưa ra kết luận gì?"];
 
-/** Tab Hỏi AI: một luồng hỏi đáp mỗi tài liệu, lưu ở chat.json. */
+/** Ask AI tab: one Q&A thread per document, stored in chat.json. */
 export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Reader | null }) {
   const { chatContext, chatFocus, settings } = useAppState();
   const dispatch = useDispatch();
@@ -53,7 +53,7 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
       </>
     );
 
-  // Lý do từ store (ví dụ chưa có lõi) hiện ở FieldError; gửi được thì xóa ô.
+  // A reason from the store (e.g. the core is missing) shows in FieldError; on a successful send the field is cleared.
   const send = handleSubmit(({ question }) => {
     const reason = store.send(question, chatContext, settings.model);
     if (reason) setError("root", { message: reason });
@@ -194,7 +194,7 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
                   aria-invalid={fieldState.invalid}
                   {...field}
                   onKeyDown={(e) => {
-                    // Enter gửi; Shift+Enter xuống dòng; đang gõ dấu (bộ gõ tiếng Việt) thì Enter thuộc bộ gõ
+                    // Enter sends; Shift+Enter inserts a newline; while composing diacritics (Vietnamese input method) Enter belongs to the input method
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault();
                       if (!answering) void send();
@@ -219,8 +219,8 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
 }
 
 /**
- * Câu trả lời đã xong: dài quá hai dòng thì rút gọn còn hai dòng, có nút "Xem thêm"/"Thu gọn" (như `toggle-more` của bản mẫu).
- * Nút chỉ hiện khi chữ thật sự tràn khung hai dòng; đo lại khi đổi chữ hay đổi bề rộng thanh bên.
+ * A finished answer: longer than two lines is clamped to two lines, with a "Xem thêm"/"Thu gọn" button (like `toggle-more` in the
+ * mockup). The button shows only when the text really overflows the two-line box; re-measured when the text or the sidebar width changes.
  */
 export function LongAnswer({ text }: { text: string }) {
   const [open, setOpen] = useState(false);

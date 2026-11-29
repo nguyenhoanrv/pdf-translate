@@ -8,9 +8,10 @@ import type { OverrideEntry, OverridesStore } from "../state/edits";
 import { toasts as appToasts, type ToastId, type Toasts } from "../state/toasts";
 
 /**
- * "Bỏ chỗ sửa" của một đoạn bị từ chối: bỏ bản sửa và hiện toast có Hoàn tác. Hoàn tác đặt lại đúng mục cũ, trừ khi lõi đã bắt đầu dựng lại
- * hay dịch tài liệu này (`locked`: lõi đã đọc chỗ sửa lúc bắt đầu, đặt lại lúc này sẽ lệch với PDF đang dựng) thì báo không hoàn tác được.
- * Toast mang `scope` (thư mục bản dịch): đổi tài liệu thì nó đóng, nút Hoàn tác không còn chạm vào store của tài liệu cũ.
+ * "Bỏ chỗ sửa" (drop edit) for a rejected paragraph: drops the edit and shows a toast with Undo. Undo restores exactly the old entry,
+ * unless the core has started rebuilding or translating this document (`locked`: the core read the edits when it started, restoring
+ * now would diverge from the PDF being built), in which case it reports that undo is not possible.
+ * The toast carries `scope` (the translation folder): changing documents closes it, so Undo no longer touches the old document's store.
  */
 export function discardOverride(
   store: Pick<OverridesStore, "get" | "restore" | "reinstate">,
@@ -30,13 +31,13 @@ export function discardOverride(
 
 interface Props {
   target: RejectedClick;
-  /** Lý do lõi từ chối. */
+  /** The core's rejection reason. */
   reason: string;
-  /** Bản người dùng đã sửa; null khi mục sửa đã mất. */
+  /** The user's edited text; null when the edit entry is gone. */
   attempt: string | null;
-  /** Lý do không sửa được lúc này (lõi đang chạy trên tài liệu này); null khi sửa được. */
+  /** Reason editing is not possible right now (the core is running on this document); null when editing is allowed. */
   locked: string | null;
-  /** Cửa sổ ≤560px: thẻ thành ngăn kéo từ đáy. */
+  /** Window ≤560px: the card becomes a bottom drawer. */
   compact: boolean;
   onFix(): void;
   onDiscard(): void;
@@ -72,7 +73,10 @@ function Actions({ locked, onFix, onDiscard }: Pick<Props, "locked" | "onFix" | 
   );
 }
 
-/** Thẻ của đoạn bị từ chối, mở khi bấm nhãn "Bị từ chối" trên trang: lý do, bản đã sửa, Sửa lại và Bỏ chỗ sửa. */
+/**
+ * Card for a rejected paragraph, opened by clicking the "Bị từ chối" label on the page: reason, edited text, "Sửa lại" (edit again)
+ * and "Bỏ chỗ sửa" (drop edit).
+ */
 export function RejectedCard({ target, reason, attempt, locked, compact, onFix, onDiscard, onClose }: Props) {
   const { top, bottom, left, right } = target.anchor;
   const anchor = useMemo(() => ({ getBoundingClientRect: () => new DOMRect(left, top, right - left, bottom - top) }), [top, bottom, left, right]);

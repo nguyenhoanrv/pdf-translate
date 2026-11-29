@@ -9,7 +9,7 @@ const toastShow = vi.fn((_message: string, _options?: { action?: { label: string
 vi.mock("../state/toasts", () => ({ toasts: { show: (m: string, o?: { action?: { label: string; onClick(): void } }) => toastShow(m, o), error: vi.fn(), deleted: vi.fn(), closeScope: vi.fn(), setDocument: vi.fn() } }));
 vi.mock("@tauri-apps/plugin-fs", () => ({ readFile: vi.fn(async () => new Uint8Array([1, 2, 3])) }));
 
-/** Reader giả: ghi lại các lần mở, khung trái có số trang và trang đang đọc. */
+/** Fake Reader: records opens; the left pane has a page count and a current page. */
 const readers: FakeReader[] = [];
 class FakeReader {
   openLeftCalls: (number | null | undefined)[] = [];
@@ -86,7 +86,7 @@ describe("mở bài có last_page", () => {
     expect(message).toBe(resumeMessage(7));
     expect(message).toBe("Tiếp tục ở trang 7, chỗ bạn đọc lần trước");
     expect(options?.action?.label).toBe("Về trang đầu");
-    expect(onReportPage.mock.calls).toEqual([[7]]); // trang 1 lúc mới nạp không đè chỗ đọc đã nhớ
+    expect(onReportPage.mock.calls).toEqual([[7]]); // page 1 right after loading does not overwrite the remembered position
     act(() => options?.action?.onClick());
     expect(r.goToPage).toHaveBeenCalledWith(1);
     expect(onReportPage).toHaveBeenLastCalledWith(1);

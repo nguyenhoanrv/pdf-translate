@@ -16,12 +16,12 @@ import { HIGHLIGHT_META, meaningOf } from "./highlight-colors";
 import type { Gate } from "./selection-bar";
 import { keyHint } from "@/lib/platform";
 
-/** Thao tác với một highlight đã có (thẻ mở khi bấm vào highlight trên trang). */
+/** Actions on an existing highlight (the card opens when a highlight on the page is clicked). */
 export interface HighlightTools {
   onCopy(): void;
   onExplain(): void;
   onAsk(): void;
-  /** Sửa bản dịch của đoạn chứa highlight; chỉ có với highlight bên bản dịch. */
+  /** Edit the translation of the paragraph containing the highlight; only for highlights on the translated side. */
   edit?: Gate & { onEdit(): void };
   onOpenNotes(): void;
   onRemove(): void;
@@ -29,16 +29,19 @@ export interface HighlightTools {
 
 interface Props {
   anchor: AnchorRect;
-  /** Chữ được highlight, hiện ngắn ở đầu thẻ. */
+  /** The highlighted text, shown briefly at the top of the card. */
   quote: string;
   color: HighlightColor;
-  /** Ghi chú đang có; rỗng khi thêm mới. */
+  /** The existing note; empty when adding a new one. */
   initial?: string;
-  /** Có khi thẻ mở cho một highlight đã có: đổi màu áp ngay, có các nút thao tác và Bỏ highlight. */
+  /**
+   * Present when the card is open for an existing highlight: colour changes apply immediately, with action buttons and
+   * "Bỏ highlight" (remove highlight).
+   */
   tools?: HighlightTools;
-  /** Đổi màu của highlight đã có (áp ngay trên trang và trong tab Ghi chú). */
+  /** Changes the colour of an existing highlight (applied immediately on the page and in the Notes tab). */
   onColor?(color: HighlightColor): void;
-  /** Lưu; trả lý do nếu không lưu được (thẻ vẫn mở để không mất chữ). */
+  /** Saves; returns the reason if saving failed (the card stays open so the text is not lost). */
   onSave(note: string, color: HighlightColor): Promise<string | null> | string | null;
   onClose(): void;
 }
@@ -46,9 +49,9 @@ interface Props {
 const noteSchema = z.object({ note: z.string().max(MAX_NOTE, `Ghi chú dài tối đa ${MAX_NOTE} ký tự`) });
 
 /**
- * Thẻ Ghi chú: thêm ghi chú cho chỗ vừa bôi chọn (tạo highlight với màu đã chọn) hoặc xem và sửa một highlight đã có (đổi màu,
- * ghi chú, Sao chép, Giải thích, Hỏi, Sửa bản dịch, Mở trong tab Ghi chú, Bỏ highlight). Cmd+Enter lưu; Esc và ✕ đóng không lưu;
- * bấm ra ngoài không đóng.
+ * Note card: add a note to the current selection (creates a highlight in the chosen colour) or view and edit an existing highlight
+ * (colour, note, Copy, Explain, Ask, Edit translation, Open in the Notes tab, Remove highlight). Cmd+Enter saves; Esc and ✕ close
+ * without saving; clicking outside does not close it.
  */
 export function NoteCard({ anchor, quote, color: initialColor, initial = "", tools, onColor, onSave, onClose }: Props) {
   const [color, setColor] = useState(initialColor);
@@ -56,7 +59,7 @@ export function NoteCard({ anchor, quote, color: initialColor, initial = "", too
   const { control, handleSubmit, setError, clearErrors, formState } = useForm({ resolver: zodResolver(noteSchema), defaultValues: { note: initial } });
   const note = useWatch({ control, name: "note" });
   const existing = !!tools;
-  // highlight mới lưu được cả khi chưa gõ gì (chỉ highlight); highlight đã có thì phải sửa ghi chú (màu áp ngay)
+  // a new highlight can be saved even with nothing typed (highlight only); an existing one needs a note change (colour applies immediately)
   const canSave = !formState.isSubmitting && (!existing || note.trim() !== initial.trim());
 
   const save = handleSubmit(async (v) => {

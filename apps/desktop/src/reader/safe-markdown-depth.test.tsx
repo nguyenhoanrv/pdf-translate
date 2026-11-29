@@ -5,8 +5,8 @@ import { SafeMarkdown } from "./safe-markdown";
 
 afterEach(cleanup);
 
-// react-markdown dựng cây bằng đệ quy; vài KB chữ lồng quá sâu làm tràn ngăn xếp. Ở bản server (renderToStaticMarkup, dùng trong
-// safe-markdown.test.tsx) không có chốt chặn lỗi, nên các ca này chạy trong DOM.
+// react-markdown builds the tree recursively; a few KB of deeply nested text overflows the stack. The server renderer
+// (renderToStaticMarkup, used in safe-markdown.test.tsx) has no error boundary, so these cases run in the DOM.
 describe("SafeMarkdown với đầu vào lồng quá sâu", () => {
   it("blockquote lồng 20000 cấp: không làm sập cây React, hiện chữ gốc dạng chữ thường", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);

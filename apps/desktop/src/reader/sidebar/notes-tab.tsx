@@ -31,7 +31,7 @@ const SWATCH: Record<HighlightColor, string> = Object.fromEntries(HIGHLIGHT_META
 
 type ColorFilter = "all" | HighlightColor;
 
-/** Highlight qua bộ lọc màu và "chỉ mục có ghi chú", xếp theo trang. */
+/** Highlights passing the color filter and "only items with notes", sorted by page. */
 export function filterNotes(list: readonly Highlight[], color: ColorFilter, withNote: boolean): Highlight[] {
   return sortHighlights(list).filter((h) => (color === "all" || h.color === color) && (!withNote || !!h.note?.trim()));
 }
@@ -39,13 +39,13 @@ export function filterNotes(list: readonly Highlight[], color: ColorFilter, with
 interface NotesTabProps {
   store: NotesStore | null;
   reader: Reader | null;
-  /** Mở thẻ Ghi chú nổi của highlight để sửa (màu, ghi chú). */
+  /** Opens the floating Note card of a highlight for editing (color, note). */
   onEditNote(id: string): void;
   onExport?(side: "src" | "dst"): Promise<ExportReport | null>;
   onOpenExported?(path: string): Promise<void>;
 }
 
-/** Tab Ghi chú: highlight theo trang, lọc theo màu và "có ghi chú"; bấm để tới đoạn, sửa mở thẻ ghi chú, xóa có Hoàn tác; xuất PDF. */
+/** Notes tab: highlights by page, filtered by color and "has note"; click to go to the paragraph, edit opens the note card, delete has Undo; PDF export. */
 export function NotesTab({ store, reader, onEditNote, onExport, onOpenExported }: NotesTabProps) {
   const snap = useNotes(store);
   const { translation } = useAppState();
@@ -184,8 +184,9 @@ type ExportState = { kind: "idle" } | { kind: "busy" } | { kind: "done"; report:
 const exportSchema = z.object({ side: z.enum(["src", "dst"]) });
 
 /**
- * "Xuất PDF": chọn bên (bản gốc hay bản dịch), rồi nơi lưu bằng hộp thoại của macOS; lõi ghi PDF có highlight và
- * ghi chú dạng annotation. Hiện số annotation, các highlight bị bỏ qua kèm lý do, và nút mở file bằng Preview.
+ * "Xuất PDF" (export PDF): pick a side (original or translation), then a save location via the macOS dialog; the core writes a
+ * PDF with highlights and notes as annotations. Shows the annotation count, skipped highlights with reasons, and a button to
+ * open the file in Preview.
  */
 export function ExportNotes({ onExport, onOpenExported, onClose }: { onExport(side: "src" | "dst"): Promise<ExportReport | null>; onOpenExported?(path: string): Promise<void>; onClose(): void }) {
   const { translation } = useAppState();

@@ -6,7 +6,7 @@ import { Popover, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { collisionPadding, EDGE, isCompact, placeCard, topLimit, virtualAnchor, type AnchorRect } from "./anchor";
 
-/** Phần chi tiết của Base UI khi nó muốn đóng một popover hay ngăn kéo (đủ để quyết định và cho Esc đi tiếp). */
+/** The part of Base UI's details when it wants to close a popover or drawer (enough to decide and to let Esc propagate). */
 interface ChangeDetails {
   reason: string;
   event: Event;
@@ -15,10 +15,11 @@ interface ChangeDetails {
 }
 
 /**
- * Bộ quyết định đóng dùng chung: Esc đóng (khi có `onEscape`), mọi lý do khác (bấm ra ngoài, mất focus) bị bỏ qua để không mất
- * câu trả lời đang chạy hay chữ đang gõ. Base UI nghe Esc trên document và mặc định chặn phím (preventDefault,
- * stopPropagation), nên bộ nghe Esc toàn cục trên window (xóa vùng chọn, tắt làm sáng chéo, thoát Tập trung) sẽ không thấy nó:
- * cho phím đi tiếp. Không còn bị chặn nên cùng một phím có thể tới Base UI hai lần (popup rồi document): chỉ xử lý một lần.
+ * Shared close decider: Esc closes (when `onEscape` is given), every other reason (outside click, focus loss) is ignored so a
+ * streaming answer or typed text is not lost. Base UI listens for Esc on the document and blocks the key by default
+ * (preventDefault, stopPropagation), so the global Esc listener on window (clear selection, turn off cross-highlighting, leave
+ * Focus) would never see it: let the key propagate. Since it is no longer blocked, the same key press can reach Base UI twice
+ * (popup, then document): handle it only once.
  */
 function useCloseRule(onEscape?: () => void) {
   const handled = useRef<Event | null>(null);
@@ -43,9 +44,9 @@ interface FloatingProps extends PopupProps {
 }
 
 /**
- * Thanh nổi bám vào một vùng trên trang, qua Popover của Base UI với anchor ảo (không có trigger), không lấy focus (lấy focus
- * sẽ làm mất vùng chọn của trang). Chỉ đóng khi cha thôi dựng nó; Esc vẫn đi tiếp tới bộ nghe toàn cục. Cả Positioner lẫn Popup
- * mang `pt-ui`, để thả chuột lên chúng không bị `overlay.ts` coi là chọn chữ mới.
+ * Floating bar attached to an area of the page, via a Base UI Popover with a virtual anchor (no trigger), without taking focus
+ * (taking focus would clear the page selection). It closes only when the parent stops rendering it; Esc still propagates to the
+ * global listener. Both Positioner and Popup carry `pt-ui`, so a mouseup on them is not treated by `overlay.ts` as a new selection.
  */
 export function Floating({ anchor, children, className, side = "top", align = "center", sideOffset = 8, ...popup }: FloatingProps) {
   const { top, bottom, left, right } = anchor;
@@ -63,32 +64,32 @@ export function Floating({ anchor, children, className, side = "top", align = "c
 
 interface CardProps {
   anchor: AnchorRect;
-  /** Tên của hộp thoại cho trình đọc màn hình. */
+  /** Dialog name for screen readers. */
   label: string;
   title: ReactNode;
-  /** Đổi giá trị này thì vị trí được tính lại (ví dụ khi câu trả lời vừa chạy xong). */
+  /** Changing this value recomputes the position (for example when an answer has just finished streaming). */
   layoutKey?: unknown;
   onClose(): void;
   children: ReactNode;
   className?: string;
-  /** Chiều cao ước chừng của thẻ, để chọn hướng mở (px). */
+  /** Estimated card height, used to choose the opening side (px). */
   estimatedHeight?: number;
-  /** Lấy focus khi mở (ô nhập của thẻ Ghi chú); thẻ Giải thích không lấy để khỏi cuộn trang. */
+  /** Take focus on open (the Note card's input); the Explain card does not, to avoid scrolling the page. */
   takeFocus?: boolean;
   onKeyDown?: ComponentProps<"div">["onKeyDown"];
   "data-status"?: string;
 }
 
 /**
- * Thẻ nổi (Giải thích, Ghi chú): popover bám vào vùng neo, hướng mở chốt một lần lúc mở; cửa sổ ≤560px thì là ngăn kéo trượt lên
- * từ đáy. Đóng bằng ✕ hoặc Esc; bấm ra ngoài không đóng. Mọi lớp mang `pt-ui`.
+ * Floating card (Explain, Note): a popover attached to the anchor, with the opening side fixed once at open time; at window width
+ * ≤560px it is a drawer sliding up from the bottom. Closes with ✕ or Esc; clicking outside does not close it. Every layer carries `pt-ui`.
  */
 export function FloatingCard({ anchor, label, title, layoutKey, onClose, children, className, estimatedHeight = 320, takeFocus = false, onKeyDown, ...data }: CardProps) {
   const [compact] = useState(isCompact);
   const [limit] = useState(topLimit);
   const [placement] = useState(() => placeCard(anchor, estimatedHeight, limit));
   const { top, bottom, left, right } = anchor;
-  // anchor mới (cùng hình) khi `layoutKey` đổi: Floating UI tính lại vị trí theo cỡ hiện tại của thẻ
+  // a new anchor (same shape) when `layoutKey` changes: Floating UI recomputes the position for the card's current size
   const virtual = useMemo(() => virtualAnchor({ top, bottom, left, right }), [top, bottom, left, right, layoutKey]);
   const onOpenChange = useCloseRule(onClose);
   const close = (

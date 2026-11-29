@@ -20,7 +20,7 @@ import type { Solo } from "./split-view";
 import { Sidebar } from "./sidebar/sidebar";
 import { discardOverride, RejectedCard } from "./rejected-card";
 
-/** Thẻ đoạn bị từ chối thành ngăn kéo từ đáy ở cửa sổ hẹp hơn mức này (mục 8 của design/redesign-report.md). */
+/** Below this window width the rejected-paragraph card becomes a bottom drawer (section 8 of design/redesign-report.md). */
 const COMPACT_QUERY = "(max-width: 559.98px)";
 
 interface Props {
@@ -28,36 +28,36 @@ interface Props {
   reader: Reader | null;
   onReader(reader: Reader | null): void;
   reading: ReturnType<typeof useReading>;
-  /** Chế độ Tập trung: ẩn thanh bên, hiện nút thoát. */
+  /** Focus mode: hide the sidebar, show the exit button. */
   focus: boolean;
   onExitFocus(): void;
   narrow: boolean;
   pane: NarrowPane;
   onPane(pane: NarrowPane): void;
-  /** Xem riêng một bên ở cửa sổ rộng (null: hai khung). */
+  /** Show one side alone in a wide window (null: two panes). */
   solo: Solo;
   onSolo(solo: Solo): void;
-  /** Mở hộp thoại Dịch (khung bản dịch khi chưa có bản dịch). */
+  /** Opens the Translate dialog (translation pane with no translation yet). */
   onTranslate(): void;
   onOpenSettings(): void;
   onShowLog(snapshot: LogSnapshot | null): void;
-  /** Mở hộp thoại các chỗ lượt soát đã sửa (tab Bản dịch). */
+  /** Opens the dialog listing the changes made by the review pass (Translation tab). */
   onOpenReview(): void;
 }
 
-/** Màn Trình đọc dưới thanh tiêu đề: thanh bên, hai khung, thanh trang nổi, và các thanh nổi khi bôi chọn hay bấm đoạn. */
+/** Reader screen below the title bar: sidebar, two panes, floating page bar, and the floating bars on selection or paragraph click. */
 export function ReaderScreen({ controller, reader, onReader, reading, focus, onExitFocus, narrow, pane, onPane, solo, onSolo, onTranslate, onOpenSettings, onShowLog, onOpenReview }: Props) {
   const { state } = controller;
   const latest = useRef(state);
   latest.current = state;
-  // Nhãn "Bị từ chối" trên trang: mở thẻ lý do (≤560px là ngăn kéo).
+  // The "Bị từ chối" (rejected) label on the page: opens the reason card (a drawer at ≤560px).
   const [rejectedAt, setRejectedAt] = useState<(RejectedClick & { compact: boolean }) | null>(null);
   useEffect(() => {
     if (!reader) return;
     return reader.overlay.onRejectedClick((click) => setRejectedAt({ ...click, compact: typeof window.matchMedia === "function" && window.matchMedia(COMPACT_QUERY).matches }));
   }, [reader]);
   const rejectedReason = rejectedAt ? (reading.rejected.get(rejectedAt.id) ?? null) : null;
-  // đoạn hết bị từ chối (đã bỏ chỗ sửa, dựng lại xong) hay đổi tài liệu: đóng thẻ
+  // the paragraph is no longer rejected (edit dropped, rebuild finished) or the document changed: close the card
   useEffect(() => {
     if (rejectedAt && rejectedReason === null) setRejectedAt(null);
   }, [rejectedAt, rejectedReason]);
@@ -90,7 +90,7 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
           onEditNote={(id) => reading.openHighlight(id)}
           onOpenReview={onOpenReview}
         />
-        {/* overflow-clip: thanh trang tự ẩn bằng cách trượt xuống dưới đáy vùng này; không cắt thì nó đẩy cả cửa sổ dài ra */}
+        {/* overflow-clip: the page bar hides itself by sliding below the bottom of this area; without clipping it makes the whole window taller */}
         <div ref={setArea} className="relative min-w-0 flex-1 overflow-clip bg-desk" data-reader-area>
           <Panes
             onReader={onReader}

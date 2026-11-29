@@ -9,7 +9,7 @@ import { useAppState, useDispatch } from "../../state/store";
 import { useReaderSnapshot } from "../use-reader";
 import { PanelBody, PanelHead, PanelNote } from "./panel";
 
-/** Các trang đã dịch của bản dịch đang mở; null là cả tài liệu (chuỗi trang hỏng cũng coi như cả tài liệu). */
+/** Translated pages of the open translation; null means the whole document (a malformed page string also counts as the whole document). */
 function translatedPagesOf(pages: string | null | undefined, numPages: number): PageSet | null {
   if (!pages) return null;
   try {
@@ -19,14 +19,14 @@ function translatedPagesOf(pages: string | null | undefined, numPages: number): 
   }
 }
 
-/** Tab Mục lục: mục lục nhúng trong PDF, hoặc mục lục tự dựng từ tiêu đề; mục đang đọc được tô theo trang đang xem. */
+/** Contents tab: the outline embedded in the PDF, or one built from headings; the entry being read is highlighted from the current page. */
 export function OutlineTab({ reader }: { reader: Reader | null }) {
   const snap = useReaderSnapshot(reader);
   const { parmap, translation, view } = useAppState();
   const dispatch = useDispatch();
   const [nodes, setNodes] = useState<OutlineNode[] | null>(null);
   const [generated, setGenerated] = useState(false);
-  // mục lục tự tạo chỉ dùng bản đồ đoạn khi khung trái là bản gốc (bản song ngữ đánh số trang khác)
+  // the generated outline uses the paragraph map only when the left pane is the original (the bilingual edition numbers pages differently)
   const map = view === "split" ? parmap.map : null;
   const pagesSpec = translation?.result.pages;
   const ready = snap.pages > 0;
@@ -54,7 +54,7 @@ export function OutlineTab({ reader }: { reader: Reader | null }) {
   }, [reader, snap.docs, ready, map, pagesSpec]);
 
   const active = useMemo(() => (nodes ? activeNode(nodes, snap.page) : null), [nodes, snap.page]);
-  // nhảy tới một mục: đoạn tiêu đề (mục tự tạo) thì làm sáng và nháy đoạn đó; không thì tới trang và nháy viền trang
+  // jump to an entry: for a heading paragraph (generated entry) highlight and flash that paragraph; otherwise go to the page and flash its border
   const go = (node: OutlineNode) => {
     if (!reader || node.page === null) return;
     if (node.paragraphId && reader.overlay.revealParagraph(node.paragraphId)) return;

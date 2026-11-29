@@ -1,21 +1,21 @@
-// Ảnh thu nhỏ của các trang cho tab Các trang, dựng từ tài liệu PDF.js đang mở trong khung (không đọc lại file).
+// Page thumbnails for the Pages tab, rendered from the PDF.js document already open in the pane (the file is not re-read).
 //
-// - Dựng lần lượt từng ảnh (một hàng đợi), chỉ khi ô của trang vào khung nhìn (component tự gọi `load`).
-// - Dùng chung giới hạn an toàn với bìa của Thư viện (`doc-cover.ts`): hạn giờ mỗi ảnh và cỡ canvas tối đa; ảnh lỗi nhớ lại để
-//   không thử lại trong lần mở này.
-// - Giữ tối đa `MAX_THUMBS` ảnh (bỏ ảnh dùng lâu nhất, thu hồi URL của nó).
+// - Renders one image at a time (a queue), only once the page's cell enters the viewport (the component calls `load`).
+// - Shares the safety limits of the Library cover (`doc-cover.ts`): a per-image timeout and a maximum canvas size; failed
+//   images are remembered so they are not retried during this open.
+// - Keeps at most `MAX_THUMBS` images (drops the least recently used one and revokes its URL).
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { CANVAS_MAX_BYTES, COVER_TIMEOUT_MS } from "../../library/doc-cover";
 
-/** Độ rộng ảnh thu nhỏ (px ảnh, đã gồm mật độ màn Retina). */
+/** Thumbnail width (image px, already including Retina pixel density). */
 export const THUMB_WIDTH = 240;
 export const MAX_THUMBS = 400;
 
-/** URL ảnh, hoặc null khi trang không dựng được. */
+/** Image URL, or null when the page could not be rendered. */
 export type Thumb = string | null;
 
 export interface ThumbDeps {
-  /** Dựng trang `page` (từ 1) ra ảnh; `signal` bị hủy khi quá hạn giờ (phải dừng PDF.js). */
+  /** Renders page `page` (1-based) to an image; `signal` is aborted on timeout (PDF.js must stop). */
   render(doc: PDFDocumentProxy, page: number, signal: AbortSignal): Promise<string>;
   revoke(url: string): void;
   timeoutMs?: number;
@@ -23,9 +23,9 @@ export interface ThumbDeps {
 }
 
 export interface ThumbLoader {
-  /** Ảnh của trang; gọi nhiều lần chỉ dựng một lần. Không bao giờ ném lỗi. */
+  /** The page's image; repeated calls render only once. Never throws. */
   load(doc: PDFDocumentProxy, page: number): Promise<Thumb>;
-  /** Ảnh đã dựng xong (để hiện ngay); undefined khi chưa dựng. */
+  /** An already rendered image (to show immediately); undefined when not rendered yet. */
   peek(doc: PDFDocumentProxy, page: number): Thumb | undefined;
 }
 
@@ -35,7 +35,7 @@ export function createThumbLoader(deps: ThumbDeps): ThumbLoader {
   const timeoutMs = deps.timeoutMs ?? COVER_TIMEOUT_MS;
   const max = deps.max ?? MAX_THUMBS;
   const pending = new Map<string, Promise<Thumb>>();
-  /** Ảnh đã dựng, theo thứ tự dùng (Map giữ thứ tự chèn: đầu là ảnh dùng lâu nhất). */
+  /** Rendered images in usage order (Map keeps insertion order: the first is the least recently used). */
   const done = new Map<string, Thumb>();
   let tail: Promise<unknown> = Promise.resolve();
 
@@ -95,12 +95,12 @@ export function createThumbLoader(deps: ThumbDeps): ThumbLoader {
   };
 }
 
-/** Dựng một trang bằng PDF.js ra ảnh JPEG nhỏ; canvas không vượt `CANVAS_MAX_BYTES`. */
+/** Renders one page with PDF.js to a small JPEG; the canvas never exceeds `CANVAS_MAX_BYTES`. */
 async function renderPage(doc: PDFDocumentProxy, pageNumber: number, signal: AbortSignal): Promise<string> {
   const page = await doc.getPage(pageNumber);
   const base = page.getViewport({ scale: 1 });
   let scale = THUMB_WIDTH / base.width;
-  // trang rất dài (cuộn giấy) vẫn giữ canvas dưới giới hạn
+  // a very long page (a scroll) still keeps the canvas under the limit
   const bytes = base.width * scale * base.height * scale * 4;
   if (bytes > CANVAS_MAX_BYTES) scale *= Math.sqrt(CANVAS_MAX_BYTES / bytes);
   const viewport = page.getViewport({ scale });
@@ -121,5 +121,5 @@ async function renderPage(doc: PDFDocumentProxy, pageNumber: number, signal: Abo
   }
 }
 
-/** Bộ dựng ảnh trang dùng chung của app. */
+/** The app-wide shared page thumbnail renderer. */
 export const pageThumbs: ThumbLoader = createThumbLoader({ render: renderPage, revoke: (url) => URL.revokeObjectURL(url) });

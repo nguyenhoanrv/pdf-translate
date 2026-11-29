@@ -1,6 +1,6 @@
-// Nối trình đọc (lớp sáng, vùng chọn, bấm đoạn) với trạng thái của app: bản đồ đoạn, highlight 4 màu, thanh nổi khi bôi chọn
-// hay bấm đoạn, thẻ Ghi chú và thẻ Giải thích, phím H/N/E sau khi bôi chọn, bám lại highlight sau khi dịch lại hoặc dựng lại,
-// nút Sửa bản dịch và dấu trên đoạn đã sửa.
+// Connects the reader (highlight layer, selection, paragraph clicks) to app state: the paragraph map, 4-colour highlights, the
+// floating bar on selection or paragraph click, the Note and Explain cards, the H/N/E keys after a selection, re-anchoring
+// highlights after a re-translation or rebuild, the "Sửa bản dịch" (edit translation) button and the marks on edited paragraphs.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { OverlayMode, PaneSelection, ParagraphClick, ParagraphMark } from "../pdf/overlay";
 import type { ParagraphMap } from "../pdf/parmap";
@@ -22,27 +22,27 @@ import { keyHint } from "@/lib/platform";
 export { ESC_OWNERS };
 
 export interface ExplainOpen {
-  /** Khóa của thẻ: thẻ mới có khóa mới, React unmount thẻ cũ nên request cũ bị hủy. */
+  /** Card key: a new card gets a new key, React unmounts the old card, so the old request is cancelled. */
   key: string;
   target: ExplainTarget;
-  /** Lưu thành ghi chú vào đâu: tạo highlight cho vùng chọn, hay gắn vào highlight đã có. */
+  /** Where to save as a note: create a highlight for the selection, or attach to an existing highlight. */
   saveTo: { kind: "selection"; selection: PaneSelection } | { kind: "highlight"; id: string };
 }
 
-/** Thẻ Ghi chú đang mở: cho vùng chọn (tạo highlight kèm ghi chú) hay cho một highlight đã có. */
+/** The open Note card: for a selection (creates a highlight with a note) or for an existing highlight. */
 export type NoteOpen = { anchor: AnchorRect } & ({ kind: "selection"; selection: PaneSelection; color: HighlightColor } | { kind: "highlight"; id: string });
 
-/** Tag của tài liệu đang mở ở khung phải (đường dẫn và ngày dịch), để biết khung phải đã là bản dịch mới chưa. */
+/** Tag of the document open in the right pane (path and translation date), to know whether the right pane already shows the new translation. */
 export const translationTag = (mono: string | null | undefined, date: string | undefined): string | null => (mono ? `${mono}#${date ?? ""}` : null);
 
-/** Lý do khóa Sửa bản dịch khi vùng chọn chạm nhiều đoạn. */
+/** Reason "Sửa bản dịch" (edit translation) is disabled when the selection touches several paragraphs. */
 export const MULTI_PARAGRAPH = "Vùng chọn vắt qua nhiều đoạn; chọn trong một đoạn để sửa bản dịch.";
 
 const none = () => () => undefined;
 const NO_OVERRIDES: ListSnapshot<OverrideEntry> = { status: "loading", items: [], error: null };
 const NO_TERMS = { status: "loading" as const, items: [], error: null };
 
-/** Vùng chọn chạm hơn một đoạn: mỗi dòng chọn (một hình chữ nhật) thuộc về đoạn chồng lên nó nhiều nhất. */
+/** The selection touches more than one paragraph: each selected line (one rectangle) belongs to the paragraph overlapping it most. */
 export function spansParagraphs(map: ParagraphMap, sel: PaneSelection): boolean {
   if (!sel.side) return false;
   const ids = new Set<string>();
@@ -56,7 +56,7 @@ export function spansParagraphs(map: ParagraphMap, sel: PaneSelection): boolean 
   return false;
 }
 
-/** Phím một chữ sau khi bôi chọn: H highlight bằng màu gần nhất, N ghi chú, E giải thích. */
+/** Single-letter keys after a selection: H highlights with the most recent colour, N adds a note, E explains. */
 export function selectionKeyFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "isComposing">): "highlight" | "note" | "explain" | null {
   if (e.isComposing || e.key === "Process" || e.metaKey || e.ctrlKey || e.altKey) return null;
   const k = e.key.toLowerCase();
@@ -68,12 +68,12 @@ export function useReading(reader: Reader | null, controller: Controller) {
   const { translation, view, parmap } = state;
   const [selection, setSelection] = useState<PaneSelection | null>(null);
   const [explain, setExplain] = useState<ExplainOpen | null>(null);
-  /** Đoạn vừa bấm ở bên dịch, không trúng highlight (thanh nổi có Sửa bản dịch). */
+  /** Paragraph just clicked on the translated side, not on a highlight (the floating bar offers "Sửa bản dịch"). */
   const [clicked, setClicked] = useState<ParagraphClick | null>(null);
-  /** Mã đoạn đang mở trong hộp sửa. */
+  /** Id of the paragraph open in the edit dialog. */
   const [editing, setEditing] = useState<string | null>(null);
   const [composing, setComposing] = useState<NoteOpen | null>(null);
-  /** Màu highlight dùng gần nhất (phím H). */
+  /** Most recently used highlight colour (H key). */
   const [lastColor, setLastColor] = useState<HighlightColor>("yellow");
   const snap = useReaderSnapshot(reader);
   const outDir = translation?.result.out_dir ?? null;
@@ -85,12 +85,12 @@ export function useReading(reader: Reader | null, controller: Controller) {
   const map = parmap.outDir === outDir ? parmap.map : null;
   useEffect(() => reader?.overlay.setMap(map), [reader, map]);
 
-  // Highlight của tài liệu đang mở → lớp sáng (đổi màu là danh sách mới, vẽ lại ngay).
+  // Highlights of the open document → highlight layer (a colour change is a new list, redrawn immediately).
   const notesSnap = useSyncExternalStore(notes?.subscribe ?? none, notes?.getSnapshot ?? (() => null));
   const highlights = notesSnap?.items;
   useEffect(() => reader?.overlay.setHighlights(highlights ?? []), [reader, highlights]);
 
-  // Vùng chọn → thanh nổi; bấm highlight → thẻ Ghi chú; bấm đoạn → thanh có Sửa bản dịch; cuộn → ẩn thanh.
+  // Selection → floating bar; click a highlight → Note card; click a paragraph → bar with "Sửa bản dịch"; scroll → hide the bar.
   useEffect(() => {
     if (!reader) return;
     const offSelect = reader.overlay.onSelect((s) => {
@@ -114,7 +114,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     };
   }, [reader]);
 
-  // Chỗ sửa của bản dịch đang mở: dấu trên đoạn, số thay đổi chưa dựng lại, lý do bị từ chối.
+  // Edits of the open translation: marks on paragraphs, number of changes not yet rebuilt, rejection reasons.
   const overridesSnap = useSyncExternalStore(overrides?.subscribe ?? none, overrides?.getSnapshot ?? (() => NO_OVERRIDES));
   const termsSnap = useSyncExternalStore(userGlossary?.subscribe ?? none, userGlossary?.getSnapshot ?? (() => NO_TERMS));
   const rejected = useMemo(() => rejectedOverrides(translation?.result.override_rejected, overridesSnap.items), [translation, overridesSnap.items]);
@@ -126,17 +126,17 @@ export function useReading(reader: Reader | null, controller: Controller) {
     for (const o of overridesSnap.items) {
       const p = map.byId(o.id) ?? map.byId(byKey.get(o.source_key));
       if (!p) continue;
-      // bản sửa đã nằm trong PDF (đã dựng lại) thì không còn dấu; chỉ bản chưa dựng lại có gạch đứt
+      // an edit already in the PDF (rebuilt) has no mark; only edits not yet rebuilt get the dashed underline
       if (rejected.has(o.id) || editProblem(p.src_raw, o.translation)) out.set(p.id, "rejected");
       else if (pending.edited.includes(o.id)) out.set(p.id, "edited");
     }
-    // đoạn vừa bỏ bản sửa mà PDF còn chữ sửa: cũng chờ dựng lại
+    // a paragraph whose edit was just dropped while the PDF still has the edited text: also waiting for a rebuild
     for (const id of pending.restored) if (!out.has(id) && map.byId(id)) out.set(id, "edited");
     return out;
   }, [map, overridesSnap.items, rejected, pending]);
   useEffect(() => reader?.overlay.setMarks(marks), [reader, marks]);
 
-  // Esc: ẩn thanh nổi và tắt làm sáng chéo. Thẻ Giải thích và Ghi chú tự đóng bằng Esc (xem floating.tsx).
+  // Esc: hide the floating bar and turn off cross-highlighting. The Explain and Note cards close themselves on Esc (see floating.tsx).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -150,7 +150,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     return () => window.removeEventListener("keydown", onKey);
   }, [reader]);
 
-  // Đổi tài liệu (hoặc đóng bản dịch): đóng thẻ (hủy request) và ẩn thanh nổi.
+  // Document changed (or translation closed): close the card (cancels the request) and hide the floating bar.
   useEffect(() => {
     setExplain(null);
     setSelection(null);
@@ -159,18 +159,18 @@ export function useReading(reader: Reader | null, controller: Controller) {
     setComposing(null);
   }, [outDir]);
 
-  // Bám lại highlight sau khi dịch lại: khi có bản đồ mới thay cho bản cũ của cùng thư mục, ghi chú đã nạp, và khung
-  // phải đã mở đúng bản dịch mới (chữ trang được đọc từ PDF mới).
+  // Re-anchor highlights after a re-translation: once a new map replaces the old one for the same folder, notes are loaded, and
+  // the right pane has opened the new translation (page text is read from the new PDF).
   const rebound = useRef<object | null>(null);
   const tag = translationTag(translation?.mono, translation?.date);
   useEffect(() => {
     const { previous } = parmap;
     if (!reader || !notes || !map || !previous || notesSnap?.status !== "ready" || rebound.current === map) return;
-    if (mode === "split" && reader.rightTag !== tag) return; // khung phải chưa nạp xong bản dịch mới
+    if (mode === "split" && reader.rightTag !== tag) return; // the right pane has not finished loading the new translation
     rebound.current = map;
     const before = notes.items;
     void rebindHighlights(before, map, (side, page) => reader.overlay.pageText(side, page), previous).then((r) => {
-      // người dùng có thể đã thêm/xóa trong lúc bám lại: chỉ thay khi danh sách chưa đổi
+      // the user may have added/removed highlights while re-anchoring: replace only if the list is unchanged
       if (r.changed && notes.items === before) notes.replaceAll(r.highlights);
     });
   }, [reader, notes, map, parmap, notesSnap?.status, mode, tag, snap.docs]);
@@ -180,7 +180,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     setSelection(null);
   }, []);
 
-  /** Tạo highlight cho vùng chọn (mỗi trang một highlight, cùng màu); `note` gắn vào phần chính. Trả các highlight đã lưu. */
+  /** Creates highlights for the selection (one per page, same colour); `note` goes on the main part. Returns the saved highlights. */
   const createHighlights = useCallback(
     async (sel: PaneSelection, color: HighlightColor, note?: string): Promise<Highlight[]> => {
       if (!reader || !notes || !sel.side) return [];
@@ -190,7 +190,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
       for (const draft of list) {
         const h = notes.add(draft);
         if (!h) return [];
-        // cùng chỗ đã có highlight màu khác: highlight lại bằng màu mới là đổi màu
+        // the same spot already has a highlight of another colour: highlighting again with the new colour changes its colour
         if (h.color !== color) notes.setColor(h.id, color);
         out.push({ ...h, color });
       }
@@ -199,7 +199,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     [reader, notes],
   );
 
-  /** Mở trình sửa đoạn (từ Sửa bản dịch trên trang hay từ thẻ đoạn bị từ chối). */
+  /** Opens the paragraph editor (from "Sửa bản dịch" on the page or from the rejected-paragraph card). */
   const openEditor = useCallback(
     (id: string) => {
       setClicked(null);
@@ -208,7 +208,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     [map],
   );
 
-  /** Mở thẻ Ghi chú của một highlight (từ trang, toast, hay tab Ghi chú); neo vào highlight nếu nó đang hiện trên trang. */
+  /** Opens the Note card of a highlight (from the page, a toast, or the Notes tab); anchors to the highlight if it is shown on the page. */
   const openHighlight = useCallback((id: string, anchor?: AnchorRect) => {
     setClicked(null);
     setComposing({ kind: "highlight", id, anchor: highlightRect(id) ?? anchor ?? centerAnchor() });
@@ -265,7 +265,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     },
   };
 
-  // Phím H, N, E khi thanh bôi chọn đang hiện; theo cùng luật chặn phím một chữ của phím tắt app (ô nhập, hộp thoại mở…).
+  // H, N, E keys while the selection bar is shown; same blocking rules as the app's single-letter shortcuts (input fields, open dialogs…).
   const keyActions = useRef(toolbar);
   keyActions.current = toolbar;
   const selectionOpen = !!(selection && outDir);
@@ -281,13 +281,13 @@ export function useReading(reader: Reader | null, controller: Controller) {
     return () => window.removeEventListener("keydown", onKey);
   }, [selectionOpen]);
 
-  // Highlight của thẻ Ghi chú đang mở; bị xóa từ chỗ khác (tab Ghi chú) thì thẻ đóng.
+  // Highlight of the open Note card; if it is deleted elsewhere (Notes tab) the card closes.
   const composingHighlight = composing?.kind === "highlight" ? (notesSnap?.items.find((h) => h.id === composing.id) ?? null) : null;
   useEffect(() => {
     if (composing?.kind === "highlight" && notesSnap?.status === "ready" && !composingHighlight) setComposing(null);
   }, [composing, composingHighlight, notesSnap?.status]);
 
-  /** Lưu thẻ Ghi chú; trả lý do nếu không lưu được. */
+  /** Saves the Note card; returns the reason if it could not be saved. */
   const saveComposed = async (note: string, color: HighlightColor): Promise<string | null> => {
     if (!composing || !notes) return "Chưa có bản dịch.";
     if (composing.kind === "selection") {
@@ -299,7 +299,7 @@ export function useReading(reader: Reader | null, controller: Controller) {
     return null;
   };
 
-  /** Thao tác của thẻ Ghi chú với highlight đang mở. */
+  /** Note card actions on the open highlight. */
   const highlightActions = (h: Highlight) => ({
     color: (color: HighlightColor) => {
       if (notes?.setColor(h.id, color)) setLastColor(color);
@@ -339,7 +339,10 @@ export function useReading(reader: Reader | null, controller: Controller) {
     },
   });
 
-  /** Lưu lời giải thích thành ghi chú: highlight vùng chọn (màu gần nhất) hay gắn vào highlight đã có; xong thì toast có "Xem". */
+  /**
+   * Saves the explanation as a note: highlights the selection (most recent colour) or attaches to an existing highlight; then a
+   * toast with "Xem" (view).
+   */
   const saveExplain = async (open: ExplainOpen, explanation: string): Promise<boolean> => {
     if (!notes) return false;
     let ok: boolean;
@@ -362,17 +365,17 @@ export function useReading(reader: Reader | null, controller: Controller) {
     setExplain(null);
   };
 
-  // Tiến trình trợ lý chết hẳn: câu trả lời chat đang chạy báo lỗi thay vì chờ mãi.
+  // The assistant process died for good: a streaming chat answer reports an error instead of waiting forever.
   const assistDown = state.assist?.status === "failed" ? `Trợ lý đã dừng${state.assist.message ? `: ${state.assist.message}` : "."}` : null;
   useEffect(() => {
     if (assistDown) chat?.failLive(assistDown);
   }, [assistDown, chat]);
 
   const editParagraph = editing ? (map?.byId(editing) ?? null) : null;
-  /** Sửa bản dịch trên thanh bôi chọn: chỉ bên dịch ở chế độ hai khung, khi có bản đồ và chỗ lưu bản sửa. */
+  /** "Sửa bản dịch" on the selection bar: only on the translated side in two-pane mode, when there is a map and a place to store edits. */
   const selectionEditable = !!(selection && selection.side === "dst" && mode === "split" && map && overrides);
   const selectionEditBlocked = !selectionEditable ? null : !selection!.paragraph || !map!.byId(selection!.paragraph.id) ? "Vùng chọn không nằm trong đoạn nào của bản dịch." : spansParagraphs(map!, selection!) ? MULTI_PARAGRAPH : null;
-  /** Bấm một đoạn bất kỳ bên bản dịch (không trúng highlight): thanh nổi có Sửa bản dịch. */
+  /** Clicking any paragraph on the translated side (not on a highlight): floating bar with "Sửa bản dịch". */
   const editTarget = clicked && clicked.side === "dst" && mode === "split" && map?.byId(clicked.id) && overrides ? clicked : null;
 
   return {

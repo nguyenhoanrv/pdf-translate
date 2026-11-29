@@ -11,12 +11,12 @@ import { useSearchSnapshot } from "../use-reader";
 import { PanelBody, PanelHead, PanelNote } from "./panel";
 import { keyHint } from "@/lib/platform";
 
-/** Số kết quả tối đa vẽ trong danh sách (từ quá phổ biến có thể khớp hàng nghìn chỗ); trước/sau vẫn đi qua mọi chỗ. */
+/** Maximum number of results drawn in the list (a very common word can match thousands of places); previous/next still visit every match. */
 export const MAX_LISTED = 500;
 
 const paneName = (pane: SearchPane) => (pane === "right" ? "bản dịch" : "bản gốc");
 
-/** Kết quả nhóm theo trang, giữ vị trí trong danh sách phẳng để biết mục nào đang chọn. */
+/** Results grouped by page, keeping their index in the flat list to know which one is selected. */
 function byPage(results: readonly SearchResult[]): { page: number; items: { r: SearchResult; i: number }[] }[] {
   const groups: { page: number; items: { r: SearchResult; i: number }[] }[] = [];
   results.slice(0, MAX_LISTED).forEach((r, i) => {
@@ -28,13 +28,14 @@ function byPage(results: readonly SearchResult[]): { page: number; items: { r: S
 }
 
 /**
- * Tab Tìm: tìm trong bản dịch hoặc bản gốc (pdf.js), danh sách kết quả theo trang có trích đoạn, bấm để tới. Enter tìm, Enter lần
- * nữa tới kết quả sau, Shift+Enter kết quả trước; ⌘F đưa con trỏ vào ô, ⌘G / ⇧⌘G đi qua kết quả từ bất kỳ đâu.
+ * Search tab: search the translation or the original (pdf.js), a per-page result list with excerpts, click to go there. Enter
+ * searches, Enter again goes to the next result, Shift+Enter to the previous; ⌘F focuses the field, ⌘G / ⇧⌘G step through
+ * results from anywhere.
  */
 export function SearchTab({ reader }: { reader: Reader | null }) {
   const { translation, searchFocus, view } = useAppState();
   const snap = useSearchSnapshot(reader);
-  // tìm trong bản dịch chỉ khi khung phải là bản dịch (chế độ hai khung)
+  // searching the translation only when the right pane is the translation (two-pane mode)
   const hasRight = !!translation?.mono && view === "split";
   const pane: SearchPane = hasRight ? snap.pane : "left";
   const [query, setQuery] = useState(snap.query);
@@ -46,7 +47,7 @@ export function SearchTab({ reader }: { reader: Reader | null }) {
     input.current?.select();
   }, [searchFocus]);
 
-  // chỗ đang chọn đổi (⌘G, trước/sau): cuộn danh sách tới nó
+  // the selected match changed (⌘G, previous/next): scroll the list to it
   useEffect(() => {
     if (snap.active < 0) return;
     document.querySelector<HTMLElement>(`[data-search-result="${snap.active}"]`)?.scrollIntoView?.({ block: "nearest" });

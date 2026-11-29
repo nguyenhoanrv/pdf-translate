@@ -8,14 +8,14 @@ import { explainError, stepViews, type StepState } from "../library/job-view";
 import type { QueueJob } from "../state/queue";
 import { docJob, type AppState } from "../state/store";
 
-/** Khung bản dịch khi tài liệu chưa có bản dịch: chưa dịch, đang dịch, đang chờ hay lần dịch vừa lỗi. */
+/** Translation pane when the document has no translation yet: not translated, translating, queued, or the last run failed. */
 export type TranslatedPaneView =
   | { kind: "none" }
   | { kind: "running"; job: QueueJob }
   | { kind: "waiting"; job: QueueJob; position: number }
   | { kind: "error"; job: QueueJob };
 
-/** Trạng thái khung bản dịch của tài liệu đang mở; null khi đã có bản dịch (khung hiện PDF dịch). */
+/** Translation pane state of the open document; null when a translation exists (the pane shows the translated PDF). */
 export function translatedPaneViewOf(state: Pick<AppState, "doc" | "translation" | "queue">): TranslatedPaneView | null {
   const { doc, translation, queue } = state;
   if (!doc || translation) return null;
@@ -39,7 +39,7 @@ interface Props {
 
 const STEP_TEXT: Record<StepState, string> = { done: "xong", active: "đang chạy", skip: "bỏ qua", todo: "chưa tới" };
 
-/** Tiến độ 3 bước rút gọn: tên bước kèm trạng thái, thanh mảnh cho bước đang chạy. */
+/** Compact 3-step progress: step name with its status, a thin bar for the running step. */
 function Steps({ job }: { job: QueueJob }) {
   const steps = stepViews(job);
   const active = steps.find((s) => s.state === "active");
@@ -60,7 +60,7 @@ function Steps({ job }: { job: QueueJob }) {
   );
 }
 
-/** Nội dung khung bản dịch khi chưa có bản dịch. Song ngữ và Cuộn đồng bộ đã bị khóa ở thanh tiêu đề và thanh trang. */
+/** Translation pane content when there is no translation yet. Bilingual and Sync scroll are already disabled in the title bar and page bar. */
 export function TranslatedPaneState({ view, onTranslate, onRetry, onOpenSettings, onShowLog }: Props) {
   if (view.kind === "error") {
     const why = explainError(view.job);

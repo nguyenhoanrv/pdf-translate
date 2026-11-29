@@ -8,7 +8,7 @@ import { translationOf, withState } from "./test-utils";
 
 afterEach(cleanup);
 
-/** Trình đọc giả chỉ có phần tìm kiếm: snapshot do test đặt, các lệnh là spy. */
+/** Fake reader with only the search part: the snapshot is set by the test, the commands are spies. */
 function fakeSearchReader() {
   let snap: SearchSnapshot = { query: "", pane: "right", current: 0, total: 0, status: "idle", results: [], active: -1 };
   const listeners = new Set<() => void>();
@@ -49,7 +49,7 @@ describe("tab Tìm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kết quả trước" }));
     expect(search.next).toHaveBeenCalledTimes(2);
     expect(search.prev).toHaveBeenCalledTimes(2);
-    // Enter khi đang soạn chữ (Telex) thuộc về bộ gõ
+    // Enter during composition (Telex) belongs to the input method
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });
     expect(search.next).toHaveBeenCalledTimes(2);
   });

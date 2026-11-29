@@ -1,6 +1,6 @@
 import type { HighlightColor } from "../../translate/sidecar";
 
-/** Tên màu và ý nghĩa của bốn màu highlight (thứ tự hiện trên thanh nổi và thẻ Ghi chú). */
+/** Names and meanings of the four highlight colours (in the order shown on the floating bar and the Note card). */
 export const HIGHLIGHT_META: readonly { color: HighlightColor; name: string; meaning: string; swatch: string }[] = [
   { color: "yellow", name: "vàng", meaning: "Ý chính", swatch: "bg-hl-yellow" },
   { color: "blue", name: "xanh dương", meaning: "Cần xem lại", swatch: "bg-hl-blue" },
