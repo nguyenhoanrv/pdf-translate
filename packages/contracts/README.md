@@ -2,7 +2,8 @@
 
 JSON Schema (draft-07) of every file and stream shared by the core (Python), the desktop shell (Rust) and the web UI
 (TS), and the types generated from it. The schemas describe shapes only: each reader keeps its own handling of bad data
-(Rust refuses app files with unknown keys, the web UI repairs field by field, the core drops item by item).
+(Rust refuses app files with unknown keys, the web UI repairs field by field, the core drops item by item). What each
+file means for a user (when it is written, how it is used) is in [docs/file-formats.md](../../docs/file-formats.md).
 
 | Schema | Contract | Written by → read by |
 |---|---|---|

@@ -1,0 +1,104 @@
+# Translation runs
+
+How a run behaves beyond its options: resuming after a failure, translating a long book in parts, Japanese sources,
+and what a run typically costs. Options are in [cli.md](cli.md); the files named here are in
+[file-formats.md](file-formats.md).
+
+## Resuming after a failure or a cancel
+
+While a run is going, the paragraphs already translated (after review and the guard), the summary and the glossary
+blocks already extracted by pass 0 are written progressively to `.resume.json` in the output directory, together with
+the run's fingerprint: the sha256 of the PDF, the pages, the domain table or the `--glossary` table, the book's
+glossary, `glossary-user.csv`, the three models, the review pass, the version.
+
+- A run that fails or is cancelled keeps this file. The next run with the same fingerprint (including with hand edits
+  and when appending chapter by chapter) takes those paragraphs and blocks instead of calling the LLM.
+- A different fingerprint, or `--ignore-cache` ("Translate again from scratch" in the app), drops the file.
+- A run that finishes deletes it.
+
+## Long books translated in parts
+
+Translating a whole book of a few hundred pages at once costs about 8 USD and many hours; usually only a few chapters
+need reading. `translate --append` adds some pages to the same translation of the whole book:
+
+```bash
+pdf-translate translate book.pdf --out book-vi --pages 21-42            # chapter 1 (first time: a normal translation with a page range)
+pdf-translate translate book.pdf --out book-vi --pages 43-62 --append   # add chapter 2 to the same translation
+```
+
+Each append runs the existing pipeline on the new pages in a temporary directory next to `--out`, then:
+
+1. splices those pages into the mono and bilingual PDFs of the whole book (the page content is replaced in place, so
+   the PDF outline does not change), then merges fonts so the file does not grow with every splice;
+2. merges the paragraph map, the translation memory and the glossary;
+3. swaps the files atomically.
+
+If it fails or is cancelled midway, every old file stays intact (the failed run is written to `last-run.json`). The
+splicing is in `packages/core/src/pdf_translate/book.py` and `splice.py`.
+
+- **The new pages are exactly the untranslated pages** in `--pages`: translated pages are never translated again,
+  including the boundary page between two parts. A paragraph that straddles the edge between two parts is translated as
+  two separate paragraphs, one on each side. The same page is typeset slightly differently when translated with a
+  different set of pages (BabelDOC picks font sizes from statistics of the whole page set), so the text of an append is
+  not line-for-line identical to a single translation; pages not translated again keep every byte of their content.
+- **Only the new pages call the LLM.** The whole old translation memory is loaded, so repeated text (running headers,
+  footers) reuses the existing translation. The glossary grows: terms of the new pages are extracted and merged;
+  existing rows keep their translation. Paragraph and glossary edits waiting for a rebuild keep waiting
+  (`glossary-user.applied.json` does not change); they apply to the new pages immediately.
+- **Checks before running**: `--out` must hold a good translation with `translations.json` and `paragraphs.json` (a
+  translation made before those two files existed is refused, with a message to translate again); the PDF must be the
+  same book (same path, page count and `source_sha256`); `paragraphs.json` and `result.json` must have the same
+  `book_rev`; and at least one new page must remain. Temporary directories `.<out>.append-*` or `.<out>.rebuild-*` left
+  over from a hard kill are cleaned up at the start.
+- **`result.json` of a book**: `pages` is the normalised string of every translated page (`"21-62"`; `null` is the
+  whole book), `segments` lists the parts `{pages, model, finished_at, translate_s, setup_s, glossary_usd,
+  translate_usd}` (USD is `null` when the provider reports no price; the app uses them for estimates), `source_sha256`,
+  `book_rev` (incremented on every commit, also stored in `paragraphs.json`) and `appended` (the pages of the append
+  that just finished). An old translation without `segments` counts as a single part. `translations.json` records the
+  model of the latest append.
+- **Limits**: if the app or the machine is hard-killed (SIGKILL) exactly while the core is swapping files, the files
+  may come from different commits; `book_rev` detects it (the next append fails, the app shows a warning) but does not
+  repair it: rebuild. Scanned PDFs are OCRed as a whole on every append. The pipeline currently does not keep the links
+  of the source PDF (an existing limitation, not caused by splicing).
+
+## Japanese sources
+
+The core translates technical Japanese PDFs with **horizontal text** into Vietnamese. Vertical text, manga,
+re-laid-out furigana, and Chinese or other source languages are not supported.
+
+- **Detection.** Nothing to choose: `--source-lang auto` (the default) detects the language from the PDF's text by its
+  share of kana and kanji (kana ≥ 5% and kana + kanji ≥ 20% of the characters means Japanese; fewer than 200 characters
+  is not enough evidence). A scan gets a quick OCR of its first pages; if that gives too little text, the core stops and
+  asks for `--source-lang en` or `ja`. The code is `packages/core/src/pdf_translate/source_lang.py`.
+- **Recorded language.** The language is written to `result.json` (`source_lang`), `translations.json` and
+  `runs.jsonl`. Rebuild and append always use the language of the existing translation (passing a different flag
+  fails); an old translation without the key is English.
+- **Translation rules** (prompt `packages/core/src/pdf_translate/prompts/system-vi.ja.txt`): person names are written
+  in the romaji found in the document (otherwise Hepburn, with the original characters in brackets the first time);
+  company and product names use their official Latin form; katakana and kanji terms are translated into the usual
+  Vietnamese term, with the English original in brackets the first time; references stay verbatim; short headings such
+  as 概要 and はじめに are translated. The Japanese→Vietnamese domain table is
+  `packages/core/src/pdf_translate/data/ai-vi.ja.csv`.
+- **Line-break spaces.** BabelDOC inserts a space at every line break, including between two Japanese characters. The
+  proxy handles it: the text sent to the LLM has stray spaces between two CJK characters removed, and terms that
+  straddle a line break are added to the request's glossary section (the translation memory key, `review.jsonl` and
+  `paragraphs.json` still follow the text BabelDOC sent).
+- **Review length check.** The review pass compares the length of the edit with the draft, not with the source: the
+  Vietnamese text is 1.8 to 2.4 times as long as the Japanese.
+- **OCR.** Japanese scans use the same RapidOCR PP-OCRv6 (`--source-lang ja` or detected): body pages at 200 dpi read
+  about 99% of characters correctly; 目次 contents pages need a 300 dpi image (at 200 dpi leaders and page numbers are
+  missed).
+
+## Typical time and cost
+
+Measured on 2026-11-20 with the default model `openrouter/deepseek/deepseek-chat`, QPS 8: the 16-page BERT paper takes
+about 5 minutes and 0.27 USD, of which the draft translation pass is about 0.10 USD, the review pass about 0.13 USD and
+pass 0 about 0.04 USD. With the old configuration (QPS 4, pass 0 sequential) the same paper took about 16 minutes and
+0.30 USD. Time depends on the provider's load; cost comes mostly from the translation and review passes, and
+`--no-review` almost halves it.
+
+The paragraph map adds a secondary BabelDOC run: see [file-formats.md](file-formats.md#how-the-paragraph-map-is-built)
+for its time and disk cost.
+
+Costs come from the price the provider returns with each call; for providers that report no price and models
+LiteLLM has no price table for, the cost is `null`.
