@@ -1,18 +1,20 @@
-"""Kiểm máy các luật văn khoa học trên bản dịch đoạn mẫu: giữ mức độ rào đón, hai nghĩa của "we", tham chiếu Hình/Bảng.
+"""Machine check of the scientific-writing rules on the sample-passage translations: hedging strength kept, both senses of "we",
+Figure/Table references.
 
-  uv run python tools/eval/style-check.py tools/eval/outputs/<tên>.json [--source-lang en|ja]
+  uv run python tools/eval/style-check.py tools/eval/outputs/<name>.json [--source-lang en|ja]
 
-Đọc `tools/eval/passages.json` (chữ nguồn) và file kết quả của `blind-eval.py translate` (khóa `translations`). Chỉ đoạn có nhãn
-trong LABELS mới được kiểm. Luật kiểm bằng từ khóa nên có thể bắt nhầm: đoạn trượt phải được đọc tay trước khi coi là lỗi dịch.
+Reads `tools/eval/passages.json` (source text) and a result file of `blind-eval.py translate` (the `translations` key). Only
+passages labelled in LABELS are checked. The rules check by keyword, so they can misfire: a failing passage must be read by hand
+before it is counted as a translation error.
 
-Nhãn:
-  hedge      số dấu rào đón tiếng Việt không ít hơn số dấu rào đón của nguồn; không có từ khẳng định quá mức mà nguồn không có
-  we-author  "we" là nhóm tác giả: có "chúng tôi", không có "chúng ta"
-  we-reader  "we" chỉ người nói chung hay dẫn người đọc: có "chúng ta", "ta", "con người" hoặc "mọi người"
-  refs       mỗi tham chiếu Figure/Fig./Table/Eq./Section N của nguồn có đúng một Hình/Bảng/Phương trình/Mục N tương ứng,
-             và bản dịch không còn chữ Figure/Fig./Table/Equation
+Labels:
+  hedge      the number of Vietnamese hedges is not lower than the source's; no overclaiming word the source does not have
+  we-author  "we" is the author group: "chúng tôi" present, "chúng ta" absent
+  we-reader  "we" means people in general or draws the reader in: "chúng ta", "ta", "con người" or "mọi người" present
+  refs       every Figure/Fig./Table/Eq./Section N reference in the source has exactly one matching Hình/Bảng/Phương trình/Mục N,
+             and the translation has no Figure/Fig./Table/Equation left
 
-Thoát mã 1 khi có đoạn có nhãn không đạt.
+Exits with code 1 when a labelled passage fails.
 """
 import argparse
 import json
@@ -51,13 +53,13 @@ LABELS = {
     },
 }
 
-# Dấu rào đón của nguồn và của bản dịch (tách theo ranh giới từ, cụm dài đứng trước để không đếm trùng)
+# Hedges of the source and of the translation (split on word boundaries, longer phrases first so nothing is counted twice)
 SOURCE_HEDGES = {
     "en": r"\b(?:may|might|could|suggest\w*|likely|possib\w*|appear\w*|perhaps|potential\w*|cannot (?:exclude|support))\b",
     "ja": r"かもしれない|と考えられる|可能性|示唆|と思われる|であろう|だろう",
 }
 VI_HEDGES = r"được cho là|không thể chứng minh|chưa thể chứng minh|nhiều khả năng|có khả năng|có thể|có lẽ|khả năng|cho thấy|gợi ý|dường như|có vẻ|tiềm năng|chưa thể|chưa đủ|không thể loại trừ|không thể kết luận"
-# Từ khẳng định quá mức: chỉ hợp lệ khi nguồn có từ tương ứng
+# Overclaiming words: only valid when the source has the matching word
 OVERCLAIMS = {
     "en": {
         "chứng minh": r"\b(?:demonstrat\w*|prove\w*|show\w*|shown)\b",
@@ -84,7 +86,7 @@ def count(pattern: str, text: str, flags=re.IGNORECASE) -> int:
 
 
 def check_passage(labels: list[str], src: str, dst: str, lang: str) -> list[str]:
-    """Danh sách lỗi (rỗng là đạt)."""
+    """List of failures (empty means pass)."""
     problems = []
     low = dst.lower()
     if "hedge" in labels:
@@ -92,7 +94,7 @@ def check_passage(labels: list[str], src: str, dst: str, lang: str) -> list[str]
         if got < need:
             problems.append(f"rào đón: nguồn {need}, bản dịch {got}")
         for vi, en in OVERCLAIMS[lang].items():
-            claimed = re.search(rf"(?<!không )(?<!chưa )(?<!không thể )(?<!chưa thể ){vi}", low)  # "không thể chứng minh" là phủ định, không phải khẳng định
+            claimed = re.search(rf"(?<!không )(?<!chưa )(?<!không thể )(?<!chưa thể ){vi}", low)  # "không thể chứng minh" negates, not a claim
             if claimed and not re.search(en, src, re.IGNORECASE):
                 problems.append(f"khẳng định quá mức: '{vi}'")
     if "we-author" in labels:
@@ -100,7 +102,7 @@ def check_passage(labels: list[str], src: str, dst: str, lang: str) -> list[str]
             problems.append("we-author: thiếu 'chúng tôi'")
         if "chúng ta" in low:
             problems.append("we-author: có 'chúng ta'")
-    if "we-reader" in labels and not re.search(r"chúng ta|\bta\b|con người|mọi người", low):  # "Our findings" vẫn có thể là "của chúng tôi"
+    if "we-reader" in labels and not re.search(r"chúng ta|\bta\b|con người|mọi người", low):  # "Our findings" can still be "của chúng tôi"
         problems.append("we-reader: thiếu 'chúng ta'/'ta'/'con người'")
     if "refs" in labels:
         for pattern, vi in SOURCE_REFS[lang]:

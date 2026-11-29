@@ -1,22 +1,26 @@
-"""Dựng lõi Python tự chứa cho app: Python di động + thư viện đã khoá + model OCR + font/model BabelDOC, để app chạy trên máy
-không có uv, không có repo và không cần mạng (trừ lời gọi LLM). Chạy trên macOS chip Apple và Windows x64; lõi dựng ra chỉ chạy
-trên đúng nền của máy dựng (thư viện nhị phân là bản của nền đó).
+"""Builds the self-contained Python core for the app: portable Python + locked libraries + OCR models + BabelDOC fonts/models,
+so the app runs on a machine without uv, without the repo and without network access (except LLM calls). Runs on Apple-silicon
+macOS and Windows x64; the built core only runs on the same platform as the build machine (the binary libraries are that
+platform's builds).
 
-  uv run python tools/build-core/build-core.py [thư mục ra]      (mặc định apps/desktop/src-tauri/resources/core)
+  uv run python tools/build-core/build-core.py [output dir]      (default apps/desktop/src-tauri/resources/core)
 
-Cần uv và mạng ở lúc dựng (tải thư viện và model); chạy lại thì dựng lại từ đầu, phần đã tải được giữ trong apps/desktop/.build-cache.
-Kiểm lõi vừa dựng: `uv run python tools/build-core/checks/bundled-core-check.py` (mọi đường lệnh trong môi trường sạch, in kích thước).
+Needs uv and network access at build time (downloading libraries and models); rerunning rebuilds from scratch, downloads are kept
+in apps/desktop/.build-cache.
+Check the freshly built core: `uv run python tools/build-core/checks/bundled-core-check.py` (every command path in a clean
+environment, prints sizes).
 
-Kết quả (macOS khoảng 670 MB, nén gzip khoảng 290 MB):
-  launch.py              lệnh khởi chạy (tools/build-core/core-launch.py): `python -B -s launch.py <lệnh>` đặt PYTHONPATH, đường tới
-                         model và thư mục bytecode theo vị trí của chính nó rồi chạy `python -m pdf_translate.cli`
-  bin/pdf-translate      (macOS) hay bin/pdf-translate.cmd (Windows): gọi launch.py, cho người dùng dòng lệnh; app không dùng
-  python/                CPython di động của uv (python-build-standalone), bỏ pip, Tk, idle; Windows thêm DLL runtime Visual C++
-  site-packages/         thư viện của uv.lock (không dev) và pdf_translate, đã cắt gói không dùng, thêm core-shims/ (skimage rút
-                         gọn); không có bytecode (biên dịch vào cache của người dùng ở lần chạy đầu); trên macOS thư viện nhị phân
-                         đã strip và ký ad-hoc
-  models/rapidocr/       hai file onnx của RapidOCR
-  models/babeldoc/       font họ tiếng Anh và một font ký hiệu, model bố cục, cmap, tiktoken của BabelDOC
+Output (macOS about 670 MB, about 290 MB gzipped):
+  launch.py              launcher (tools/build-core/core-launch.py): `python -B -s launch.py <command>` sets PYTHONPATH, the paths to
+                         models and the bytecode directory relative to its own location, then runs `python -m pdf_translate.cli`
+  bin/pdf-translate      (macOS) or bin/pdf-translate.cmd (Windows): calls launch.py, for command-line users; the app does not use it
+  python/                uv's portable CPython (python-build-standalone), without pip, Tk, idle; Windows adds the Visual C++
+                         runtime DLLs
+  site-packages/         the libraries of uv.lock (no dev) and pdf_translate, unused packages pruned, plus core-shims/ (a trimmed
+                         skimage); no bytecode (compiled into the user's cache on first run); on macOS the binary libraries
+                         are stripped and ad-hoc signed
+  models/rapidocr/       RapidOCR's two onnx files
+  models/babeldoc/       English font families and one symbol font, the layout model, cmaps, BabelDOC's tiktoken
 """
 from __future__ import annotations
 
@@ -35,20 +39,22 @@ CACHE = ROOT / "apps" / "desktop" / ".build-cache"
 PYVER = "3.12"
 WINDOWS = sys.platform == "win32"
 
-# Gói không dùng: không đường nào của lõi nạp chúng (`tools/build-core/checks/bundled-core-check.py --trace` ghi module của mọi tiến trình qua mọi
-# lệnh; chạy lại bài đó sau mỗi lần nâng pdf2zh_next, BabelDOC hay litellm-core). Theo nhóm:
-# - giao diện web gradio của pdf2zh_next và các phụ thuộc kéo theo của nó và của pandas, sklearn: gradio gradio_client gradio_pdf
+# Unused packages: no core path loads them (`tools/build-core/checks/bundled-core-check.py --trace` records the modules of every
+# process across every command; rerun that check after every upgrade of pdf2zh_next, BabelDOC or litellm-core). By group:
+# - pdf2zh_next's gradio web UI and the dependencies it and pandas, sklearn pull in: gradio gradio_client gradio_pdf
 #   gradio_i18n langcodes language_data marisa_trie pandas pytz narwhals sklearn rapidfuzz Levenshtein rtree typer pydub
-# - nhà dịch khác của pdf2zh_next (lõi luôn gọi kiểu OpenAI-compatible qua proxy soát): deepl ollama xinference_client tencentcloud
-# - Hugging Face Hub: chỉ litellm nạp khi đếm token cho một model Bedrock; BabelDOC khai phụ thuộc nhưng không import
-# - joblib: pdf2zh_next chỉ nạp trên Windows, trong try/except, để chặn cửa sổ PowerShell bật lên dưới pythonw.exe (lõi chạy
-#   python.exe); PyObjCTest: dữ liệu thử của PyObjC; bin: lệnh của các gói, lõi không gọi
-# Giữ azure, fastapi, starlette, websockets, opentelemetry: litellm nạp chúng theo cấu hình người dùng (model azure/, lỗi guardrail).
+# - pdf2zh_next's other translators (the core always calls OpenAI-compatible through the review proxy): deepl ollama
+#   xinference_client tencentcloud
+# - Hugging Face Hub: only loaded by litellm when counting tokens for a Bedrock model; BabelDOC declares the dependency but never imports it
+# - joblib: pdf2zh_next only loads it on Windows, inside try/except, to stop a PowerShell window popping up under pythonw.exe (the core runs
+#   python.exe); PyObjCTest: PyObjC's test data; bin: the packages' commands, which the core never calls
+# Keep azure, fastapi, starlette, websockets, opentelemetry: litellm loads them depending on the user's config (azure/ models,
+# guardrail errors).
 PRUNE_PACKAGES = """gradio gradio_client gradio_pdf gradio_i18n langcodes language_data marisa_trie pandas pytz narwhals sklearn
 rapidfuzz Levenshtein rtree typer pydub deepl ollama xinference_client tencentcloud huggingface_hub hf_xet fsspec joblib PyObjCTest
 bin""".split()
-# BabelDOC chỉ dùng skimage.metrics.structural_similarity (rust_scan_service.py); scikit-image kéo theo scipy, networkx, imageio,
-# tifffile. Thay bằng bản rút gọn trong core-shims (tools/build-core/checks/test_ssim_shim.py so với bản thật).
+# BabelDOC only uses skimage.metrics.structural_similarity (rust_scan_service.py); scikit-image pulls in scipy, networkx, imageio,
+# tifffile. Replaced by a trimmed copy in core-shims (tools/build-core/checks/test_ssim_shim.py compares it with the real one).
 SKIMAGE_STACK = "skimage scipy scipy.libs networkx imageio tifffile lazy_loader".split()
 
 
@@ -73,7 +79,7 @@ def rm(*paths: Path) -> None:
 
 
 def portable_python() -> Path:
-    """Thư mục CPython của uv (không phải python của .venv trong repo, thứ `uv python find` có thể trả về)."""
+    """uv's CPython directory (not the python of the repo's .venv, which `uv python find` may return)."""
     target = {("Darwin", "arm64"): "macos-aarch64", ("Windows", "AMD64"): "windows-x86_64"}.get((platform.system(), platform.machine()))
     if target is None:
         die(f"chưa hỗ trợ dựng lõi trên {platform.system()} {platform.machine()} (chỉ macOS chip Apple và Windows x64).")
@@ -87,7 +93,7 @@ def portable_python() -> Path:
 
 
 class Layout:
-    """Đường dẫn trong thư mục python/ theo bố cục của python-build-standalone trên từng nền."""
+    """Path inside the python/ directory following python-build-standalone's layout on each platform."""
 
     def __init__(self, py: Path) -> None:
         self.root = py
@@ -97,7 +103,7 @@ class Layout:
             self.exe, self.stdlib = py / "bin" / "python3", py / "lib" / f"python{PYVER}"
 
     def extras(self) -> list[Path]:
-        """Trình cài gói, giao diện Tk, idle và công cụ dòng lệnh đi kèm Python di động; lõi không dùng cái nào."""
+        """Package installer, Tk UI, idle and command-line tools shipped with portable Python; the core uses none of them."""
         lib = self.stdlib
         common = [*lib.glob("site-packages/pip*"), *(lib / d for d in ("idlelib", "ensurepip", "tkinter", "turtledemo"))]
         py = self.root
@@ -115,7 +121,8 @@ def install_packages(layout: Layout, sp: Path) -> None:
     req = CACHE / "requirements.txt"
     run(["uv", "export", "--frozen", "--package", "pdf-translate", "--no-dev", "--no-editable", "--no-emit-project", "--no-hashes", "-o", req], cwd=ROOT,
         stdout=subprocess.DEVNULL)
-    # --link-mode copy: bước strip và ký bên dưới sửa file tại chỗ, không được lan vào cache của uv nếu người dựng đặt UV_LINK_MODE=hardlink
+    # --link-mode copy: the strip and signing steps below modify files in place, which must not leak into uv's cache if the
+    # builder set UV_LINK_MODE=hardlink
     common = ["uv", "pip", "install", "--python", layout.exe, "--target", sp, "--no-deps", "--link-mode", "copy", "-q"]
     run([*common, "-r", req])
     run([*common, CORE])
@@ -124,14 +131,14 @@ def install_packages(layout: Layout, sp: Path) -> None:
 def prune(layout: Layout, sp: Path) -> None:
     step("Cắt gói không dùng")
     for pkg in PRUNE_PACKAGES:
-        rm(sp / pkg, *sp.glob(f"{pkg}.cp*.so"), *sp.glob(f"{pkg}.cp*.pyd"))  # vài gói chỉ là một file thư viện nhị phân
+        rm(sp / pkg, *sp.glob(f"{pkg}.cp*.so"), *sp.glob(f"{pkg}.cp*.pyd"))  # some packages are a single binary library file
     rm(*(d for d in sp.rglob("*") if d.is_dir() and d.name in ("tests", "test")))
 
     step("Cắt phần thừa")
-    # Wheel của rapidocr mang sẵn model, trùng hệt models/rapidocr bên dưới; rapid_engine luôn trỏ Global.model_root_dir vào đó.
+    # The rapidocr wheel ships its models, identical to models/rapidocr below; rapid_engine always points Global.model_root_dir there.
     rm(*sp.glob("rapidocr/models/*.onnx"))
     rm(*layout.extras())
-    # Công cụ dev của onnxruntime (chuyển đổi, lượng tử hoá model), giao diện web quản trị của proxy litellm, mã nguồn C chỉ cần lúc biên dịch.
+    # onnxruntime dev tools (model conversion, quantization), the litellm proxy's admin web UI, C sources only needed at compile time.
     rm(*(sp / "onnxruntime" / d for d in ("transformers", "tools", "quantization")), sp / "litellm" / "proxy" / "_experimental" / "out")
     rm(*(f for f in sp.rglob("*") if f.suffix in (".c", ".h", ".pyx", ".pxd") and f.is_file()))
     rm(*(sp / d for d in SKIMAGE_STACK))
@@ -153,8 +160,8 @@ def fetch_models(layout: Layout, out: Path, sp: Path) -> None:
         shutil.copy2(onnx, rapid)
     babeldoc = out / "models" / "babeldoc"
     shutil.copytree(stage / ".cache" / "babeldoc", babeldoc, ignore=shutil.ignore_patterns("working", "cache.v1.db*"))
-    # Chỉ các font trong KEEP_FONTS: họ tiếng Anh và một font ký hiệu (pdf_translate/babeldoc_fonts.py giải thích vì sao); cache của
-    # các lần dựng cũ có thể còn cả bộ font CJK.
+    # Only the fonts in KEEP_FONTS: English families and one symbol font (pdf_translate/babeldoc_fonts.py explains why); the cache of
+    # older builds may still hold the whole CJK font set.
     keep = subprocess.run([str(layout.exe), "-c", "from pdf_translate.babeldoc_fonts import KEEP_FONTS; print('\\n'.join(KEEP_FONTS))"],
                           env=env, check=True, capture_output=True, text=True).stdout.split()
     for font in (babeldoc / "fonts").iterdir():
@@ -178,17 +185,18 @@ def write_launchers(out: Path) -> None:
                       'here=$(cd "$(dirname "$0")/.." && pwd -P)\n'
                       'exec "$here/python/bin/python3" -B -s "$here/launch.py" "$@"\n', encoding="utf-8")
         sh.chmod(0o755)
-    shutil.copy2(ROOT / ".env.example", out / ".env.example")  # app lấy file mẫu cấu hình ở đây khi máy không có repo
+    shutil.copy2(ROOT / ".env.example", out / ".env.example")  # the app takes the config template from here when there is no repo
 
 
 def strip_and_sign(out: Path, layout: Layout) -> None:
-    """macOS: ký hiệu cục bộ chiếm khoảng 15% thư viện nhị phân. strip làm hỏng chữ ký, và macOS giết ngay tiến trình nạp thư viện có
-    chữ ký hỏng (thử: import cv2 chết), nên ký ad-hoc lại từng file rồi kiểm; một file không ký được là dựng lỗi."""
+    """macOS: local symbols take about 15% of the binary libraries. strip breaks the signature, and macOS kills a process right
+    away when it loads a library with a broken signature (tried: import cv2 dies), so re-sign each file ad hoc, then verify; a file
+    that cannot be signed fails the build."""
     step("Strip và ký lại thư viện nhị phân")
     exe = layout.root / "bin" / f"python{PYVER}"
     libs = [f for f in out.rglob("*") if f.is_file() and not f.is_symlink() and (f.suffix in (".so", ".dylib") or f == exe)]
     for lib in libs:
-        subprocess.run(["strip", "-x", lib], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # vài file không có gì để strip
+        subprocess.run(["strip", "-x", lib], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # some files have nothing to strip
         if subprocess.run(["codesign", "--force", "--sign", "-", lib], capture_output=True).returncode:
             die(f"không ký được {lib}.")
         if subprocess.run(["codesign", "--verify", lib], capture_output=True).returncode:
@@ -196,9 +204,10 @@ def strip_and_sign(out: Path, layout: Layout) -> None:
 
 
 def bundle_vc_runtime(layout: Layout) -> None:
-    """Windows: onnxruntime và opencv cần thư viện C++ của Visual C++ (msvcp140.dll...) mà wheel không kèm và máy sạch có thể chưa
-    cài. Chép bộ DLL runtime từ thư mục Redist của Visual Studio trên máy dựng vào cạnh python.exe (Microsoft cho phép kèm theo app
-    kiểu này; Windows tìm DLL phụ thuộc của extension trong thư mục của python.exe). File Python di động đã có thì giữ."""
+    """Windows: onnxruntime and opencv need the Visual C++ C++ libraries (msvcp140.dll...), which the wheels do not ship and a
+    clean machine may not have installed. Copy the runtime DLL set from Visual Studio's Redist directory on the build machine next
+    to python.exe (Microsoft allows shipping them with an app this way; Windows looks for an extension's dependent DLLs in
+    python.exe's directory). Files the portable Python already has are kept."""
     step("Thư viện Visual C++ cạnh python.exe")
     roots = [Path(os.environ.get(v, "")) / "Microsoft Visual Studio" for v in ("ProgramFiles", "ProgramFiles(x86)")]
     found = sorted((p for r in roots for p in r.glob("*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT") if p.is_dir()),
@@ -228,7 +237,7 @@ def main() -> None:
     rm(out)
     out.mkdir(parents=True)
     CACHE.mkdir(parents=True, exist_ok=True)
-    (out / ".gitkeep").touch()  # Tauri đòi thư mục resources có mặt ngay cả khi chưa dựng lõi; file này được commit
+    (out / ".gitkeep").touch()  # Tauri requires the resources directory even before the core is built; this file is committed
     shutil.copytree(py_home, out / "python", symlinks=True)
     layout = Layout(out / "python")
     sp = out / "site-packages"
@@ -236,8 +245,8 @@ def main() -> None:
     install_packages(layout, sp)
     prune(layout, sp)
     fetch_models(layout, out, sp)
-    # Không gói bytecode (khoảng 160 MB, nằm cạnh chính các file .py): launch.py để Python biên dịch vào cache của người dùng ở lần
-    # chạy đầu (chậm thêm khoảng 3 giây một lần). Bước tải model ở trên đã ghi __pycache__ vào cây này, nên xoá sau nó.
+    # No bundled bytecode (about 160 MB, next to the .py files themselves): launch.py lets Python compile into the user's cache on the first
+    # run (about 3 seconds slower, once). The model download step above wrote __pycache__ into this tree, so delete it after that step.
     step("Bỏ bytecode")
     rm(*(d for d in out.rglob("__pycache__") if d.is_dir()))
     write_launchers(out)

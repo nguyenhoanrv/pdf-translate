@@ -1,12 +1,14 @@
-"""Chuẩn bị chấm mù theo trang cho đường vẽ lại trang ảnh (phase 6): đường cũ (Tesseract + BabelDOC) và đường mới (Apple Vision, vẽ lại).
+"""Prepares a per-page blind evaluation of the image-page redraw route (phase 6): the old route (Tesseract + BabelDOC) and the new
+route (Apple Vision, redrawn).
 
   uv run python tools/eval/blind-image-pages.py prepare --runs DIR --out DIR [--seed 7]
   uv run python tools/eval/blind-image-pages.py score --out DIR
 
-`--runs` chứa các cặp thư mục `<bộ>-new` và `<bộ>-old` do `pdf-translate translate` tạo. `prepare` dựng với mỗi trang ảnh gốc,
-ảnh A và ảnh B (thứ tự xáo ngẫu nhiên) vào `--out/blind/`, và ghi khóa vào `--out/key.json` (người chấm không được xem file này).
-Người chấm ghi `--out/answers.json`: {"<id trang>": {"winner": "A"|"B"|"tie", "A": {...điểm}, "B": {...}, "note": "..."}}.
-`score` ghép với khóa và in bảng thắng thua theo bộ mẫu.
+`--runs` holds pairs of `<set>-new` and `<set>-old` directories created by `pdf-translate translate`. `prepare` builds, for every
+page, the original image, image A and image B (in random order) into `--out/blind/`, and writes the key to `--out/key.json` (the
+graders must not look at this file).
+The graders write `--out/answers.json`: {"<page id>": {"winner": "A"|"B"|"tie", "A": {...scores}, "B": {...}, "note": "..."}}.
+`score` joins it with the key and prints a win/loss table per sample set.
 """
 import argparse
 import json

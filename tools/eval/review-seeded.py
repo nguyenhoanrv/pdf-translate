@@ -1,15 +1,18 @@
-"""Bài test gieo lỗi cho lượt soát: biên tập viên có bắt được lỗi nghĩa không, và có sửa bậy đoạn đúng không.
+"""Seeded-error test for the review pass: does the editor catch meaning errors, and does it wrongly edit correct passages?
 
-Lấy các đoạn trong tools/eval/passages.json và bản dịch tools/eval/outputs/<system>.json làm "bản đúng". Với mỗi đoạn tạo:
-  - clean:    giữ nguyên (đo tỷ lệ sửa bậy)
-  - number:   đổi một con số (nếu đoạn có số)
-  - word:     đổi một chữ làm đổi nghĩa ("máy"→"máu", "trái"→"phải", "tăng"→"giảm", "hai chiều"→"một chiều", "không"→bỏ)
-  - omission: bỏ câu cuối
-  - hedge:    bỏ một "có thể", hoặc đổi "cho thấy" thành "chứng minh" (làm câu khẳng định mạnh hơn nguồn)
-Mỗi ca chạy REVIEW_PROMPT của pdf_translate.review ở chế độ một đoạn, rồi kiểm tra lỗi đã được sửa chưa.
+Takes the passages in tools/eval/passages.json and the translations in tools/eval/outputs/<system>.json as the "correct copy". For
+each passage it creates:
+  - clean:    left unchanged (measures the wrong-edit rate)
+  - number:   one number changed (if the passage has numbers)
+  - word:     one word changed so the meaning changes ("máy"→"máu", "trái"→"phải", "tăng"→"giảm", "hai chiều"→"một chiều",
+              "không"→dropped)
+  - omission: the last sentence dropped
+  - hedge:    one "có thể" dropped, or "cho thấy" changed to "chứng minh" (making the claim stronger than the source)
+Each case runs pdf_translate.review's REVIEW_PROMPT in single-passage mode, then checks whether the error was fixed.
 
-Dùng: uv run python tools/eval/review-seeded.py [--system vi-layer-v1] [--prompt vi-rules] [--workers 4]
-  --prompt TÊN: lấy luật từ phần system của tools/eval/prompts/TÊN.txt thay cho packages/core/src/pdf_translate/prompts/system-vi.txt   (key và model từ .env)
+Usage: uv run python tools/eval/review-seeded.py [--system vi-layer-v1] [--prompt vi-rules] [--workers 4]
+  --prompt NAME: take the rules from the system part of tools/eval/prompts/NAME.txt instead of
+  packages/core/src/pdf_translate/prompts/system-vi.txt   (key and model from .env)
 """
 import argparse
 import json
@@ -78,9 +81,9 @@ def main():
         request = f"{sysprompt}\n\n## Output\nOutput ONLY the translated vi text.\n\nNow translate the following text:\n\n{passages[case['id']]}"
         out = llm.ask(REVIEW_PROMPT.format(request=request, draft=case["draft"])).strip()
         reason = acceptable(passages[case["id"]], case["draft"], out)
-        case["guard"] = reason  # None = chốt chặn của proxy cho qua
+        case["guard"] = reason  # None = the proxy's guard let it through
         if reason is not None:
-            out = case["draft"]  # proxy sẽ trả lại nháp
+            out = case["draft"]  # the proxy will return the draft
         case["out"] = out
         case["changed"] = norm(out) != norm(case["draft"])
         case["ok"] = bool(case["check"](out))

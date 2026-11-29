@@ -1,5 +1,6 @@
-"""Bản rút gọn của scikit-image chỉ cho lõi đóng gói: BabelDOC chỉ dùng `skimage.metrics.structural_similarity`.
+"""Trimmed-down scikit-image for the bundled core only: BabelDOC only uses `skimage.metrics.structural_similarity`.
 
-scikit-image kéo theo scipy, networkx, imageio, tifffile (khoảng 105 MB trong lõi) chỉ cho một hàm đó; tools/build-core/build-core.py
-cắt các gói thật và chép thư mục này vào site-packages. Khi chạy từ repo, BabelDOC vẫn dùng scikit-image thật.
+scikit-image pulls in scipy, networkx, imageio, tifffile (about 105 MB in the core) just for that one function;
+tools/build-core/build-core.py prunes the real packages and copies this directory into site-packages. When running from the repo,
+BabelDOC still uses the real scikit-image.
 """

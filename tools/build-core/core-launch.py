@@ -1,27 +1,27 @@
-"""Lệnh khởi chạy của lõi đóng gói, dùng chung cho macOS và Windows; build-core.py chép file này thành `core/launch.py`.
+"""Launcher of the bundled core, shared by macOS and Windows; build-core.py copies this file to `core/launch.py`.
 
-  <core>/python/bin/python3 -B -s <core>/launch.py <lệnh> ...       (macOS)
-  <core>\\python\\python.exe -B -s <core>\\launch.py <lệnh> ...      (Windows)
+  <core>/python/bin/python3 -B -s <core>/launch.py <command> ...       (macOS)
+  <core>\\python\\python.exe -B -s <core>\\launch.py <command> ...      (Windows)
 
-Mọi đường dẫn tính từ vị trí của chính file này, nên dời cả thư mục core đi đâu cũng chạy. File này chỉ đặt biến môi trường rồi
-chạy một Python mới `python -s -m pdf_translate.cli <lệnh> ...` (macOS: `execv`, cùng PID; Windows không có exec thật nên chạy
-tiến trình con và trả lại mã thoát của nó). Chạy qua một Python mới vì:
-- `-B` của bước này giữ bundle app chỉ đọc: Python ghi bytecode của các module nạp lúc khởi động trước khi file này kịp đặt thư
-  mục bytecode. Python thứ hai đọc PYTHONPYCACHEPREFIX ngay từ đầu và không mang `-B`, nên nó và các tiến trình con
-  (multiprocessing spawn của pdf2zh_next lấy cờ của tiến trình cha) vẫn ghi bytecode vào cache của người dùng.
-- Tiến trình con của lõi (spawn, `python -m ocrmypdf`) chỉ thừa hưởng biến môi trường; spawn import lại module chính theo tên
-  `pdf_translate.cli`, giống hệt khi chạy bằng `-m`.
-- PYTHONUTF8=1: stdout nối ống của Python trên Windows mặc định theo trang mã của máy, JSONL tiếng Việt của `--progress-json` sẽ
-  hỏng; chế độ UTF-8 cũng đổi mã hoá mặc định của `open()`, cho cả lõi và tiến trình con.
+Every path is computed from this file's own location, so the whole core directory runs wherever it is moved. This file only sets
+environment variables, then runs a fresh Python `python -s -m pdf_translate.cli <command> ...` (macOS: `execv`, same PID; Windows
+has no real exec, so it runs a child process and returns its exit code). It goes through a fresh Python because:
+- `-B` on this step keeps the app bundle read-only: Python writes bytecode for the modules loaded at startup before this file gets
+  to set the bytecode directory. The second Python reads PYTHONPYCACHEPREFIX from the start and has no `-B`, so it and its child
+  processes (pdf2zh_next's multiprocessing spawn takes the parent's flags) still write bytecode into the user's cache.
+- The core's child processes (spawn, `python -m ocrmypdf`) only inherit environment variables; spawn re-imports the main module by
+  the name `pdf_translate.cli`, exactly as when run with `-m`.
+- PYTHONUTF8=1: on Windows, Python's piped stdout defaults to the machine's code page, which would garble the Vietnamese JSONL of
+  `--progress-json`; UTF-8 mode also changes the default encoding of `open()`, for both the core and its child processes.
 
-Chỉ dùng thư viện chuẩn và chỉ nạp `os`, `sys` trên macOS, để bước này nhanh.
+Standard library only, and only `os`, `sys` loaded on macOS, so this step is fast.
 """
 import os
 import sys
 
 
 def pycache_dir() -> str | None:
-    """Thư mục bytecode trong cache của người dùng; None nếu không có hoặc không tạo được."""
+    """Bytecode directory in the user's cache; None if there is none or it cannot be created."""
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA")
     elif os.environ.get("HOME"):
@@ -40,7 +40,7 @@ def pycache_dir() -> str | None:
 
 
 def main(extra_paths: tuple[str, ...] = ()) -> None:
-    """`extra_paths` đứng trước site-packages của lõi; chỉ bài kiểm dùng (ghi module mọi tiến trình đã nạp)."""
+    """`extra_paths` go before the core's site-packages; only used by the check (recording the modules every process loaded)."""
     here = os.path.dirname(os.path.realpath(__file__))
     env = os.environ
     env["PYTHONPATH"] = os.pathsep.join([*extra_paths, os.path.join(here, "site-packages")])
@@ -58,15 +58,17 @@ def main(extra_paths: tuple[str, ...] = ()) -> None:
     if sys.platform == "win32":
         import subprocess
 
-        # stdin, stdout, stderr nối thẳng vào tiến trình con (app ghi request của `assist --stdio` vào stdin, đọc JSONL ở stdout).
+        # stdin, stdout, stderr connect straight to the child process (the app writes `assist --stdio` requests to stdin and
+        # reads JSONL from stdout).
         child = subprocess.Popen(cmd, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
         while True:
             try:
                 code = child.wait()
                 break
-            except KeyboardInterrupt:  # Ctrl+C ở cửa sổ dòng lệnh cũng tới tiến trình con: chờ nó dọn dẹp xong
+            except KeyboardInterrupt:  # Ctrl+C in the console window also reaches the child: wait for it to finish cleaning up
                 continue
-        # Mã thoát của Windows là số 32 bit không dấu (lỗi kiểu 0xC0000005); sys.exit nhận số có dấu 32 bit, nên đổi về dạng âm tương ứng.
+        # Windows exit codes are unsigned 32-bit numbers (errors like 0xC0000005); sys.exit takes a signed 32-bit number, so
+        # convert to the matching negative value.
         sys.exit(code - (1 << 32) if code >= 1 << 31 else code)
     os.execv(sys.executable, cmd)
 

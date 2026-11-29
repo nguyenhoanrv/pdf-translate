@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]  # repository root (tools/eval/ -> root)
 EVAL = ROOT / "tools" / "eval"
 
-# Đoạn mẫu: (id, lĩnh vực, pdf, trang 1-based, cụm mở đầu, cụm kết thúc)
+# Sample passages: (id, field, pdf, 1-based page, opening phrase, closing phrase)
 PASSAGES = [
     ("att-abstract", "AI", "samples/attention/attention-is-all-you-need.pdf", 1, "The dominant sequence transduction models", "large and limited training data."),
     ("att-intro", "AI", "samples/attention/attention-is-all-you-need.pdf", 2, "Recurrent neural networks, long short-term memory", "constraint of sequential computation, however, remains."),
@@ -32,7 +32,7 @@ PASSAGES = [
     ("bert-argue", "AI", "samples/bert/bert.pdf", 1, "We argue that current techniques restrict", "context from both directions."),
     ("bert-arch", "AI", "samples/bert/bert.pdf", 3, "BERT’s model architecture is a multi-layer", "The Annotated Transformer."),
     ("bert-sizes", "AI", "samples/bert/bert.pdf", 3, "In this work, we denote the number of layers", "Total Parameters=340M)."),
-    # Đoạn có câu rào đón, hai nghĩa của "we" và tham chiếu Hình/Bảng; nhãn kiểm nằm trong tools/eval/style-check.py
+    # Passages with hedged sentences, both senses of "we" and Figure/Table references; their check labels live in tools/eval/style-check.py
     ("att-observe", "AI", "samples/attention/attention-is-all-you-need.pdf", 9, "In Table 3 rows (B), we observe", "may be beneficial."),
     ("st-abs-concl", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 2, "Screen-time differs across age and race", "may negatively impact sleep."),
     ("st-intro-light", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 2, "Light in the blue spectrum", "counter-productive to sleep preparation."),
@@ -43,7 +43,7 @@ PASSAGES = [
     ("st-disc-trial", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 10, "Exposure to blue light from such backlit", "may not extrapolate to smartphone use."),
     ("st-limits-cause", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 11, "Finally, in regards to the analyses related to screen-time and sleep", "could lead to more screen-time."),
     ("st-findings", "Y sinh", "samples/screen-time/screen-time-sleep.pdf", 11, "Our findingssuggest that smartphone", "between smartphone use and sleep is necessary."),
-    # Nguồn tiếng Nhật (jxiv, CC BY 4.0): dịch và chấm bằng --only ja- với prompt tiếng Nhật
+    # Japanese source (jxiv, CC BY 4.0): translated and scored with --only ja- and the Japanese prompt
     ("ja-936-labor", "JA", "samples/ja/jxiv-936.pdf", 1, "生成 AI は産業革命時の内燃機関と", "補う可能性がある。"),
     ("ja-936-quality", "JA", "samples/ja/jxiv-936.pdf", 4, "ここから英語の画像品質と指示追", "提案手法の有用性があると考えられる。"),
     ("ja-936-fig", "JA", "samples/ja/jxiv-936.pdf", 4, "しかし、提案手法は定量的な面では", "シマウマの顔が不自然である。"),
@@ -62,8 +62,8 @@ def page_text(pdf: Path, page: int) -> str:
     doc = pdfium.PdfDocument(str(pdf))
     raw = doc[page - 1].get_textpage().get_text_range()
     raw = raw.replace("\r\n", "\n")
-    raw = re.sub(r"-\n(?=[a-z])", "", raw)  # nối từ bị gạch nối cuối dòng
-    raw = raw.replace("￾", "").replace("­", "")  # một số PDF (BERT) mã hóa gạch nối cuối dòng bằng U+FFFE
+    raw = re.sub(r"-\n(?=[a-z])", "", raw)  # join words hyphenated at line ends
+    raw = raw.replace("￾", "").replace("­", "")  # some PDFs (BERT) encode the end-of-line hyphen as U+FFFE
     raw = raw.replace("\n", " ")
     return re.sub(r"\s+", " ", raw)
 
@@ -118,7 +118,7 @@ def cmd_translate(args):
 
 
 def normalized_with_map(raw: str):
-    """Chuẩn hóa như page_text nhưng giữ ánh xạ từ ký tự chuẩn hóa về chỉ số ký tự thô."""
+    """Normalizes like page_text but keeps a mapping from normalized characters back to raw character indices."""
     out, idx = [], []
     i, n = 0, len(raw)
     while i < n:
@@ -127,7 +127,7 @@ def normalized_with_map(raw: str):
             i += 1
             continue
         if ch == "-" and raw[i + 1 : i + 3] == "\r\n" and i + 3 < n and raw[i + 3].islower():
-            i += 3  # gạch nối cuối dòng: bỏ cả gạch lẫn xuống dòng
+            i += 3  # end-of-line hyphen: drop both the hyphen and the newline
             continue
         if ch in "\r\n\t ":
             if out and out[-1] != " ":
@@ -158,7 +158,7 @@ def passage_rect(textpage, passage: str):
 
 
 def cmd_import_pdf(args):
-    """Nạp bản dịch cho từng đoạn bằng cách trích chữ trong cùng khung ở trang dịch."""
+    """Loads the translation of each passage by extracting the text inside the same box on the translated page."""
     import pypdfium2 as pdfium
 
     mapping = dict(m.split("=", 1) for m in args.map)

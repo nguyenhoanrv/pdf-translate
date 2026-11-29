@@ -1,11 +1,13 @@
-"""`structural_similarity` tương đương scikit-image 0.26 cho trường hợp BabelDOC gọi (babeldoc/rust_scan_service.py).
+"""`structural_similarity` equivalent to scikit-image 0.26 for the case BabelDOC calls (babeldoc/rust_scan_service.py).
 
-Lời gọi là `structural_similarity(before, after)`: hai ảnh xám uint8 hai chiều cùng kích thước, mọi tham số mặc định. Mặc định của
-scikit-image khi đó: cửa sổ 7x7 lọc trung bình (scipy.ndimage.uniform_filter, viền "reflect"), K1=0.01, K2=0.03, hiệp phương sai
-mẫu (nhân NP/(NP-1)), data_range theo kiểu dữ liệu, tính bằng float64, kết quả là trung bình bản đồ SSIM sau khi bỏ viền (win-1)//2.
-`cv2.boxFilter` với BORDER_REFLECT cho đúng phép lọc đó. tools/build-core/checks/test_ssim_shim.py so với scikit-image thật (sai lệch ≤ 1e-9).
+The call is `structural_similarity(before, after)`: two 2-D uint8 grayscale images of the same size, every argument at its
+default. scikit-image's defaults in that case: a 7x7 mean-filter window (scipy.ndimage.uniform_filter, "reflect" border), K1=0.01,
+K2=0.03, sample covariance (multiplied by NP/(NP-1)), data_range from the data type, computed in float64, the result is the mean
+of the SSIM map after cropping a (win-1)//2 border. `cv2.boxFilter` with BORDER_REFLECT gives exactly that filter.
+tools/build-core/checks/test_ssim_shim.py compares it with the real scikit-image (deviation ≤ 1e-9).
 
-Tham số khác hay ảnh nhiều kênh: ném NotImplementedError, để một bản BabelDOC mới gọi khác đi lộ ra ngay thay vì cho số sai.
+Other arguments or multi-channel images: raise NotImplementedError, so a new BabelDOC version calling it differently shows up
+right away instead of giving wrong numbers.
 """
 from __future__ import annotations
 
