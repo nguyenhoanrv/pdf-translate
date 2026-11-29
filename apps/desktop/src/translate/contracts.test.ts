@@ -1,6 +1,6 @@
-// Các bên đọc của giao diện trên corpus của packages/contracts: kiểu đã chuyển sang kiểu sinh ra, còn cách xử lý dữ liệu hỏng
-// (sửa từng trường, bỏ từng mục, không bao giờ ném lỗi) phải giữ đúng như trước. Mỗi file của corpus-invalid được chốt kết quả
-// hiện nay; đổi một luật cứu dữ liệu mà làm khác đi một file nào là test này đỏ.
+// The UI readers over the packages/contracts corpus: the types moved to the generated ones, but the handling of broken data
+// (repair field by field, drop item by item, never throw) must stay exactly as before. Each corpus-invalid file has its result
+// pinned to today's behavior; changing a rescue rule so that any one file differs turns this test red.
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { NotesFileJsonSchema } from "@pdf-translate/contracts/notes";
@@ -51,7 +51,7 @@ describe("kiểu sinh ra dưới tên cũ", () => {
   });
 });
 
-/** Ba file do app ghi: dựng lại đúng object app gửi Rust để ghi (`NotesStore`, `ChatStore`, `OverridesStore`). */
+/** The three files the app writes: rebuilds exactly the object the app sends to Rust to write (`NotesStore`, `ChatStore`, `OverridesStore`). */
 const written = {
   notes: (raw: unknown): NotesFile => ({ version: 2, highlights: sanitizeNotes(raw) }),
   chat: (raw: unknown): ChatFile => ({ version: 1, messages: sanitizeChat(raw) }),
@@ -68,8 +68,8 @@ describe("corpus đúng: đọc rồi ghi lại không đổi gì", () => {
     }
   }
 
-  // Byte của file: Rust ghi JSON gọn cộng xuống dòng. Chỉ khác ở dạng số thực: serde_json ghi `0.0`, JSON.stringify ghi `0`
-  // (notes/current.json có hộp [0.0, 0.0, 1.0, 1.0]); giá trị vẫn như nhau.
+  // Bytes of the file: Rust writes compact JSON plus a newline. The only difference is the float form: serde_json writes `0.0`, JSON.stringify writes `0`
+  // (notes/current.json has the box [0.0, 0.0, 1.0, 1.0]); the value is the same.
   it.each(["chat/current.json", "chat/empty.json", "overrides/current.json", "overrides/empty.json", "notes/empty.json"])("%s: JSON.stringify của app ra đúng từng byte của file", (f) => {
     const raw = text(`corpus/${f}`);
     const kind = f.split("/")[0] as keyof typeof written;
@@ -101,11 +101,11 @@ const without = <T extends { id: string }>(list: T[], id: string) => list.filter
 const patch = <T extends { id: string }>(list: T[], id: string, change: Partial<T>) => list.map((x) => (x.id === id ? { ...x, ...change } : x));
 
 /**
- * Kết quả hiện nay của từng file `readable/` và `corpus-invalid/` qua bên đọc của giao diện. Mỗi file là bản `current.json` với một
- * chỗ hỏng ở mục đầu (`h1`, `c1`, `p1-02-3f9a1c`, `p1-01-01b808`).
+ * Today's result of each `readable/` and `corpus-invalid/` file through the UI reader. Each file is `current.json` with one
+ * broken spot in its first item (`h1`, `c1`, `p1-02-3f9a1c`, `p1-01-01b808`).
  */
 const expected: Record<string, () => unknown> = {
-  // notes: id, side, page, color hỏng thì bỏ highlight; trường khác hỏng thì sửa; khóa lạ bị bỏ qua; `version` và `offset < -1` không kiểm.
+  // notes: a broken id, side, page or color drops the highlight; another broken field is repaired; unknown keys are ignored; `version` and `offset < -1` are not checked.
   "corpus/notes/readable/one-broken-item.json": () => patch(base.notes(), "h1", { text: "" }),
   "corpus/notes/readable/v1.json": () => [],
   "corpus-invalid/notes/fractional-page.json": () => without(base.notes(), "h1"),
@@ -118,19 +118,19 @@ const expected: Record<string, () => unknown> = {
   "corpus-invalid/notes/unknown-side.json": () => without(base.notes(), "h1"),
   "corpus-invalid/notes/unknown-top-key.json": () => base.notes(),
   "corpus-invalid/notes/version-string.json": () => base.notes(),
-  // chat: role hay content hỏng thì bỏ tin; khóa lạ và `version` không kiểm.
+  // chat: a broken role or content drops the message; unknown keys and `version` are not checked.
   "corpus/chat/readable/one-broken-item.json": () => without(base.chat(), "c1"),
   "corpus-invalid/chat/missing-content.json": () => without(base.chat(), "c1"),
   "corpus-invalid/chat/negative-version.json": () => base.chat(),
   "corpus-invalid/chat/unknown-key.json": () => base.chat(),
   "corpus-invalid/chat/unknown-role.json": () => without(base.chat(), "c1"),
-  // overrides: thiếu `translation` thì bỏ mục, thiếu `src_text` thì là ""; `items` là mảng thì không có mục nào; `version` không kiểm.
+  // overrides: a missing `translation` drops the item, a missing `src_text` becomes ""; `items` being an array leaves no items; `version` is not checked.
   "corpus/overrides/readable/one-broken-item.json": () => without(base.overrides(), "p1-02-3f9a1c"),
   "corpus-invalid/overrides/items-array.json": () => [],
   "corpus-invalid/overrides/missing-src-text.json": () => patch<OverrideEntry>(base.overrides(), "p1-02-3f9a1c", { src_text: "" }),
   "corpus-invalid/overrides/unknown-key.json": () => base.overrides(),
   "corpus-invalid/overrides/version-string.json": () => base.overrides(),
-  // paragraphs: đoạn có page hay hộp sai thì bỏ, `kind` lạ đọc là body; `version` khác 1 hay `paragraphs` không phải mảng thì cả file là null.
+  // paragraphs: a paragraph with a wrong page or box is dropped, an unknown `kind` is read as body; a `version` other than 1 or a non-array `paragraphs` makes the whole file null.
   "corpus/paragraphs/readable/one-broken-record.json": () => without(base.paragraphs(), "p1-01-01b808"),
   "corpus-invalid/paragraphs/page-zero.json": () => without(base.paragraphs(), "p1-01-01b808"),
   "corpus-invalid/paragraphs/paragraphs-object.json": () => null,
@@ -170,7 +170,7 @@ describe("corpus readable/ và corpus-invalid/: xử lý đúng như hiện nay,
   });
 });
 
-// ---------- Luồng --progress-json ----------
+// ---------- The --progress-json stream ----------
 
 const options: JobOptions = { model: null, noReview: false, ignoreCache: false };
 const startJob: QueueAction[] = [{ type: "add", id: "j", pdf: "/data/papers/sparse-routing.pdf", outDir: "/data/papers/sparse-routing-vi", options }, { type: "starting", id: "j", now: 1 }, { type: "started", id: "j" }];
@@ -198,19 +198,19 @@ describe("luồng --progress-json: khóa lạ không làm phiên dịch sập", 
   it("corpus-invalid/progress-event: xử lý như hiện nay", () => {
     const one = (f: string) => runEvents(lines(`corpus-invalid/progress-event/${f}`));
     const idle = runEvents([]);
-    // loại sự kiện lạ bị bỏ qua
+    // unknown event types are ignored
     expect(one("unknown-type.jsonl")).toEqual(idle);
-    // bước lạ và thiếu `percent` không bị kiểm: lấy đúng giá trị đã nhận
+    // an unknown stage and a missing `percent` are not checked: the received value is taken as is
     expect(one("unknown-stage.jsonl")).toMatchObject({ stage: "render", percent: 0, costUsd: 0 });
     expect(one("missing-percent.jsonl")).toMatchObject({ stage: "glossary", percent: undefined, costUsd: 0.00045 });
-    // `done` thiếu `status` vẫn được nhận làm kết quả
+    // a `done` without `status` is still accepted as the result
     expect(one("done-without-status.jsonl").outcome).toMatchObject({ kind: "done", result: { input: "/data/papers/sparse-routing.pdf" } });
   });
 });
 
-// ---------- Giao thức assist ----------
+// ---------- The assist protocol ----------
 
-/** Transport giả: phát lại các dòng stdout đã cho, đổi `id` của chúng thành id của câu hỏi. */
+/** Fake transport: replays the given stdout lines, replacing their `id` with the question's id. */
 function replay(events: Record<string, unknown>[]): AskTransport {
   let emit: (e: RawAssistEvent) => void = () => {};
   return {
@@ -219,7 +219,7 @@ function replay(events: Record<string, unknown>[]): AskTransport {
       return () => (emit = () => {});
     },
     ask: async (id) => {
-      // Dòng thô của corpus, có thể sai dạng: đúng là thứ Rust chuyển tiếp nguyên văn.
+      // The raw corpus line, possibly malformed: exactly what Rust forwards verbatim.
       for (const e of events) emit(("id" in e ? { ...e, id } : e) as unknown as RawAssistEvent);
     },
     cancel: async () => {},
@@ -254,11 +254,11 @@ describe("giao thức assist: tin nhắn có khóa lạ không làm phiên assis
 
   it("corpus-invalid/assist-event: xử lý như hiện nay", async () => {
     const one = (f: string) => lines(`corpus-invalid/assist-event/${f}`);
-    // delta không id không thuộc câu hỏi nào: bị bỏ, phiên chạy tiếp tới done
+    // a delta without an id belongs to no question: dropped, the session goes on to done
     expect((await collect([...one("delta-without-id.jsonl"), { id: "x", type: "done", usage: { prompt_tokens: 1, completion_tokens: 1, cost_usd: null } }])).map((e) => e.type)).toEqual(["done"]);
-    // loại lạ có id: được chuyển tiếp và kết thúc phiên (mọi loại khác `delta` đều là sự kiện cuối)
+    // an unknown type with an id: forwarded and ends the session (every type other than `delta` is a final event)
     expect((await collect([...one("unknown-type.jsonl"), { id: "x", type: "delta", text: "muộn" }])).map((e) => e.type)).toEqual(["partial"]);
-    // done thiếu `cost_usd`: được nhận nguyên như vậy
+    // a done without `cost_usd`: accepted as is
     expect(await collect(one("usage-without-cost.jsonl"))).toEqual([{ id: expect.any(String), type: "done", usage: { prompt_tokens: 1, completion_tokens: 1 } }]);
   });
 });
