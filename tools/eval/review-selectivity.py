@@ -7,8 +7,8 @@ which case the edit counts are always 0).
 Usage:  uv run python tools/eval/review-selectivity.py /tmp/cost/final-bert/review.jsonl [...]
 Each row is a length threshold T: passages WITHOUT digits and shorter than T characters would not be reviewed.
 The "tiết kiệm" (saved) column is the share of source characters that need no review (roughly the share of the review pass's input
-tokens); "sửa bị bỏ lỡ" (missed edits) is the number of accepted edits inside the skipped passages. The plan picks a threshold when it saves
-over 20% while missing at most 10%.
+tokens); "sửa bị bỏ lỡ" (missed edits) is the number of accepted edits inside the skipped passages. A threshold is worth adopting when it
+saves over 20% while missing at most 10%.
 """
 import json
 import sys
