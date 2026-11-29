@@ -28,7 +28,7 @@ Ngày 2026-11-29, máy dev macOS arm64 (10 lõi), máy yên trong lúc đo (khô
 | 6 | `uv run python tools/build-core/build-core.py`, rồi `uv run python tools/build-core/checks/bundled-core-check.py --trace` | Đạt. Lõi dựng lại vào `apps/desktop/src-tauri/resources/core`. Bài kiểm chạy trên `samples/` thật: cả 10 đường đạt (help, dịch text, scan, slides, hủy bằng cách đóng stdin, glossary, ocr, annotate, assist explain và chat, check). 653 MB thô, 299 MB nén, 7,7 MB gói không được nạp, không có `.pyc`. Giống số đo ở phase 2 và 4 | build 19 s, kiểm 142 s |
 | 7 | `cd apps/desktop && npm run tauri build -- --bundles dmg` | Đạt về phần dựng: ra `PDF Translate_0.1.0_aarch64.dmg`, 306,14 MiB (321 016 236 byte). Ký ad-hoc (`Signature=adhoc`, `TeamIdentifier=not set`), **không notarize** (Tauri báo thiếu `APPLE_ID`…). Phần kiểm GUI: xem mục dưới | 125 s |
 | 7b | `cd apps/desktop/src-tauri && cargo test --release` | Đạt: 133 đạt, 16 `#[ignore]`. Có `release_build_never_uses_the_repo` và `repo_root_at_recognizes_only_the_pdf_translate_repo` | 71 s |
-| 8 | Chạy `build.yml` bằng tay | **Bỏ qua: chờ anh duyệt** (tốn phút macOS và Windows). Lệnh ở mục "Chờ anh duyệt" | — |
+| 8 | Chạy `build.yml` bằng tay trên nhánh | Đạt ở lần chạy thứ hai (run 46224651475, commit `8554435`): macOS ra `.dmg` 344 MB trong 9 phút, Windows ra bộ cài NSIS (`.exe`) 264 MB trong 29 phút. Lần đầu (run 46223771179) macOS đạt, Windows hỏng ở "Test the UI and Rust" vì checkout Windows đổi xuống dòng của corpus thành CRLF; sửa bằng `.gitattributes` (xem mục dưới) | 9 và 29 phút |
 
 ### Cổng 2: những gì đã chạy trong clone sạch
 
@@ -111,43 +111,16 @@ Những gì kiểm được không cần GUI (dmg mount chỉ đọc bằng `hdi
 | `pipeline.py` tách thành `pipeline/steps/`, có `RunContext` (giữ `run: Run`) và `RunResult` có kiểu; ruff (`F, E, W, I, PLR0913, PLR0915`, `max-args=6`) và pyright báo 0 lỗi | **Đạt** | Có `packages/core/src/pdf_translate/pipeline/steps/` (detect, glossary, memory, translate, toc, figures, paragraph_map, finalize). `RunContext` ở `pipeline/context.py`, có trường `run: Run`. `RunResult` ở `contracts_io.py` là lớp con của `TranslateResult` sinh ra. `pyproject.toml` của lõi: `select = ["E", "F", "W", "I", "PLR0913", "PLR0915"]`, `max-args = 6`. Ruff "All checks passed!" và pyright "0 errors" trong clone sạch và trong CI. Có 8 hàm bọc giữ giao diện, mỗi hàm có `noqa` kèm lý do (phase 7A, 7C) |
 | Test Python là pytest, chạy được trên clone mới không cần `samples/`; lượt kiểm và ngưỡng của từng script không ít hơn mốc ở phase 1 | **Đạt** | Clone sạch: 151 test, 1 290/1 290 lượt, xanh. Các ca thiếu `samples/` tự skip kèm lý do. Máy dev: 1 977/1 977 lượt, mỗi file bằng hoặc hơn "Chạy riêng", và cột này đã lớn hơn hoặc bằng mốc phase 1 (`test-baseline.md`, 1 223 lượt cộng 5 file `ĐẠT`; xem `pytest-migration.md`) |
 | `tools/golden` khớp mốc `pre-restructure` ở mọi ca (dịch, dựng lại, dựng lại không đổi, dịch thêm); `baseline-darwin` ở máy dev, `baseline-linux` trong CI | **Đạt** | Máy dev: "golden: 17 cases match baseline-darwin" (cổng 4). CI: "golden: 11 cases match baseline-linux" ở job `core (golden)` của 46219578546. Linux có ít ca hơn, vì baseline của nó được chụp riêng cho nền đó (không có Apple Vision). Lưu ý đã biết, chưa sửa: `imagepage-cache.json` có thể ra thứ tự khóa khác khi máy bận, nên golden chỉ chạy riêng chứ không chạy chung với các shard (`test-speed-result.md`, "Phát hiện" 1; phase 7C) |
-| `build.yml` chạy tay ra `.dmg` và `.exe`, chỉ cài phụ thuộc của desktop; `bundled-core-check --trace` qua | **Chưa kiểm (chờ duyệt) / đạt một phần** | `build.yml` **chưa được chạy** trên nhánh này: cần anh duyệt vì tốn phút macOS và Windows. Đã kiểm ở máy: `bundled-core-check --trace` qua (cổng 6), `tauri build` ra `.dmg` (cổng 7). `build.yml` có `workflow_dispatch`, chạy `bundled-core-check.py --trace` và `npm ci --workspace @pdf-translate/desktop`. Chưa có `.exe` nào được dựng từ nhánh này |
+| `build.yml` chạy tay ra `.dmg` và `.exe`, chỉ cài phụ thuộc của desktop; `bundled-core-check --trace` qua | **Đạt** | Run 46224651475: `.dmg` 344 MB và NSIS `.exe` 264 MB, cả hai job xanh. `build.yml` cài bằng `npm ci --workspace @pdf-translate/desktop`. `bundled-core-check --trace` qua ở máy (cổng 6) |
 | Comment, docstring, README, docs bằng tiếng Anh; chuỗi giao diện, thông báo CLI (cả docstring của `cli.py`) và prompt LLM giữ tiếng Việt | **Đạt** (kiểm bằng heuristic) | Dùng phép grep của phase 9 (`git grep -nP '[ăâđ…ỹ]'` trên `*.py *.rs *.ts *.tsx *.css *.yml *.toml *.mjs *.js *.sh`): 5 913 dòng có chữ tiếng Việt, hầu hết là chuỗi. Lọc tiếp, chỉ giữ dòng comment (và comment cuối dòng) mà sau khi bỏ phần trong dấu nháy vẫn còn chữ tiếng Việt: còn 15 dòng. Cả 15 đều là câu tiếng Anh nhắc nhãn giao diện (`Tự nhận / Tiếng Anh / Tiếng Nhật`, `Song song/Song ngữ`, `Gốc/Dịch`, `Xuất PDF`, `Hướng dẫn cài đặt`, `đ/Đ`), hoặc là chuỗi có `#`/`//` bị nhận nhầm là comment. Docstring Python (duyệt bằng `ast`): chỉ docstring của `cli.py` là tiếng Việt, đúng thiết kế. `resume.py` và `tools/eval/style-check.py` chỉ trích nhãn hay từ tiếng Việt. Phép kiểm này dựa trên heuristic, không phải chứng minh |
 | Cây git ở gốc chỉ còn `apps/`, `packages/`, `tools/`, `docs/`, `plans/`, `.github/` và file cấu hình; không file commit nào có đường dẫn hay dữ liệu cá nhân | **Đạt** | Cổng 1 và cổng 5 (`check-no-personal-data.py`: 582 file) |
 
-## Chờ anh duyệt
+## Bốn việc đã được duyệt và đã làm (2026-11-29)
 
-Bốn việc dưới đây chưa làm. Mỗi việc kèm lệnh để chạy sau:
-
-1. **Chuyển file chưa track vào Thùng rác** (khôi phục được). Gồm `r.pdf`, `r2.pdf`, `r3.pdf`, `apps/desktop/harness.html`, `apps/desktop/harness-data/`. Nếu muốn thì thêm `spike/out/`, là dữ liệu cũ của spike, gitignore. `.claude/` không thuộc danh sách này: nó là cấu hình của Claude Code, có worktree `.claude/worktrees/silly-mclean-f474fb`.
-   ```
-   cd "$(git rev-parse --show-toplevel)"   # gốc repo
-   trash r.pdf r2.pdf r3.pdf apps/desktop/harness.html apps/desktop/harness-data
-   ```
-   (`/usr/bin/trash` có sẵn trên macOS 15 trở lên.)
-2. **Mở PR vào `main`:**
-   ```
-   gh pr create --base main --head refactor/monorepo-turborepo \
-     --title "refactor: cải tổ repo thành monorepo Turborepo" \
-     --body-file plans/261128-0333-cai-to-monorepo-turborepo/reports/acceptance.md
-   ```
-3. **Chạy `build.yml` bằng tay** trên nhánh, để ra `.dmg` và `.exe`:
-   ```
-   gh workflow run build.yml --ref refactor/monorepo-turborepo
-   gh run watch "$(gh run list --workflow build.yml --branch refactor/monorepo-turborepo --limit 1 --json databaseId --jq '.[0].databaseId')"
-   ```
-4. **Chạy thật bằng model rẻ** (phase 7: BERT trang 1-2, `--no-review`, dưới 0,05 USD), rồi so với mã ở tag `pre-restructure`. Hai `result.json` phải cùng khóa và cùng số đoạn:
-   ```
-   cd "$(git rev-parse --show-toplevel)"   # gốc repo
-   R="$PWD"
-   uv run --package pdf-translate pdf-translate translate "$R/samples/bert/bert.pdf" --pages 1-2 --no-review --ignore-cache \
-     --env-file "$R/.env" --out "$TMPDIR/real-new"
-   git worktree add "$TMPDIR/pre" pre-restructure
-   (cd "$TMPDIR/pre" && uv sync && uv run pdf-translate translate "$R/samples/bert/bert.pdf" --pages 1-2 --no-review --ignore-cache \
-     --env-file "$R/.env" --out "$TMPDIR/real-old")
-   git worktree remove "$TMPDIR/pre"
-   ```
-   Sau đó so khóa của hai `result.json` và số đoạn của hai `paragraphs.json`.
+1. **Thùng rác:** `r.pdf`, `r2.pdf`, `r3.pdf`, `apps/desktop/harness.html` và `apps/desktop/harness-data/` đã chuyển vào Thùng rác macOS bằng Finder (khôi phục được). `git status` chỉ còn `.claude/` chưa track. `spike/out/` (dữ liệu cục bộ, gitignore) vẫn giữ.
+2. **`build.yml`:** chạy hai lần. Lần 1 (run 46223771179, trên `1795704`): macOS đạt, Windows hỏng. Nguyên nhân: 5 test khóa byte trong `apps/desktop/src/translate/contracts.test.ts` so file corpus từ đĩa với đầu ra của app (LF), mà checkout Windows chuyển file sang CRLF. Không phải lỗi sản phẩm. Sửa: `.gitattributes` giữ LF cho `packages/contracts/{corpus,corpus-invalid,fixtures,gen}` và mã sinh ở Python, Rust (`8554435`). Đã tái hiện ở máy bằng clone với `core.autocrlf=true`: không có `.gitattributes` thì đúng 5 test đó hỏng và file ra `crlf`; có thì 333/333 vitest và 134 `cargo test` đạt. Lần 2 (run 46224651475, trên `8554435`): cả hai job xanh.
+3. **Chạy thật bằng model rẻ** (`openrouter/deepseek/deepseek-chat`, BERT trang 1-2, `--no-review --ignore-cache`): bản mới tốn 0,01483 USD, bản `pre-restructure` tốn 0,014535 USD, tổng khoảng 0,03 USD. `result.json` của hai bản cùng 32 khóa, cùng thứ tự, cùng kiểu từng khóa; `paragraphs.json` cùng 23 đoạn và cùng khóa; cùng danh sách file; `status` ok, `pages` 1-2, `source_lang` en ở cả hai.
+4. **Merge vào `main`:** theo chỉ đạo của anh (merge thẳng và push, không mở PR). Xem mục "Merge" ở cuối.
 
 ## Còn lại và phát hiện
 

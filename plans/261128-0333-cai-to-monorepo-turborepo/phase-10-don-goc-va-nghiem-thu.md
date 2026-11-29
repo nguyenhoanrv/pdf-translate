@@ -1,7 +1,7 @@
 ---
 phase: 10
 title: "Dọn gốc và nghiệm thu"
-status: in-progress
+status: completed
 priority: P1
 effort: "0.5d"
 dependencies: [9]

@@ -1,7 +1,7 @@
 ---
 title: "Cải tổ repo thành monorepo Turborepo"
 description: "Cải tổ repo trong một đợt thành monorepo Turborepo (apps/desktop, packages/core, packages/contracts, tools, docs), có lưới test chạy ở mọi PR, schema chung sinh kiểu cho Python, Rust và TS, lõi điều phối tách bước, comment tiếng Anh, và hành vi dịch không đổi."
-status: in-progress
+status: completed
 priority: P1
 effort: 22d
 branch: refactor/monorepo-turborepo
@@ -45,7 +45,7 @@ Sự thật đã kiểm khi lập plan (2026-11-28) và khi phản biện:
 | 7 | [Tách pipeline lõi](./phase-07-tach-pipeline-loi.md) | Completed (chưa chạy thật bằng model trả tiền: chờ anh duyệt) |
 | 8 | [Ruff và pyright](./phase-08-ruff-va-pyright.md) | Completed (kết quả CI ghi ở báo cáo của lần đẩy) |
 | 9 | [Tiếng Anh và tách docs](./phase-09-tieng-anh-va-tach-docs.md) | Completed |
-| 10 | [Dọn gốc và nghiệm thu](./phase-10-don-goc-va-nghiem-thu.md) | Completed, trừ các việc chờ anh duyệt (`build.yml`, PR, Thùng rác, chạy thật bằng model) và phần GUI chưa kiểm. Xem [reports/acceptance.md](./reports/acceptance.md) |
+| 10 | [Dọn gốc và nghiệm thu](./phase-10-don-goc-va-nghiem-thu.md) | Completed, trừ phần kiểm GUI trên app đã đóng gói (chưa kiểm). Xem [reports/acceptance.md](./reports/acceptance.md) |
 
 **Trạng thái plan (2026-11-29):** đã xong, trừ các việc chờ anh duyệt và phần kiểm GUI của app đã đóng gói. Bằng chứng ở [reports/acceptance.md](./reports/acceptance.md).
 
@@ -100,7 +100,7 @@ Backend đồng bộ (chỉ để sẵn chỗ `apps/sync`), tính năng mới, �
 | 7 | Corpus và golden có thể lộ dữ liệu cá nhân | High | Accept | Phase 1, 3, 6 |
 | 8 | Pydantic không giữ được chỗ null và chỗ vắng khóa, int và float, `k in model` | High | Accept | Phase 6, 7 |
 | 9 | `RunContext` lặp lại state của `Run`; hơn 40 nơi gọi tên riêng và `ProxyState` | High | Accept | Phase 7 |
-| 10 | Ruff thêm họ luật không được yêu cầu; phase 7 thiếu nửa số lỗi | High | Accept | Phase 7, 8 |
+| 10 | [Dọn gốc và nghiệm thu](./phase-10-don-goc-va-nghiem-thu.md) | Completed, trừ phần kiểm GUI trên app đã đóng gói (chưa kiểm). Xem [reports/acceptance.md](./reports/acceptance.md) |
 | 11 | Cổng "chỉ đổi comment" không dựng được; `__doc__` của CLI | High | Accept | Phase 9 |
 | 12 | Job build file cài đặt cài cả công cụ sinh mã; ghim công cụ; telemetry | High | Accept | Phase 5, 6 |
 | 13 | Mã sinh có dấu thời gian; `gen` bị cache | Medium | Accept | Phase 5, 6 |
