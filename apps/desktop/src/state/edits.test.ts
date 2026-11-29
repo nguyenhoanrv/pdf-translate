@@ -59,7 +59,7 @@ describe("chốt chặn bản sửa: đối chiếu với override_problem của
     expect(overrideProblem("a", " ")).toBe(REASON_EMPTY);
     expect(overrideProblem("{v1}", "x")).toBe(REASON_TOKENS);
     expect(overrideProblem("1", "2")).toBe(REASON_NUMBERS);
-    // placeholder kiểm trước số
+    // placeholders are checked before digits
     expect(overrideProblem("{v1} 1", "2")).toBe(REASON_TOKENS);
   });
 
@@ -146,9 +146,9 @@ describe("thay đổi chưa dựng lại", () => {
   it("đoạn vừa khôi phục (bỏ bản sửa mà PDF còn chữ sửa) được tính nhờ bộ nhớ dịch", () => {
     const shown = mapOf([{ ...p, dst_raw: "{v1}Chữ sửa 3.5 <style id='2'>x</style>" }]);
     expect(pendingChanges(shown, [], [], { applied: [], memory }).restored).toEqual([p.id]);
-    // không có bộ nhớ (bản dịch cũ): không biết, không tính
+    // no memory (old translation): unknown, not counted
     expect(pendingChanges(shown, [], [], { applied: [], memory: null }).total).toBe(0);
-    // đoạn vẫn còn bản sửa thì là "sửa", không phải "khôi phục"
+    // a paragraph that still has an edit is "sửa" (edited), not "khôi phục" (restored)
     expect(pendingChanges(shown, [edit("{v1}Chữ sửa 3.5 <style id='2'>x</style>")], [], { applied: [], memory }).total).toBe(0);
   });
 
@@ -214,7 +214,7 @@ describe("OverridesStore", () => {
     expect(s.save(p, "{v1}Giá trị 3,5 <style id='2'>đây</style>")).toBeNull();
     await s.flush();
     expect(f.saved.slice(-1)[0]!.items[p.id]).toEqual({ source_key: "k1", src_text: p.src_text, translation: "{v1}Giá trị 3,5 <style id='2'>đây</style>" });
-    // lưu lại đúng chữ đó: không ghi thêm
+    // saving exactly the same text again: no extra write
     expect(s.save(p, "{v1}Giá trị 3,5 <style id='2'>đây</style>")).toBeNull();
     await s.flush();
     expect(f.save).toHaveBeenCalledTimes(1);
@@ -306,7 +306,7 @@ describe("pendingChanges: bộ ca dùng chung với lõi (packages/core/tests/te
     expect(got.edited.map((oid) => overrides.find((o) => o.id === oid)!.source_key).sort()).toEqual([...expected.edited_keys].sort());
     expect(got.restored.map(keyOf).sort()).toEqual([...expected.restored_keys].sort());
     expect([...got.terms].sort()).toEqual([...expected.terms].sort());
-    // các trang bị ảnh hưởng, theo cách lõi tính: đoạn sửa, đoạn khôi phục và đoạn chứa thuật ngữ đã đổi, cùng mọi đoạn cùng source_key
+    // the affected pages, computed as the core does: edited paragraphs, restored paragraphs and paragraphs containing a changed term, plus every paragraph with the same source_key
     const keys = new Set([...got.edited.map((oid) => overrides.find((o) => o.id === oid)!.source_key), ...got.restored.map(keyOf)]);
     const lowered = got.terms.map((t) => t.toLowerCase());
     for (const p of paragraphs) if (lowered.some((t) => p.src_raw.toLowerCase().includes(t))) keys.add(p.source_key);

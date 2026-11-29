@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Luồng của controller với Tauri giả: hàng đợi chạy lần lượt, sự kiện có job_id lạc bị bỏ, dựng lại chen lên đầu, job xong
-// cho tài liệu không mở vào thư viện, dựng lại hỏng giữ bản cũ, hủy rồi chạy job kế.
+// Controller flows with a fake Tauri: the queue runs jobs one by one, events with a stray job_id are dropped, rebuilds jump to the front, a finished job
+// for a document that is not open goes into the library, a failed rebuild keeps the old version, cancel then run the next job.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TranslateEvent, TranslateResult } from "../translate/client";
@@ -13,7 +13,7 @@ const tauri = vi.hoisted(() => {
   const recents: Record<string, unknown>[] = [];
   let startError: string | null = null;
   let saved: string | null = null;
-  // Lần ghi notes.json đang treo (test đóng/mở lại tài liệu giữa lúc ghi).
+  // A notes.json write that hangs (the test closes/reopens the document mid-write).
   let notesGate: Promise<void> | null = null;
   const invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
     calls.push({ cmd, args });
@@ -131,7 +131,7 @@ async function setup() {
   return hook;
 }
 
-/** Mở từng tài liệu rồi bấm Dịch (mọi lần dịch đi qua tài liệu đang mở). */
+/** Open each document and press Translate (every translation goes through the open document). */
 async function queueDocs(h: { current: ReturnType<typeof useController> }, pdfs: string[]) {
   for (const pdf of pdfs) {
     await act(async () => h.current.openPdf(pdf));
@@ -154,7 +154,7 @@ describe("controller: hàng đợi", () => {
     expect(s.jobId).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(s.options).toMatchObject({ envFile: "/x/stub.settings", rebuild: false, out: null });
     expect(activeJob(h.current.state.queue)?.phase).toBe("running");
-    // sự kiện của job khác, hay payload không có job_id: bỏ qua
+    // events of another job, or a payload without job_id: ignored
     await event("job-la", { type: "done", result: result("/d/lạ.pdf") });
     await act(() => tauri.emit("translate://event", { event: { type: "stage", stage: "ocr", message: "lạ" } }));
     await act(() => tauri.emit("translate://exit", { code: 0, cancelled: false }));
@@ -177,7 +177,7 @@ describe("controller: hàng đợi", () => {
     expect(h.current.state.queue.jobs.map((j) => j.pdf)).toEqual(["/d/b.pdf", "/d/c.pdf"]);
     expect(h.current.state.notice).toContain("Đã thêm vào hàng đợi");
     expect(starts().map((s) => s.input)).toEqual(["/d/b.pdf"]);
-    // dịch lại file đang chờ thì báo, không thêm job
+    // retranslating a pending file reports it and adds no job
     await act(async () => void (await h.current.translate()));
     expect(h.current.state.notice).toContain("đã có trong hàng đợi");
     await queueDocs(h, ["/d/e.pdf"]);
@@ -265,7 +265,7 @@ describe("controller: kéo thả và Thư viện", () => {
     expect(calls[1]).toMatchObject({ pdf: "/d/cu.pdf", status: "needs_retranslate", title: "Cũ", total_pages: 9 });
     expect(calls[1]).not.toHaveProperty("pdf_exists");
     expect(calls[1].opened_at).not.toBe("o");
-    // Trang đang đọc trong danh sách có thể đã cũ: không gửi lại, Rust giữ trang đã lưu qua set_last_page.
+    // The current reading page in the list may be stale: not sent again; Rust keeps the page saved via set_last_page.
     expect(calls[1]).toMatchObject({ last_page: null, last_read_at: null });
   });
 
@@ -352,7 +352,7 @@ describe("controller: lựa chọn của job, Thử lại, Hoàn tác", () => {
     const { result: h } = await setup();
     await queueDocs(h, ["/d/a.pdf"]);
     await act(async () => h.current.changeSettings({ pages: "9-10", model: "openai/gpt-4o", noReview: true, ignoreCache: true }));
-    await queueDocs(h, ["/d/b.pdf"]); // xếp trong lúc a đang chạy
+    await queueDocs(h, ["/d/b.pdf"]); // enqueued while a is running
     await act(async () => h.current.changeSettings({ pages: "1-2", model: "", noReview: false, ignoreCache: false }));
     await finish(starts()[0].jobId, result("/d/a.pdf"));
     expect(starts()[0].options).toMatchObject({ pages: null, model: null, noReview: false, ignoreCache: false });
@@ -390,7 +390,7 @@ describe("controller: lựa chọn của job, Thử lại, Hoàn tác", () => {
     expect(h.current.state.queue.jobs.map((j) => j.pdf)).toEqual(["/d/a.pdf", "/d/b.pdf", "/d/c.pdf"]);
     await finish(starts()[0].jobId, result("/d/a.pdf"));
     expect(starts().map((s) => s.input)).toEqual(["/d/a.pdf", "/d/b.pdf"]);
-    // bỏ c (đang chờ, qua Dừng), xếp lại c, rồi Hoàn tác lần bỏ trước: không đặt lại (c đã có job chờ)
+    // drop c (pending, via Stop), enqueue c again, then Undo the earlier drop: not restored (c already has a pending job)
     let cancelled: Awaited<ReturnType<typeof h.current.cancelJob>> = null;
     await act(async () => void (cancelled = await h.current.cancelJob(h.current.state.queue.jobs.find((j) => j.pdf === "/d/c.pdf")!.id)));
     await queueDocs(h, ["/d/c.pdf"]);
@@ -476,7 +476,7 @@ describe("controller: dựng lại", () => {
     await act(async () => h.current.openPdf("/d/doc.pdf"));
     await flush();
     expect(h.current.notes).not.toBeNull();
-    expect(loads()).toBe(before); // còn chờ lần ghi của bộ cũ
+    expect(loads()).toBe(before); // still waiting for the old set's write
     release();
     await flush();
     expect(loads()).toBe(before + 1);
@@ -491,7 +491,7 @@ describe("controller: dựng lại", () => {
     const exits = () => tauri.calls.filter((c) => c.cmd === "exit_after_flush").length;
     act(() => tauri.emit("app://exit-requested", null));
     await flush();
-    expect(exits()).toBe(0); // lần ghi còn treo
+    expect(exits()).toBe(0); // a write is still hanging
     release();
     await flush();
     expect(exits()).toBe(1);
@@ -531,7 +531,7 @@ describe("controller: dịch thêm", () => {
     return hook;
   }
 
-  /** Đang dịch một file khác (a.pdf) rồi quay lại đọc book.pdf: job của book xếp sau job a. */
+  /** Translating another file (a.pdf), then back to reading book.pdf: the book's job is queued after job a. */
   async function runOther(h: { current: ReturnType<typeof useController> }) {
     await act(async () => h.current.openPdf("/d/a.pdf"));
     await act(async () => void h.current.translate());
@@ -555,7 +555,7 @@ describe("controller: dịch thêm", () => {
   it("job dịch thêm giữ dải trang chụp dù Cài đặt đổi sau đó", async () => {
     const { result: h } = await opened();
     await runOther(h);
-    await act(async () => void h.current.appendPages("43-62", 634)); // xếp sau job a đang chạy
+    await act(async () => void h.current.appendPages("43-62", 634)); // queued after the running job a
     await act(async () => h.current.changeSettings({ pages: "1-3" }));
     await finish(starts()[0].jobId, result("/d/a.pdf"));
     expect(starts()[1].options).toMatchObject({ append: true, pages: "43-62", out: "/d/book-vi" });
@@ -568,7 +568,7 @@ describe("controller: dịch thêm", () => {
     expect(ok).toBe(false);
     expect(h.current.state.notice).toContain("đã được dịch rồi");
     expect(h.current.state.queue.jobs).toHaveLength(0);
-    await act(async () => void (ok = await h.current.appendPages("30-50", 634))); // chỉ 43-50 là mới
+    await act(async () => void (ok = await h.current.appendPages("30-50", 634))); // only 43-50 are new
     await flush();
     expect(h.current.state.queue.jobs[0]).toMatchObject({ kind: "append", pages: "43-50" });
     await act(async () => void (ok = await h.current.appendPages("45-46", 634)));
@@ -584,14 +584,14 @@ describe("controller: dịch thêm", () => {
 
   it("dịch thêm khi job dịch thêm đang chờ: hợp trang và báo; khi đang chạy: xếp job mới", async () => {
     const { result: h } = await opened();
-    await runOther(h); // job a đang chạy
+    await runOther(h); // job a is running
     await act(async () => void h.current.appendPages("43-50", 634));
     await act(async () => void h.current.appendPages("60-62", 634));
     expect(h.current.state.queue.jobs.filter((j) => j.pdf === "/d/book.pdf")).toHaveLength(1);
     expect(h.current.state.queue.jobs.find((j) => j.pdf === "/d/book.pdf")?.pages).toBe("43-50,60-62");
     expect(h.current.state.notice).toContain("Đã thêm vào lần dịch đang chờ");
     await finish(starts()[0].jobId, result("/d/a.pdf"));
-    expect(starts()[1].options).toMatchObject({ append: true, pages: "43-50,60-62" }); // job book đang chạy
+    expect(starts()[1].options).toMatchObject({ append: true, pages: "43-50,60-62" }); // the book job is running
     await act(async () => void h.current.appendPages("100-110", 634));
     const jobs = h.current.state.queue.jobs.filter((j) => j.pdf === "/d/book.pdf");
     expect(jobs.map((j) => [j.phase, j.pages])).toEqual([["running", "43-50,60-62"], ["waiting", "100-110"]]);
@@ -606,7 +606,7 @@ describe("controller: dịch thêm", () => {
     const jobs = h.current.state.queue.jobs.filter((j) => j.pdf === "/d/book.pdf");
     expect(jobs.map((j) => j.kind)).toEqual(["append", "rebuild"]);
     expect(h.current.state.notice).toContain("sau lần dịch thêm");
-    // xong dịch thêm thì dựng lại chạy, với thư mục bản dịch
+    // after the append finishes, the rebuild runs, with the translation folder
     await finish(starts()[0].jobId, book({ pages: "21-62", appended: "43-62" }));
     expect(starts()[1].options).toMatchObject({ rebuild: true, out: "/d/book-vi" });
   });
@@ -624,10 +624,10 @@ describe("controller: dịch thêm", () => {
   it("\"Dịch lại cả bản\" của cuốn dịch nhiều phần chỉ dịch lại các trang đã dịch", async () => {
     const twoParts = book({ pages: "21-62", segments: [...(book().segments ?? []), { pages: "43-62", model: "openai/stub", finished_at: "lần 2", translate_s: 80, setup_s: 5, glossary_usd: 0.01, translate_usd: 0.03 }] });
     const { result: h } = await opened(twoParts);
-    await act(async () => h.current.changeSettings({ pages: "1-3" })); // ô trang của Cài đặt không được dùng
+    await act(async () => h.current.changeSettings({ pages: "1-3" })); // the Settings page field is not used
     await act(async () => void h.current.translate());
     await flush();
-    expect(starts()[0].options).toMatchObject({ append: false, rebuild: false, pages: "21-62", out: null }); // thư mục mặc định cạnh file gốc
+    expect(starts()[0].options).toMatchObject({ append: false, rebuild: false, pages: "21-62", out: null }); // default folder next to the original file
   });
 
   it("dịch lại cuốn chỉ có một phần vẫn đọc Cài đặt như cũ", async () => {

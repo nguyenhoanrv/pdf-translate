@@ -14,7 +14,7 @@ describe("paragraph map state", () => {
     let s = run([{ type: "parmap_loading", outDir: "/a" }, { type: "parmap_loaded", outDir: "/a", map: first }]);
     expect(s.parmap).toMatchObject({ status: "ready", map: first, previous: null });
     s = reducer(s, { type: "parmap_loading", outDir: "/a" });
-    expect(s.parmap.map).toBe(first); // sáng chéo vẫn chạy trong lúc nạp lại
+    expect(s.parmap.map).toBe(first); // cross-highlighting still works while reloading
     const second = mapAt("t2");
     s = reducer(s, { type: "parmap_loaded", outDir: "/a", map: second });
     expect(s.parmap).toMatchObject({ status: "ready", map: second, previous: first });

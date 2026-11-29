@@ -1,5 +1,5 @@
-// Bộ dữ liệu hỏng của các loader sidecar. Kết quả (snapshot) được chốt từ code kiểm kiểu thủ công cũ rồi giữ nguyên khi
-// chuyển sang zod, nên đổi schema mà làm khác đi một mục nào cũng thấy ngay. Các hàm `sanitize*` không bao giờ được ném lỗi.
+// Broken data sets for the sidecar loaders. The results (snapshot) were pinned from the old hand-written type-checking code and kept unchanged when
+// moving to zod, so a schema change that makes any item come out differently shows up immediately. The `sanitize*` functions must never throw.
 import { describe, expect, it } from "vitest";
 import { MAX_KEPT, sanitizeChat } from "./chat";
 import { sanitizeOverrides, sanitizeUserTerms } from "./edits";

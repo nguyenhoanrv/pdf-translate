@@ -38,7 +38,7 @@ describe("llmMessages", () => {
     expect(sent.length).toBeLessThanOrEqual(MAX_SENT);
     expect(sent[0].role).toBe("user");
     expect(sent[sent.length - 1]).toEqual({ role: "assistant", content: "a14" });
-    // cắt rơi vào câu trả lời thì bỏ câu trả lời mồ côi ở đầu
+    // when the cut falls on an answer, the orphan answer at the start is dropped
     expect(llmMessages(list.slice(0, -1), 4).map((m) => m.content)).toEqual(["q13", "a13", "q14"]);
   });
 
@@ -133,7 +133,7 @@ describe("ChatStore", () => {
     await store.flush();
     expect(store.getSnapshot()).toMatchObject({ live: null, lastError: "tiến trình trợ lý đã thoát" });
     expect(disk.files["/d"].messages.map((m) => m.role)).toEqual(["user"]);
-    // lượt sau vẫn gửi được, kèm câu hỏi chưa có trả lời
+    // the next turn can still be sent, together with the question that has no answer yet
     expect(store.send("thử lại", null, "m")).toBeNull();
     await settle();
     expect(a.requests[1].request.messages?.map((m) => m.content)).toEqual(["hỏi", "thử lại"]);
@@ -223,10 +223,10 @@ describe("ChatStore", () => {
     const items = Array.from({ length: 10 }, (_, i) => ({ i, text: "x".repeat(100) }));
     const one = jsonBytes(items[0]) + 1;
     expect(keepNewestWithin(items, 2 + one * 3).map((x) => x.i)).toEqual([7, 8, 9]);
-    expect(keepNewestWithin(items)).toBe(items); // vừa cỡ: không chép mảng
+    expect(keepNewestWithin(items)).toBe(items); // fits: the array is not copied
     expect(keepNewestWithin([{ text: "ữ".repeat(100) }], 50)).toEqual([]);
-    // Câu trả lời dài (không giới hạn): chat.json ghi xuống vẫn dưới giới hạn, tin mới nhất còn.
-    const huge = "ữ".repeat(1_000_000); // 3 MB UTF-8 mỗi câu
+    // Long answers (no limit): the chat.json written stays under the limit, and the newest message is kept.
+    const huge = "ữ".repeat(1_000_000); // 3 MB of UTF-8 per answer
     const messages: ChatEntry[] = Array.from({ length: 4 }, (_, i) => ({ id: `m${i}`, role: "assistant", content: huge, created_at: "t" }));
     const disk = memoryIO({ "/d": { version: 1, messages } });
     const { store } = await ready("/d", disk);
@@ -246,7 +246,7 @@ describe("ChatStore", () => {
     try {
       store.seedFromExplain({ quote: "q" }, "a");
       const done = store.flush();
-      await vi.runAllTimersAsync(); // các lần thử lại có giãn cách
+      await vi.runAllTimersAsync(); // the retries are spaced out
       await done;
     } finally {
       vi.useRealTimers();

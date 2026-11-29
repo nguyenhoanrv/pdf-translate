@@ -1,4 +1,4 @@
-// Bám lại highlight sau khi dựng lại (sửa tay một đoạn): gọi đúng như use-reading làm, với bản đồ CŨ để so.
+// Rebinding highlights after a rebuild (a manual paragraph edit): called exactly as use-reading does, with the OLD map to compare.
 import { describe, expect, it, vi } from "vitest";
 import fixture from "../pdf/fixtures/bert-paragraphs.json";
 import { ParagraphMap, parseParagraphMap } from "../pdf/parmap";
@@ -10,7 +10,7 @@ const oldMap = new ParagraphMap(oldFile);
 const target = oldFile.paragraphs.find((p) => p.kind === "body" && p.dst_text.length > 80)!;
 const other = oldFile.paragraphs.find((p) => p.kind === "body" && p.id !== target.id && p.dst_text.length > 40)!;
 
-/** Bản đồ sau khi dựng lại: chỉ đoạn `target` có chữ dịch mới (bản sửa tay), mốc chạy mới. */
+/** Map after the rebuild: only paragraph `target` has new translated text (the manual edit), new run baseline. */
 function rebuilt(dst: string): ParagraphMap {
   const file: ParagraphMapFile = { ...oldFile, run_started_at: "sau-dung-lai", paragraphs: oldFile.paragraphs.map((p) => (p.id === target.id ? { ...p, dst_text: dst, dst_raw: dst } : p)) };
   return new ParagraphMap(file);
@@ -42,7 +42,7 @@ describe("bám lại highlight sau khi dựng lại", () => {
     expect(a.rects).toEqual(target.dst_boxes);
     expect(b).toBe(keepOther);
     expect(c).toBe(keepSrc);
-    // chỉ đọc chữ trang của đoạn đã đổi, bên dịch, một lần
+    // only read the page text of the changed paragraph, translation side, once
     expect(pageText).toHaveBeenCalledTimes(1);
     expect(pageText).toHaveBeenCalledWith("dst", target.page);
   });

@@ -109,7 +109,7 @@ describe("LastPageSaver: nhớ trang đang đọc", () => {
     expect(saved).toEqual([]);
     await vi.advanceTimersByTimeAsync(1000);
     expect(saved).toEqual([["/a.pdf", 5]]);
-    saver.report("/a.pdf", 5); // cùng trang: không ghi lại
+    saver.report("/a.pdf", 5); // same page: not written again
     await vi.advanceTimersByTimeAsync(2000);
     expect(saved).toHaveLength(1);
   });
@@ -124,7 +124,7 @@ describe("LastPageSaver: nhớ trang đang đọc", () => {
     expect(saved).toEqual([["/a.pdf", 7]]);
     await saver.flush();
     expect(saved).toEqual([["/a.pdf", 7], ["/b.pdf", 2]]);
-    saver.report("/b.pdf", 0); // trang không hợp lệ bị bỏ
+    saver.report("/b.pdf", 0); // invalid page is dropped
     await saver.flush();
     expect(saved).toHaveLength(2);
   });

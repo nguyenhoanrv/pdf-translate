@@ -9,7 +9,7 @@ import { WriteQueue } from "./write-queue";
 import fixture from "../pdf/fixtures/bert-paragraphs.json";
 
 
-/** Đĩa giả: lưu theo thư mục, mỗi lần ghi có thể chậm hoặc lỗi. */
+/** Fake disk: stored per folder; each write can be slow or fail. */
 function memoryIO(initial: Record<string, NotesFile> = {}) {
   const files = { ...initial };
   const writes: { dir: string; count: number }[] = [];
@@ -80,7 +80,7 @@ describe("WriteQueue", () => {
       },
       () => value,
       (e) => errors.push(e),
-      [], // không thử lại: test này kiểm phần báo lỗi và ghi lại ở lần thay đổi sau
+      [], // no retries: this test checks error reporting and rewriting on the next change
     );
     await q.request();
     expect(errors).toHaveLength(1);
@@ -109,7 +109,7 @@ describe("WriteQueue", () => {
       [30, 60, 90],
     );
     const done = q.request();
-    value = "b"; // thay đổi đến trong lúc chờ thử lại: lần thử sau ghi bản này
+    value = "b"; // a change arriving while waiting to retry: the next attempt writes this version
     await done;
     expect(errors).toEqual([]);
     expect(seen).toEqual(["b"]);
@@ -144,12 +144,12 @@ describe("sanitizeNotes", () => {
       version: 2,
       highlights: [
         { ...base, id: "a", created_at: "2026-11-21T00:00:00Z", note: "n", rects: [[-1, 0.2, 2, 0.3], "x"] },
-        { ...base, id: "a" }, // trùng
+        { ...base, id: "a" }, // duplicate
         { ...base, id: "b", side: "both" },
         { ...base, id: "c", page: 0 },
         { ...base, id: "d", offset: "x", needs_review: "yes" },
-        { ...base, id: "e", color: "purple" }, // màu ngoài bốn màu
-        { ...base, id: "f", color: undefined }, // thiếu màu
+        { ...base, id: "e", color: "purple" }, // color outside the four colors
+        { ...base, id: "f", color: undefined }, // missing color
         { ...base, id: "g", color: "green" },
       ],
     });
@@ -212,12 +212,12 @@ describe("NotesStore", () => {
     const a = store.add(base)!;
     const b = store.add(base)!;
     expect(b.id).toBe(a.id);
-    // cùng chỗ nhưng có ghi chú mới: gắn vào bản có sẵn
+    // same place but with a new note: attached to the existing one
     const c = store.add({ ...base, note: "giải thích" })!;
     expect(c.id).toBe(a.id);
     expect(store.items).toHaveLength(1);
     expect(store.items[0].note).toBe("giải thích");
-    // chồng một phần (khác chữ) thì là highlight khác
+    // partial overlap (different text) is a different highlight
     store.add({ ...base, text: "Abs", rects: [[0.27, 0.27, 0.3, 0.277]] });
     expect(store.items).toHaveLength(2);
   });
@@ -234,7 +234,7 @@ describe("NotesStore", () => {
   });
 
   it("refuses a change that would push notes.json past the size Rust accepts, but still allows deleting", async () => {
-    const big = "ữ".repeat(20000); // 60 KB UTF-8, đúng giới hạn MAX_NOTE
+    const big = "ữ".repeat(20000); // 60 KB of UTF-8, exactly the MAX_NOTE limit
     const highlights: Highlight[] = Array.from({ length: 118 }, (_, i) => ({ ...base, id: `h${i}`, page: i + 1, note: big, created_at: "t" }));
     const disk = memoryIO({ "/d": { version: 2, highlights } });
     const errors: string[] = [];
@@ -249,7 +249,7 @@ describe("NotesStore", () => {
     expect(errors[errors.length - 1]).toContain("8 MB");
     await store.flush();
     expect(disk.files["/d"].highlights).toHaveLength(118 + added);
-    // Xóa (làm nhỏ đi) luôn được nhận; sau đó thêm lại được.
+    // Deleting (shrinking) is always accepted; adding again works afterwards.
     store.remove("h0");
     expect(store.items).toHaveLength(117 + added);
     expect(store.add({ ...base, page: 5000, note: "ngắn" })).not.toBeNull();
@@ -278,7 +278,7 @@ describe("NotesStore", () => {
     try {
       store.add(base);
       const done = store.flush();
-      await vi.runAllTimersAsync(); // các lần thử lại có giãn cách
+      await vi.runAllTimersAsync(); // the retries are spaced out
       await done;
     } finally {
       vi.useRealTimers();
@@ -287,7 +287,7 @@ describe("NotesStore", () => {
     disk.failSaves(null);
     store.add({ ...base, text: "BERT", paragraph_id: "p1-01-255ef4" });
     await store.flush();
-    expect(disk.files["/d"].highlights).toHaveLength(2); // bản lỗi cũng được ghi lại
+    expect(disk.files["/d"].highlights).toHaveLength(2); // the failed version is written again too
   });
 
   it("loses nothing under rapid changes and writes far fewer times than changes", async () => {
@@ -340,7 +340,7 @@ describe("NotesStore", () => {
   });
 });
 
-// ---- bám lại ----
+// ---- rebinding ----
 
 const rec = (id: string, dst: string, dstBoxes: Box[] = [[0.1, 0.1, 0.9, 0.2]], page = 1): ParagraphRecord => ({
   id,
@@ -355,7 +355,7 @@ const rec = (id: string, dst: string, dstBoxes: Box[] = [[0.1, 0.1, 0.9, 0.2]], 
   dst_raw: "",
 });
 const mapOf = (...paragraphs: ParagraphRecord[]) => new ParagraphMap({ version: 1, source_pdf: "x.pdf", run_started_at: String(Math.random()), paragraphs } as ParagraphMapFile);
-/** Chữ của trang: một dòng mỗi span, trong khung đoạn [0.1, 0.1, 0.9, 0.2]. */
+/** Page text: one line per span, inside the paragraph box [0.1, 0.1, 0.9, 0.2]. */
 const pageWith = (lines: string[], rotation: PageText["rotation"] = 0): PageText => ({
   rotation,
   spans: lines.map((text, i): Span => ({ text, box: rotateBox([0.1, 0.1 + i * 0.03, 0.9, 0.125 + i * 0.03], rotation) })),
@@ -394,7 +394,7 @@ describe("rebindOne", () => {
     expect(r.highlight.needs_review).toBeUndefined();
     expect(r.highlight.rects).toHaveLength(1);
     const [x0, y0, x1] = r.highlight.rects[0];
-    expect(y0).toBeCloseTo(0.13); // dòng thứ hai
+    expect(y0).toBeCloseTo(0.13); // second line
     expect(x0).toBeGreaterThan(0.1);
     expect(x1).toBeLessThan(0.9);
   });
@@ -435,12 +435,12 @@ describe("rebindOne", () => {
 
   it("picks the occurrence nearest the old offset when the text appears several times", () => {
     const old = mapOf(rec("p", "mô hình A và mô hình B"));
-    // chữ được highlight là lần thứ hai ("mô hình B", offset 13); bản mới thêm chữ ở đầu
+    // the highlighted text is the second occurrence ("mô hình B", offset 13); the new version adds text at the start
     const cur = mapOf(rec("p", "Xét mô hình A và mô hình B"));
     const page = pageWith(["Xét mô hình A", "và mô hình B"]);
     const r = rebindOne(dstHl({ offset: 13 }), cur, page, old);
     expect(r.highlight.offset).toBe(17);
-    expect(r.highlight.rects[0][1]).toBeCloseTo(0.13); // dòng của lần thứ hai
+    expect(r.highlight.rects[0][1]).toBeCloseTo(0.13); // line of the second occurrence
     const first = rebindOne(dstHl({ offset: 0 }), cur, page, old);
     expect(first.highlight.offset).toBe(4);
     expect(first.highlight.rects[0][1]).toBeCloseTo(0.1);

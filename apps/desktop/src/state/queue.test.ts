@@ -264,12 +264,12 @@ describe("hàng đợi: dịch thêm", () => {
     const running = run([append("a", book, "21-42"), add("x", "/d/x.pdf"), ...startAll("a"), rebuild("r", book)]);
     expect(ids(running)).toEqual(["a", "r", "x"]);
     expect(phases(running)).toEqual({ a: "running", r: "waiting", x: "waiting" });
-    // sau đó dịch thêm lại: job dịch thêm mới xếp sau dựng lại (không hợp vào job đang chạy)
+    // then append again: the new append job is queued after the rebuild (not merged into the running job)
     const again = run([append("b", book, "43-62")], running);
     expect(ids(again)).toEqual(["a", "r", "x", "b"]);
-    // dựng lại lần hai gộp vào dựng lại đang chờ
+    // a second rebuild merges into the pending rebuild
     expect(run([rebuild("r2", book)], again)).toBe(again);
-    // và dựng lại luôn nằm sau mọi job dịch thêm đang chờ hay chạy của tài liệu
+    // and the rebuild always stays after every pending or running append job of the document
     const two = run([append("a", book, "21-42"), ...startAll("a"), append("b", book, "43-62"), rebuild("r", book)]);
     expect(ids(two)).toEqual(["a", "b", "r"]);
   });

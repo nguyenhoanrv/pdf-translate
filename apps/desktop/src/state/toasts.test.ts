@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createToasts, UNDO_LABEL, type ToastApi, type ToastData, type ToastId } from "./toasts";
 
-/** Sonner giả: nhớ toast đang hiện; cập nhật cùng id thì thay nội dung, như sonner. */
+/** Fake Sonner: remembers the toasts shown; updating the same id replaces the content, like sonner. */
 function fakeSonner() {
   const shown = new Map<ToastId, { message: string; kind: "show" | "error"; data: ToastData }>();
   const dismissed: ToastId[] = [];
@@ -15,7 +15,7 @@ function fakeSonner() {
   };
   const click = async (id: ToastId) => {
     const t = shown.get(id)!;
-    shown.delete(id); // sonner đóng toast khi bấm nút hành động
+    shown.delete(id); // sonner closes the toast when its action button is pressed
     t.data.action!.onClick({} as never);
     t.data.onDismiss?.();
     for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -31,7 +31,7 @@ describe("toasts", () => {
     const a = t.show("Đã lưu ghi chú", { scope: "/a-vi", undo: () => true });
     const job = t.show("Đang dịch b.pdf", { scope: "job-1" });
     const free = t.show("Đã thêm 2 file vào Thư viện");
-    t.setDocument("/a-vi"); // cùng tài liệu: không đóng gì
+    t.setDocument("/a-vi"); // same document: nothing is closed
     expect(s.dismissed).toEqual([]);
     t.setDocument("/b-vi");
     expect(s.dismissed).toEqual([a]);
@@ -69,7 +69,7 @@ describe("toasts", () => {
     await s.click(first);
     expect(undone).toEqual(["h3", "h2", "h1"]);
     expect(s.list()).toEqual([]);
-    // toast cũ đã đóng: lần xóa sau mở toast mới, đếm lại từ 1
+    // the old toast is closed: the next delete opens a new toast, counting again from 1
     const next = t.deleted("highlight", () => true, "/a-vi");
     expect(next).not.toBe(first);
     expect(s.list().map((x) => x.message)).toEqual(["Đã xóa 1 highlight"]);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-// Không có Tauri trong vitest: plugin store chỉ được gọi khi nạp hay ghi, các hàm thuần ở đây không chạm tới nó.
+// No Tauri in vitest: the store plugin is only called when loading or saving, and the pure functions here never touch it.
 vi.mock("@tauri-apps/plugin-store", () => ({ load: vi.fn() }));
 
 import type { EnvCheck } from "../translate/client";
