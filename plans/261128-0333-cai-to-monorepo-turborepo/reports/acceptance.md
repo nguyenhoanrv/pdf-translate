@@ -160,3 +160,7 @@ Lần chạy [46222255255](https://github.com/nguyenhoanrv/pdf-translate/actions
 ## Merge
 
 Theo chỉ đạo của anh, nhánh `refactor/monorepo-turborepo` đã được merge thẳng vào `main` bằng merge commit `08d549e` (không mở PR) và đẩy lên `origin/main` (`d3d967f..08d549e`, fast-forward: `origin/main` chỉ là tổ tiên của `main` ở máy, không có commit lạ). Tag `pre-restructure` vẫn trỏ vào `70477b9`, mốc trước cải tổ. Nhánh `refactor/monorepo-turborepo` vẫn còn trên GitHub.
+
+## Quyết định về các struct giữ viết tay
+
+Người dùng hỏi có nên bỏ các struct Rust viết tay (`RunRecord`, `PassUsage`, `ReviewEntry`, `RecentEntry`, `RecentView`) để đạt trọn tiêu chí "không còn struct viết tay" và giao cho đánh giá ("nếu nên bỏ thì bỏ"). Quyết định (2026-11-29): **giữ nguyên**. Bỏ chúng buộc phải đổi hành vi, mà yêu cầu của plan là không bên đọc nào trở nên chặt hơn hay lỏng hơn và không file nào đổi định dạng: kiểu sinh ra sẽ từ chối `source_lang` ngoài `en` và `ja` (hiện nhận mọi chuỗi và chuyển tiếp), kiểm thêm `src_chars` mà bên đọc hiện bỏ qua, và làm `model`, `review_model`, `cost_usd` thành khóa vắng thay vì `null` trên IPC tới giao diện. Mỗi struct này đã có test chứng minh nó nhận đúng những dòng mà kiểu sinh ra nhận. Tiêu chí "không còn struct viết tay" vì vậy được ghi là **đạt một phần có chủ đích**. Muốn bỏ sau này thì làm như một thay đổi riêng có chủ đích: sửa schema cho khớp bên đọc (ví dụ `source_lang` là chuỗi), rồi đổi giao diện nhận khóa vắng.
