@@ -1,25 +1,25 @@
-//! Kiểm file env người dùng chọn có key cho model sẽ dùng hay chưa, để Cài đặt báo trước khi dịch.
+//! Checks whether the env file the user picked has a key for the model that will be used, so Settings can warn before translating.
 //!
-//! Chỉ trả có hay không và tên biến: giá trị key không bao giờ rời khỏi hàm này, không đi qua webview. Tên các model
-//! (`PDF_TRANSLATE_MODEL`, `PDF_TRANSLATE_REVIEW_MODEL`, `PDF_TRANSLATE_GLOSSARY_MODEL`) được trả về để Cài đặt hiện ở
-//! dạng chỉ đọc. Luật đọc file và luật kiểm key bám theo lõi (`packages/core/src/pdf_translate/config.py`: `load_env_file`,
-//! `ensure_provider_key`, `Settings.from_env`) để kết quả khớp với lúc lõi thật sự chạy.
+//! Returns only yes/no and variable names: key values never leave this function and never pass through the webview. The model names
+//! (`PDF_TRANSLATE_MODEL`, `PDF_TRANSLATE_REVIEW_MODEL`, `PDF_TRANSLATE_GLOSSARY_MODEL`) are returned so Settings can show them
+//! read-only. The file-reading and key-checking rules follow the core (`packages/core/src/pdf_translate/config.py`: `load_env_file`,
+//! `ensure_provider_key`, `Settings.from_env`) so the result matches what happens when the core actually runs.
 
 use crate::translate::normalize_model;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Model mặc định của lõi khi file env không đặt `PDF_TRANSLATE_MODEL` (`config.DEFAULT_MODEL`).
+/// The core's default model when the env file does not set `PDF_TRANSLATE_MODEL` (`config.DEFAULT_MODEL`).
 pub const DEFAULT_MODEL: &str = "openrouter/deepseek/deepseek-chat";
-/// Giá trị giữ chỗ trong `.env.example`: coi như chưa điền key (`config.PLACEHOLDER`).
+/// Placeholder value in `.env.example`: treated as no key filled in (`config.PLACEHOLDER`).
 const PLACEHOLDER: &str = "DIEN-KEY";
-/// Tên biến của các script spike, lõi chấp nhận làm key dự phòng cho OpenRouter (danh sách key dự phòng trong `config.py` của lõi).
+/// Variable names from the spike scripts, which the core accepts as fallback keys for OpenRouter (the fallback key list in the core's `config.py`).
 const FALLBACK_OPENROUTER_VARS: [&str; 2] = ["PDF2ZH_OPENAI_COMPATIBLE_API_KEY", "PDF2ZH_TERM_OPENAI_COMPATIBLE_API_KEY"];
-/// File env là vài chục dòng; file lớn hơn thế này gần như chắc chắn chọn nhầm.
+/// An env file is a few dozen lines; a file larger than this is almost certainly the wrong pick.
 const MAX_ENV_FILE_BYTES: u64 = 1 << 20;
 
-/// Biến key theo tiền tố nhà cung cấp của model LiteLLM (`config.PROVIDER_KEY_VARS`).
+/// Key variable by provider prefix of the LiteLLM model (`config.PROVIDER_KEY_VARS`).
 fn provider_key_var(provider: &str) -> Option<&'static str> {
     Some(match provider {
         "openrouter" => "OPENROUTER_API_KEY",
@@ -40,21 +40,21 @@ fn provider_of(model: &str) -> &str {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EnvStatus {
-    /// Mọi model có key (hoặc file đặt `PDF_TRANSLATE_API_BASE`, máy chủ tự chọn có thể không cần key).
+    /// Every model has a key (or the file sets `PDF_TRANSLATE_API_BASE`; a self-chosen server may need no key).
     Ok,
-    /// Người dùng chưa chọn file env.
+    /// The user has not picked an env file.
     NoFile,
-    /// File đã chọn không còn trên đĩa.
+    /// The picked file is no longer on disk.
     NotFound,
-    /// File có nhưng không đọc được (quyền, không phải UTF-8, quá lớn).
+    /// The file exists but cannot be read (permissions, not UTF-8, too large).
     Unreadable,
-    /// Ít nhất một model thiếu key.
+    /// At least one model is missing its key.
     MissingKey,
-    /// Model trong Cài đặt sai cú pháp.
+    /// The model in Settings has invalid syntax.
     InvalidModel,
 }
 
-/// Một model thiếu key: tên model và tên biến cần đặt. Không có giá trị.
+/// One model missing its key: the model name and the variable to set. No value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MissingKey {
@@ -66,25 +66,25 @@ pub struct MissingKey {
 #[serde(rename_all = "camelCase")]
 pub struct EnvCheck {
     pub status: EnvStatus,
-    /// Lời giải thích người đọc được khi status khác `ok`.
+    /// Human-readable explanation when the status is not `ok`.
     pub message: Option<String>,
-    /// Model lõi sẽ dùng để dịch: model trong Cài đặt, nếu trống thì `PDF_TRANSLATE_MODEL` của file, rồi mặc định.
+    /// Model the core will translate with: the model in Settings, else the file's `PDF_TRANSLATE_MODEL`, then the default.
     pub model: String,
-    /// `PDF_TRANSLATE_MODEL` trong file env, nếu có.
+    /// `PDF_TRANSLATE_MODEL` in the env file, if any.
     pub file_model: Option<String>,
-    /// `PDF_TRANSLATE_REVIEW_MODEL` trong file env, nếu có (vẫn có hiệu lực, Cài đặt hiện chỉ đọc).
+    /// `PDF_TRANSLATE_REVIEW_MODEL` in the env file, if any (still in effect; Settings shows it read-only).
     pub review_model: Option<String>,
-    /// `PDF_TRANSLATE_GLOSSARY_MODEL` trong file env, nếu có.
+    /// `PDF_TRANSLATE_GLOSSARY_MODEL` in the env file, if any.
     pub glossary_model: Option<String>,
-    /// File đặt `PDF_TRANSLATE_API_BASE` (máy chủ OpenAI-compatible tự chọn); không trả URL.
+    /// The file sets `PDF_TRANSLATE_API_BASE` (a self-chosen OpenAI-compatible server); the URL is not returned.
     pub custom_api_base: bool,
     pub missing: Vec<MissingKey>,
-    /// Model có nhà cung cấp lạ: không biết tên biến key, để LiteLLM tự kiểm lúc dịch.
+    /// Models with an unknown provider: the key variable name is unknown, so LiteLLM checks it itself at translation time.
     pub unverified: Vec<String>,
 }
 
-/// Đọc `KEY=value` như `config.load_env_file`: bỏ dòng trống và dòng `#`, chấp nhận `export `, bỏ cặp nháy bao ngoài.
-/// Biến xuất hiện nhiều lần giữ giá trị đầu (lõi không ghi đè biến đã nạp).
+/// Reads `KEY=value` like `config.load_env_file`: skips empty lines and `#` lines, accepts `export `, strips one pair of surrounding quotes.
+/// A variable that appears several times keeps its first value (the core does not overwrite variables already loaded).
 fn parse_env(text: &str) -> HashMap<String, String> {
     let mut vars = HashMap::new();
     for line in text.lines() {
@@ -111,7 +111,7 @@ fn parse_env(text: &str) -> HashMap<String, String> {
     vars
 }
 
-/// Giá trị thật: không rỗng và không còn chỗ giữ `DIEN-KEY` (`config.real_value`).
+/// A real value: not empty and no longer the `DIEN-KEY` placeholder (`config.real_value`).
 fn has_real_value(vars: &HashMap<String, String>, name: &str) -> bool {
     vars.get(name).is_some_and(|v| !v.trim().is_empty() && !v.contains(PLACEHOLDER))
 }
@@ -120,7 +120,7 @@ fn non_empty(vars: &HashMap<String, String>, name: &str) -> Option<String> {
     vars.get(name).map(|v| v.trim()).filter(|v| !v.is_empty()).map(str::to_string)
 }
 
-/// Kiểm nội dung một file env cho model đã chọn (rỗng thì theo file, rồi mặc định).
+/// Checks the contents of an env file for the chosen model (empty means take it from the file, then the default).
 pub fn check_text(text: &str, chosen_model: Option<&str>) -> EnvCheck {
     let vars = parse_env(text);
     let file_model = non_empty(&vars, "PDF_TRANSLATE_MODEL");
@@ -131,7 +131,7 @@ pub fn check_text(text: &str, chosen_model: Option<&str>) -> EnvCheck {
 
     let mut missing: Vec<MissingKey> = Vec::new();
     let mut unverified: Vec<String> = Vec::new();
-    // Lõi kiểm cả ba model (dịch, soát, lượt 0) trừ khi có API base riêng.
+    // The core checks all three models (translate, review, pass 0) unless a separate API base is set.
     if !custom_api_base {
         for m in [Some(&model), review_model.as_ref(), glossary_model.as_ref()].into_iter().flatten() {
             match provider_key_var(provider_of(m)) {
@@ -172,7 +172,7 @@ fn empty(status: EnvStatus, message: String, model: Option<&str>) -> EnvCheck {
     }
 }
 
-/// Kiểm file env ở `env_file` cho `model` (cả hai đến từ webview, kiểm lại ở đây).
+/// Checks the env file at `env_file` for `model` (both come from the webview, so they are checked again here).
 pub fn check(env_file: Option<&str>, model: Option<&str>) -> EnvCheck {
     let model = match normalize_model(model) {
         Ok(m) => m,

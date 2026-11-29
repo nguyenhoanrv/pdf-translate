@@ -1,4 +1,4 @@
-//! Nhận ra bản dịch có sẵn cạnh một PDF và quản lý danh sách các bản dịch gần đây (`recents.json` trong thư mục dữ liệu của app).
+//! Recognizes an existing translation next to a PDF and manages the list of recent translations (`recents.json` in the app's data directory).
 
 use crate::sidecar_files::{self, KnownDirs};
 use crate::translate::expected_out_dir;
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
-/// Kết quả của `probe_translation`: nội dung `result.json` và đường dẫn các bản dịch còn trên đĩa.
+/// Result of `probe_translation`: the contents of `result.json` and the paths of the translations still on disk.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Probe {
     pub result: serde_json::Value,
@@ -17,11 +17,11 @@ pub struct Probe {
     pub dual: Option<String>,
 }
 
-/// Trạng thái một mục thư viện. `new`: PDF đã mở hay thả vào app nhưng chưa dịch; `needs_retranslate`: `result.json` không
-/// đúng định dạng hiện tại của lõi (`result_state`), chỉ dịch lại mới đọc được.
+/// State of a library item. `new`: a PDF opened in or dropped onto the app but not translated yet; `needs_retranslate`: `result.json` is not
+/// in the core's current format (`result_state`), only a retranslation makes it readable.
 pub use crate::contracts::recents::RecentStatus;
 
-/// Một mục của `recents.json` (schema `packages/contracts/schema/recents.schema.json`).
+/// One item of `recents.json` (schema `packages/contracts/schema/recents.schema.json`).
 ///
 /// Kept hand-written instead of `contracts::recents::RecentEntry`: the file and the IPC `RecentView` carry `null` for
 /// every unknown value, while the generated type leaves `None` fields out. Tested to accept the same corpus items.
@@ -29,29 +29,29 @@ pub use crate::contracts::recents::RecentStatus;
 pub struct RecentEntry {
     pub pdf: String,
     pub out_dir: String,
-    /// Ngày dịch, chuỗi ISO 8601.
+    /// Translation date, an ISO 8601 string.
     pub date: String,
     pub total_pages: Option<u32>,
     pub model: Option<String>,
-    /// Trang đã dịch (chuỗi `--pages`), None nếu dịch cả tài liệu.
+    /// Pages translated (the `--pages` string), None if the whole document was translated.
     pub pages: Option<String>,
     pub status: RecentStatus,
-    /// Lần mở gần nhất (ISO 8601); danh sách sắp theo trường này.
+    /// Last time it was opened (ISO 8601); the list is sorted by this field.
     pub opened_at: String,
-    /// Trang đang đọc (từ 1), chỉ `set_last_page` đặt; `upsert` giữ giá trị của mục cũ.
+    /// Page being read (from 1), set only by `set_last_page`; `upsert` keeps the old item's value.
     #[serde(default)]
     pub last_page: Option<u32>,
-    /// Lúc đổi `last_page` lần cuối (ISO 8601).
+    /// When `last_page` last changed (ISO 8601).
     #[serde(default)]
     pub last_read_at: Option<String>,
-    /// Tên bài và tên tiếng Việt lấy từ `result.json` (`clean_title`).
+    /// Title and Vietnamese title taken from `result.json` (`clean_title`).
     #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
     pub title_vi: Option<String>,
 }
 
-/// Mục gửi cho giao diện: kèm cờ cho biết file còn trên đĩa không.
+/// Item sent to the UI: with a flag telling whether the file is still on disk.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct RecentView {
     #[serde(flatten)]
@@ -64,11 +64,11 @@ fn stem_of(pdf: &Path) -> Option<String> {
     pdf.file_stem().map(|s| s.to_string_lossy().into_owned())
 }
 
-/// Độ dài tối đa (ký tự) của tên bài lưu trong thư viện.
+/// Maximum length (in characters) of a title stored in the library.
 const MAX_TITLE_CHARS: usize = 300;
 
-/// Tên bài đọc từ `result.json` (thư mục bản dịch có thể do người khác làm sẵn): bỏ ký tự điều khiển và ký tự đảo chiều
-/// (U+202A–202E, U+2066–2069, dùng được để đổi chỗ chữ hiển thị), cắt khoảng trắng hai đầu, tối đa 300 ký tự.
+/// Title read from `result.json` (the translation directory may have been prepared by someone else): strips control characters and bidi
+/// override characters (U+202A–202E, U+2066–2069, usable to reorder the displayed text), trims whitespace at both ends, at most 300 characters.
 pub fn clean_title(raw: &str) -> Option<String> {
     let bidi = |c: char| ('\u{202A}'..='\u{202E}').contains(&c) || ('\u{2066}'..='\u{2069}').contains(&c);
     let kept: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|&c| !bidi(c)).collect();
@@ -81,15 +81,15 @@ fn title_field(result: &serde_json::Value, key: &str) -> Option<String> {
     result.get(key).and_then(|v| v.as_str()).and_then(clean_title)
 }
 
-/// Bản dịch trong một thư mục, theo `result.json`.
+/// The translation in a directory, according to `result.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResultState {
-    /// Lần dịch thành công, đúng định dạng hiện tại: có `status` `ok`, `finished_at`, và `paragraphs.json` hoặc lý do không
-    /// dựng được bản đồ (`paragraph_map_error`: bản dịch vẫn đọc được, chỉ tắt làm sáng chéo).
+    /// A successful translation in the current format: has `status` `ok`, `finished_at`, and `paragraphs.json` or the reason the map
+    /// could not be built (`paragraph_map_error`: the translation is still readable, only cross-highlighting is off).
     Current,
-    /// Lần dịch lỗi hoặc bị hủy.
+    /// A failed or cancelled translation.
     Failed,
-    /// Thiếu `status`, `finished_at` hay bản đồ đoạn mà không có lý do: cần dịch lại.
+    /// Missing `status`, `finished_at` or the paragraph map with no reason: needs retranslating.
     Outdated,
 }
 
@@ -105,14 +105,14 @@ pub fn result_state(out_dir: &Path, result: &serde_json::Value) -> ResultState {
     }
 }
 
-/// `result.json` của `out_dir` (qua `read_limited`: file thường, không symlink, tối đa 1 MB); None nếu không có hay hỏng.
+/// `result.json` of `out_dir` (through `read_limited`: regular file, no symlink, at most 1 MB); None if missing or broken.
 fn read_result(out_dir: &Path) -> Option<serde_json::Value> {
     let bytes = sidecar_files::read_limited(&out_dir.join(sidecar_files::RESULT_FILE), sidecar_files::MAX_RESULT_BYTES).ok()??;
     let value: serde_json::Value = serde_json::from_slice(sidecar_files::strip_bom(&bytes)).ok()?;
     value.is_object().then_some(value)
 }
 
-/// Bản mono và dual còn trên đĩa của bản dịch `stem` trong `out_dir`.
+/// The mono and dual copies of translation `stem` in `out_dir` that are still on disk.
 fn outputs_in(out_dir: &Path, stem: &str) -> (Option<String>, Option<String>) {
     let existing = |suffix: &str| {
         let p = out_dir.join(format!("{stem}.vi.{suffix}.pdf"));
@@ -121,9 +121,9 @@ fn outputs_in(out_dir: &Path, stem: &str) -> (Option<String>, Option<String>) {
     (existing("mono"), existing("dual"))
 }
 
-/// Bản dịch cạnh `pdf`: thư mục `<tên>-vi/` có `result.json` đúng định dạng hiện tại (`ResultState::Current`) và ít nhất
-/// một PDF kết quả còn trên đĩa. Đường dẫn kết quả tính từ thư mục hiện tại chứ không lấy từ `outputs` (thư mục có thể đã
-/// được dời đi).
+/// Translation next to `pdf`: a `<name>-vi/` directory with a `result.json` in the current format (`ResultState::Current`) and at least
+/// one result PDF still on disk. Result paths are computed from the current directory, not taken from `outputs` (the directory may have
+/// been moved).
 pub fn probe(pdf: &Path) -> Option<Probe> {
     let stem = stem_of(pdf)?;
     let out_dir = pdf.parent()?.join(format!("{stem}-vi"));
@@ -138,8 +138,8 @@ pub fn probe(pdf: &Path) -> Option<Probe> {
     Some(Probe { result, out_dir: out_dir.to_string_lossy().into_owned(), mono, dual })
 }
 
-/// Nội dung `recents.json` như đọc được: các mục đọc được, các mục bản này không đọc được (giữ nguyên văn để ghi lại), và
-/// cờ cho biết cả file hỏng (không phải mảng JSON).
+/// Contents of `recents.json` as read: the readable items, the items this version cannot read (kept verbatim to be written back), and
+/// a flag telling whether the whole file is broken (not a JSON array).
 #[derive(Debug, Default)]
 struct Stored {
     entries: Vec<RecentEntry>,
@@ -147,7 +147,7 @@ struct Stored {
     damaged: bool,
 }
 
-/// Đọc `recents.json`. Không có file: danh sách rỗng. Không đọc được file (quyền, lỗi đĩa): lỗi, để không ai ghi đè nó.
+/// Reads `recents.json`. No file: an empty list. File cannot be read (permissions, disk error): an error, so nobody overwrites it.
 fn read_stored(path: &Path) -> Result<Stored, String> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -161,8 +161,8 @@ fn read_stored(path: &Path) -> Result<Stored, String> {
             return Ok(Stored { damaged: true, ..Stored::default() });
         }
     };
-    // Từng mục đọc riêng: một mục bản này không đọc được (sửa tay, bản app mới hơn thêm trạng thái) không làm thư viện trống,
-    // và được ghi lại nguyên văn ở lần ghi sau.
+    // Each item is read on its own: one item this version cannot read (hand-edited, a newer app version added a state) does not empty the library,
+    // and it is written back verbatim on the next write.
     let mut stored = Stored::default();
     for item in items {
         match serde_json::from_value::<RecentEntry>(item.clone()) {
@@ -176,7 +176,7 @@ fn read_stored(path: &Path) -> Result<Stored, String> {
     Ok(stored)
 }
 
-/// Đọc danh sách; file hỏng hoặc không đọc được thì trả danh sách rỗng và ghi cảnh báo, không làm app hỏng.
+/// Reads the list; a broken or unreadable file gives an empty list and a logged warning, never a broken app.
 pub fn read_recents(path: &Path) -> Vec<RecentEntry> {
     read_stored(path).map(|s| s.entries).unwrap_or_else(|e| {
         eprintln!("cảnh báo: {e}");
@@ -189,8 +189,8 @@ fn write_recents(path: &Path, list: &[RecentEntry]) -> Result<(), String> {
     write_json(path, list)
 }
 
-/// Ghi danh sách các mục đọc được rồi đến các mục không đọc được còn giữ. Mục không đọc được trùng `pdf` với một mục đọc được
-/// thì bỏ: mục mới đã thay nó.
+/// Writes the readable items, then the unreadable items still kept. An unreadable item with the same `pdf` as a readable item
+/// is dropped: the new item has replaced it.
 fn write_stored(path: &Path, entries: &[RecentEntry], unreadable: Vec<serde_json::Value>) -> Result<(), String> {
     let mut items = entries.iter().map(serde_json::to_value).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
     let replaced = |item: &serde_json::Value| item.get("pdf").and_then(|p| p.as_str()).is_some_and(|p| entries.iter().any(|e| e.pdf == p));
@@ -203,16 +203,16 @@ fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), Strin
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    // Ghi ra file tạm rồi đổi tên để mất điện giữa chừng không làm hỏng danh sách.
+    // Write to a temp file, then rename, so a power loss halfway does not corrupt the list.
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, text).map_err(|e| e.to_string())?;
     fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-/// Đưa mục lên đầu, bỏ mục trùng đường dẫn gốc. Không giới hạn số mục: danh sách này là thư viện của app (mọi tài liệu
-/// đã dịch hoặc đã mở trong app), người dùng tự bỏ mục bằng nút Quên. Trang đang đọc (`last_page`, `last_read_at`) do app quản lý
-/// qua `set_last_page`: mục đã có thì luôn giữ giá trị đã lưu, kể cả khi mục gửi lên mang trang khác (giao diện có thể gửi lại
-/// bản danh sách đã cũ hơn lần `set_last_page` cuối).
+/// Moves the item to the top, dropping items with the same original path. No limit on the number of items: this list is the app's library (every document
+/// translated or opened in the app), and users remove items themselves with the Forget button. The page being read (`last_page`, `last_read_at`) is managed by the app
+/// through `set_last_page`: an existing item always keeps its stored values, even when the incoming item carries another page (the UI may send back
+/// a copy of the list older than the last `set_last_page`).
 pub fn upsert(list: &mut Vec<RecentEntry>, mut entry: RecentEntry) {
     if let Some(old) = list.iter().find(|e| e.pdf == entry.pdf) {
         entry.last_page = old.last_page;
@@ -222,8 +222,8 @@ pub fn upsert(list: &mut Vec<RecentEntry>, mut entry: RecentEntry) {
     list.insert(0, entry);
 }
 
-/// Đặt trang đang đọc của mục trùng `pdf`, chặn trong `1..=total_pages`. Không có mục thì không làm gì (không tạo mục mới);
-/// không đổi thứ tự. Trả true nếu có mục được sửa.
+/// Sets the page being read on the item matching `pdf`, clamped to `1..=total_pages`. Without a matching item it does nothing (no new item is created);
+/// the order does not change. Returns true if an item was modified.
 pub fn set_last_page_in(list: &mut [RecentEntry], pdf: &str, page: u32, now: String) -> bool {
     let Some(entry) = list.iter_mut().find(|e| e.pdf == pdf) else {
         return false;
@@ -234,9 +234,9 @@ pub fn set_last_page_in(list: &mut [RecentEntry], pdf: &str, page: u32, now: Str
     true
 }
 
-/// Trạng thái và tên bài lấy từ `result.json` hiện có trong `out_dir` của mục (ghi đè giá trị đã lưu, vì thư mục có thể đã
-/// được dịch lại ngoài app); không có `result.json` thì giữ trạng thái đã lưu (`new`, hay `error` khi lần dịch hỏng trước khi
-/// ghi được `result.json`).
+/// State and title taken from the `result.json` currently in the item's `out_dir` (overriding the stored values, since the directory may have
+/// been retranslated outside the app); without a `result.json`, keep the stored state (`new`, or `error` when the translation failed before
+/// writing `result.json`).
 fn view_of(mut entry: RecentEntry) -> RecentView {
     let pdf = PathBuf::from(&entry.pdf);
     let out_dir = PathBuf::from(&entry.out_dir);
@@ -257,7 +257,7 @@ fn view_of(mut entry: RecentEntry) -> RecentView {
     RecentView { pdf_exists: pdf.is_file(), outputs_exist, entry }
 }
 
-/// Giờ địa phương dạng ISO 8601 có múi giờ, như lõi ghi (`2026-11-24T13:35:00+07:00`).
+/// Local time as ISO 8601 with a time zone, as the core writes it (`2026-11-24T13:35:00+07:00`).
 fn now_iso() -> String {
     chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
 }
@@ -266,9 +266,9 @@ pub(crate) fn recents_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("recents.json"))
 }
 
-/// `out_dir` của một mục thư viện đến từ webview: chỉ nhận thư mục Rust tự suy ra từ `pdf` (`<tên>-vi/` cạnh file
-/// gốc, như lõi) hoặc một thư mục đã biết của phiên này (`known`, không tính chính `recents.json`). Mục thư viện làm
-/// thư mục thành "đã biết" ở các phiên sau (`sidecar_files::recent_dirs`), nên không được để webview tự chọn.
+/// `out_dir` of a library item coming from the webview: only accepts the directory Rust derives from `pdf` itself (`<name>-vi/` next to the
+/// original, like the core) or a directory already known in this session (`known`, not counting `recents.json` itself). A library item makes
+/// a directory "known" in later sessions (`sidecar_files::recent_dirs`), so the webview must not get to choose it.
 pub fn check_recent_entry(entry: &RecentEntry, known: impl IntoIterator<Item = PathBuf>) -> Result<(), String> {
     let out = Path::new(&entry.out_dir);
     if !Path::new(&entry.pdf).is_absolute() || !out.is_absolute() {
@@ -281,8 +281,8 @@ pub fn check_recent_entry(entry: &RecentEntry, known: impl IntoIterator<Item = P
     Err(format!("{} không phải thư mục bản dịch của {}.", entry.out_dir, entry.pdf))
 }
 
-/// Cùng một thư mục: so đường dẫn đã canonicalize nếu cả hai còn trên đĩa (`/tmp` và `/private/tmp`, dấu `/` cuối),
-/// không thì so nguyên văn.
+/// Same directory: compares canonicalized paths if both are still on disk (`/tmp` and `/private/tmp`, trailing `/`),
+/// otherwise compares them verbatim.
 fn same_dir(a: &Path, b: &Path) -> bool {
     match (dunce::canonicalize(a), dunce::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -290,12 +290,12 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Mỗi lần đọc-sửa-ghi `recents.json` đi qua khóa này: các lệnh chạy song song trên luồng nền, không được ghi đè lẫn
-/// nhau hay dùng chung file tạm cùng lúc.
+/// Every read-modify-write of `recents.json` goes through this lock: commands run concurrently on background threads and must not overwrite
+/// each other or share the temp file at the same time.
 static RECENTS_LOCK: Mutex<()> = Mutex::new(());
 
-/// Đọc-sửa-ghi `recents.json`. Mục không đọc được được ghi lại nguyên văn; file hỏng cả được chép sang `recents.json.corrupt`
-/// trước khi bị thay (chép không được thì không ghi), để không mất thư viện chỉ vì một lần ghi.
+/// Read-modify-write of `recents.json`. Unreadable items are written back verbatim; a fully broken file is copied to `recents.json.corrupt`
+/// before it is replaced (if the copy fails, nothing is written), so the library is never lost to a single write.
 fn update_recents(path: &Path, change: impl FnOnce(&mut Vec<RecentEntry>)) -> Result<(), String> {
     let _guard = RECENTS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Stored { mut entries, unreadable, damaged } = read_stored(path)?;
@@ -307,12 +307,12 @@ fn update_recents(path: &Path, change: impl FnOnce(&mut Vec<RecentEntry>)) -> Re
     write_stored(path, &entries, unreadable)
 }
 
-/// Lệnh dò đĩa chạy ở luồng nền: ổ mạng hay ổ ngoài đang ngủ không làm đơ cửa sổ.
+/// Disk-probing commands run on a background thread: a network drive or a sleeping external drive does not freeze the window.
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
-/// Bản dịch dò được trở thành thư mục "đã biết" của phiên này, để các lệnh file cạnh bản dịch nhận nó.
+/// A probed translation becomes a "known" directory of this session, so the file commands next to the translation accept it.
 #[tauri::command]
 pub async fn probe_translation(app: AppHandle, pdf_path: String) -> Result<Option<Probe>, String> {
     let found = blocking(move || Ok(probe(Path::new(&pdf_path)))).await?;
@@ -329,8 +329,8 @@ pub async fn list_recents(app: AppHandle) -> Result<Vec<RecentView>, String> {
     blocking(move || Ok(trusted(read_recents(&path), &known).into_iter().map(view_of).collect())).await
 }
 
-/// Chỉ giữ các mục qua được phép kiểm như lúc thêm (thư mục bản dịch phải là thư mục suy ra từ PDF hoặc thư mục đã biết).
-/// Mục cũ trong `recents.json` do sửa tay hay ghi trước khi có phép kiểm này bị ẩn khỏi thư viện nhưng không bị xóa khỏi file.
+/// Keeps only items that pass the same check as when they were added (the translation directory must be derived from the PDF or already known).
+/// Old items in `recents.json`, hand-edited or written before this check existed, are hidden from the library but not removed from the file.
 pub fn trusted(list: Vec<RecentEntry>, known: &[PathBuf]) -> Vec<RecentEntry> {
     list.into_iter().filter(|e| check_recent_entry(e, known.iter().cloned()).is_ok()).collect()
 }
@@ -348,8 +348,8 @@ pub async fn add_recent(app: AppHandle, mut entry: RecentEntry) -> Result<(), St
     .await
 }
 
-/// Nhớ trang đang đọc của một mục đã có trong thư viện. Không nhận `out_dir` và không tạo mục mới, nên không mở rộng được tập
-/// thư mục "đã biết" (`sidecar_files::recent_dirs`).
+/// Remembers the page being read for an item already in the library. Takes no `out_dir` and creates no new item, so it cannot widen the set of
+/// "known" directories (`sidecar_files::recent_dirs`).
 #[tauri::command]
 pub async fn set_last_page(app: AppHandle, pdf: String, page: u32) -> Result<bool, String> {
     let path = recents_path(&app)?;
@@ -395,7 +395,7 @@ mod tests {
         }
     }
 
-    /// Bản dịch đúng định dạng hiện tại của lõi: `status`, `finished_at` và `paragraphs.json`.
+    /// A translation in the core's current format: `status`, `finished_at` and `paragraphs.json`.
     fn translated(dir: &Path, status: Option<&str>, files: &[&str]) -> PathBuf {
         write_translation(dir, status, files, serde_json::json!({}))
     }
@@ -436,7 +436,7 @@ mod tests {
     #[test]
     fn probe_and_listing_classify_results_by_the_current_format() {
         let mono = ["bài báo.vi.mono.pdf"];
-        // Thiếu status hay finished_at: cần dịch lại, không mở được.
+        // Missing status or finished_at: needs retranslating, cannot be opened.
         for (name, status, extra) in [("nostatus", None, serde_json::json!({})), ("nofinish", Some("ok"), serde_json::json!({"finished_at": null}))] {
             let dir = scratch(name);
             let pdf = write_translation(&dir, status, &mono, extra);
@@ -447,7 +447,7 @@ mod tests {
             assert_eq!(v.entry.status, RecentStatus::NeedsRetranslate, "{name}");
             assert!(!v.outputs_exist);
         }
-        // Thiếu paragraphs.json: không có lý do thì cần dịch lại; có `paragraph_map_error` thì vẫn đọc được.
+        // Missing paragraphs.json: without a reason it needs retranslating; with `paragraph_map_error` it is still readable.
         let dir = scratch("nomap");
         let pdf = translated(&dir, Some("ok"), &mono);
         fs::remove_file(dir.join("bài báo-vi").join(sidecar_files::PARAGRAPHS_FILE)).unwrap();
@@ -456,7 +456,7 @@ mod tests {
         let pdf = write_translation(&dir, Some("ok"), &mono, serde_json::json!({"paragraph_map_error": "BabelDOC không trả IL"}));
         fs::remove_file(dir.join("bài báo-vi").join(sidecar_files::PARAGRAPHS_FILE)).unwrap();
         assert!(probe(&pdf).is_some());
-        // Lần dịch lỗi: mục thư viện báo lỗi.
+        // Failed translation: the library item reports an error.
         let dir = scratch("failedrun");
         let pdf = translated(&dir, Some("error"), &mono);
         let mut e = entry(&pdf.to_string_lossy());
@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(list[0].pdf, "/b.pdf");
         assert_eq!(list[0].last_page, Some(7));
         assert_eq!(list[0].last_read_at.as_deref(), Some("2026-11-24T10:00:00+07:00"));
-        // Mục gửi lên mang trang cũ hơn (danh sách của giao diện chưa đọc lại sau set_last_page): giữ trang đã lưu.
+        // The incoming item carries an older page (the UI's list was not re-read after set_last_page): keep the stored page.
         let mut stale = entry("/b.pdf");
         stale.last_page = Some(2);
         stale.last_read_at = Some("2026-11-20T00:00:00+07:00".into());
@@ -538,7 +538,7 @@ mod tests {
         assert_eq!(raw.len(), 2);
         assert!(raw.contains(&future), "mục không đọc được còn nguyên văn");
         assert_eq!(read_recents(&path)[0].last_page, Some(2));
-        // Thêm lại đúng PDF đó bằng mục đọc được: mục mới thay mục cũ, không thành hai mục.
+        // Adding the same PDF again as a readable item: the new item replaces the old one instead of becoming two items.
         update_recents(&path, |list| upsert(list, entry("/tương lai.pdf"))).unwrap();
         let raw: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(raw.iter().filter(|i| i["pdf"] == "/tương lai.pdf").count(), 1);
@@ -644,9 +644,9 @@ mod tests {
         let kept = trusted(vec![planted.clone(), good.clone(), moved.clone()], &[]);
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].pdf, good.pdf);
-        // thư mục đã biết trong phiên này thì được giữ
+        // a directory already known in this session is kept
         assert_eq!(trusted(vec![moved.clone()], &[dir.join("nơi khác")]).len(), 1);
-        // file recents.json không bị sửa bởi việc liệt kê
+        // listing does not modify the recents.json file
         let path = dir.join("recents.json");
         write_recents(&path, &[planted, good, moved]).unwrap();
         let _ = trusted(read_recents(&path), &[]);
@@ -660,10 +660,10 @@ mod tests {
         let mut e = entry(&pdf.to_string_lossy());
         e.out_dir = dir.join("bài báo-vi").to_string_lossy().into_owned();
         assert!(check_recent_entry(&e, vec![]).is_ok(), "thư mục suy ra từ pdf");
-        // Cùng thư mục, viết khác (dấu `/` cuối; `/tmp` là symlink của `/private/tmp` trên macOS).
+        // Same directory, written differently (trailing `/`; `/tmp` is a symlink to `/private/tmp` on macOS).
         e.out_dir = format!("{}/", dir.join("bài báo-vi").display());
         assert!(check_recent_entry(&e, vec![]).is_ok());
-        // Thư mục tùy ý của webview (ví dụ thư mục nhà của người dùng): bị từ chối, dù có result.json ok.
+        // An arbitrary directory from the webview (for example the user's home directory): rejected, even with an ok result.json.
         let other = dir.join("thư mục lạ");
         fs::create_dir_all(&other).unwrap();
         fs::write(other.join("result.json"), r#"{"status":"ok"}"#).unwrap();
@@ -671,10 +671,10 @@ mod tests {
         assert!(check_recent_entry(&e, vec![]).unwrap_err().contains("không phải thư mục bản dịch"));
         e.out_dir = "/".into();
         assert!(check_recent_entry(&e, vec![]).is_err());
-        // Thư mục đã biết của phiên này (ví dụ đã dò hoặc đã dịch xong) thì nhận.
+        // A directory already known in this session (for example probed or finished translating) is accepted.
         e.out_dir = other.to_string_lossy().into_owned();
         assert!(check_recent_entry(&e, vec![other.clone()]).is_ok());
-        // Đường dẫn tương đối: từ chối.
+        // Relative path: rejected.
         e.out_dir = "bài báo-vi".into();
         assert!(check_recent_entry(&e, vec![PathBuf::from("bài báo-vi")]).is_err());
         let mut rel = entry("bài báo.pdf");

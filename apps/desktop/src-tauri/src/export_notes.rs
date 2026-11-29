@@ -1,17 +1,17 @@
-//! Xuất highlight và ghi chú ra PDF có annotation: chạy `pdf-translate annotate` của lõi, lõi tự ghi file.
+//! Exports highlights and notes to a PDF with annotations: runs the core's `pdf-translate annotate`, and the core writes the file itself.
 //!
-//! Webview không có quyền ghi file và không được chọn đường dẫn tùy ý cho lõi đọc. Mọi tham số được kiểm ở đây:
-//!   - `out_dir` là thư mục bản dịch đã biết (`sidecar_files::check_out_dir`) và có `notes.json` đọc được;
-//!   - `pdf` là đúng bản gốc của bản dịch đó (`input` trong `result.json`) khi `side = src`, hoặc một bản mono
-//!     (`*.vi.mono.pdf`) nằm ngay trong `out_dir` khi `side = dst`;
-//!   - `out_path` là đường dẫn tuyệt đối đuôi `.pdf` (do hộp thoại lưu của macOS trả về), thư mục cha có thật, không
-//!     phải symlink hay thư mục, và không đè lên bản gốc hay bản dịch. APFS mặc định không phân biệt hoa thường và dạng
-//!     Unicode (NFC/NFD), nên `Paper.pdf` và `paper.pdf` có thể là một file: so tên không phân biệt hoa thường, và nếu
-//!     file đích đã có thì so `(dev, ino)` với bản gốc và mọi bản mono/dual (bắt được cả tên khác dạng Unicode, hard link).
+//! The webview has no permission to write files and may not choose arbitrary paths for the core to read. Every argument is checked here:
+//!   - `out_dir` is a known translation directory (`sidecar_files::check_out_dir`) with a readable `notes.json`;
+//!   - `pdf` is exactly the original of that translation (`input` in `result.json`) when `side = src`, or a mono copy
+//!     (`*.vi.mono.pdf`) directly inside `out_dir` when `side = dst`;
+//!   - `out_path` is an absolute path ending in `.pdf` (as returned by the macOS save dialog), its parent directory exists, it is not
+//!     a symlink or a directory, and it does not overwrite the original or a translation. APFS by default ignores case and Unicode
+//!     form (NFC/NFD), so `Paper.pdf` and `paper.pdf` can be the same file: names are compared case-insensitively, and if
+//!     the target file already exists its `(dev, ino)` is compared with the original and every mono/dual copy (catching other Unicode forms and hard links too).
 //!
-//! Lõi in một dòng JSON `{annotations, skipped: [{id, reason}]}` ra stdout; lỗi thì thoát khác 0 với `lỗi: …` ở stderr.
-//! File đã xuất trong phiên được nhớ (`ExportedFiles`); `open_exported` chỉ mở (macOS: bằng Preview) đúng những file đó, nên
-//! webview không cần quyền mở đường dẫn tùy ý.
+//! The core prints one JSON line `{annotations, skipped: [{id, reason}]}` to stdout; on error it exits non-zero with `lỗi: …` on stderr.
+//! Files exported during the session are remembered (`ExportedFiles`); `open_exported` only opens (macOS: with Preview) exactly those files, so
+//! the webview needs no permission to open arbitrary paths.
 
 use crate::contracts::notes::{NotesFile, Side};
 use crate::core_locator::{self, CoreInfo};
@@ -38,12 +38,12 @@ pub struct Skipped {
 pub struct ExportReport {
     pub annotations: u64,
     pub skipped: Vec<Skipped>,
-    /// File đã ghi (đường dẫn đã chuẩn hóa), để giao diện mở được.
+    /// The file written (normalized path), so the UI can open it.
     #[serde(default)]
     pub out_path: String,
 }
 
-/// Tham số đã kiểm, sẵn để truyền cho lõi.
+/// Checked arguments, ready to pass to the core.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CheckedExport {
     pub dir: PathBuf,
@@ -60,26 +60,26 @@ fn side_arg(side: Side) -> &'static str {
     }
 }
 
-/// Bản gốc ghi trong `result.json` của thư mục bản dịch (đã canonicalize); None nếu không đọc được.
+/// The original recorded in the translation directory's `result.json` (canonicalized); None if it cannot be read.
 fn original_of(dir: &Path) -> Option<PathBuf> {
     let bytes = sidecar_files::read_limited(&dir.join(sidecar_files::RESULT_FILE), sidecar_files::MAX_RESULT_BYTES).ok()??;
     let value: serde_json::Value = serde_json::from_slice(sidecar_files::strip_bom(&bytes)).ok()?;
     dunce::canonicalize(value.get("input")?.as_str()?).ok()
 }
 
-/// Tên bản dịch mono/dual, không phân biệt hoa thường.
+/// Name of a mono/dual translation, case-insensitive.
 fn is_output_name(name: &str) -> bool {
     let name = name.to_lowercase();
     name.ends_with(".vi.mono.pdf") || name.ends_with(".vi.dual.pdf")
 }
 
-/// Định danh file trên đĩa (macOS `(dev, ino)`, Windows số volume và chỉ mục file): hai đường dẫn cùng định danh là cùng một file.
+/// File identity on disk (macOS `(dev, ino)`, Windows volume serial and file index): two paths with the same identity are the same file.
 fn file_id(path: &Path) -> Option<same_file::Handle> {
     same_file::Handle::from_path(path).ok()
 }
 
-/// `out` (thư mục cha đã canonicalize, tên chưa) có phải bản gốc, file đang xuất hay một bản dịch của `dir` dưới tên
-/// khác không: cùng thư mục và cùng tên khi bỏ hoa thường, hoặc (file đích đã có) cùng định danh file (`file_id`).
+/// Whether `out` (parent directory canonicalized, name not) is the original, the file being exported, or a translation of `dir` under another
+/// name: same directory and same name ignoring case, or (when the target file already exists) the same file identity (`file_id`).
 fn clobbers_protected(out: &Path, dir: &Path, pdf_real: &Path, original: Option<&Path>) -> bool {
     let (Some(parent), Some(name)) = (out.parent(), out.file_name().and_then(|n| n.to_str())) else {
         return true;
@@ -102,7 +102,7 @@ fn clobbers_protected(out: &Path, dir: &Path, pdf_real: &Path, original: Option<
     }
 }
 
-/// Kiểm tham số đến từ webview (xem đầu file). `dir` là thư mục bản dịch đã qua `check_out_dir`.
+/// Checks the arguments coming from the webview (see the top of the file). `dir` is a translation directory already through `check_out_dir`.
 pub fn check_export(dir: &Path, pdf: &str, side: Side, out_path: &str) -> Result<CheckedExport, String> {
     let notes = dir.join(sidecar_files::NOTES_FILE);
     let parsed = sidecar_files::load_json::<NotesFile>(dir)?;
@@ -151,7 +151,7 @@ pub fn check_export(dir: &Path, pdf: &str, side: Side, out_path: &str) -> Result
     Ok(CheckedExport { dir: dir.to_path_buf(), pdf: pdf_real, notes, side, out: out_real })
 }
 
-/// Lệnh `annotate` theo mảng tham số (không ghép shell). Môi trường đã dọn như mọi lần spawn lõi.
+/// The `annotate` command as an argument array (no shell joining). The environment is cleaned as for every core spawn.
 pub fn build_annotate_command(core: &CoreInfo, c: &CheckedExport) -> Command {
     let cc = &core.command;
     let mut cmd = Command::new(&cc.program);
@@ -162,13 +162,13 @@ pub fn build_annotate_command(core: &CoreInfo, c: &CheckedExport) -> Command {
     cmd
 }
 
-/// Dòng JSON cuối cùng của stdout là báo cáo của lõi.
+/// The last JSON line of stdout is the core's report.
 pub fn parse_report(stdout: &str) -> Result<ExportReport, String> {
     let line = stdout.lines().rev().find(|l| !l.trim().is_empty()).ok_or("Lõi không trả kết quả xuất.")?;
     serde_json::from_str::<ExportReport>(line).map_err(|e| format!("Kết quả xuất của lõi sai dạng ({e}): {line}"))
 }
 
-/// Lời báo lỗi người đọc được từ stderr của lõi: dòng `lỗi: …` cuối cùng, hoặc dòng cuối.
+/// Human-readable error from the core's stderr: the last `lỗi: …` line, or the last line.
 fn error_of(stderr: &str, code: Option<i32>) -> String {
     let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let picked = lines.iter().rev().find(|l| l.starts_with("lỗi:")).or(lines.last());
@@ -182,7 +182,7 @@ pub async fn run_export(core: &CoreInfo, c: &CheckedExport) -> Result<ExportRepo
     let child = build_annotate_command(core, c).spawn().map_err(|e| format!("Không chạy được lõi ({}): {e}", core.command.display))?;
     let output = match tokio::time::timeout(ANNOTATE_TIMEOUT, child.wait_with_output()).await {
         Ok(out) => out.map_err(|e| e.to_string())?,
-        // `kill_on_drop`: tiến trình bị giết khi future bị bỏ.
+        // `kill_on_drop`: the process is killed when the future is dropped.
         Err(_) => return Err("Xuất ghi chú quá lâu, đã dừng.".into()),
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -198,7 +198,7 @@ pub async fn run_export(core: &CoreInfo, c: &CheckedExport) -> Result<ExportRepo
     Ok(report)
 }
 
-/// File PDF app đã xuất trong phiên này (tối đa 100, quên cái cũ nhất).
+/// PDF files the app exported in this session (at most 100, forgetting the oldest).
 #[derive(Default)]
 pub struct ExportedFiles(Mutex<Vec<PathBuf>>);
 
@@ -214,7 +214,7 @@ impl ExportedFiles {
         }
     }
 
-    /// Đường dẫn đã chuẩn hóa nếu là file app đã xuất và còn trên đĩa.
+    /// The normalized path if it is a file the app exported and it is still on disk.
     pub fn check(&self, raw: &str) -> Result<PathBuf, String> {
         let real = dunce::canonicalize(raw).map_err(|_| format!("Không tìm thấy {raw}."))?;
         let known = self.0.lock().unwrap().iter().any(|p| dunce::canonicalize(p).is_ok_and(|k| k == real));
@@ -225,7 +225,7 @@ impl ExportedFiles {
     }
 }
 
-/// Mở file vừa xuất: macOS bằng Preview, Windows bằng trình xem PDF mặc định.
+/// Opens the file just exported: on macOS with Preview, on Windows with the default PDF viewer.
 #[tauri::command]
 pub fn open_exported(exported: State<'_, ExportedFiles>, path: String) -> Result<(), String> {
     let real = exported.check(&path)?;
@@ -234,7 +234,7 @@ pub fn open_exported(exported: State<'_, ExportedFiles>, path: String) -> Result
     Ok(())
 }
 
-// Tham số do Tauri chèn vào theo từng lệnh; không gộp được thành struct mà không đổi hợp đồng với giao diện.
+// Arguments injected by Tauri per command; they cannot be folded into a struct without changing the contract with the UI.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn export_notes(app: AppHandle, known: State<'_, KnownDirs>, exported: State<'_, ExportedFiles>, pdf: String, out_dir: String, side: Side, out_path: String, core_path: Option<String>) -> Result<ExportReport, String> {
@@ -263,7 +263,7 @@ mod tests {
         dunce::canonicalize(dir).unwrap()
     }
 
-    /// Bản gốc `bài báo.pdf`, thư mục `bài báo-vi/` có result.json, bản mono, bản dual và notes.json một highlight.
+    /// Original `bài báo.pdf`, directory `bài báo-vi/` with result.json, a mono copy, a dual copy and a notes.json with one highlight.
     pub(crate) fn translation(root: &Path) -> (PathBuf, PathBuf) {
         let pdf = root.join("bài báo.pdf");
         fs::write(&pdf, b"%PDF-1.4").unwrap();
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(c.notes, dir.join("notes.json"));
         let mono = dir.join("bài báo.vi.mono.pdf");
         assert_eq!(check_export(&dir, &s(&mono), Side::Dst, &s(&root.join("dịch.pdf"))).unwrap().pdf, mono);
-        // Ghi vào chính thư mục bản dịch với tên khác thì được; đè file .pdf cũ của người dùng cũng được (hộp thoại đã hỏi).
+        // Writing into the translation directory itself under another name is allowed; overwriting the user's old .pdf file is too (the dialog already asked).
         assert!(check_export(&dir, &s(&pdf), Side::Src, &s(&dir.join("xuat.pdf"))).is_ok());
         fs::write(root.join("cu.pdf"), b"x").unwrap();
         assert!(check_export(&dir, &s(&pdf), Side::Src, &s(&root.join("cu.pdf"))).is_ok());
@@ -304,17 +304,17 @@ mod tests {
         let (pdf, dir) = translation(&root);
         let out = s(&root.join("out.pdf"));
         let mono = s(&dir.join("bài báo.vi.mono.pdf"));
-        // PDF lạ, file hệ thống, đường dẫn tương đối, không tồn tại.
+        // Foreign PDF, system file, relative path, nonexistent.
         let other = root.join("khac.pdf");
         fs::write(&other, b"%PDF").unwrap();
         for bad in [s(&other), "/etc/passwd".into(), "bài báo.pdf".into(), String::new(), s(&root.join("khong-co.pdf"))] {
             assert!(check_export(&dir, &bad, Side::Src, &out).is_err(), "{bad}");
         }
-        // Sai bên: bản gốc với dst, bản mono với src, bản dual với dst.
+        // Wrong side: the original with dst, the mono copy with src, the dual copy with dst.
         assert!(check_export(&dir, &s(&pdf), Side::Dst, &out).is_err());
         assert!(check_export(&dir, &mono, Side::Src, &out).is_err());
         assert!(check_export(&dir, &s(&dir.join("bài báo.vi.dual.pdf")), Side::Dst, &out).is_err());
-        // Mono của thư mục khác, hoặc symlink trỏ vào mono từ ngoài.
+        // Mono copy of another directory, or a symlink from outside pointing at the mono copy.
         let elsewhere = root.join("x.vi.mono.pdf");
         fs::write(&elsewhere, b"%PDF").unwrap();
         assert!(check_export(&dir, &s(&elsewhere), Side::Dst, &out).is_err());
@@ -353,13 +353,13 @@ mod tests {
         let root = scratch("fold");
         let (pdf, dir) = translation(&root);
         let p = s(&pdf);
-        // Khác hoa thường: bị từ chối dù ổ phân biệt hoa thường hay không.
+        // Different case: rejected whether or not the volume is case-sensitive.
         for bad in [root.join("BÀI BÁO.PDF"), root.join("Bài Báo.pdf"), dir.join("BÀI BÁO.VI.MONO.PDF"), dir.join("bài báo.vi.Dual.pdf"), dir.join("khác.VI.MONO.pdf")] {
             assert!(check_export(&dir, &p, Side::Src, &s(&bad)).unwrap_err().contains("Không ghi đè"), "{}", bad.display());
         }
         let mono = s(&dir.join("bài báo.vi.mono.pdf"));
         assert!(check_export(&dir, &mono, Side::Dst, &s(&dir.join("BÀI BÁO.vi.MONO.pdf"))).is_err());
-        // Dạng NFD của tên bản gốc: trên APFS đó là chính bản gốc (cùng inode) nên bị từ chối; ổ khác thì là file mới.
+        // NFD form of the original's name: on APFS that is the original itself (same inode), so it is rejected; on other volumes it is a new file.
         let nfd = root.join("ba\u{300}i ba\u{301}o.pdf");
         if file_id(&nfd).is_some() {
             assert_eq!(file_id(&nfd), file_id(&pdf), "APFS: tên NFD trỏ tới file NFC");
@@ -367,14 +367,14 @@ mod tests {
         } else {
             assert!(check_export(&dir, &p, Side::Src, &s(&nfd)).is_ok());
         }
-        // Hard link tới bản mono hay bản gốc, tên khác hẳn: cùng (dev, ino) nên bị từ chối.
+        // Hard link to the mono copy or the original under a completely different name: same (dev, ino), so it is rejected.
         let link = root.join("liên kết cứng.pdf");
         fs::hard_link(dir.join("bài báo.vi.dual.pdf"), &link).unwrap();
         assert!(check_export(&dir, &p, Side::Src, &s(&link)).is_err());
         let link2 = root.join("bản sao.pdf");
         fs::hard_link(&pdf, &link2).unwrap();
         assert!(check_export(&dir, &mono, Side::Dst, &s(&link2)).is_err());
-        // File thường khác của người dùng vẫn đè được (hộp thoại đã hỏi).
+        // Any other regular file of the user can still be overwritten (the dialog already asked).
         fs::write(root.join("Ghi chú cũ.pdf"), b"x").unwrap();
         assert!(check_export(&dir, &p, Side::Src, &s(&root.join("ghi chú cũ.PDF"))).is_ok());
     }

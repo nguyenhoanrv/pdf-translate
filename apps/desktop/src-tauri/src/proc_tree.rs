@@ -1,21 +1,21 @@
-//! Cây tiến trình của một lần chạy lõi: lõi Python sinh tiến trình con (pdf2zh_next, BabelDOC, OCRmyPDF), nên dừng lõi là dừng
-//! cả cây, kể cả phần còn sót sau khi tiến trình chính đã thoát.
+//! Process tree of one core run: the Python core spawns child processes (pdf2zh_next, BabelDOC, OCRmyPDF), so stopping the core
+//! means stopping the whole tree, including whatever is left behind after the main process has exited.
 //!
-//! - Unix: tiến trình chạy trong process group riêng (pgid bằng pid của nó). Xin dừng là SIGTERM cho cả group (lõi dọn dẹp, ghi
-//!   `cancelled`, thoát mã 130); buộc dừng là SIGKILL.
-//! - Windows: không có process group kiểu Unix và không có SIGTERM. Ngay sau khi spawn, tiến trình được đưa vào một Job Object có cờ
-//!   KILL_ON_JOB_CLOSE; tiến trình con của nó tự vào cùng job. Buộc dừng là kết thúc cả job; đóng handle của job, kể cả khi app chết
-//!   đột ngột, cũng kết thúc mọi tiến trình còn trong đó. Xin dừng êm đi đường khác do người gọi giữ: đóng stdin của lõi (lõi dịch chạy
-//!   với `--cancel-on-stdin-eof`, trợ lý thoát khi hết stdin). Lõi chạy với CREATE_NO_WINDOW để không bật cửa sổ console; tiến trình
-//!   con của nó dùng chung console ẩn đó.
+//! - Unix: the process runs in its own process group (pgid equal to its pid). A stop request is SIGTERM to the whole group (the core
+//!   cleans up, writes `cancelled`, exits with code 130); a forced stop is SIGKILL.
+//! - Windows: there are no Unix-style process groups and no SIGTERM. Right after spawn the process is put into a Job Object with the
+//!   KILL_ON_JOB_CLOSE flag; its children join the same job automatically. A forced stop terminates the whole job; closing the job
+//!   handle, even when the app dies abruptly, also terminates every process still in it. A graceful stop goes another way, owned by the
+//!   caller: close the core's stdin (the translate core runs with `--cancel-on-stdin-eof`, the assistant exits at end of stdin). The core
+//!   runs with CREATE_NO_WINDOW so no console window pops up; its children share that hidden console.
 //!
-//! Mọi hàm nhận pid của tiến trình chính, như trả về từ `adopt`. Windows hay dùng lại pid ngay, nên mỗi job mang một số thế hệ: lệnh
-//! buộc dừng hẹn giờ của `request_stop` chỉ chạm tới đúng job nó nhắm, không chạm job mới tình cờ cùng pid.
+//! Every function takes the pid of the main process, as returned by `adopt`. Windows reuses pids quickly, so each job carries a
+//! generation number: the timed forced stop of `request_stop` only touches the job it targets, never a new job that happens to share the pid.
 
 use std::time::Duration;
 use tokio::process::{Child, Command};
 
-/// Đặt cách spawn để `adopt` gom được cả cây: Unix process group riêng, Windows không cửa sổ console.
+/// Sets up spawning so `adopt` can collect the whole tree: its own process group on Unix, no console window on Windows.
 pub fn configure(cmd: &mut Command) {
     #[cfg(unix)]
     cmd.process_group(0);
@@ -26,7 +26,7 @@ pub fn configure(cmd: &mut Command) {
     }
 }
 
-/// Lệnh ngắn đồng bộ (thử lõi, git) không bật cửa sổ console trên Windows; nơi khác không làm gì.
+/// Short synchronous commands (core probe, git) do not pop up a console window on Windows; elsewhere this does nothing.
 pub fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
     #[cfg(windows)]
     {
@@ -36,8 +36,8 @@ pub fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command 
     cmd
 }
 
-/// Nhận một tiến trình vừa spawn (đã qua `configure`); trả về pid dùng cho các hàm khác, None nếu nó đã thoát. Windows: không gắn
-/// được job thì giết ngay tiến trình đó và trả None, vì không có job thì không dừng được cây của nó.
+/// Takes a just-spawned process (already passed through `configure`); returns the pid used by the other functions, None if it has
+/// already exited. Windows: if it cannot be attached to a job, kill that process right away and return None, since without a job its tree cannot be stopped.
 pub fn adopt(child: &mut Child) -> Option<i32> {
     let pid = child.id()? as i32;
     #[cfg(windows)]
@@ -48,7 +48,7 @@ pub fn adopt(child: &mut Child) -> Option<i32> {
     Some(pid)
 }
 
-/// Buộc dừng cả cây ngay; false nếu cây không còn (hoặc không thuộc về ta).
+/// Forcibly stops the whole tree right away; false if the tree is gone (or does not belong to us).
 pub fn kill(pid: i32) -> bool {
     #[cfg(unix)]
     {
@@ -60,7 +60,7 @@ pub fn kill(pid: i32) -> bool {
     }
 }
 
-/// Xin cả cây dừng (Unix: SIGTERM; Windows: người gọi đã đóng stdin của lõi), rồi buộc dừng nếu sau `grace` cây vẫn còn.
+/// Asks the whole tree to stop (Unix: SIGTERM; Windows: the caller has already closed the core's stdin), then forces a stop if the tree is still alive after `grace`.
 pub fn request_stop(pid: i32, grace: Duration) {
     #[cfg(unix)]
     signal(pid, libc::SIGTERM);
@@ -79,18 +79,18 @@ pub fn request_stop(pid: i32, grace: Duration) {
     });
 }
 
-/// SIGTERM cho cả group (chỉ Unix; test dùng để thử lõi tự dọn dẹp).
+/// SIGTERM to the whole group (Unix only; tests use it to check that the core cleans up after itself).
 #[cfg(unix)]
 pub fn signal(pid: i32, signal: i32) -> bool {
-    // SAFETY: killpg chỉ gửi tín hiệu tới process group do chính ta tạo (pgid == pid của con).
+    // SAFETY: killpg only signals the process group we created ourselves (pgid == the child's pid).
     unsafe { libc::killpg(pid, signal) == 0 }
 }
 
-/// Cây còn tiến trình nào sống không.
+/// Whether any process in the tree is still alive.
 pub fn alive(pid: i32) -> bool {
     #[cfg(unix)]
     {
-        signal(pid, 0) // tín hiệu 0 chỉ kiểm tra group có tồn tại, không gửi gì
+        signal(pid, 0) // signal 0 only checks that the group exists, sends nothing
     }
     #[cfg(windows)]
     {
@@ -98,8 +98,8 @@ pub fn alive(pid: i32) -> bool {
     }
 }
 
-/// Dọn mọi tiến trình còn sót trong cây sau khi tiến trình chính đã thoát, rồi bỏ cây. Unix: SIGTERM, chờ tới 2 giây, rồi SIGKILL.
-/// Windows: phần còn sót là tiến trình mồ côi không ai đóng stdin cho, nên kết thúc cả job ngay.
+/// Cleans up every process left in the tree after the main process has exited, then drops the tree. Unix: SIGTERM, wait up to 2 seconds, then SIGKILL.
+/// Windows: the leftovers are orphans whose stdin nobody will close, so terminate the whole job right away.
 pub async fn sweep(pid: i32) {
     #[cfg(unix)]
     if alive(pid) {
@@ -138,7 +138,7 @@ mod windows {
         handle: OwnedHandle,
     }
 
-    /// Job của từng cây, theo pid của tiến trình chính. Bỏ khỏi bảng là đóng handle, và KILL_ON_JOB_CLOSE kết thúc phần còn lại.
+    /// Job of each tree, keyed by the main process's pid. Removing it from the table closes the handle, and KILL_ON_JOB_CLOSE terminates the rest.
     fn jobs() -> &'static Mutex<HashMap<i32, Job>> {
         static JOBS: OnceLock<Mutex<HashMap<i32, Job>>> = OnceLock::new();
         JOBS.get_or_init(Default::default)
@@ -147,7 +147,7 @@ mod windows {
     static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
     pub fn adopt(pid: i32, process: RawHandle) -> bool {
-        // SAFETY: gọi API Win32 với handle hợp lệ (handle tiến trình do tokio giữ còn sống trong lúc gọi; job vừa tạo do ta sở hữu).
+        // SAFETY: Win32 API calls with valid handles (the process handle held by tokio stays alive during the call; the job just created is ours).
         unsafe {
             let raw_job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if raw_job.is_null() {
@@ -173,13 +173,13 @@ mod windows {
         jobs().lock().unwrap().get(&pid).map(|j| j.generation)
     }
 
-    /// Kết thúc job của `pid`; với `only` thì chỉ khi job đó vẫn là thế hệ `only` (lệnh hẹn giờ không chạm job mới cùng pid).
+    /// Terminates the job of `pid`; with `only`, only if that job is still generation `only` (the timer never touches a new job with the same pid).
     pub fn terminate(pid: i32, only: Option<u64>) -> bool {
         let jobs = jobs().lock().unwrap();
         let Some(job) = jobs.get(&pid).filter(|j| only.is_none_or(|g| g == j.generation)) else {
             return false;
         };
-        // SAFETY: handle job còn sống trong bảng.
+        // SAFETY: the job handle is still alive in the table.
         unsafe { TerminateJobObject(job.handle.as_raw_handle() as _, 1) != 0 }
     }
 
@@ -188,7 +188,7 @@ mod windows {
         let Some(job) = jobs.get(&pid) else {
             return false;
         };
-        // SAFETY: handle job còn sống trong bảng; bộ đệm đúng kiểu và cỡ của lớp thông tin được hỏi.
+        // SAFETY: the job handle is still alive in the table; the buffer has the right type and size for the information class queried.
         unsafe {
             let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = std::mem::zeroed();
             let size = std::mem::size_of_val(&info) as u32;

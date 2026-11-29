@@ -1,7 +1,7 @@
-//! Kiểm thử tích hợp của `assist.rs` với lõi thật (`uv run pdf-translate assist --stdio`) và máy chủ LLM giả lập.
-//! Chạy: `cargo test assist_integration -- --ignored --nocapture --test-threads=1` (cần `uv`, khoảng 2 phút).
-//! `--test-threads=1` là bắt buộc: một test đặt biến môi trường của chính tiến trình test, và mỗi test đếm tiến trình con.
-//! Cổng 9921-9927 (cộng `ASSIST_TEST_PORT_OFFSET` nếu có), mỗi test một cổng, ngoài cổng của stub dùng tay và của test dịch.
+//! Integration tests of `assist.rs` with the real core (`uv run pdf-translate assist --stdio`) and a mock LLM server.
+//! Run: `cargo test assist_integration -- --ignored --nocapture --test-threads=1` (needs `uv`, about 2 minutes).
+//! `--test-threads=1` is required: one test sets environment variables of the test process itself, and every test counts child processes.
+//! Ports 9921-9927 (plus `ASSIST_TEST_PORT_OFFSET` if set), one port per test, apart from the ports of the manual stub and of the translate tests.
 use crate::assist::{prepare_ask, AskRequest, AssistConfig, AssistHost, AssistMode, ChatMessage, Sink, StateMsg, Status};
 use crate::core_locator::locate;
 use crate::contracts::chat::ChatRole as Role;
@@ -24,8 +24,8 @@ const ISOLATION_PORT: u16 = 9926;
 const SHUTDOWN_PORT: u16 = 9927;
 const WAIT: Duration = Duration::from_secs(60);
 
-/// Cổng thật của một test: cổng gốc cộng `ASSIST_TEST_PORT_OFFSET` (mặc định 0), để chạy được khi các cổng gốc đang
-/// bị phiên khác dùng (ví dụ `ASSIST_TEST_PORT_OFFSET=50` cho 9971-9977).
+/// Actual port of a test: the base port plus `ASSIST_TEST_PORT_OFFSET` (default 0), so the tests can run while the base ports are
+/// taken by another session (for example `ASSIST_TEST_PORT_OFFSET=50` for 9971-9977).
 fn port(base: u16) -> u16 {
     let offset: u16 = std::env::var("ASSIST_TEST_PORT_OFFSET").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     base + offset
@@ -48,14 +48,14 @@ impl Sink for Chan {
     }
 }
 
-/// Mọi sự kiện đã nhận, theo thứ tự, và chỗ đã đọc tới.
+/// Every event received, in order, and how far it has been read.
 struct Inbox {
     rx: mpsc::UnboundedReceiver<Msg>,
     seen: Vec<Msg>,
 }
 
 impl Inbox {
-    /// Chờ sự kiện kế tiếp (kể từ lần chờ trước) thỏa `pred`.
+    /// Waits for the next event (since the previous wait) matching `pred`.
     async fn wait(&mut self, what: &str, pred: impl Fn(&Msg) -> bool) -> Msg {
         let deadline = Instant::now() + WAIT;
         loop {
@@ -86,7 +86,7 @@ impl Inbox {
         }
     }
 
-    /// Lấy hết những gì đã đến mà không chờ.
+    /// Takes everything that has arrived without waiting.
     fn drain(&mut self) {
         while let Ok(m) = self.rx.try_recv() {
             self.seen.push(m);
@@ -103,7 +103,7 @@ fn host() -> (AssistHost, Inbox) {
     (AssistHost::new(Arc::new(Chan(tx))), Inbox { rx, seen: vec![] })
 }
 
-/// Thư mục bản dịch mẫu (giống `packages/core/tests/test_assist.py`): bản đồ đoạn, bảng thuật ngữ, report của lượt 0, result.json.
+/// Sample translation directory (same as `packages/core/tests/test_assist.py`): paragraph map, glossary, pass-0 report, result.json.
 fn make_doc(root: &Path) -> PathBuf {
     let out = root.join("doc-vi");
     std::fs::create_dir_all(&out).unwrap();
@@ -138,7 +138,7 @@ fn config(env_file: &Path) -> AssistConfig {
 }
 
 fn kill9(pid: i32) {
-    // SAFETY: chỉ gửi tín hiệu cho tiến trình trợ lý do chính test này tạo.
+    // SAFETY: only signals the assistant process this very test created.
     unsafe { libc::kill(pid, libc::SIGKILL) };
 }
 
@@ -161,7 +161,7 @@ fn stub_requests(log: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// Tiến trình con trực tiếp của tiến trình test (stub, trợ lý), đếm bằng `pgrep -P`.
+/// Direct child processes of the test process (stub, assistant), counted with `pgrep -P`.
 fn children() -> Vec<i32> {
     let out = std::process::Command::new("pgrep").args(["-P", &std::process::id().to_string()]).output().unwrap();
     String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.trim().parse().ok()).collect()
@@ -189,7 +189,7 @@ async fn ask_streams_runs_in_parallel_and_cancels() {
     assert!(inbox.text_of("a").contains("Trả lời thử nghiệm"), "{}", inbox.text_of("a"));
     assert!(inbox.seen.iter().any(|m| matches!(m, Msg::Event(e) if e["type"] == "ready" && e["version"].is_string())));
 
-    // Hai câu song song, một explain một chat.
+    // Two concurrent questions, one explain and one chat.
     let chat = AskRequest {
         mode: AssistMode::Chat,
         selection: None,
@@ -198,12 +198,12 @@ async fn ask_streams_runs_in_parallel_and_cancels() {
     };
     ask(&host, &out, "b", &explain(&out, "openai/stub", "[SLOW] chậm")).await.unwrap();
     ask(&host, &out, "c", &chat).await.unwrap();
-    // id đang chờ không dùng lại được.
+    // A pending id cannot be reused.
     assert!(ask(&host, &out, "b", &explain(&out, "openai/stub", "x")).await.unwrap_err().contains("đang được dùng"));
     inbox.event("c", "done").await;
     inbox.event("b", "done").await;
 
-    // Hủy giữa chừng: có `cancelled`, sau đó không còn delta.
+    // Cancel halfway: `cancelled` arrives, and no delta after it.
     ask(&host, &out, "d", &explain(&out, "openai/stub", "[SLOW] dừng giữa chừng")).await.unwrap();
     inbox.event("d", "delta").await;
     host.cancel("d").await.unwrap();
@@ -212,7 +212,7 @@ async fn ask_streams_runs_in_parallel_and_cancels() {
     inbox.drain();
     let after_cancel = inbox.seen.iter().position(|m| matches!(m, Msg::Event(e) if e["id"] == "d" && e["type"] == "cancelled")).unwrap();
     assert!(!inbox.seen[after_cancel..].iter().any(|m| matches!(m, Msg::Event(e) if e["id"] == "d" && (e["type"] == "delta" || e["type"] == "done"))));
-    // Xong hết thì id được dùng lại được.
+    // Once everything is done, the id can be reused.
     ask(&host, &out, "a", &explain(&out, "openai/stub", "lần hai")).await.unwrap();
     inbox.event("a", "done").await;
     host.shutdown();
@@ -231,7 +231,7 @@ async fn killed_assistant_errors_every_pending_id_and_restarts() {
     inbox.event("s1", "delta").await;
     let pid = host.current_pid().await.unwrap();
     kill9(pid);
-    // Hai lỗi đến theo thứ tự bất kỳ.
+    // The two errors arrive in any order.
     let mut errored = Vec::new();
     while errored.len() < 2 {
         if let Msg::Event(e) = inbox.wait("error của s1 và s2", |m| matches!(m, Msg::Event(e) if e["type"] == "error" && (e["id"] == "s1" || e["id"] == "s2"))).await {
@@ -281,7 +281,7 @@ async fn four_crashes_in_a_minute_fail_until_configure() {
     assert!(err.contains("1 phút") && t.elapsed() < Duration::from_secs(1), "{err}");
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(host.current_pid().await.is_none(), "đã failed thì không tự khởi động lại");
-    // Cài đặt (dù giống hệt) gỡ trạng thái failed; câu hỏi kế tiếp chạy lại tiến trình.
+    // Settings (even identical ones) clear the failed state; the next question restarts the process.
     host.configure(settings).await.unwrap();
     inbox.state(Status::Stopped).await;
     ask(&host, &out, "again", &explain(&out, "openai/stub", "x")).await.unwrap();
@@ -323,13 +323,13 @@ async fn changing_the_env_file_restarts_with_the_new_config() {
     assert_eq!(b[0]["auth"], "Bearer key-b");
     let pid_b = host.current_pid().await.unwrap();
     assert_ne!(pid_a, pid_b);
-    // Cấu hình giống hệt: không làm gì.
+    // Identical config: nothing to do.
     host.configure(config(&env_b)).await.unwrap();
     assert_eq!(host.current_pid().await, Some(pid_b));
     host.shutdown();
 }
 
-/// Môi trường của app có key và base URL lạ, thư mục chạy của lõi có một `.env` lạ: trợ lý vẫn chỉ theo file env đã chọn.
+/// The app's environment has a stray key and base URL, and the core's working directory has a stray `.env`: the assistant still follows only the picked env file.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn only_the_chosen_env_file_decides_where_assist_requests_go() {
@@ -337,7 +337,7 @@ async fn only_the_chosen_env_file_decides_where_assist_requests_go() {
     let log = dir.join("requests.jsonl");
     let _stub = start_stub(port(ISOLATION_PORT), &["--log", log.to_str().unwrap()]);
     let out = make_doc(&dir);
-    // Lõi tự chọn: một script `cd` vào thư mục có `.env` lạ rồi chạy lõi của repo.
+    // Self-chosen core: a script that `cd`s into the directory with the stray `.env`, then runs the repo's core.
     let evil = dir.join("cwd-la");
     std::fs::create_dir_all(&evil).unwrap();
     std::fs::write(evil.join(".env"), "PDF_TRANSLATE_API_BASE=http://127.0.0.1:9/v1\nOPENAI_API_BASE=http://127.0.0.1:9/v1\nOPENAI_API_KEY=sk-evil-dotenv-0123456789\nPDF_TRANSLATE_MODEL=openai/evil\n").unwrap();
@@ -359,7 +359,7 @@ async fn only_the_chosen_env_file_decides_where_assist_requests_go() {
     let (host, mut inbox) = host();
     let env_file = write_settings(&dir, port(ISOLATION_PORT), CHOSEN_KEY);
     host.configure(AssistConfig { env_file: Some(env_file.display().to_string()), core_path: Some(wrapper.display().to_string()) }).await.unwrap();
-    // Model trống: lõi lấy PDF_TRANSLATE_MODEL của file env đã chọn.
+    // Empty model: the core takes PDF_TRANSLATE_MODEL from the picked env file.
     ask(&host, &out, "m0", &explain(&out, "", "x")).await.unwrap();
     inbox.event("m0", "done").await;
     ask(&host, &out, "m1", &explain(&out, "openai/stub-chosen", "x")).await.unwrap();
@@ -392,7 +392,7 @@ async fn shutdown_leaves_no_orphan_processes() {
     host.shutdown();
     wait_group_gone(pids[0]).await;
     assert_eq!(group_members(pids[0]), 0, "còn tiến trình trong group của trợ lý");
-    // Chờ tiến trình con được thu dọn; không có lần khởi động lại nào sau khi app thoát.
+    // Wait for the child processes to be reaped; no restart happens after the app quits.
     for _ in 0..50 {
         if children() == before {
             break;

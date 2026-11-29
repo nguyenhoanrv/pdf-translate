@@ -1,19 +1,19 @@
-//! Đọc và ghi các file cạnh bản dịch (`<tên>-vi/`): cách duy nhất để webview lưu dữ liệu xuống đĩa.
+//! Reads and writes the files next to a translation (`<name>-vi/`): the only way for the webview to save data to disk.
 //!
-//! Webview không có quyền ghi file. Mỗi lệnh ở đây có tên file cố định (không bao giờ lấy từ webview), nhận dữ liệu
-//! dưới dạng struct có kiểu (Tauri đã từ chối JSON sai dạng trước khi vào hàm), tự serialize và ghi nguyên tử.
-//! Hợp đồng định dạng: schema trong `packages/contracts/schema/` (`notes`, `chat`, `overrides`, `paragraphs`, `result`,
-//! `review`, `runs`, `translations`, `glossary-user-applied`); kiểu Rust sinh từ đó nằm ở `crate::contracts`.
-//! `glossary-user.csv` là CSV, không có schema: định dạng theo `packages/core/src/pdf_translate/edits.py`.
+//! The webview has no permission to write files. Every command here has a fixed file name (never taken from the webview), receives data
+//! as a typed struct (Tauri has already rejected malformed JSON before the function is entered), serializes it itself and writes atomically.
+//! Format contract: the schemas in `packages/contracts/schema/` (`notes`, `chat`, `overrides`, `paragraphs`, `result`,
+//! `review`, `runs`, `translations`, `glossary-user-applied`); the Rust types generated from them live in `crate::contracts`.
+//! `glossary-user.csv` is CSV with no schema: its format follows `packages/core/src/pdf_translate/edits.py`.
 //!
-//! `out_dir` chỉ được nhận khi là thư mục bản dịch ĐÃ BIẾT (`check_out_dir`):
-//!   - đường dẫn tuyệt đối, tồn tại, là thư mục (so sánh sau `canonicalize`, nên symlink và `..` không lách được);
-//!   - trùng với một thư mục app đã thấy trong phiên này (qua `probe_translation` có kết quả hoặc `start_translate`)
-//!     hoặc với `out_dir` của một mục trong recents;
-//!   - có `result.json` là file thường, đọc được, `status` là `ok`.
+//! `out_dir` is accepted only when it is a KNOWN translation directory (`check_out_dir`):
+//!   - an absolute path that exists and is a directory (compared after `canonicalize`, so symlinks and `..` cannot get around it);
+//!   - equal to a directory the app has seen in this session (through `probe_translation` with a result, or `start_translate`)
+//!     or to the `out_dir` of an item in recents;
+//!   - it has a `result.json` that is a regular, readable file with `status` `ok`.
 //!
-//! Mỗi loại file JSON có phiên bản riêng (`SidecarJson::VERSION`): `notes.json` là 2 (highlight có màu), `chat.json` và
-//! `overrides.json` là 1. File khác phiên bản bị coi là hỏng: không đọc, không ghi đè cho tới khi người dùng lưu lại.
+//! Each JSON file type has its own version (`SidecarJson::VERSION`): `notes.json` is 2 (highlights with colors), `chat.json` and
+//! `overrides.json` are 1. A file with another version is treated as broken: not read, and not overwritten until the user saves again.
 
 use crate::recents;
 use serde::de::DeserializeOwned;
@@ -27,13 +27,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, State};
 
-/// Giới hạn cho mỗi file app ghi (ghi chú, chat, chỗ sửa, thuật ngữ): lớn hơn gần như chắc chắn là dữ liệu hỏng.
+/// Limit for every file the app writes (notes, chat, edits, glossary): anything larger is almost certainly corrupt data.
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
-/// Bản đồ đoạn do lõi ghi, chứa cả chữ thô lẫn chữ dịch của mọi đoạn: sách dày vượt 8 MB được, nên giới hạn rộng hơn.
+/// Paragraph map written by the core, holding both the raw and the translated text of every paragraph: a thick book can exceed 8 MB, so the limit is wider.
 const MAX_MAP_BYTES: u64 = 64 * 1024 * 1024;
-/// `result.json` của lõi chỉ vài KB.
+/// The core's `result.json` is only a few KB.
 pub(crate) const MAX_RESULT_BYTES: u64 = 1024 * 1024;
-/// Số thư mục nhớ trong một phiên; quá thì quên thư mục cũ nhất (recents vẫn còn).
+/// Number of directories remembered in one session; beyond that the oldest is forgotten (recents still has it).
 const MAX_KNOWN_DIRS: usize = 500;
 
 pub const NOTES_FILE: &str = "notes.json";
@@ -41,20 +41,20 @@ pub const CHAT_FILE: &str = "chat.json";
 pub const OVERRIDES_FILE: &str = "overrides.json";
 pub const USER_GLOSSARY_FILE: &str = "glossary-user.csv";
 pub const PARAGRAPHS_FILE: &str = "paragraphs.json";
-/// Ảnh chụp bảng thuật ngữ người dùng ở lần chạy thành công gần nhất (lõi ghi, `edits.save_applied`).
+/// Snapshot of the user glossary at the last successful run (written by the core, `edits.save_applied`).
 pub const APPLIED_FILE: &str = "glossary-user.applied.json";
-/// Bộ nhớ dịch của lõi (`memory.py`).
+/// The core's translation memory (`memory.py`).
 pub const MEMORY_FILE: &str = "translations.json";
 pub(crate) const RESULT_FILE: &str = "result.json";
-/// Nhật ký lượt soát của lõi (chỉ ghi nối; dịch thêm và dựng lại nối vào log cũ).
+/// The core's review-pass log (append-only; appending and rebuilding append to the old log).
 pub const REVIEW_FILE: &str = "review.jsonl";
-/// Sổ lần chạy của lõi (`packages/core/src/pdf_translate/runs.py`).
+/// The core's run ledger (`packages/core/src/pdf_translate/runs.py`).
 pub const RUNS_FILE: &str = "runs.jsonl";
-/// Hai file nhật ký trên lớn dần theo số lần chạy: cùng giới hạn rộng như bản đồ đoạn.
+/// The two logs above grow with the number of runs: the same wide limit as the paragraph map.
 const MAX_LOG_BYTES: u64 = MAX_MAP_BYTES;
 
-/// Các thư mục bản dịch app đã thấy trong phiên này. Lưu đường dẫn tuyệt đối như lúc thêm; so sánh sau khi
-/// `canonicalize` cả hai phía (thư mục của lần dịch có thể chưa tồn tại lúc bắt đầu).
+/// Translation directories the app has seen in this session. Absolute paths are stored as added; they are compared after
+/// `canonicalize` on both sides (a translation's directory may not exist yet when it starts).
 #[derive(Default)]
 pub struct KnownDirs(Mutex<Vec<PathBuf>>);
 
@@ -77,7 +77,7 @@ impl KnownDirs {
     }
 }
 
-/// Kiểm `raw` là thư mục bản dịch đã biết (xem đầu file). Trả về đường dẫn đã canonicalize, dùng cho mọi thao tác sau.
+/// Checks that `raw` is a known translation directory (see the top of the file). Returns the canonicalized path, used for every later operation.
 pub fn check_out_dir(raw: &str, known: impl IntoIterator<Item = PathBuf>) -> Result<PathBuf, String> {
     if raw.is_empty() || !Path::new(raw).is_absolute() {
         return Err(format!("Đường dẫn thư mục bản dịch \"{raw}\" không hợp lệ."));
@@ -105,28 +105,28 @@ fn check_result_ok(dir: &Path) -> Result<(), String> {
     }
 }
 
-/// `result.json` của `dir` báo một lần dịch thành công (như `check_out_dir` đòi).
+/// `result.json` of `dir` reports a successful translation (as `check_out_dir` requires).
 pub(crate) fn result_ok(dir: &Path) -> bool {
     check_result_ok(dir).is_ok()
 }
 
-/// Thư mục đã biết: tập của phiên này cộng `out_dir` của các mục recents.
+/// Known directories: this session's set plus the `out_dir` of the recents items.
 pub fn known_out_dir(app: &AppHandle, known: &KnownDirs, raw: &str) -> Result<PathBuf, String> {
     check_out_dir(raw, known.snapshot().into_iter().chain(recent_dirs_for(app, raw)))
 }
 
-/// `out_dir` của các mục thư viện qua được phép kiểm như lúc thêm (`recents::trusted`), như `list_recents` hiện ra.
+/// `out_dir` of the library items that pass the same check as when they were added (`recents::trusted`), as `list_recents` shows them.
 ///
-/// Phép kiểm canonicalize thư mục của từng mục, nên tốn với thư viện lớn hay ổ ngoài đang ngủ; lệnh chạy thường xuyên (lưu
-/// ghi chú, chat) dùng `recent_dirs_for`.
+/// The check canonicalizes every item's directory, so it is costly with a large library or a sleeping external drive; frequently run commands (saving
+/// notes, chat) use `recent_dirs_for`.
 pub(crate) fn recent_dirs(app: &AppHandle) -> Vec<PathBuf> {
     let known = app.state::<KnownDirs>().snapshot();
     let list = recents::recents_path(app).map(|p| recents::read_recents(&p)).unwrap_or_default();
     recents::trusted(list, &known).into_iter().map(|e| PathBuf::from(e.out_dir)).collect()
 }
 
-/// Như `recent_dirs` nhưng chỉ xét các mục trỏ tới `raw` (`recent_entries_for`): mỗi lệnh chỉ chạm đĩa cho thư mục nó cần,
-/// không cho cả thư viện.
+/// Like `recent_dirs`, but only considers the items pointing at `raw` (`recent_entries_for`): each command touches the disk only for the directory it needs,
+/// not for the whole library.
 fn recent_dirs_for(app: &AppHandle, raw: &str) -> Vec<PathBuf> {
     let known = app.state::<KnownDirs>().snapshot();
     let list = recents::recents_path(app).map(|p| recents::read_recents(&p)).unwrap_or_default();
@@ -135,8 +135,8 @@ fn recent_dirs_for(app: &AppHandle, raw: &str) -> Vec<PathBuf> {
     recents::trusted(candidates, &known).into_iter().map(|e| PathBuf::from(e.out_dir)).collect()
 }
 
-/// Mục thư viện có `out_dir` viết đúng như `raw` hoặc như dạng canonicalize của nó. So từng thành phần đường dẫn (dấu `/`
-/// cuối không tính), không chạm đĩa. Giao diện gửi lại đúng `out_dir` nó nhận từ thư viện nên so nguyên văn là đủ.
+/// Library items whose `out_dir` is written exactly like `raw` or like its canonicalized form. Compares path components (a trailing `/`
+/// does not count), without touching the disk. The UI sends back exactly the `out_dir` it got from the library, so a verbatim comparison is enough.
 fn recent_entries_for(list: Vec<recents::RecentEntry>, raw: &Path, canonical: Option<&Path>) -> Vec<recents::RecentEntry> {
     list.into_iter()
         .filter(|e| {
@@ -150,13 +150,13 @@ pub(crate) fn strip_bom(bytes: &[u8]) -> &[u8] {
     bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes)
 }
 
-/// Đọc file thường không quá `limit` byte. `None` nếu file không có. Symlink bị từ chối: file cạnh bản dịch luôn do
-/// lõi hoặc app ghi trực tiếp, một symlink ở đây là thứ lạ.
+/// Reads a regular file of at most `limit` bytes. `None` if the file does not exist. Symlinks are rejected: files next to a translation are always
+/// written directly by the core or the app, so a symlink here is something foreign.
 ///
-/// Mở không theo liên kết rồi kiểm loại và cỡ trên chính file đã mở: file không thể bị thay bằng symlink giữa lúc kiểm và
-/// lúc đọc. Unix: `O_NOFOLLOW` (mở symlink báo ELOOP); `O_NONBLOCK` để một FIFO đặt ở đây không làm treo lúc mở (nó bị từ chối
-/// ngay sau đó), với file thường cờ này không có tác dụng. Windows: `FILE_FLAG_OPEN_REPARSE_POINT` mở chính symlink hay junction
-/// thay vì đích của nó, và nó không phải file thường nên bị từ chối ở bước kiểm loại.
+/// Opens without following links, then checks type and size on the opened file itself: the file cannot be swapped for a symlink between the check and
+/// the read. Unix: `O_NOFOLLOW` (opening a symlink reports ELOOP); `O_NONBLOCK` so a FIFO placed here does not hang the open (it is rejected
+/// right after), and on regular files this flag has no effect. Windows: `FILE_FLAG_OPEN_REPARSE_POINT` opens the symlink or junction itself
+/// instead of its target, and that is not a regular file, so it is rejected at the type check.
 pub(crate) fn read_limited(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
     use std::io::Read;
     let mut options = fs::OpenOptions::new();
@@ -186,7 +186,7 @@ pub(crate) fn read_limited(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, S
         return Err(format!("{} quá lớn ({} MB), không đọc.", path.display(), meta.len() / (1024 * 1024)));
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
-    // Đọc tối đa `limit + 1` byte: file lớn lên sau `fstat` vẫn bị chặn.
+    // Read at most `limit + 1` bytes: a file that grew after `fstat` is still caught.
     file.take(limit + 1).read_to_end(&mut bytes).map_err(|e| format!("Không đọc được {}: {e}", path.display()))?;
     if bytes.len() as u64 > limit {
         return Err(format!("{} quá lớn, không đọc.", path.display()));
@@ -196,10 +196,10 @@ pub(crate) fn read_limited(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, S
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Ghi nguyên tử: file tạm duy nhất trong cùng thư mục, `fsync`, rồi đổi tên đè lên file đích. Lỗi giữa chừng thì xóa
-/// file tạm; file đích cũ còn nguyên. Hai luồng ghi cùng lúc: mỗi luồng một file tạm, file đích luôn là bản đầy đủ của
-/// một trong hai. Nếu file đích hiện có bị hỏng (`is_corrupt`), nó được dời sang `<tên>.hong-<giây>.bak` trước để
-/// dữ liệu người dùng chưa mở được không bị ghi đè mất.
+/// Atomic write: a unique temp file in the same directory, `fsync`, then rename over the target file. On an error halfway the temp
+/// file is deleted; the old target file stays intact. Two concurrent writers: each has its own temp file, and the target is always the complete copy of
+/// one of them. If the existing target file is broken (`is_corrupt`), it is first moved to `<name>.hong-<seconds>.bak` so
+/// user data that could not be opened is not overwritten and lost.
 fn write_atomic(dir: &Path, name: &str, bytes: &[u8], is_corrupt: impl Fn(&[u8]) -> bool) -> Result<(), String> {
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(format!("Dữ liệu cho {name} quá lớn ({} MB, tối đa 8 MB).", bytes.len() / (1024 * 1024)));
@@ -208,7 +208,7 @@ fn write_atomic(dir: &Path, name: &str, bytes: &[u8], is_corrupt: impl Fn(&[u8])
     let keep_aside = match read_limited(&target, MAX_FILE_BYTES) {
         Ok(None) => false,
         Ok(Some(old)) => is_corrupt(&old),
-        // Quá lớn, symlink: giữ lại. Thư mục hay thứ khác thì để rename báo lỗi bên dưới, không dời đi.
+        // Too large, symlink: keep it. A directory or anything else is left for rename to report the error below, not moved away.
         Err(_) => target.symlink_metadata().is_ok_and(|m| m.file_type().is_file() || m.file_type().is_symlink()),
     };
     if keep_aside {
@@ -232,10 +232,10 @@ fn write_atomic(dir: &Path, name: &str, bytes: &[u8], is_corrupt: impl Fn(&[u8])
     Ok(())
 }
 
-// ---------- Kiểu dữ liệu ----------
+// ---------- Data types ----------
 
-// Hình dạng của notes.json, chat.json và overrides.json lấy từ schema (`crate::contracts`, có `deny_unknown_fields`).
-// Luật ngoài hình dạng (phiên bản, id không rỗng, trang từ 1, offset từ -1) và thứ tự khóa trên đĩa vẫn viết tay ở đây.
+// The shape of notes.json, chat.json and overrides.json comes from the schemas (`crate::contracts`, with `deny_unknown_fields`).
+// Rules beyond the shape (version, non-empty ids, pages from 1, offsets from -1) and the key order on disk are still hand-written here.
 use crate::contracts::chat::{ChatEntry, ChatFile, ChatRole};
 use crate::contracts::glossary_user_applied::AppliedTerm;
 use crate::contracts::notes::{Box4, Highlight, HighlightColor, NotesFile, Side};
@@ -248,10 +248,10 @@ pub struct UserTerm {
     pub target: String,
 }
 
-/// Một file JSON cạnh bản dịch do app ghi: tên cố định, bản rỗng khi file chưa có, luật kiểm ngoài kiểu.
+/// A JSON file next to a translation written by the app: fixed name, an empty value when the file does not exist yet, rules beyond the type.
 pub trait SidecarJson: DeserializeOwned {
     const FILE: &'static str;
-    /// Phiên bản định dạng hiện tại của file này.
+    /// Current format version of this file.
     const VERSION: u32;
     fn empty() -> Self;
     fn version(&self) -> u32;
@@ -293,7 +293,7 @@ impl SidecarJson for NotesFile {
     fn check_items(&self) -> Result<(), String> {
         for h in &self.highlights {
             non_empty(&h.id, "id của highlight")?;
-            // paragraph_id rỗng là hợp lệ: highlight làm khi chưa có bản đồ đoạn hay ngoài mọi đoạn (app lưu theo trang)
+            // An empty paragraph_id is valid: a highlight made before there was a paragraph map, or outside every paragraph (the app stores it by page)
             if h.offset < -1 {
                 return Err(format!("highlight {} có offset {} (tối thiểu -1)", h.id, h.offset));
             }
@@ -449,7 +449,7 @@ fn parse_json<T: SidecarJson>(bytes: &[u8]) -> Result<T, String> {
     Ok(value)
 }
 
-/// Đọc file JSON cạnh bản dịch. Thiếu thì trả bản rỗng; hỏng thì báo lỗi và không đụng vào file.
+/// Reads a JSON file next to a translation. Missing: returns the empty value; broken: reports an error and leaves the file alone.
 pub fn load_json<T: SidecarJson>(dir: &Path) -> Result<T, String> {
     let path = dir.join(T::FILE);
     match read_limited(&path, MAX_FILE_BYTES)? {
@@ -462,9 +462,9 @@ pub fn load_json<T: SidecarJson>(dir: &Path) -> Result<T, String> {
 
 pub fn save_json<T: SidecarJson>(dir: &Path, value: &T) -> Result<(), String> {
     value.validate()?;
-    // JSON gọn, không pretty-print: pretty đặt mỗi số của hình chữ nhật trên một dòng thụt lề, file ghi chú phình gấp
-    // vài lần và chạm `MAX_FILE_BYTES` sớm. Giới hạn phía giao diện (`MAX_SAVE_BYTES` của `sidecar-list.ts`) đo đúng
-    // dạng gọn này.
+    // Compact JSON, no pretty-printing: pretty output puts each number of a rectangle on its own indented line, so the notes file balloons
+    // several times over and hits `MAX_FILE_BYTES` early. The UI-side limit (`MAX_SAVE_BYTES` in `sidecar-list.ts`) measures exactly
+    // this compact form.
     let mut text = serde_json::to_string(&value.in_file_order()).map_err(|e| e.to_string())?;
     text.push('\n');
     write_atomic(dir, T::FILE, text.as_bytes(), |old| parse_json::<T>(old).is_err())
@@ -472,8 +472,8 @@ pub fn save_json<T: SidecarJson>(dir: &Path, value: &T) -> Result<(), String> {
 
 // ---------- glossary-user.csv ----------
 
-/// Tách CSV theo RFC 4180 (như `csv` của Python): ô trong ngoặc kép giữ được dấu phẩy, xuống dòng và `""`.
-/// Chấp nhận dòng kết thúc `\n` hoặc `\r\n`. Dòng trống bị bỏ.
+/// Splits CSV per RFC 4180 (like Python's `csv`): a quoted cell can hold commas, newlines and `""`.
+/// Accepts `\n` or `\r\n` line endings. Empty lines are skipped.
 pub fn parse_csv(text: &str) -> Result<Vec<Vec<String>>, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut rows = Vec::new();
@@ -542,7 +542,7 @@ fn csv_cell(value: &str) -> String {
     }
 }
 
-/// Đọc bảng thuật ngữ người dùng: cột `source`, `target` theo dòng tiêu đề; bỏ dòng thiếu một trong hai (như lõi).
+/// Reads the user glossary: the `source` and `target` columns by header row; rows missing either one are skipped (like the core).
 pub fn parse_user_glossary(bytes: &[u8]) -> Result<Vec<UserTerm>, String> {
     let text = std::str::from_utf8(strip_bom(bytes)).map_err(|_| "không phải UTF-8".to_string())?;
     let rows = parse_csv(text)?;
@@ -561,7 +561,7 @@ pub fn parse_user_glossary(bytes: &[u8]) -> Result<Vec<UserTerm>, String> {
         .collect())
 }
 
-/// Ghi dạng `source,target,tgt_lng` của lõi (`tgt_lng` luôn là `vi`), xuống dòng `\r\n` như `csv.writer` của Python.
+/// Writes the core's `source,target,tgt_lng` form (`tgt_lng` is always `vi`), with `\r\n` line endings like Python's `csv.writer`.
 pub fn render_user_glossary(terms: &[UserTerm]) -> Result<String, String> {
     let mut out = String::from("source,target,tgt_lng\r\n");
     for (i, t) in terms.iter().enumerate() {
@@ -589,8 +589,8 @@ pub fn save_glossary_file(dir: &Path, terms: &[UserTerm]) -> Result<(), String> 
     write_atomic(dir, USER_GLOSSARY_FILE, text.as_bytes(), |old| parse_user_glossary(old).is_err())
 }
 
-/// Bản đồ đoạn của lõi (chỉ đọc). `None` nếu bản dịch chưa có; hỏng hay sai phiên bản thì báo lỗi.
-/// Trả về nguyên JSON sau khi kiểm khung (`version` 1, `paragraphs` là mảng), vì lõi là chủ của định dạng này.
+/// The core's paragraph map (read-only). `None` if the translation does not have one yet; broken or wrong version: an error.
+/// Returns the raw JSON after checking its frame (`version` 1, `paragraphs` is an array), because the core owns this format.
 pub fn load_map_file(dir: &Path) -> Result<Option<serde_json::Value>, String> {
     let path = dir.join(PARAGRAPHS_FILE);
     let Some(bytes) = read_limited(&path, MAX_MAP_BYTES)? else {
@@ -605,14 +605,14 @@ pub fn load_map_file(dir: &Path) -> Result<Option<serde_json::Value>, String> {
     Ok(Some(value))
 }
 
-/// Mốc để giao diện đếm "thay đổi chưa dựng lại": những gì lõi đã áp ở lần chạy thành công gần nhất. Chỉ đọc.
+/// Baseline for the UI to count "changes not yet rebuilt": what the core applied in the last successful run. Read-only.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct RebuildBaseline {
-    /// Bảng thuật ngữ người dùng lõi đã áp (`glossary-user.applied.json`); None khi chưa có hoặc hỏng (lõi coi
-    /// như rỗng, `edits.load_applied`).
+    /// The user glossary the core applied (`glossary-user.applied.json`); None when missing or broken (the core treats it
+    /// as empty, `edits.load_applied`).
     pub applied: Option<Vec<UserTerm>>,
-    /// `source_key` → bản dịch của máy trong bộ nhớ dịch (`translations.json`); None khi chưa có hoặc hỏng. Lõi không ghi
-    /// chỗ sửa tay vào bộ nhớ, nên đoạn có `dst_raw` khác bộ nhớ mà không còn ghi đè là đoạn vừa được khôi phục.
+    /// `source_key` → the machine translation in the translation memory (`translations.json`); None when missing or broken. The core does not write
+    /// hand edits into the memory, so a paragraph whose `dst_raw` differs from the memory with no override left is a paragraph just restored.
     pub memory: Option<BTreeMap<String, String>>,
 }
 
@@ -652,14 +652,14 @@ pub fn load_baseline(dir: &Path) -> Result<RebuildBaseline, String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReviewStatus {
-    /// Bản soát (hoặc bản nguyên văn của mục tham khảo) được dùng.
+    /// The reviewed text (or the verbatim text of a reference entry) was used.
     Changed,
-    /// Bản soát bị chốt chặn từ chối, bản nháp được dùng.
+    /// The reviewed text was rejected by the guard, the draft was used.
     Rejected,
 }
 
-/// Một chỗ lượt soát đã sửa hoặc bị chốt chặn từ chối (dòng `changed`/`rejected` của `review.jsonl`). Dòng `items` (kết quả
-/// từng lô, không có `source_key`) không thuộc kiểu này và bị bỏ.
+/// A place the review pass changed or the guard rejected (the `changed`/`rejected` lines of `review.jsonl`). `items` lines (per-batch
+/// results, with no `source_key`) do not belong to this type and are skipped.
 ///
 /// Kept hand-written instead of `contracts::review::ReviewEntry`: the generated type also types `src_chars`, which this
 /// reader ignores (a line with a malformed `src_chars` would be dropped), and would send `src_chars` to the web UI.
@@ -668,7 +668,7 @@ pub enum ReviewStatus {
 pub struct ReviewEntry {
     pub run_id: String,
     pub status: ReviewStatus,
-    /// Nối với đoạn trong `paragraphs.json`.
+    /// Joined with the paragraph in `paragraphs.json`.
     pub source_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ts: Option<f64>,
@@ -682,8 +682,8 @@ pub struct ReviewEntry {
     pub reason: Option<String>,
 }
 
-/// Các dòng của những lần chạy còn góp vào bản dịch (`run_ids`), mỗi `source_key` một dòng mới nhất, theo thứ tự trong file.
-/// Dòng hỏng hay không thuộc kiểu `ReviewEntry` bị bỏ.
+/// Lines of the runs still contributing to the translation (`run_ids`), the newest line per `source_key`, in file order.
+/// Broken lines, or lines not of type `ReviewEntry`, are skipped.
 pub fn parse_review(bytes: &[u8], run_ids: &HashSet<String>) -> Vec<ReviewEntry> {
     let mut latest: HashMap<String, (usize, ReviewEntry)> = HashMap::new();
     for (i, line) in bytes.split(|&b| b == b'\n').enumerate() {
@@ -699,7 +699,7 @@ pub fn parse_review(bytes: &[u8], run_ids: &HashSet<String>) -> Vec<ReviewEntry>
     rows.into_iter().map(|(_, e)| e).collect()
 }
 
-/// `run_ids` của `result.json`: các lần chạy còn góp vào bản dịch hiện tại.
+/// `run_ids` of `result.json`: the runs still contributing to the current translation.
 fn current_run_ids(dir: &Path) -> Result<HashSet<String>, String> {
     let bytes = read_limited(&dir.join(RESULT_FILE), MAX_RESULT_BYTES)?.ok_or("thiếu result.json")?;
     let value: serde_json::Value = serde_json::from_slice(strip_bom(&bytes)).map_err(|_| "result.json hỏng".to_string())?;
@@ -741,18 +741,18 @@ pub struct PassUsage {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub calls: u64,
-    /// null khi nhà cung cấp không báo giá.
+    /// null when the provider reports no price.
     pub cost_usd: Option<f64>,
 }
 
-/// Một dòng của `runs.jsonl` (schema `packages/contracts/schema/runs.schema.json`, ghi ở `packages/core/src/pdf_translate/runs.py`).
+/// One line of `runs.jsonl` (schema `packages/contracts/schema/runs.schema.json`, written in `packages/core/src/pdf_translate/runs.py`).
 ///
 /// Kept hand-written instead of `contracts::runs::RunRecord`: the generated `source_lang` is an `en`/`ja` enum (this
 /// reader keeps any string and forwards it), and generated optional fields are left out when `None` where the web UI
 /// receives `null` today (`model`, `review_model`, `cost_usd`). The two are tested to accept the same corpus lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
-    /// Ngôn ngữ nguồn của lần chạy; thiếu ở dòng cũ (khi đó là tiếng Anh).
+    /// Source language of the run; missing in old lines (which means English).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_lang: Option<String>,
     pub run_id: String,
@@ -761,27 +761,27 @@ pub struct RunRecord {
     pub started_at: String,
     pub finished_at: String,
     pub model: Option<String>,
-    /// null khi tắt lượt soát.
+    /// null when the review pass is off.
     pub review_model: Option<String>,
     pub pages: String,
     pub page_count: u32,
     pub chars: u64,
-    /// Theo lượt `glossary`, `draft`, `review`.
+    /// Per pass: `glossary`, `draft`, `review`.
     pub usage: BTreeMap<String, PassUsage>,
-    /// null khi có lượt không biết giá.
+    /// null when some pass has an unknown price.
     pub cost_usd: Option<f64>,
-    /// `ocr_s`, `glossary_s`, `translate_s`, `map_s` (null khi bước đó không chạy) cùng các bước đo được khác.
+    /// `ocr_s`, `glossary_s`, `translate_s`, `map_s` (null when that step did not run) plus the other measured steps.
     pub timing: BTreeMap<String, Option<f64>>,
     pub reviewed_items: u64,
     pub changed_items: u64,
 }
 
-/// Dòng hỏng hay sai dạng bị bỏ.
+/// Broken or malformed lines are skipped.
 pub fn parse_runs(bytes: &[u8]) -> Vec<RunRecord> {
     bytes.split(|&b| b == b'\n').filter_map(|line| serde_json::from_slice::<RunRecord>(strip_bom(line)).ok()).collect()
 }
 
-/// Một lần chạy kèm tài liệu của nó.
+/// One run together with its document.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DocRun {
     pub pdf: String,
@@ -793,12 +793,12 @@ pub struct DocRun {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RunStats {
     pub runs: Vec<DocRun>,
-    /// Số bài có `runs.jsonl` không đọc được (quá lớn, symlink, không phải file thường…).
+    /// Number of documents whose `runs.jsonl` could not be read (too large, symlink, not a regular file…).
     pub skipped: u32,
 }
 
-/// `runs.jsonl` đã đọc của từng thư mục, theo `(mtime, cỡ)` lúc đọc: file chỉ được lõi ghi nối, nên còn nguyên hai số này là
-/// chưa đổi.
+/// `runs.jsonl` already read per directory, keyed by `(mtime, size)` at read time: the file is only ever appended to by the core, so as long as both numbers are unchanged
+/// the file has not changed.
 #[derive(Default)]
 pub struct RunStatsCache(Mutex<HashMap<PathBuf, CachedRuns>>);
 
@@ -831,8 +831,8 @@ impl RunStatsCache {
     }
 }
 
-/// Gộp sổ lần chạy của các bài trong thư viện. Thư mục bản dịch do người khác làm sẵn cũng có thể mang `runs.jsonl`: các con
-/// số chỉ dùng để thống kê và ước tính, không cấp thêm quyền gì.
+/// Merges the run ledgers of the documents in the library. A translation directory prepared by someone else may also carry a `runs.jsonl`: the
+/// numbers are only used for statistics and estimates and grant no extra permissions.
 pub fn collect_run_stats(entries: &[recents::RecentEntry], cache: &RunStatsCache) -> RunStats {
     let mut runs = Vec::new();
     let mut skipped = 0;
@@ -854,9 +854,9 @@ pub fn collect_run_stats(entries: &[recents::RecentEntry], cache: &RunStatsCache
     RunStats { runs, skipped }
 }
 
-// ---------- Lệnh Tauri ----------
+// ---------- Tauri commands ----------
 
-/// Chạy việc đọc ghi đĩa ngoài luồng async của Tauri.
+/// Runs disk reads and writes off Tauri's async thread.
 async fn on_dir<T: Send + 'static>(
     app: AppHandle,
     known: State<'_, KnownDirs>,
@@ -923,13 +923,13 @@ pub async fn load_rebuild_baseline(app: AppHandle, known: State<'_, KnownDirs>, 
     on_dir(app, known, out_dir, load_baseline).await
 }
 
-/// Nhật ký lượt soát của bản dịch đang mở, đã lọc theo `run_ids` (xem `parse_review`).
+/// Review-pass log of the open translation, filtered by `run_ids` (see `parse_review`).
 #[tauri::command]
 pub async fn load_review(app: AppHandle, known: State<'_, KnownDirs>, out_dir: String) -> Result<Vec<ReviewEntry>, String> {
     on_dir(app, known, out_dir, load_review_file).await
 }
 
-/// Mọi lần chạy của các bài trong thư viện (mục qua `recents::trusted`, như `list_recents`), cho Thống kê và ước tính.
+/// Every run of the documents in the library (items passing `recents::trusted`, like `list_recents`), for Statistics and estimates.
 #[tauri::command]
 pub async fn list_run_stats(app: AppHandle) -> Result<RunStats, String> {
     let path = recents::recents_path(&app)?;
@@ -955,7 +955,7 @@ mod tests {
         dunce::canonicalize(dir).unwrap()
     }
 
-    /// Thư mục bản dịch hợp lệ: có result.json với `status`.
+    /// A valid translation directory: has a result.json with `status`.
     fn translation(dir: &Path, status: Option<&str>) -> PathBuf {
         fs::create_dir_all(dir).unwrap();
         let mut result = serde_json::json!({"outputs": [], "model": "m"});
@@ -997,10 +997,10 @@ mod tests {
         let root = scratch("known");
         let out = translation(&root.join("bài báo-vi"), Some("ok"));
         assert_eq!(check_out_dir(&s(&out), [out.clone()]).unwrap(), out);
-        // `..` đi vòng rồi quay lại đúng thư mục đã biết vẫn là thư mục đó.
+        // `..` going around and back into the same known directory is still that directory.
         fs::create_dir_all(out.join("sub")).unwrap();
         assert_eq!(check_out_dir(&format!("{}/sub/..", s(&out)), [out.clone()]).unwrap(), out);
-        // `result.json` thiếu `status`: không phải bản dịch dùng được.
+        // `result.json` missing `status`: not a usable translation.
         let missing = translation(&root.join("thiếu-vi"), None);
         assert!(check_out_dir(&s(&missing), [missing.clone()]).unwrap_err().contains("thiếu status"));
     }
@@ -1030,23 +1030,23 @@ mod tests {
         let out = translation(&root.join("bài báo-vi"), Some("ok"));
         let raw = s(&out);
         let mine = recent(&root.join("bài báo.pdf"), &raw);
-        // Mục của các bài khác, có mục trên ổ không còn gắn: không được đụng tới khi kiểm thư mục của bài này.
+        // Items of other documents, some on a drive no longer mounted: must not be touched when checking this document's directory.
         let others = [recent(Path::new("/Volumes/o-ngu/sach.pdf"), "/Volumes/o-ngu/sach-vi"), recent(&root.join("khác.pdf"), &s(&root.join("khác-vi")))];
         let list = || others.iter().cloned().chain([mine.clone()]).collect::<Vec<_>>();
         let canonical = dunce::canonicalize(&raw).ok();
         assert_eq!(recent_entries_for(list(), Path::new(&raw), canonical.as_deref()), vec![mine.clone()]);
-        // Dấu `/` cuối vẫn là cùng thư mục.
+        // A trailing `/` is still the same directory.
         assert_eq!(recent_entries_for(list(), Path::new(&format!("{raw}/")), canonical.as_deref()), vec![mine.clone()]);
-        // Mục lưu dạng canonicalize, giao diện gửi đường dẫn khác dạng trỏ cùng chỗ.
+        // The item is stored canonicalized, the UI sends a differently written path pointing at the same place.
         let alias = root.join("lối tắt-vi");
         symlink(&out, &alias).unwrap();
         assert_eq!(recent_entries_for(list(), &alias, dunce::canonicalize(&alias).ok().as_deref()), vec![mine.clone()]);
-        // Thư mục không có mục nào: không còn ứng viên, phép kiểm từ chối như trước.
+        // A directory with no items: no candidates left, the check rejects it as before.
         let stray = translation(&root.join("lạ-vi"), Some("ok"));
         let none = recent_entries_for(list(), &stray, dunce::canonicalize(&stray).ok().as_deref());
         assert!(none.is_empty());
         assert!(check_out_dir(&s(&stray), recents::trusted(none, &[]).into_iter().map(|e| PathBuf::from(e.out_dir))).is_err());
-        // Ứng viên vẫn qua đúng phép kiểm của thư viện: mục trỏ tới thư mục không suy ra từ PDF thì bị bỏ.
+        // Candidates still go through the library's own check: an item pointing at a directory not derived from the PDF is dropped.
         let planted = recent(&root.join("giả.pdf"), &s(&stray));
         assert!(recents::trusted(recent_entries_for(vec![planted], &stray, None), &[]).is_empty());
         let dirs: Vec<PathBuf> = recents::trusted(recent_entries_for(list(), Path::new(&raw), canonical.as_deref()), &[]).into_iter().map(|e| PathBuf::from(e.out_dir)).collect();
@@ -1059,27 +1059,27 @@ mod tests {
         let root = scratch("strange");
         let out = translation(&root.join("doc-vi"), Some("ok"));
         let known = || vec![out.clone(), PathBuf::from("/etc")];
-        // /etc không có result.json, kể cả khi bị nhét vào danh sách đã biết.
+        // /etc has no result.json, even when slipped into the known list.
         assert!(check_out_dir("/etc", known()).is_err());
-        // Thư mục bình thường (như ~/Documents) không có result.json.
+        // An ordinary directory (like ~/Documents) has no result.json.
         let docs = root.join("Documents");
         fs::create_dir_all(&docs).unwrap();
         assert!(check_out_dir(&s(&docs), [docs.clone()]).unwrap_err().contains("thiếu result.json"));
-        // Có result.json hợp lệ nhưng app chưa từng thấy.
+        // Has a valid result.json, but the app has never seen it.
         let other = translation(&root.join("other-vi"), Some("ok"));
         assert!(check_out_dir(&s(&other), known()).unwrap_err().contains("không phải thư mục bản dịch đã mở"));
-        // `..` thoát khỏi thư mục đã biết sang thư mục lạ.
+        // `..` escaping from a known directory into a foreign one.
         assert!(check_out_dir(&format!("{}/../other-vi", s(&out)), known()).is_err());
-        // Symlink nằm trong thư mục đã biết nhưng trỏ ra ngoài.
+        // A symlink inside a known directory pointing outside.
         symlink("/etc", out.join("ra-ngoai")).unwrap();
         assert!(check_out_dir(&s(&out.join("ra-ngoai")), known()).is_err());
         symlink(&other, out.join("sang-ban-khac")).unwrap();
         assert!(check_out_dir(&s(&out.join("sang-ban-khac")), known()).is_err());
-        // Đường dẫn tương đối, rỗng, không tồn tại.
+        // Relative, empty, nonexistent path.
         for raw in ["", "doc-vi", "./doc-vi", "/khong/co/thu-muc-vi"] {
             assert!(check_out_dir(raw, known()).is_err(), "{raw:?}");
         }
-        // Lần dịch hỏng, result.json hỏng, result.json là symlink.
+        // Failed translation, broken result.json, result.json is a symlink.
         let failed = translation(&root.join("failed-vi"), Some("error"));
         assert!(check_out_dir(&s(&failed), [failed.clone()]).unwrap_err().contains("chưa thành công"));
         let broken = root.join("broken-vi");
@@ -1099,7 +1099,7 @@ mod tests {
         let out = translation(&root.join("doc-vi"), Some("ok"));
         let alias = root.join("alias-vi");
         symlink(&out, &alias).unwrap();
-        // Recents lưu đường dẫn qua symlink, webview gửi đường dẫn thật (và ngược lại).
+        // Recents stores the path through a symlink, the webview sends the real path (and the other way round).
         assert_eq!(check_out_dir(&s(&out), [alias.clone()]).unwrap(), out);
         assert_eq!(check_out_dir(&s(&alias), [out.clone()]).unwrap(), out);
     }
@@ -1151,7 +1151,7 @@ mod tests {
         let overrides = OverridesFile { version: 1, items };
         save_json(&dir, &overrides).unwrap();
         assert_eq!(load_json::<OverridesFile>(&dir).unwrap(), overrides);
-        // Lõi đọc được: dạng {"version":1,"items":{pid:{source_key,src_text,translation}}}.
+        // Readable by the core: the form {"version":1,"items":{pid:{source_key,src_text,translation}}}.
         let raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join(OVERRIDES_FILE)).unwrap()).unwrap();
         assert_eq!(raw["items"]["p1-01-aaaaaa"]["source_key"], "k1");
         assert!(leftovers(&dir).is_empty());
@@ -1165,40 +1165,40 @@ mod tests {
         let err = load_json::<NotesFile>(&dir).unwrap_err();
         assert!(err.contains("hỏng") && err.contains(NOTES_FILE), "{err}");
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ \"version\": 2, \"highlights\": [ hỏng", "đọc không được sửa file");
-        // Sai phiên bản, sai kiểu, trường lạ cũng là hỏng.
+        // Wrong version, wrong type, unknown field: also broken.
         for bad in [r#"{"version":1,"highlights":[]}"#, r#"{"version":3,"highlights":[]}"#, r#"{"version":2,"highlights":{}}"#, r#"{"version":2,"highlights":[],"x":1}"#, "[]"] {
             fs::write(&path, bad).unwrap();
             assert!(load_json::<NotesFile>(&dir).is_err(), "{bad}");
         }
-        // Lưu (người dùng chủ động) khi file cũ hỏng: file cũ được giữ lại thành .bak, không mất.
+        // Saving (on the user's own action) over a broken old file: the old file is kept as .bak, not lost.
         fs::write(&path, "{ hỏng").unwrap();
         save_json(&dir, &NotesFile::empty()).unwrap();
         assert_eq!(load_json::<NotesFile>(&dir).unwrap(), NotesFile::empty());
         let backups: Vec<_> = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with("notes.json.hong-")).collect();
         assert_eq!(backups.len(), 1);
         assert_eq!(fs::read_to_string(backups[0].path()).unwrap(), "{ hỏng");
-        // BOM ở đầu file (sửa tay bằng trình soạn thảo) vẫn đọc được.
+        // A BOM at the start of the file (hand-edited in a text editor) is still readable.
         fs::write(&path, "\u{feff}{\"version\":2,\"highlights\":[]}").unwrap();
         assert_eq!(load_json::<NotesFile>(&dir).unwrap(), NotesFile::empty());
     }
 
     #[test]
     fn malformed_payloads_are_rejected_before_writing() {
-        // Tauri deserialize tham số bằng serde: JSON sai dạng không thành struct được.
+        // Tauri deserializes arguments with serde: malformed JSON cannot become the struct.
         for bad in [
             r#"{"version":2,"highlights":[{"id":"h"}]}"#,
             r#"{"version":2,"highlights":[{"id":"h","paragraph_id":"p","side":"left","page":1,"color":"yellow","rects":[],"text":"","offset":0,"created_at":"t"}]}"#,
             r#"{"version":2,"highlights":[{"id":"h","paragraph_id":"p","side":"src","page":1,"color":"yellow","rects":[[0,0,1]],"text":"","offset":0,"created_at":"t"}]}"#,
             r#"{"version":2,"highlights":[{"id":"h","paragraph_id":"p","side":"src","page":1,"color":"yellow","rects":[],"text":"","offset":1.5,"created_at":"t"}]}"#,
             r#"{"version":2,"highlights":[],"path":"/etc/passwd"}"#,
-            // Thiếu màu, hay màu ngoài bốn màu.
+            // Missing color, or a color outside the four colors.
             r#"{"version":2,"highlights":[{"id":"h","paragraph_id":"p","side":"src","page":1,"rects":[],"text":"","offset":0,"created_at":"t"}]}"#,
             r#"{"version":2,"highlights":[{"id":"h","paragraph_id":"p","side":"src","page":1,"color":"purple","rects":[],"text":"","offset":0,"created_at":"t"}]}"#,
         ] {
             assert!(serde_json::from_str::<NotesFile>(bad).is_err(), "{bad}");
         }
         assert!(serde_json::from_str::<ChatFile>(r#"{"version":1,"messages":[{"id":"m","role":"system","content":"x","created_at":"t"}]}"#).is_err());
-        // Đúng kiểu nhưng sai luật: không ghi gì.
+        // Right type but breaking the rules: nothing is written.
         let dir = scratch("malformed");
         assert!(save_json(&dir, &NotesFile { version: 1, highlights: vec![] }).unwrap_err().contains("version phải là 2"));
         assert!(save_json(&dir, &ChatFile { version: 2, messages: vec![] }).unwrap_err().contains("version phải là 1"));
@@ -1216,7 +1216,7 @@ mod tests {
 
     #[test]
     fn highlight_without_paragraph_is_saved_like_the_app_writes_it() {
-        // App lưu highlight ngoài mọi đoạn (hay khi chưa có bản đồ) với paragraph_id rỗng và offset -1 (state/notes.ts).
+        // The app stores a highlight outside every paragraph (or made before there was a map) with an empty paragraph_id and offset -1 (state/notes.ts).
         let dir = scratch("nopara");
         let raw = r#"{"version":2,"highlights":[{"id":"h","paragraph_id":"","side":"dst","page":3,"color":"green","rects":[[0.1,0.1,0.2,0.2]],"text":"chữ","offset":-1,"created_at":"t"}]}"#;
         let notes: NotesFile = serde_json::from_str(raw).unwrap();
@@ -1236,7 +1236,7 @@ mod tests {
         assert!(err.contains("quá lớn"), "{err}");
         assert!(!dir.join(NOTES_FILE).exists());
         assert!(leftovers(&dir).is_empty());
-        // File quá lớn trên đĩa: báo lỗi, không đọc.
+        // File too large on disk: reports an error, not read.
         let f = fs::File::create(dir.join(CHAT_FILE)).unwrap();
         f.set_len(MAX_FILE_BYTES + 1).unwrap();
         assert!(load_json::<ChatFile>(&dir).unwrap_err().contains("quá lớn"));
@@ -1250,10 +1250,10 @@ mod tests {
         let notes = NotesFile { version: 2, highlights: vec![h] };
         save_json(&dir, &notes).unwrap();
         let text = fs::read_to_string(dir.join(NOTES_FILE)).unwrap();
-        // Pretty-print đặt mỗi số một dòng thụt lề (hơn 40 KB cho 500 hình); dạng gọn chừng một nửa.
+        // Pretty-printing puts each number on its own indented line (more than 40 KB for 500 shapes); the compact form is about half.
         assert_eq!(text.lines().count(), 1, "một dòng JSON gọn");
         assert!(text.len() < 45_000, "{} byte", text.len());
-        // So gần đúng: serde_json (không bật `float_roundtrip`) có thể đọc lại lệch bit cuối của số thực.
+        // Approximate comparison: serde_json (without `float_roundtrip`) may read a float back off by the last bit.
         let back = load_json::<NotesFile>(&dir).unwrap();
         assert_eq!(back.highlights.len(), 1);
         let (a, b) = (&back.highlights[0].rects, &notes.highlights[0].rects);
@@ -1265,7 +1265,7 @@ mod tests {
     fn failed_write_leaves_no_temp_file_and_keeps_old_content() {
         let dir = scratch("failwrite");
         save_json(&dir, &NotesFile { version: 2, highlights: vec![highlight("cũ")] }).unwrap();
-        // Đích là một thư mục: rename thất bại sau khi đã ghi file tạm.
+        // The target is a directory: rename fails after the temp file has been written.
         let blocked = scratch("failwrite-dir");
         fs::create_dir_all(blocked.join(CHAT_FILE).join("x")).unwrap();
         assert!(save_json(&blocked, &ChatFile::empty()).is_err());
@@ -1281,7 +1281,7 @@ mod tests {
         fs::write(&secret, "{\"version\":1,\"highlights\":[]}").unwrap();
         symlink(&secret, dir.join(NOTES_FILE)).unwrap();
         assert!(load_json::<NotesFile>(&dir).unwrap_err().contains("không phải file thường"));
-        // Lưu thay chính symlink (dời sang .bak), không ghi qua symlink vào file đích của nó.
+        // Saving replaces the symlink itself (moved to .bak), never writing through the symlink into its target.
         save_json(&dir, &NotesFile { version: 2, highlights: vec![highlight("h")] }).unwrap();
         assert_eq!(fs::read_to_string(&secret).unwrap(), "{\"version\":1,\"highlights\":[]}");
         assert!(!dir.join(NOTES_FILE).symlink_metadata().unwrap().file_type().is_symlink());
@@ -1295,17 +1295,17 @@ mod tests {
         fs::write(dir.join("vua.json"), b"0123456789").unwrap();
         assert_eq!(read_limited(&dir.join("vua.json"), 10).unwrap().unwrap(), b"0123456789");
         assert!(read_limited(&dir.join("vua.json"), 9).unwrap_err().contains("quá lớn"));
-        // Symlink tới file thường, symlink treo: không đi theo.
+        // A symlink to a regular file, a dangling symlink: not followed.
         symlink(dir.join("vua.json"), dir.join("lien-ket.json")).unwrap();
         assert!(read_limited(&dir.join("lien-ket.json"), 10).unwrap_err().contains("không phải file thường"));
         symlink(dir.join("mat-tich"), dir.join("treo.json")).unwrap();
         assert!(read_limited(&dir.join("treo.json"), 10).unwrap_err().contains("không phải file thường"));
-        // Thư mục, FIFO (không có ai ghi: mở thường sẽ treo).
+        // A directory, a FIFO (with no writer: a normal open would hang).
         fs::create_dir_all(dir.join("thu-muc.json")).unwrap();
         assert!(read_limited(&dir.join("thu-muc.json"), 10).unwrap_err().contains("không phải file thường"));
         let fifo = dir.join("ong.json");
         let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
-        // SAFETY: đường dẫn là chuỗi C hợp lệ trong thư mục tạm của test.
+        // SAFETY: the path is a valid C string inside the test's temp directory.
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         assert!(read_limited(&fifo, 10).unwrap_err().contains("không phải file thường"));
     }
@@ -1365,14 +1365,14 @@ mod tests {
 
     #[test]
     fn glossary_reads_python_and_excel_variants() {
-        // BOM, \n thay \r\n, cột theo thứ tự khác, dòng trống, dòng thiếu bản dịch, khoảng trắng thừa.
+        // BOM, \n instead of \r\n, columns in another order, empty lines, rows missing the translation, extra whitespace.
         let text = "\u{feff}tgt_lng,target,source\n\nvi,  tự chú ý ,self-attention\nvi,,bỏ qua\n\"vi\",\"a, b\",\"x\"\"y\"\n";
         assert_eq!(parse_user_glossary(text.as_bytes()).unwrap(), vec![term("self-attention", "tự chú ý"), term("x\"y", "a, b")]);
         assert!(parse_user_glossary(b"").unwrap().is_empty());
         assert!(parse_user_glossary("source,target,tgt_lng\r\n".as_bytes()).unwrap().is_empty());
-        // Không có dòng kết thúc ở cuối file.
+        // No line ending at the end of the file.
         assert_eq!(parse_user_glossary(b"source,target\nlayer,l\xe1\xbb\x9bp").unwrap(), vec![term("layer", "lớp")]);
-        // Hỏng: thiếu cột, ngoặc kép không đóng, không phải UTF-8.
+        // Broken: missing column, unclosed quote, not UTF-8.
         assert!(parse_user_glossary(b"src,dst\na,b\n").unwrap_err().contains("thiếu cột"));
         assert!(parse_user_glossary(b"source,target\n\"a,b\n").is_err());
         assert!(parse_user_glossary(b"source,target\n\xff\xfe,x\n").is_err());
@@ -1404,26 +1404,26 @@ mod tests {
         assert!(load_map_file(&dir).unwrap_err().contains("hỏng"));
     }
 
-    // ----- mốc dựng lại -----
+    // ----- rebuild baseline -----
 
     #[test]
     #[cfg(unix)]
     fn rebuild_baseline_reads_core_files_leniently() {
         let dir = scratch("baseline");
         assert_eq!(load_baseline(&dir).unwrap(), RebuildBaseline { applied: None, memory: None });
-        // Đúng dạng lõi ghi (edits.save_applied, memory.save).
+        // Exactly the form the core writes (edits.save_applied, memory.save).
         fs::write(dir.join(APPLIED_FILE), r#"{"self-attention": {"source": "Self-Attention", "target": "tự chú ý"}, "hỏng": {"source": 1}}"#).unwrap();
         fs::write(dir.join(MEMORY_FILE), r#"{"version": 1, "items": {"abc": {"src": "Hello {v1}", "out": "Xin chào {v1}"}, "x": {"src": "y"}}}"#).unwrap();
         let b = load_baseline(&dir).unwrap();
         assert_eq!(b.applied, Some(vec![term("Self-Attention", "tự chú ý")]));
         assert_eq!(b.memory, Some(BTreeMap::from([("abc".to_string(), "Xin chào {v1}".to_string())])));
-        // Hỏng hoặc sai phiên bản: coi như chưa có, không lỗi.
+        // Broken or wrong version: treated as missing, no error.
         fs::write(dir.join(APPLIED_FILE), "[1, 2]").unwrap();
         fs::write(dir.join(MEMORY_FILE), r#"{"version": 2, "items": {}}"#).unwrap();
         assert_eq!(load_baseline(&dir).unwrap(), RebuildBaseline { applied: None, memory: None });
         fs::write(dir.join(MEMORY_FILE), "{ hỏng").unwrap();
         assert_eq!(load_baseline(&dir).unwrap().memory, None);
-        // Symlink không được đi theo.
+        // Symlinks are not followed.
         fs::remove_file(dir.join(APPLIED_FILE)).unwrap();
         let secret = dir.join("ngoai.json");
         fs::write(&secret, r#"{"a": {"source": "a", "target": "b"}}"#).unwrap();
@@ -1431,7 +1431,7 @@ mod tests {
         assert_eq!(load_baseline(&dir).unwrap().applied, None);
     }
 
-    // ----- notes.json phiên bản 2 -----
+    // ----- notes.json version 2 -----
 
     #[test]
     fn notes_v2_round_trip_with_colors_and_v1_is_unreadable_without_being_overwritten() {
@@ -1443,13 +1443,13 @@ mod tests {
         assert_eq!(load_json::<NotesFile>(&dir).unwrap(), notes);
         let raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join(NOTES_FILE)).unwrap()).unwrap();
         assert_eq!((raw["version"].as_u64(), raw["highlights"][1]["color"].as_str()), (Some(2), Some("blue")));
-        // Ghi chú phiên bản 1 (chưa có màu): báo không đọc được, file còn nguyên.
+        // Version 1 notes (no colors yet): reported as unreadable, the file stays intact.
         let old = r#"{"version":1,"highlights":[{"id":"h","paragraph_id":"p","side":"src","page":1,"rects":[],"text":"x","offset":0,"created_at":"t"}]}"#;
         fs::write(dir.join(NOTES_FILE), old).unwrap();
         let err = load_json::<NotesFile>(&dir).unwrap_err();
         assert!(err.contains("hỏng") && err.contains("không ghi đè"), "{err}");
         assert_eq!(fs::read_to_string(dir.join(NOTES_FILE)).unwrap(), old);
-        // chat.json và overrides.json vẫn là phiên bản 1.
+        // chat.json and overrides.json are still version 1.
         save_json(&dir, &ChatFile::empty()).unwrap();
         assert!(fs::read_to_string(dir.join(CHAT_FILE)).unwrap().contains("\"version\":1"));
         assert_eq!(OverridesFile::empty().version, 1);
@@ -1461,7 +1461,7 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
     }
 
-    /// Bản sao của một thư mục mẫu trong thư mục tạm (để thêm symlink, FIFO, file quá cỡ).
+    /// Copy of a sample directory in a temp directory (to add symlinks, FIFOs, oversized files).
     fn copy_fixture(name: &str, scratch_name: &str) -> PathBuf {
         let dir = scratch(scratch_name);
         for entry in fs::read_dir(fixture(name)).unwrap() {
@@ -1475,7 +1475,7 @@ mod tests {
     fn review_keeps_current_runs_and_the_newest_line_per_source_key() {
         let rows = load_review_file(&fixture("review/bai-bao-vi")).unwrap();
         let keys: Vec<_> = rows.iter().map(|r| (r.source_key.as_str(), r.run_id.as_str())).collect();
-        // k-old thuộc lần chạy không còn trong run_ids; dòng items và dòng hỏng bị bỏ; k1 lấy dòng của lần dựng lại.
+        // k-old belongs to a run no longer in run_ids; the items line and the broken line are skipped; k1 takes the rebuild's line.
         assert_eq!(keys, [("k2", "20261028T091500-a1b2c3"), ("k1", "20261102T140000-d4e5f6")]);
         assert_eq!(rows[0].status, ReviewStatus::Rejected);
         assert_eq!(rows[0].reason.as_deref(), Some("mất placeholder {v1}"));
@@ -1512,7 +1512,7 @@ mod tests {
         let dir = copy_fixture("review/bai-bao-vi", "review-fifo");
         fs::remove_file(dir.join(REVIEW_FILE)).unwrap();
         let c = std::ffi::CString::new(dir.join(REVIEW_FILE).to_str().unwrap()).unwrap();
-        // SAFETY: đường dẫn là chuỗi C hợp lệ trong thư mục tạm của test.
+        // SAFETY: the path is a valid C string inside the test's temp directory.
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         assert!(load_review_file(&dir).unwrap_err().contains("không phải file thường"));
     }
@@ -1586,7 +1586,7 @@ mod tests {
         let entries = [library_entry("/a.pdf", &live), library_entry("/b.pdf", &linked), library_entry("/c.pdf", &empty), library_entry("/d.pdf", &live)];
         let first = collect_run_stats(&entries, &cache);
         assert_eq!((first.runs.len(), first.skipped), (2, 1), "symlink bị bỏ qua, thư mục chưa có sổ không tính, thư mục trùng đọc một lần");
-        // Lõi ghi nối thêm một dòng: lần đọc sau thấy dòng mới (cỡ file đổi), không dùng bản nhớ cũ.
+        // The core appends a line: the next read sees the new line (the file size changed) instead of using the cached copy.
         let line = fs::read_to_string(fixture("run-stats/sach-vi/runs.jsonl")).unwrap().lines().next().unwrap().to_string();
         let mut f = fs::OpenOptions::new().append(true).open(live.join(RUNS_FILE)).unwrap();
         writeln!(f, "{line}").unwrap();

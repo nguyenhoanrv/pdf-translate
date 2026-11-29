@@ -1,5 +1,5 @@
 mod assist;
-#[cfg(all(test, unix))] // lõi giả là shell script, dừng tiến trình bằng tín hiệu Unix
+#[cfg(all(test, unix))] // the fake core is a shell script, stopped with Unix signals
 mod assist_integration_tests;
 #[cfg(test)]
 mod contract_corpus;
@@ -23,8 +23,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{Emitter, Manager};
 
-/// Thoát app có chờ giao diện ghi nốt (ghi chú, chat, chỗ sửa): lần đầu người dùng thoát thì giữ app lại và báo giao diện;
-/// giao diện gọi `exit_after_flush` khi xong. Giao diện không trả lời trong `EXIT_GRACE` thì vẫn thoát, để app không treo.
+/// Quitting waits for the UI to flush its pending writes (notes, chat, edits): the first time the user quits, keep the app alive and tell the UI;
+/// the UI calls `exit_after_flush` when done. If the UI does not answer within `EXIT_GRACE`, quit anyway so the app never hangs.
 const EXIT_GRACE: Duration = Duration::from_secs(4);
 
 #[derive(Default)]
@@ -34,12 +34,12 @@ pub struct ExitGate {
 }
 
 impl ExitGate {
-    /// True nếu phải giữ app lại để giao diện ghi nốt (chỉ lần đầu); false nếu được thoát luôn.
+    /// True if the app must be kept alive so the UI can flush (first time only); false if it may quit right away.
     fn hold(&self) -> bool {
         !self.confirmed.load(Ordering::SeqCst) && !self.asked.swap(true, Ordering::SeqCst)
     }
 
-    /// Đang chờ giao diện: yêu cầu thoát thêm lần nữa thì vẫn giữ (không thoát giữa chừng, cũng không phát lại).
+    /// Already waiting for the UI: a further quit request still keeps the app alive (no quitting halfway, no re-emitting).
     fn waiting(&self) -> bool {
         self.asked.load(Ordering::SeqCst) && !self.confirmed.load(Ordering::SeqCst)
     }
@@ -49,7 +49,7 @@ impl ExitGate {
     }
 }
 
-/// Lần đầu có yêu cầu thoát: báo giao diện ghi nốt và hẹn giờ thoát cứng. True nếu phải giữ app lại.
+/// First quit request: tell the UI to flush and arm the hard-quit timer. True if the app must be kept alive.
 fn begin_exit(app: &tauri::AppHandle) -> bool {
     if !app.state::<ExitGate>().hold() {
         return false;
@@ -64,7 +64,7 @@ fn begin_exit(app: &tauri::AppHandle) -> bool {
     true
 }
 
-/// Giao diện đã ghi xong: cho app thoát.
+/// The UI has finished writing: let the app quit.
 #[tauri::command]
 fn exit_after_flush(app: tauri::AppHandle) {
     app.state::<ExitGate>().confirm();
@@ -125,13 +125,13 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             match event {
-                // Đóng cửa sổ chính: giữ cửa sổ lại để giao diện ghi nốt (nếu đóng ngay thì webview mất trước khi ghi).
+                // Closing the main window: keep it open so the UI can flush (closing it right away loses the webview before the write).
                 tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
                     if begin_exit(app) || app.state::<ExitGate>().waiting() {
                         api.prevent_close();
                     }
                 }
-                // Người dùng thoát (code None); thoát do chính app gọi (code Some) thì không chặn.
+                // The user is quitting (code None); a quit the app itself requested (code Some) is not intercepted.
                 tauri::RunEvent::ExitRequested { api, code: None, .. } => {
                     if begin_exit(app) || app.state::<ExitGate>().waiting() {
                         api.prevent_exit();

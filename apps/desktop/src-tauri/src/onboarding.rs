@@ -1,11 +1,11 @@
-//! Màn chào: tạo file cấu hình từ file mẫu của repo và kiểm kết nối bằng lõi.
+//! Welcome screen: creates the config file from the repo's template and checks the connection through the core.
 //!
-//! `copy_env_template` không bao giờ ghi vào chính `.env.example` (file nằm trong git, key ghi vào đó dễ bị commit): nó chép
-//! file mẫu sang chỗ người dùng chọn bằng hộp lưu file, từ chối ghi đè và từ chối chỗ nằm trong một repo git mà không bị
-//! ignore, ghi quyền `0600`, rồi mở bằng `open -t` (trình soạn thảo chữ mặc định). Webview không cần quyền `opener` nào thêm.
+//! `copy_env_template` never writes into `.env.example` itself (the file is in git, so a key written there is easy to commit): it copies
+//! the template to a place the user picks with a save dialog, refuses to overwrite, and refuses a place inside a git repo that is not
+//! ignored, writes mode `0600`, then opens it with `open -t` (the default text editor). The webview needs no extra `opener` permission.
 //!
-//! `check_connection` chạy `pdf-translate check` của lõi và trả nguyên dòng JSON lõi in ra (lõi đã che key). Rust không tự
-//! gọi mạng.
+//! `check_connection` runs the core's `pdf-translate check` and returns the JSON line the core prints verbatim (the core already masks
+//! the key). Rust makes no network calls of its own.
 
 use crate::core_locator::{self, CoreInfo};
 use crate::translate::{normalize_model, prepare_core_child, validate_env_file, NO_ENV_FILE};
@@ -19,12 +19,12 @@ use std::time::Duration;
 use tokio::process::Command;
 
 pub const TEMPLATE_FILE: &str = ".env.example";
-/// File mẫu chỉ vài KB.
+/// The template is only a few KB.
 const MAX_TEMPLATE_BYTES: u64 = 256 * 1024;
-/// Lõi gửi một request rẻ nhất không thử lại; `uv run` lần đầu có thể phải đồng bộ môi trường.
+/// The core sends one cheapest request with no retries; the first `uv run` may have to sync the environment.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// File mẫu ở gốc repo (bản debug chạy từ mã nguồn của repo này), không có repo (mọi bản release) thì bản đi kèm lõi đóng gói trong app.
+/// Template at the repo root (debug builds run from this repo's sources); without a repo (every release build), the copy shipped with the core bundled in the app.
 pub fn template_path() -> Result<PathBuf, String> {
     if let Some(root) = core_locator::repo_root() {
         return Ok(root.join(TEMPLATE_FILE));
@@ -33,12 +33,12 @@ pub fn template_path() -> Result<PathBuf, String> {
         .ok_or_else(|| "Không tìm thấy file mẫu cấu hình (không có mã nguồn pdf-translate và không có trong gói app).".to_string())
 }
 
-/// Gốc của repo git chứa `path` (thư mục cha gần nhất có `.git`), nếu có.
+/// Root of the git repo containing `path` (the nearest parent directory with `.git`), if any.
 fn git_root(path: &Path) -> Option<PathBuf> {
     path.ancestors().skip(1).find(|dir| dir.join(".git").exists()).map(Path::to_path_buf)
 }
 
-/// `git check-ignore`: true khi `path` bị ignore trong repo `root`. Không chạy được git thì báo lỗi (không đoán).
+/// `git check-ignore`: true when `path` is ignored in repo `root`. If git cannot run, report an error (no guessing).
 fn git_ignores(root: &Path, path: &Path) -> Result<bool, String> {
     let status = crate::proc_tree::no_window(&mut std::process::Command::new("git"))
         .arg("-C")
@@ -58,8 +58,8 @@ fn git_ignores(root: &Path, path: &Path) -> Result<bool, String> {
     }
 }
 
-/// Kiểm chỗ ghi do người dùng chọn: đường dẫn tuyệt đối, không `..`, không tên `.env.example`, chưa có file nào ở đó, không nằm
-/// trong một repo git mà không bị ignore.
+/// Checks the destination the user picked: absolute path, no `..`, not named `.env.example`, no file there yet, not inside
+/// a git repo unless ignored.
 pub fn check_dest(dest: &str) -> Result<PathBuf, String> {
     let path = Path::new(dest);
     if dest.is_empty() || !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
@@ -80,9 +80,9 @@ pub fn check_dest(dest: &str) -> Result<PathBuf, String> {
     Ok(path.to_path_buf())
 }
 
-/// Chép file mẫu `template` sang `dest` (đã qua `check_dest`) với quyền `0600`; thư mục cha thiếu thì tạo với quyền `0700` (Unix;
-/// trên Windows file trong hồ sơ người dùng vốn chỉ người đó đọc được, theo quyền thừa hưởng của thư mục).
-/// `create_new`: một file xuất hiện ở `dest` sau lúc kiểm cũng không bị ghi đè.
+/// Copies the template `template` to `dest` (already through `check_dest`) with mode `0600`; a missing parent directory is created with mode `0700` (Unix;
+/// on Windows a file in the user profile is readable only by that user anyway, through the directory's inherited permissions).
+/// `create_new`: a file that appears at `dest` after the check is not overwritten either.
 pub fn copy_template(template: &Path, dest: &Path) -> Result<(), String> {
     let bytes = crate::sidecar_files::read_limited(template, MAX_TEMPLATE_BYTES)?.ok_or_else(|| format!("Không thấy file mẫu {}.", template.display()))?;
     if let Some(parent) = dest.parent() {
@@ -108,13 +108,13 @@ pub fn copy_template(template: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Tạo file cấu hình từ `.env.example` ở `dest` rồi mở nó trong trình soạn thảo chữ; trả đường dẫn đã ghi.
+/// Creates the config file from `.env.example` at `dest`, then opens it in the text editor; returns the path written.
 #[tauri::command]
 pub async fn copy_env_template(dest: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let dest = check_dest(&dest)?;
         copy_template(&template_path()?, &dest)?;
-        // macOS: trình soạn thảo chữ mặc định (`open -t`); nơi khác: Notepad (file `.env` không gắn với app nào trên Windows).
+        // macOS: the default text editor (`open -t`); elsewhere: Notepad (a `.env` file is not associated with any app on Windows).
         let opened = if cfg!(target_os = "macos") {
             std::process::Command::new("/usr/bin/open").arg("-t").arg(&dest).spawn().map(drop).map_err(|e| e.to_string())
         } else {
@@ -127,7 +127,7 @@ pub async fn copy_env_template(dest: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Lệnh `check` theo mảng tham số; môi trường đã dọn như mọi lần spawn lõi (key chỉ đến từ `--env-file`).
+/// The `check` command as an argument array; the environment is cleaned as for every core spawn (the key only comes from `--env-file`).
 pub fn build_check_command(core: &CoreInfo, env_file: Option<&str>, model: Option<&str>) -> Command {
     let c = &core.command;
     let mut cmd = Command::new(&c.program);
@@ -143,7 +143,7 @@ pub fn build_check_command(core: &CoreInfo, env_file: Option<&str>, model: Optio
     cmd
 }
 
-/// Dòng JSON cuối của stdout: một object có `ok` kiểu bool.
+/// Last JSON line of stdout: an object with a bool `ok`.
 pub fn parse_check(stdout: &str) -> Result<serde_json::Value, String> {
     let line = stdout.lines().rev().find(|l| !l.trim().is_empty()).ok_or("Lõi không trả kết quả kiểm tra.")?;
     let value: serde_json::Value = serde_json::from_str(line).map_err(|e| format!("Kết quả kiểm tra của lõi sai dạng ({e})."))?;
@@ -153,7 +153,7 @@ pub fn parse_check(stdout: &str) -> Result<serde_json::Value, String> {
     Ok(value)
 }
 
-/// Dòng cuối có chữ của stderr, để báo khi lõi không in được JSON (ví dụ lõi quá cũ không có lệnh `check`).
+/// Last non-empty line of stderr, reported when the core could not print JSON (for example a core too old to have the `check` command).
 fn last_line(stderr: &str) -> Option<&str> {
     stderr.lines().map(str::trim).rfind(|l| !l.is_empty())
 }
@@ -162,17 +162,17 @@ pub async fn run_check(core: &CoreInfo, env_file: Option<&str>, model: Option<&s
     let child = build_check_command(core, env_file, model).spawn().map_err(|e| format!("Không chạy được lõi ({}): {e}", core.command.display))?;
     let output = match tokio::time::timeout(CHECK_TIMEOUT, child.wait_with_output()).await {
         Ok(out) => out.map_err(|e| e.to_string())?,
-        // `kill_on_drop`: tiến trình bị giết khi future bị bỏ.
+        // `kill_on_drop`: the process is killed when the future is dropped.
         Err(_) => return Err("Kiểm tra kết nối quá lâu, đã dừng.".into()),
     };
-    // Mã 1 là `ok: false` kèm lý do: vẫn đọc JSON.
+    // Code 1 means `ok: false` with a reason: still read the JSON.
     parse_check(&String::from_utf8_lossy(&output.stdout)).map_err(|why| match last_line(&String::from_utf8_lossy(&output.stderr)) {
         Some(line) => format!("{why} Lõi báo: {line}"),
         None => why,
     })
 }
 
-/// Kiểm file cấu hình và kết nối tới model bằng `pdf-translate check`. `core_path` là lõi người dùng chọn trong Cài đặt.
+/// Checks the config file and the connection to the model with `pdf-translate check`. `core_path` is the core the user picked in Settings.
 #[tauri::command]
 pub async fn check_connection(env_file: Option<String>, model: Option<String>, core_path: Option<String>) -> Result<serde_json::Value, String> {
     validate_env_file(env_file.as_deref())?;
@@ -227,7 +227,7 @@ mod tests {
         assert!(copy_template(&template(&dir), &existing).is_err(), "create_new cũng chặn");
         assert_eq!(fs::read_to_string(&existing).unwrap(), "KEY=giữ nguyên");
         assert!(check_dest(&s(&dir.join("khac/.env.example"))).unwrap_err().contains(".env.example"));
-        // Symlink treo ở đích cũng là "đã có".
+        // A dangling symlink at the destination also counts as "already exists".
         std::os::unix::fs::symlink(dir.join("mat-tich"), dir.join("treo.env")).unwrap();
         assert!(check_dest(&s(&dir.join("treo.env"))).is_err());
         for bad in ["", ".env", "tuong-doi/.env", "/tmp/../etc/.env"] {
@@ -246,7 +246,7 @@ mod tests {
         assert!(check_dest(&s(&repo.join("sub/dir/.env"))).is_err(), "thư mục con chưa có vẫn thuộc repo");
         fs::write(repo.join(".gitignore"), ".env\n").unwrap();
         assert_eq!(check_dest(&s(&repo.join(".env"))).unwrap(), repo.join(".env"));
-        // Ngoài repo thì không cần git.
+        // Outside a repo, git is not needed.
         assert!(check_dest(&s(&dir.join("ngoai/.env"))).is_ok());
     }
 
@@ -258,7 +258,7 @@ mod tests {
         core_at("/bin/pdf-translate".into(), vec!["--x".into()])
     }
 
-    /// Lõi giả: in `stdout` rồi thoát mã `code`.
+    /// Fake core: prints `stdout`, then exits with code `code`.
     #[cfg(unix)]
     fn script(dir: &Path, stdout: &str, code: i32) -> CoreInfo {
         let path = dir.join(format!("check-{code}.sh"));

@@ -1,6 +1,6 @@
-//! Kiểm thử tích hợp của `translate.rs` với lõi thật và máy chủ LLM giả lập.
-//! Chạy: `cargo test translate_integration -- --ignored --nocapture --test-threads=1` (cần `uv`, vài phút).
-//! `--test-threads=1` là bắt buộc: một test đặt biến môi trường của chính tiến trình test.
+//! Integration tests of `translate.rs` with the real core and a mock LLM server.
+//! Run: `cargo test translate_integration -- --ignored --nocapture --test-threads=1` (needs `uv`, a few minutes).
+//! `--test-threads=1` is required: one test sets environment variables of the test process itself.
 use crate::core_locator::{self, locate};
 use crate::proc_tree;
 use crate::translate::{build_command, TranslateOptions};
@@ -11,13 +11,13 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::time::timeout;
 
-// Mỗi test một cổng riêng, ngoài 9911 (cổng stub dùng tay), để một stub lạ còn chạy không bị nhầm là stub của test.
+// One port per test, apart from 9911 (the manual stub's port), so a stray stub still running is not mistaken for the test's stub.
 const STREAM_PORT: u16 = 9931;
 const CANCEL_PORT: u16 = 9932;
 const ISOLATION_PORT: u16 = 9933;
-/// Cổng của stub trả 401 có chứa key, cho test che key.
+/// Port of the stub that returns a 401 containing the key, for the key-masking test.
 const FAIL401_PORT: u16 = 9934;
-/// Key trong file env đã chọn. Stub ghi header Authorization nên test thấy key nào thật sự được gửi.
+/// Key in the picked env file. The stub records the Authorization header, so the test sees which key was actually sent.
 pub(crate) const CHOSEN_KEY: &str = "stub-from-file";
 
 pub(crate) fn repo() -> PathBuf {
@@ -28,7 +28,7 @@ pub(crate) struct Stub(std::process::Child);
 
 impl Drop for Stub {
     fn drop(&mut self) {
-        // `uv run` sinh tiến trình Python con: dừng cả group, không chỉ uv.
+        // `uv run` spawns a child Python process: stop the whole group, not just uv.
         proc_tree::kill(self.0.id() as i32);
         let _ = self.0.wait();
     }
@@ -65,7 +65,7 @@ pub(crate) fn fresh_dir(name: &str) -> PathBuf {
     dir
 }
 
-/// File env người dùng chọn: trỏ vào stub, có key và model riêng của file.
+/// The env file the user picked: points at the stub, with the file's own key and model.
 pub(crate) fn write_settings(dir: &Path, port: u16, key: &str) -> PathBuf {
     let path = dir.join("stub-llm.settings");
     std::fs::write(&path, format!("PDF_TRANSLATE_API_BASE=http://127.0.0.1:{port}/v1\nOPENAI_API_KEY={key}\nPDF_TRANSLATE_MODEL=openai/stub-from-file\n")).unwrap();
@@ -96,13 +96,13 @@ fn stub_options(dir: &Path, out: &Path, port: u16) -> TranslateOptions {
     }
 }
 
-/// Đặt biến trong môi trường của tiến trình test, xóa lại khi ra khỏi phạm vi.
+/// Sets a variable in the test process's environment, removing it again when it goes out of scope.
 pub(crate) struct ParentEnv(Vec<&'static str>);
 
 impl ParentEnv {
     pub(crate) fn set(vars: &[(&'static str, &str)]) -> Self {
         for (k, v) in vars {
-            // SAFETY: test tích hợp chạy với --test-threads=1 (xem đầu file), không luồng nào khác đọc môi trường lúc này.
+            // SAFETY: integration tests run with --test-threads=1 (see the top of the file); no other thread reads the environment at this point.
             unsafe { std::env::set_var(k, v) };
         }
         ParentEnv(vars.iter().map(|(k, _)| *k).collect())
@@ -112,13 +112,13 @@ impl ParentEnv {
 impl Drop for ParentEnv {
     fn drop(&mut self) {
         for k in &self.0 {
-            // SAFETY: như trên.
+            // SAFETY: as above.
             unsafe { std::env::remove_var(k) };
         }
     }
 }
 
-/// Chạy hết lõi, trả về (mã thoát, stdout, stderr).
+/// Runs the core to completion, returns (exit code, stdout, stderr).
 async fn run_to_end(mut cmd: Command) -> (Option<i32>, String, String) {
     let mut child = cmd.spawn().unwrap();
     let (mut out, mut err) = (String::new(), String::new());
@@ -168,7 +168,7 @@ async fn cancel_stops_whole_process_group() {
     let mut child = command(&bert(), &stub_options(&dir, &out, CANCEL_PORT)).spawn().unwrap();
     let pid = child.id().unwrap() as i32;
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    // Chờ giai đoạn dịch chạy được một lúc rồi hủy.
+    // Wait for the translate stage to run for a while, then cancel.
     while let Some(line) = lines.next_line().await.unwrap() {
         let event: serde_json::Value = serde_json::from_str(&line).unwrap();
         if event["type"] == "progress" && event["stage"] == "translate" {
@@ -187,8 +187,8 @@ async fn cancel_stops_whole_process_group() {
     assert_eq!(result["status"], "cancelled");
 }
 
-/// Môi trường của app có key và base URL lạ, cạnh PDF có một `.env` lạ (gốc repo, thư mục chạy của lõi `uv run`, cũng có
-/// thể có): lõi vẫn chỉ theo file env đã chọn và model trong Cài đặt, cho cả lượt dịch lẫn lượt soát.
+/// The app's environment has a stray key and base URL, and next to the PDF there is a stray `.env` (the repo root, the working directory of the `uv run` core, may
+/// have one too): the core still follows only the picked env file and the model in Settings, for both the translate and the review pass.
 #[tokio::test]
 #[ignore]
 async fn only_the_chosen_env_file_and_model_decide_where_requests_go() {
@@ -231,7 +231,7 @@ async fn only_the_chosen_env_file_and_model_decide_where_requests_go() {
     assert!(review_seen, "lượt soát phải chạy, cùng model");
 }
 
-/// Chưa chọn file env: lõi nhận `--env-file /dev/null`, nên key trong môi trường của app hay `.env` ở gốc repo không lọt vào.
+/// No env file picked: the core gets `--env-file /dev/null`, so a key in the app's environment or a `.env` at the repo root does not leak in.
 #[tokio::test]
 #[ignore]
 async fn without_env_file_parent_keys_do_not_leak_into_the_core() {
@@ -246,7 +246,7 @@ async fn without_env_file_parent_keys_do_not_leak_into_the_core() {
     assert!(message.contains("thiếu key") && message.contains("OPENAI_API_KEY"), "{message}");
 }
 
-/// Key sai bị nhà cung cấp trả lại trong lỗi 401: không lộ qua stdout (sự kiện), stderr hay run.log.
+/// A wrong key echoed back by the provider in a 401 error: not exposed through stdout (events), stderr or run.log.
 #[tokio::test]
 #[ignore]
 async fn wrong_key_does_not_leak_into_events_or_logs() {
@@ -276,7 +276,7 @@ async fn wrong_key_does_not_leak_into_events_or_logs() {
     }
 }
 
-// ---------- Hàng đợi, dựng lại, xuất ghi chú: chạy qua `run_job` (đúng đường của lệnh `start_translate`) ----------
+// ---------- Queue, rebuild, notes export: run through `run_job` (the same path as the `start_translate` command) ----------
 
 const REBUILD_PORT: u16 = 9941;
 const QUEUE_PORT: u16 = 9942;
@@ -294,7 +294,7 @@ async fn start(jobs: &JobState, sink: &Collect, id: &str, pdf: &Path, options: T
     run_job(jobs.clone(), sink.clone(), id.into(), pdf.display().to_string(), options, || locate(None)).await
 }
 
-/// Sự kiện của một job, theo thứ tự.
+/// Events of one job, in order.
 fn of_job(sink: &Collect, id: &str) -> Vec<(&'static str, serde_json::Value)> {
     sink.all().into_iter().filter(|(_, p)| p["job_id"] == id).collect()
 }
@@ -307,9 +307,9 @@ fn stderr_of(sink: &Collect, id: &str) -> Vec<String> {
     of_job(sink, id).iter().filter(|(c, _)| *c == STDERR_CHANNEL).map(|(_, p)| p["line"].as_str().unwrap_or("").to_string()).collect()
 }
 
-/// Dịch 2 trang qua stub, sửa tay một đoạn như app làm (khóa lấy từ paragraphs.json), rồi dựng lại qua job runner với
-/// `rebuild: true`: lõi không nhận `--pages` hay `--ignore-cache` từ app, dùng lại trang của lần trước, không gọi LLM,
-/// và bản đồ mới có đúng chữ đã sửa ở `dst_raw` (app dựa vào điều này để đếm thay đổi chưa dựng lại).
+/// Translates 2 pages through the stub, hand-edits one paragraph as the app does (key taken from paragraphs.json), then rebuilds through the job runner with
+/// `rebuild: true`: the core gets no `--pages` or `--ignore-cache` from the app, reuses the previous run's pages, calls no LLM,
+/// and the new map has exactly the edited text in `dst_raw` (the app relies on this to count changes not yet rebuilt).
 #[tokio::test]
 #[ignore]
 async fn rebuild_through_the_job_runner_applies_the_edit_without_llm() {
@@ -336,7 +336,7 @@ async fn rebuild_through_the_job_runner_applies_the_edit_without_llm() {
     let before = stub_requests(&log);
     assert!(before > 0);
 
-    // App truyền trang và bỏ cache của Cài đặt; Rust phải bỏ chúng khi dựng lại.
+    // The app passes the pages and the Settings cache bypass; Rust must drop them when rebuilding.
     let rebuild = TranslateOptions { rebuild: true, pages: Some("1".into()), ignore_cache: true, ..stub_options(&dir, &out, REBUILD_PORT) };
     assert!(validate_rebuild(&pdf.display().to_string(), &rebuild, Vec::<PathBuf>::new()).is_err(), "thư mục chưa biết thì không dựng lại");
     validate_rebuild(&pdf.display().to_string(), &rebuild, [out.clone()]).unwrap();
@@ -357,17 +357,17 @@ async fn rebuild_through_the_job_runner_applies_the_edit_without_llm() {
     let rec = new_map["paragraphs"].as_array().unwrap().iter().find(|p| p["source_key"] == target["source_key"]).unwrap().clone();
     assert_eq!(rec["dst_raw"].as_str().unwrap().trim(), edited.trim(), "dst_raw của bản đồ mới đúng là chữ đã sửa");
     assert_ne!(new_map["run_started_at"], map["run_started_at"], "bản đồ mới có mốc chạy khác (app dựa vào đó để bám lại highlight)");
-    // Bộ nhớ dịch vẫn giữ bản của máy cho đoạn đã sửa (app dựa vào đó để nhận ra đoạn vừa được khôi phục).
+    // The translation memory still keeps the machine translation of the edited paragraph (the app relies on it to recognize a paragraph just restored).
     let memory = read_json(&out.join("translations.json"));
     assert_eq!(memory["items"][rec["source_key"].as_str().unwrap()]["out"].as_str().unwrap().trim(), target["dst_raw"].as_str().unwrap().trim());
-    // glossary-user.applied.json được lõi ghi sau mỗi lần chạy thành công.
+    // glossary-user.applied.json is written by the core after every successful run.
     assert!(out.join("glossary-user.applied.json").is_file());
     assert!(!out.join("last-run.json").exists(), "dựng lại thành công không để lại last-run.json");
     assert_eq!(jobs.current(), None);
 }
 
-/// Dịch thêm qua job runner: trang 1–2 rồi `append: true` với trang 3–4. Rust bỏ `--ignore-cache` của app, lõi ghép trang mới vào
-/// cuốn sách và báo `pages` là hợp chuẩn hóa của hai phần, kèm hai `segments` và `book_rev`; lần thêm không gửi lại chữ của trang cũ.
+/// Translates more through the job runner: pages 1–2, then `append: true` with pages 3–4. Rust drops the app's `--ignore-cache`, the core splices the new pages into
+/// the book and reports `pages` as the normalized union of both parts, with two `segments` and `book_rev`; the append does not resend the old pages' text.
 #[tokio::test]
 #[ignore]
 async fn append_through_the_job_runner_merges_pages_into_the_book() {
@@ -383,7 +383,7 @@ async fn append_through_the_job_runner_merges_pages_into_the_book() {
     assert_eq!(read_json(&out.join("result.json"))["pages"], "1-2");
     let before = stub_requests(&log);
 
-    // App truyền cache của Cài đặt (ignore_cache) và trang của job; Rust bỏ cache và đặt --append.
+    // The app passes the Settings cache option (ignore_cache) and the job's pages; Rust drops the cache option and sets --append.
     let append = TranslateOptions { append: true, pages: Some("3-4".into()), ignore_cache: true, ..stub_options(&dir, &out, APPEND_PORT) };
     assert!(validate_append(&pdf.display().to_string(), &append, Vec::<PathBuf>::new()).is_err(), "thư mục chưa biết thì không dịch thêm");
     validate_append(&pdf.display().to_string(), &append, [out.clone()]).unwrap();
@@ -403,8 +403,8 @@ async fn append_through_the_job_runner_merges_pages_into_the_book() {
     assert_eq!(jobs.current(), None);
 }
 
-/// Hàng đợi chạy hai job liên tiếp: job thứ hai bị từ chối khi job đầu còn chạy; mọi sự kiện (event, stderr, exit) mang
-/// đúng `job_id` của job sinh ra nó, và kết quả của mỗi job là của đúng file đó.
+/// The queue runs two jobs in a row: the second job is rejected while the first is still running; every event (event, stderr, exit) carries
+/// the `job_id` of the job that produced it, and each job's result belongs to the right file.
 #[tokio::test]
 #[ignore]
 async fn two_jobs_in_a_row_tag_every_event_with_their_job_id() {
@@ -439,8 +439,8 @@ async fn two_jobs_in_a_row_tag_every_event_with_their_job_id() {
     assert!(last_a < first_b, "job sau chỉ chạy khi job trước đã thoát hẳn");
 }
 
-/// Hủy file đang dịch: chỉ job đó dừng (mã job khác không dừng được nó), `exit` của nó báo `cancelled`, và job kế
-/// trong hàng đợi chạy ngay được tới hết.
+/// Cancelling the file being translated: only that job stops (another job id cannot stop it), its `exit` reports `cancelled`, and the next job
+/// in the queue runs right away to completion.
 #[tokio::test]
 #[ignore]
 async fn cancelling_the_running_job_lets_the_next_job_run() {
@@ -467,9 +467,9 @@ async fn cancelling_the_running_job_lets_the_next_job_run() {
     assert!(of_job(&sink, "dang-dich").iter().all(|(c, p)| *c != EVENT_CHANNEL || p["event"]["type"] != "done"));
 }
 
-/// Xuất ghi chú thật qua lõi: một highlight bên gốc theo hình đã lưu, một highlight làm ở bên dịch (quy thành cả đoạn
-/// theo paragraphs.json), một highlight trang ngoài tài liệu bị bỏ qua có lý do. File ra có đúng số annotation và ghi chú.
-/// Đường dẫn lạ bị từ chối trước khi chạy lõi.
+/// Real notes export through the core: one highlight on the original side by its stored shape, one highlight made on the translated side (mapped to the whole paragraph
+/// via paragraphs.json), one highlight on a page outside the document skipped with a reason. The output file has the right number of annotations and notes.
+/// Foreign paths are rejected before the core runs.
 #[tokio::test]
 #[ignore]
 async fn export_notes_writes_annotations_and_refuses_strange_paths() {
@@ -503,17 +503,17 @@ async fn export_notes_writes_annotations_and_refuses_strange_paths() {
         assert_eq!(report.skipped[0].id, "h3");
         assert!(report.skipped[0].reason.contains("ngoài tài liệu"), "{:?}", report.skipped);
         assert_eq!(PathBuf::from(&report.out_path), dunce::canonicalize(&target).unwrap());
-        // Đếm annotation trong file ra bằng PyMuPDF.
+        // Count the annotations in the output file with PyMuPDF.
         let script = "import sys, pymupdf\nd = pymupdf.open(sys.argv[1])\nn, h, c = 0, 0, []\nfor p in d:\n    for x in p.annots():\n        n += 1\n        h += x.type[1] == 'Highlight'\n        c.append(x.info.get('content', ''))\nprint(n, h, '|'.join(c))";
         let o = std::process::Command::new("uv").args(["run", "python", "-c", script]).arg(&target).current_dir(repo()).env("PATH", core_locator::extended_path()).output().unwrap();
         let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
         assert!(text.starts_with("2 2 "), "{side:?}: {text} {}", String::from_utf8_lossy(&o.stderr));
         assert!(text.contains("Ghi chú có dấu: đúng"), "{text}");
     }
-    // Bản gốc và bản mono không bị đụng tới.
+    // The original and the mono copy are left untouched.
     assert_eq!(std::fs::read(&pdf).unwrap(), std::fs::read(bert()).unwrap());
     assert_eq!(std::fs::read(&mono).unwrap(), std::fs::read(bert()).unwrap());
-    // Đường dẫn lạ: thư mục chưa biết, PDF không thuộc bản dịch, nơi lưu không phải .pdf hay đè bản gốc.
+    // Foreign paths: unknown directory, a PDF not belonging to the translation, a save location that is not .pdf or overwrites the original.
     assert!(check_out_dir(&out.display().to_string(), Vec::<PathBuf>::new()).is_err());
     assert!(check_out_dir("/etc", [PathBuf::from("/etc")]).is_err());
     let target = root.join("ok.pdf").display().to_string();

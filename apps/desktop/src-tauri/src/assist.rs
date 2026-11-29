@@ -1,22 +1,22 @@
-//! Giữ tiến trình trợ lý `pdf-translate assist --stdio` và chuyển câu hỏi, câu trả lời giữa giao diện và lõi.
+//! Keeps the `pdf-translate assist --stdio` assistant process alive and relays questions and answers between the UI and the core.
 //!
-//! Hợp đồng với giao diện: `apps/desktop/src/translate/assist.ts`. Hợp đồng với lõi (JSONL qua stdin/stdout): schema
-//! `packages/contracts/schema/assist-request.schema.json` và `assist-event.schema.json`, đọc ở
-//! `packages/core/src/pdf_translate/assist.py`. Dòng stdout được chuyển nguyên văn cho giao diện.
-//! Webview không bao giờ gửi chuỗi thô xuống stdin: `assist_ask` nhận `AskRequest` có kiểu, kiểm từng giới hạn, kiểm `out_dir` là thư mục bản dịch đã biết (`sidecar_files::known_out_dir`), rồi Rust tự serialize thành
-//! đúng một dòng JSON.
+//! Contract with the UI: `apps/desktop/src/translate/assist.ts`. Contract with the core (JSONL over stdin/stdout): the schemas
+//! `packages/contracts/schema/assist-request.schema.json` and `assist-event.schema.json`, read in
+//! `packages/core/src/pdf_translate/assist.py`. Stdout lines are forwarded to the UI verbatim.
+//! The webview never sends a raw string to stdin: `assist_ask` takes a typed `AskRequest`, checks every limit, checks that `out_dir` is a known translation directory (`sidecar_files::known_out_dir`), then Rust serializes it itself into
+//! exactly one JSON line.
 //!
-//! Vòng đời tiến trình:
-//!   - spawn ở lần cần đầu tiên, qua `core_locator`, môi trường đã dọn và `--env-file` như lần dịch
-//!     (`translate::prepare_core_child`), process group riêng, bị giết khi handle bị drop;
-//!   - đợi sự kiện `ready` (tối đa `READY_TIMEOUT`) trong một task riêng, KHÔNG giữ khóa chung: câu hỏi đến trong lúc
-//!     đó cùng chờ một lần khởi động (`Starting`), còn `assist_cancel` và `assist_configure` trả lời ngay. Sau đó mỗi
-//!     dòng stdout JSON thành sự kiện `assist://event`;
-//!   - thoát bất ngờ: mọi id đang chờ nhận `error`, `assist://state` báo `restarting` rồi khởi động lại sau
-//!     0,5 / 1 / 2 giây; lần dừng thứ 4 trong 1 phút thì báo `failed` và từ chối câu hỏi tới khi `assist_configure` hoặc
-//!     tới khi qua 1 phút;
-//!   - `assist_configure` đổi file env hoặc lõi thì dừng tiến trình hiện tại; lần hỏi sau chạy lại với cấu hình mới;
-//!   - app thoát (`shutdown`): giết cả process group. Lõi cũng tự thoát khi stdin đóng.
+//! Process lifecycle:
+//!   - spawned the first time it is needed, through `core_locator`, with the cleaned environment and `--env-file` as for translation
+//!     (`translate::prepare_core_child`), its own process group, killed when the handle is dropped;
+//!   - waits for the `ready` event (at most `READY_TIMEOUT`) in a separate task, WITHOUT holding the shared lock: questions arriving in
+//!     the meantime wait for the same startup (`Starting`), while `assist_cancel` and `assist_configure` answer right away. After that every
+//!     JSON stdout line becomes an `assist://event` event;
+//!   - unexpected exit: every pending id gets `error`, `assist://state` reports `restarting`, then it restarts after
+//!     0.5 / 1 / 2 seconds; the 4th stop within 1 minute reports `failed` and questions are refused until `assist_configure` or
+//!     until 1 minute has passed;
+//!   - `assist_configure` changing the env file or the core stops the current process; the next question runs it again with the new config;
+//!   - app quit (`shutdown`): kills the whole process group. The core also exits by itself when stdin closes.
 
 use crate::contracts::chat::ChatRole as Role;
 use crate::contracts::notes::Side;
@@ -47,11 +47,11 @@ const MAX_SELECTION_CHARS: usize = 20_000;
 const MAX_MESSAGES: usize = 200;
 const MAX_MESSAGE_CHARS: usize = 20_000;
 const MAX_PARAGRAPH_ID_CHARS: usize = 200;
-/// Lõi đọc mỗi dòng tối đa 4 MiB (`assist.MAX_LINE`); dòng dài hơn bị lõi báo lỗi không kèm id, nên chặn từ đây.
+/// The core reads lines of at most 4 MiB (`assist.MAX_LINE`); a longer line makes the core report an error with no id, so it is blocked here.
 const MAX_LINE_BYTES: usize = 4 * 1024 * 1024 - 1024;
-/// Số câu hỏi chạy cùng lúc, khớp `assist.MAX_CONCURRENT` của lõi.
+/// Number of questions running at once, matching the core's `assist.MAX_CONCURRENT`.
 pub const MAX_PENDING: usize = 8;
-/// Nạp `litellm` mất khoảng 2 giây; `uv run` lần đầu có thể phải đồng bộ môi trường.
+/// Loading `litellm` takes about 2 seconds; the first `uv run` may have to sync the environment.
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
 const RESTART_DELAYS: [Duration; 3] = [Duration::from_millis(500), Duration::from_secs(1), Duration::from_secs(2)];
@@ -60,7 +60,7 @@ const STOP_GRACE: Duration = Duration::from_secs(2);
 const INTERRUPTED: &str = "Trợ lý dừng bất ngờ giữa lúc trả lời. Câu hỏi này chưa được trả lời; hãy hỏi lại.";
 const CONFIG_CHANGED: &str = "Cấu hình trợ lý vừa đổi nên câu hỏi này đã dừng. Hãy hỏi lại.";
 
-// ---------- Request từ webview ----------
+// ---------- Requests from the webview ----------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -80,7 +80,7 @@ pub struct ChatMessage {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AskRequest {
     pub mode: AssistMode,
-    /// Rỗng thì lõi dùng `PDF_TRANSLATE_MODEL` của file env.
+    /// Empty means the core uses `PDF_TRANSLATE_MODEL` from the env file.
     pub model: String,
     pub out_dir: String,
     #[serde(default)]
@@ -109,7 +109,7 @@ impl AssistConfig {
     }
 }
 
-/// Dòng `ask` gửi lõi (khóa snake_case như `assist.py` đọc).
+/// The `ask` line sent to the core (snake_case keys, as `assist.py` reads them).
 #[derive(Serialize)]
 struct CoreAsk<'a> {
     id: &'a str,
@@ -141,8 +141,8 @@ fn too_long(text: &str, limit: usize) -> bool {
     text.chars().count() > limit
 }
 
-/// Kiểm request rồi dựng đúng một dòng JSON (chưa có `\n` cuối). `resolve_out_dir` kiểm thư mục bản dịch đã biết và
-/// trả đường dẫn đã canonicalize, đường dẫn này (không phải chuỗi của webview) được gửi cho lõi.
+/// Checks the request, then builds exactly one JSON line (without the trailing `\n`). `resolve_out_dir` checks that the translation directory is known and
+/// returns the canonicalized path; that path (not the webview's string) is what is sent to the core.
 pub fn prepare_ask(id: &str, req: &AskRequest, resolve_out_dir: impl FnOnce(&str) -> Result<PathBuf, String>) -> Result<String, String> {
     validate_id(id)?;
     let model = normalize_model(Some(&req.model))?;
@@ -183,7 +183,7 @@ pub fn cancel_line(id: &str) -> Result<String, String> {
     finish_line(json!({"id": id, "type": "cancel"}).to_string())
 }
 
-/// serde_json thoát mọi ký tự điều khiển trong chuỗi, nên dòng không bao giờ chứa `\n`; kiểm lại cho chắc và kiểm cỡ.
+/// serde_json escapes every control character in strings, so the line never contains `\n`; check again to be sure, and check the size.
 fn finish_line(line: String) -> Result<String, String> {
     if line.contains(['\n', '\r']) {
         return Err("Lỗi nội bộ: request có xuống dòng.".into());
@@ -194,7 +194,7 @@ fn finish_line(line: String) -> Result<String, String> {
     Ok(line)
 }
 
-// ---------- Trạng thái và nơi nhận sự kiện ----------
+// ---------- State and event sink ----------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -213,7 +213,7 @@ pub struct StateMsg {
     pub message: Option<String>,
 }
 
-/// Nơi nhận sự kiện: app thật phát qua Tauri, test gom vào kênh.
+/// Event sink: the real app emits through Tauri, tests collect into a channel.
 pub trait Sink: Send + Sync + 'static {
     fn event(&self, payload: Value);
     fn state(&self, state: StateMsg);
@@ -230,7 +230,7 @@ impl Sink for AppSink {
     }
 }
 
-/// Các lần dừng bất ngờ trong 1 phút gần nhất.
+/// Unexpected stops within the last minute.
 #[derive(Default)]
 struct CrashWindow(VecDeque<Instant>);
 
@@ -247,7 +247,7 @@ impl CrashWindow {
     }
 }
 
-/// Giãn cách trước lần khởi động lại thứ `crashes`; `None` khi đã quá 3 lần trong 1 phút.
+/// Delay before restart number `crashes`; `None` once there have been more than 3 within 1 minute.
 fn restart_delay(crashes: usize) -> Option<Duration> {
     crashes.checked_sub(1).and_then(|i| RESTART_DELAYS.get(i).copied())
 }
@@ -258,37 +258,37 @@ struct Proc {
     generation: u64,
     pid: i32,
     stdin: SharedStdin,
-    /// Đặt khi app chủ động dừng tiến trình: sự kiện còn sót của nó không được chuyển lên giao diện nữa.
+    /// Set when the app itself stops the process: its leftover events are no longer forwarded to the UI.
     retired: Arc<AtomicBool>,
-    /// Đặt bởi task theo dõi thoát, trước khi nó gọi `on_exit`: tiến trình thoát ngay sau `ready` nhưng trước khi được
-    /// gắn vào `Inner` thì không được gắn (không ai còn báo lỗi hay khởi động lại cho nó).
+    /// Set by the exit-watching task before it calls `on_exit`: a process that exits right after `ready` but before being
+    /// attached to `Inner` is not attached (nobody would be left to report errors or restart it).
     exited: Arc<AtomicBool>,
 }
 
-/// Kết quả một lần khởi động: `None` khi còn đang chờ `ready`.
+/// Result of one startup: `None` while still waiting for `ready`.
 type StartResult = Option<Result<(), String>>;
 
-/// Một lần khởi động đang chạy ngoài khóa chung.
+/// A startup running outside the shared lock.
 struct Starting {
     generation: u64,
     done: watch::Receiver<StartResult>,
-    /// Bỏ `Starting` (đổi cấu hình) thì đầu nhận phía task khởi động báo lỗi: task giết tiến trình đang chờ `ready`.
+    /// Dropping `Starting` (config change) makes the receiver on the startup task's side report an error: the task kills the process waiting for `ready`.
     _abort: oneshot::Sender<()>,
 }
 
 #[derive(Default)]
 struct Inner {
     config: AssistConfig,
-    /// Lõi đã tìm cho `core_path` này, để khởi động lại không phải dò lõi lần nữa.
+    /// The core found for this `core_path`, so a restart does not have to locate the core again.
     core: Option<(Option<String>, CoreInfo)>,
     proc: Option<Proc>,
     starting: Option<Starting>,
     pending: HashSet<String>,
-    /// Câu hỏi đang chờ lần khởi động xong (chưa gửi cho lõi). Tính cả vào kiểm id trùng và `MAX_PENDING`.
+    /// Questions waiting for the startup to finish (not yet sent to the core). Counted in the duplicate-id check and in `MAX_PENDING`.
     waiting: HashSet<String>,
-    /// Các id trong `waiting` người dùng đã bấm dừng: đã báo `cancelled`, sẽ không được gửi.
+    /// Ids in `waiting` the user has pressed stop on: `cancelled` already reported, they will not be sent.
     cancelled_waiting: HashSet<String>,
-    /// Các id người dùng đã bấm dừng (con của `pending`).
+    /// Ids the user has pressed stop on (a subset of `pending`).
     cancel_requested: HashSet<String>,
     crashes: CrashWindow,
     failed: Option<(Instant, String)>,
@@ -298,7 +298,7 @@ struct Inner {
 struct Shared {
     sink: Arc<dyn Sink>,
     inner: Mutex<Inner>,
-    /// Mọi process group trợ lý còn sống (kể cả cái đang bị dừng), cho `shutdown` đồng bộ khi app thoát.
+    /// Every assistant process group still alive (including one being stopped), for a synchronous `shutdown` when the app quits.
     pids: StdMutex<HashSet<i32>>,
     shut_down: AtomicBool,
 }
@@ -310,16 +310,16 @@ pub fn build_assist_command(core: &CoreInfo, env_file: Option<&str>) -> Command 
     let c = &core.command;
     let mut cmd = Command::new(&c.program);
     cmd.args(&c.prefix).args(["assist", "--stdio", "--env-file"]).arg(env_file.filter(|s| !s.is_empty()).unwrap_or(NO_ENV_FILE));
-    // Lõi cài đặt không cần thư mục chạy riêng: dùng "/" thay vì thư mục của app hay của người dùng. `--env-file` luôn
-    // được truyền nên một `.env` ở thư mục chạy cũng không được nạp.
+    // An installed core needs no particular working directory: use "/" rather than the app's or the user's directory. `--env-file` is always
+    // passed, so a `.env` in the working directory is not loaded either.
     cmd.current_dir(c.cwd.clone().unwrap_or_else(|| PathBuf::from("/")));
     translate::prepare_core_child(&mut cmd);
     cmd.stdin(Stdio::piped());
     cmd
 }
 
-/// Bỏ một tiến trình theo ý app: sự kiện còn sót không lên giao diện, đóng stdin, SIGTERM cả group, SIGKILL nếu còn
-/// sau `STOP_GRACE`.
+/// Drops a process at the app's request: leftover events do not reach the UI, stdin is closed, SIGTERM to the whole group, SIGKILL if still alive
+/// after `STOP_GRACE`.
 fn retire(proc: Proc) {
     proc.retired.store(true, Ordering::SeqCst);
     let pid = proc.pid;
@@ -327,7 +327,7 @@ fn retire(proc: Proc) {
     proc_tree::request_stop(pid, STOP_GRACE);
 }
 
-/// Chờ một lần khởi động xong (không giữ khóa chung).
+/// Waits for a startup to finish (without holding the shared lock).
 async fn wait_started(mut done: watch::Receiver<StartResult>) -> Result<(), String> {
     match done.wait_for(Option::is_some).await {
         Ok(result) => Option::clone(&result).unwrap_or_else(|| Err("Trợ lý chưa chạy.".into())),
@@ -342,7 +342,7 @@ async fn write_line(stdin: &SharedStdin, line: &str) -> std::io::Result<()> {
     w.flush().await
 }
 
-/// Vài dòng stderr cuối của lõi, để báo lỗi dễ hiểu hơn "đã dừng".
+/// The core's last few stderr lines, to report an error clearer than "stopped".
 fn tail_text(tail: &StdMutex<VecDeque<String>>) -> String {
     let tail = tail.lock().unwrap();
     let last: Vec<&str> = tail.iter().rev().take(3).map(String::as_str).collect::<Vec<_>>().into_iter().rev().collect();
@@ -393,7 +393,7 @@ impl AssistHost {
         translate::validate_env_file(config.env_file.as_deref())?;
         let mut inner = self.0.inner.lock().await;
         if inner.config == config {
-            // Cùng cấu hình: không đụng tới tiến trình, chỉ gỡ trạng thái `failed` để người dùng thử lại được.
+            // Same config: leave the process alone, only clear the `failed` state so the user can try again.
             if inner.failed.take().is_some() {
                 inner.crashes.clear();
                 self.set_state(Status::Stopped, None);
@@ -410,8 +410,8 @@ impl AssistHost {
         Ok(())
     }
 
-    /// Dừng tiến trình hiện tại (nếu có) theo ý app: đóng stdin, SIGTERM cả group, SIGKILL nếu còn sau 2 giây. Lần khởi
-    /// động đang chờ `ready` (nếu có) bị hủy: các câu hỏi đang chờ nó nhận lỗi `CONFIG_CHANGED` từ `ask`.
+    /// Stops the current process (if any) at the app's request: closes stdin, SIGTERM to the whole group, SIGKILL if still alive after 2 seconds. A startup
+    /// still waiting for `ready` (if any) is cancelled: the questions waiting on it get a `CONFIG_CHANGED` error from `ask`.
     fn stop_locked(&self, inner: &mut Inner, reason: &str) {
         let aborted_start = inner.starting.take().is_some();
         let Some(proc) = inner.proc.take() else {
@@ -428,17 +428,17 @@ impl AssistHost {
         self.set_state(Status::Stopped, None);
     }
 
-    /// Gửi một dòng `ask` đã dựng bởi `prepare_ask`. Trả lỗi ngay nếu id trùng, quá số câu chạy cùng lúc, trợ lý đang
-    /// `failed`; nếu trợ lý chưa chạy thì chờ (không giữ khóa) lần khởi động, và trả lỗi nếu khởi động không được.
+    /// Sends an `ask` line built by `prepare_ask`. Returns an error right away for a duplicate id, too many concurrent questions, or an assistant in
+    /// `failed`; if the assistant is not running yet, waits (without holding the lock) for the startup and returns an error if it fails to start.
     pub async fn ask(&self, id: &str, line: String) -> Result<(), String> {
-        // `true` khi id đang nằm trong `waiting` (đã nhả khóa để chờ khởi động).
+        // `true` while the id sits in `waiting` (the lock was released to wait for the startup).
         let mut reserved = false;
         let stdin = loop {
             let mut inner = self.0.inner.lock().await;
             if reserved {
                 inner.waiting.remove(id);
                 if inner.cancelled_waiting.remove(id) {
-                    return Ok(()); // đã báo `cancelled` lúc người dùng bấm dừng
+                    return Ok(()); // `cancelled` was already reported when the user pressed stop
                 }
             }
             if self.0.shut_down.load(Ordering::SeqCst) {
@@ -459,7 +459,7 @@ impl AssistHost {
             }
             if let Some(proc) = &inner.proc {
                 let stdin = proc.stdin.clone();
-                // Thêm trước khi ghi: sự kiện kết thúc của id chỉ được xử lý sau khi khóa này nhả.
+                // Insert before writing: the id's final event is only handled after this lock is released.
                 inner.pending.insert(id.to_string());
                 break stdin;
             }
@@ -475,10 +475,10 @@ impl AssistHost {
                 inner.waiting.remove(id);
                 return if inner.cancelled_waiting.remove(id) { Ok(()) } else { Err(message) };
             }
-            // Đã sẵn sàng: vòng lặp lấy lại khóa và gửi (hoặc khởi động lại nếu tiến trình vừa chết, có giới hạn bởi
+            // Ready: the loop retakes the lock and sends (or restarts if the process just died, bounded by
             // `crashes`/`failed`).
         };
-        // Ghi ngoài khóa chung: nếu pipe đầy, luồng đọc stdout vẫn lấy được khóa để xử lý sự kiện, không kẹt lẫn nhau.
+        // Write outside the shared lock: if the pipe is full, the stdout reader can still take the lock to handle events, so they never deadlock.
         if let Err(e) = write_line(&stdin, &line).await {
             let mut inner = self.0.inner.lock().await;
             inner.pending.remove(id);
@@ -493,7 +493,7 @@ impl AssistHost {
         let stdin = {
             let mut inner = self.0.inner.lock().await;
             if inner.waiting.contains(id) {
-                // Chưa gửi cho lõi: báo `cancelled` ngay, `ask` sẽ không gửi câu này.
+                // Not yet sent to the core: report `cancelled` right away, `ask` will not send this question.
                 if inner.cancelled_waiting.insert(id.to_string()) {
                     self.0.sink.event(json!({"id": id, "type": "cancelled"}));
                 }
@@ -511,8 +511,8 @@ impl AssistHost {
         write_line(&stdin, &line).await.map_err(|e| format!("Không gửi được lệnh dừng cho trợ lý ({e})."))
     }
 
-    /// Bắt đầu một lần khởi động trong task riêng (gọi khi đang giữ khóa, chưa có tiến trình và chưa có lần khởi động
-    /// nào). Trả đầu nhận kết quả để người gọi chờ sau khi nhả khóa.
+    /// Starts a startup in a separate task (called while holding the lock, with no process and no startup
+    /// in progress). Returns the result receiver so the caller can wait after releasing the lock.
     fn begin_start(&self, inner: &mut Inner) -> watch::Receiver<StartResult> {
         inner.generation += 1;
         let generation = inner.generation;
@@ -531,11 +531,11 @@ impl AssistHost {
         done_rx
     }
 
-    /// Gắn kết quả khởi động vào `Inner`, nếu lần khởi động này chưa bị hủy.
+    /// Attaches the startup result to `Inner`, if this startup has not been cancelled.
     async fn finish_start(&self, generation: u64, outcome: Result<(Proc, (Option<String>, CoreInfo)), String>) -> Result<(), String> {
         let mut inner = self.0.inner.lock().await;
         if !inner.starting.as_ref().is_some_and(|s| s.generation == generation) {
-            // Bị hủy vì cấu hình đổi, nhưng `ready` đến trước tín hiệu hủy: tiến trình không được dùng.
+            // Cancelled because the config changed, but `ready` arrived before the cancel signal: the process is not used.
             if let Ok((proc, _)) = outcome {
                 retire(proc);
             }
@@ -563,7 +563,7 @@ impl AssistHost {
                 Ok(())
             }
             Err(message) => {
-                // Lõi có thể đã bị dời hoặc cập nhật: lần sau dò lại.
+                // The core may have been moved or updated: locate it again next time.
                 inner.core = None;
                 let now = Instant::now();
                 if restart_delay(inner.crashes.record(now)).is_none() {
@@ -575,7 +575,7 @@ impl AssistHost {
         }
     }
 
-    /// Chạy ngoài khóa chung. `abort` báo lỗi khi `Starting` bị bỏ (đổi cấu hình): giết tiến trình rồi trả lỗi.
+    /// Runs outside the shared lock. `abort` reports an error when `Starting` is dropped (config change): kill the process, then return an error.
     async fn try_spawn(
         &self,
         generation: u64,
@@ -636,7 +636,7 @@ impl AssistHost {
             Some(outcome) => {
                 retired.store(true, Ordering::SeqCst);
                 proc_tree::kill(pid);
-                // Cho luồng đọc stderr kịp lấy những dòng cuối.
+                // Give the stderr reader time to pick up the last lines.
                 tokio::time::sleep(Duration::from_millis(200)).await;
                 let why = if outcome.is_err() { format!("không sẵn sàng sau {} giây", READY_TIMEOUT.as_secs()) } else { "thoát trước khi sẵn sàng".into() };
                 Err(format!("Trợ lý {why}.{}", tail_text(&tail)))
@@ -681,8 +681,8 @@ impl AssistHost {
                     if inner.proc.as_ref().is_some_and(|p| p.generation == generation) {
                         inner.pending.remove(&id);
                         let asked = inner.cancel_requested.remove(&id);
-                        // Lõi cũng báo `cancelled` khi chính nó bị SIGTERM (ví dụ cả group bị dừng từ ngoài): người dùng
-                        // không bấm Stop thì đó là lỗi, không phải "đã dừng".
+                        // The core also reports `cancelled` when it gets SIGTERM itself (for example the whole group stopped from outside): if the user
+                        // did not press Stop, it is an error, not "stopped".
                         if kind == "cancelled" && !asked {
                             event = json!({"id": id, "type": "error", "message": INTERRUPTED});
                         }
@@ -695,7 +695,7 @@ impl AssistHost {
     async fn on_exit(&self, generation: u64, code: Option<i32>, tail: String) {
         let mut inner = self.0.inner.lock().await;
         if !inner.proc.as_ref().is_some_and(|p| p.generation == generation) {
-            return; // app đã chủ động dừng tiến trình này
+            return; // the app itself stopped this process
         }
         inner.proc = None;
         if self.0.shut_down.load(Ordering::SeqCst) {
@@ -728,19 +728,19 @@ impl AssistHost {
         }
     }
 
-    /// Kiểu future được ghi rõ (`dyn Future + Send`) để cắt vòng suy luận kiểu: spawn → theo dõi thoát → khởi động lại → spawn.
+    /// The future type is spelled out (`dyn Future + Send`) to break the type-inference cycle: spawn → watch exit → restart → spawn.
     fn restart(self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
         Box::pin(async move {
             let mut inner = self.0.inner.lock().await;
             if self.0.shut_down.load(Ordering::SeqCst) || inner.proc.is_some() || inner.starting.is_some() || inner.failed.is_some() {
                 return;
             }
-            // Không chờ: kết quả (và lỗi) được báo qua `assist://state`; câu hỏi đến trong lúc này cùng chờ lần khởi động.
+            // No waiting: the result (and any error) is reported through `assist://state`; questions arriving meanwhile wait for the same startup.
             let _ = self.begin_start(&mut inner);
         })
     }
 
-    /// Gọi khi app thoát, đồng bộ: giết mọi process group trợ lý còn sống.
+    /// Called synchronously when the app quits: kills every assistant process group still alive.
     pub fn shutdown(&self) {
         self.0.shut_down.store(true, Ordering::SeqCst);
         for pid in self.0.pids.lock().unwrap().iter() {
@@ -759,7 +759,7 @@ impl AssistHost {
     }
 }
 
-// ---------- Lệnh Tauri ----------
+// ---------- Tauri commands ----------
 
 pub fn host_for(app: &AppHandle) -> AssistHost {
     AssistHost::new(Arc::new(AppSink(app.clone())))
@@ -781,7 +781,7 @@ pub async fn assist_cancel(host: State<'_, AssistHost>, id: String) -> Result<()
     host.cancel(&id).await
 }
 
-/// Gọi khi app thoát (RunEvent::Exit), như `translate::shutdown`.
+/// Called when the app quits (RunEvent::Exit), like `translate::shutdown`.
 pub fn shutdown(app: &AppHandle) {
     if let Some(host) = app.try_state::<AssistHost>() {
         host.shutdown();
@@ -845,7 +845,7 @@ mod tests {
         assert_eq!(v["paragraph_id"], "p1-01-aaaaaa");
         assert_eq!(v["side"], "src");
         assert_eq!(v["messages"], json!([]));
-        // Model trống: không gửi, lõi dùng model của file env.
+        // Empty model: not sent, the core uses the env file's model.
         let mut r = base();
         r.model = "  ".into();
         assert!(line_of("q1", &r).unwrap().get("model").is_none());
@@ -928,11 +928,11 @@ mod tests {
         assert!(ok("q", &r));
         r.messages = msg(1, 20_001);
         assert!(!ok("q", &r));
-        // Từng giới hạn đều qua nhưng tổng vượt dòng tối đa của lõi.
-        // (chữ tiếng Việt 3 byte UTF-8: 200 × 20000 ký tự là khoảng 12 MB).
+        // Every individual limit passes, but the total exceeds the core's maximum line length.
+        // (Vietnamese letters take 3 UTF-8 bytes: 200 × 20000 characters is about 12 MB).
         r.messages = Some((0..200).map(|_| ChatMessage { role: Role::User, content: "ữ".repeat(20_000) }).collect());
         assert!(line_of("q", &r).unwrap_err().contains("quá lớn"));
-        // Thư mục lạ: lỗi của bộ kiểm out_dir được trả nguyên.
+        // Foreign directory: the out_dir checker's error is returned as is.
         assert_eq!(prepare_ask("q", &base(), |_| Err("lạ".into())).unwrap_err(), "lạ");
     }
 
@@ -960,7 +960,7 @@ mod tests {
         assert_eq!(w.record(t0), 1);
         assert_eq!(w.record(t0 + Duration::from_secs(10)), 2);
         assert_eq!(w.record(t0 + Duration::from_secs(20)), 3);
-        // Lần đầu đã quá 1 phút: bị quên.
+        // The first one is more than 1 minute old: forgotten.
         assert_eq!(w.record(t0 + Duration::from_secs(61)), 3);
         assert_eq!(w.record(t0 + Duration::from_secs(62)), 4);
         w.clear();
@@ -992,7 +992,7 @@ mod tests {
         }
     }
 
-    /// Sink ghi lại, cho test với tiến trình giả.
+    /// Recording sink, for tests with a fake process.
     #[derive(Default)]
     struct Recorder(StdMutex<Vec<Value>>, StdMutex<Vec<StateMsg>>);
     impl Sink for Recorder {
@@ -1020,7 +1020,7 @@ mod tests {
             }
         }
         assert!(host.ask("q2", "{}".into()).await.unwrap_err().contains("cùng lúc"));
-        // Huỷ một id không chờ: không làm gì, không lỗi.
+        // Cancelling an id that is not pending: does nothing, no error.
         assert!(host.cancel("khong-co").await.is_ok());
         assert!(host.cancel("").await.is_err());
     }
@@ -1031,15 +1031,15 @@ mod tests {
         let host = AssistHost::new(rec.clone());
         host.0.inner.lock().await.failed = Some((Instant::now(), "đã hỏng".into()));
         assert_eq!(host.ask("q", "{}".into()).await.unwrap_err(), "đã hỏng");
-        // Cấu hình giống hệt vẫn gỡ trạng thái failed.
+        // An identical config still clears the failed state.
         host.configure(AssistConfig::default()).await.unwrap();
         assert!(host.0.inner.lock().await.failed.is_none());
         assert_eq!(rec.1.lock().unwrap().last().unwrap().status, Status::Stopped);
-        // File env không còn: từ chối cấu hình.
+        // The env file no longer exists: the config is refused.
         assert!(host.configure(AssistConfig { env_file: Some("/khong/co.settings".into()), core_path: None }).await.unwrap_err().contains("không còn tồn tại"));
     }
 
-    /// Lõi giả khởi động chậm: ngủ `delay` giây rồi mới báo `ready`, sau đó đọc stdin tới khi đóng.
+    /// Slow-starting fake core: sleeps `delay` seconds before reporting `ready`, then reads stdin until it closes.
     #[cfg(unix)]
     fn slow_core(name: &str, delay: &str) -> CoreInfo {
         use std::os::unix::fs::PermissionsExt;
@@ -1063,8 +1063,8 @@ mod tests {
         (host, rec)
     }
 
-    /// Trong lúc lõi chưa `ready`, khóa chung không bị giữ: dừng và cấu hình trả lời ngay, câu hỏi thứ hai cùng chờ
-    /// một lần khởi động (không spawn tiến trình thứ hai).
+    /// While the core is not yet `ready`, the shared lock is not held: stop and configure answer right away, and a second question waits for the same
+    /// startup (no second process is spawned).
     #[tokio::test(flavor = "multi_thread")]
     #[cfg(unix)]
     async fn slow_start_does_not_block_cancel_or_a_second_question() {
@@ -1081,13 +1081,13 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(!a.is_finished() && !b.is_finished(), "lõi chưa sẵn sàng thì câu hỏi còn chờ");
         assert_eq!(host.pids().len(), 1, "hai câu hỏi dùng chung một lần khởi động");
-        // Id đang chờ vẫn bị coi là đang dùng.
+        // A pending id still counts as in use.
         assert!(host.ask("a", "{}".into()).await.unwrap_err().contains("đang được dùng"));
 
         let t = Instant::now();
         host.cancel("b").await.unwrap();
         host.cancel("khong-co").await.unwrap();
-        // Cấu hình giống hệt cũng không phải chờ.
+        // An identical config does not have to wait either.
         host.configure(AssistConfig::default()).await.unwrap();
         assert!(t.elapsed() < Duration::from_millis(200), "dừng/cấu hình bị kẹt {:?}", t.elapsed());
         assert!(rec.0.lock().unwrap().iter().any(|e| e["id"] == "b" && e["type"] == "cancelled"));
@@ -1112,8 +1112,8 @@ mod tests {
         assert!(!proc_tree::alive(pid));
     }
 
-    /// Đổi cấu hình giữa lúc lõi đang khởi động: trả lời ngay, tiến trình đang chờ bị giết, câu hỏi đang chờ nhận lỗi
-    /// ngay (không chờ hết thời gian khởi động).
+    /// Changing the config while the core is starting: answers right away, the waiting process is killed, and the waiting question gets an error
+    /// right away (without waiting for the startup timeout).
     #[tokio::test(flavor = "multi_thread")]
     #[cfg(unix)]
     async fn configure_during_a_slow_start_aborts_it_at_once() {

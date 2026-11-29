@@ -1,17 +1,17 @@
-//! Chạy lõi `pdf-translate translate --progress-json` như một tiến trình con và chuyển sự kiện cho giao diện.
+//! Runs the core's `pdf-translate translate --progress-json` as a child process and forwards its events to the UI.
 //!
-//! Hợp đồng (xem README gốc, mục `--progress-json`): mỗi dòng stdout là một JSON; stderr là log người đọc.
-//! Mỗi lần dịch (hoặc dựng lại) là một job có `job_id` do giao diện đặt (hàng đợi của app nằm ở webview). Mọi sự kiện
-//! Tauri đều mang `job_id`, để sự kiện đến muộn của job cũ không bị nhận nhầm cho job sau:
-//!   `translate://event`   payload `{ job_id, event }`, `event` là nguyên sự kiện JSONL của lõi
-//!   `translate://stderr`  payload `{ job_id, line }`, một dòng log
-//!   `translate://exit`    payload `{ job_id, code, cancelled }` khi tiến trình đã kết thúc và dọn xong
-//! Mỗi lúc chỉ một lõi dịch chạy (`JobState` giữ một ô): job thứ hai bị từ chối tới khi job trước thoát hẳn.
-//! Tiến trình chạy trong process group riêng để hủy dọn được cả cây con (BabelDOC, ocrmypdf).
+//! Contract (see the root README, section `--progress-json`): every stdout line is one JSON value; stderr is a human-readable log.
+//! Every translation (or rebuild) is a job with a `job_id` set by the UI (the app's queue lives in the webview). Every Tauri
+//! event carries the `job_id`, so a late event of an old job is never taken for the next job's:
+//!   `translate://event`   payload `{ job_id, event }`, `event` is the core's JSONL event as is
+//!   `translate://stderr`  payload `{ job_id, line }`, one log line
+//!   `translate://exit`    payload `{ job_id, code, cancelled }` once the process has ended and cleanup is done
+//! Only one translate core runs at a time (`JobState` holds a single slot): a second job is rejected until the previous one has fully exited.
+//! The process runs in its own process group so cancelling can clean up the whole child tree (BabelDOC, ocrmypdf).
 //!
-//! Cấu hình của lõi chỉ đến từ file env người dùng chọn trong Cài đặt và các cờ của app: môi trường của tiến trình con
-//! được dọn (`scrub_core_env`) và `--env-file` luôn được truyền (`/dev/null` khi chưa chọn), để một file `.env` ở thư mục
-//! làm việc hay cạnh PDF, hoặc một biến key/base URL trong môi trường của app, không đổi được nơi gửi key hay model.
+//! The core's configuration comes only from the env file the user picked in Settings and from the app's flags: the child's environment
+//! is cleaned (`scrub_core_env`) and `--env-file` is always passed (`/dev/null` when none is picked), so a `.env` file in the working
+//! directory or next to the PDF, or a key/base URL variable in the app's environment, cannot change where the key goes or which model is used.
 
 use crate::core_locator::{self, CoreInfo};
 use crate::proc_tree;
@@ -33,21 +33,21 @@ pub const EVENT_CHANNEL: &str = "translate://event";
 pub const STDERR_CHANNEL: &str = "translate://stderr";
 pub const EXIT_CHANNEL: &str = "translate://exit";
 
-/// Ô job duy nhất: mỗi lúc chỉ một lõi dịch chạy. `Arc` để tác vụ nền của job (đọc pipe, chờ thoát) giữ được nó.
+/// The single job slot: only one translate core runs at a time. `Arc` so the job's background tasks (reading pipes, waiting for exit) can hold it.
 #[derive(Default, Clone)]
 pub struct JobState(Arc<Mutex<Option<Job>>>);
 
 struct Job {
     job_id: String,
-    /// `None` khi đang tìm lõi, chưa có tiến trình.
+    /// `None` while the core is being located, before there is a process.
     pid: Option<i32>,
-    /// Windows: stdin của lõi (chạy với `--cancel-on-stdin-eof`); đóng nó là xin lõi dừng êm. Unix: None (xin dừng bằng SIGTERM).
+    /// Windows: the core's stdin (it runs with `--cancel-on-stdin-eof`); closing it asks the core to stop gracefully. Unix: None (stop requests use SIGTERM).
     cancel_pipe: Option<ChildStdin>,
     cancelled: bool,
 }
 
 impl JobState {
-    /// Giữ ô cho `job_id`; lỗi nếu đang có job khác (kể cả job đang tìm lõi).
+    /// Takes the slot for `job_id`; an error if another job holds it (including a job still locating its core).
     fn claim(&self, job_id: &str) -> Result<(), String> {
         let mut guard = self.0.lock().unwrap();
         if guard.is_some() {
@@ -57,7 +57,7 @@ impl JobState {
         Ok(())
     }
 
-    /// Trả ô nếu nó vẫn thuộc `job_id`; cho biết job đó đã bị yêu cầu dừng chưa.
+    /// Releases the slot if it still belongs to `job_id`; tells whether that job was asked to stop.
     fn release(&self, job_id: &str) -> bool {
         let mut guard = self.0.lock().unwrap();
         match guard.as_ref() {
@@ -74,8 +74,8 @@ impl JobState {
         self.0.lock().unwrap().as_ref().is_some_and(|j| j.job_id == job_id && j.cancelled)
     }
 
-    /// Ghi pid (và ống xin dừng) của job vừa spawn; trả về job đã bị yêu cầu dừng trong lúc chưa có pid không. Khi đó ống bị đóng
-    /// ngay (không giữ lại).
+    /// Records the pid (and the stop pipe) of the job just spawned; returns whether the job was asked to stop before it had a pid. In that case the pipe is closed
+    /// right away (not kept).
     fn set_pid(&self, job_id: &str, pid: Option<i32>, cancel_pipe: Option<ChildStdin>) -> bool {
         match self.0.lock().unwrap().as_mut() {
             Some(job) if job.job_id == job_id => {
@@ -89,7 +89,7 @@ impl JobState {
         }
     }
 
-    /// Đánh dấu dừng job `job_id` (job khác hoặc không có job: không làm gì) và gửi tín hiệu nếu đã có tiến trình.
+    /// Marks job `job_id` as stopping (another job or no job: nothing happens) and sends the signal if there is already a process.
     pub fn cancel(&self, job_id: &str) -> bool {
         let pid = {
             let mut guard = self.0.lock().unwrap();
@@ -97,7 +97,7 @@ impl JobState {
                 return false;
             };
             job.cancelled = true;
-            job.cancel_pipe = None; // đóng stdin: Windows xin lõi dừng êm
+            job.cancel_pipe = None; // closing stdin: on Windows this asks the core to stop gracefully
             job.pid
         };
         if let Some(pid) = pid {
@@ -106,7 +106,7 @@ impl JobState {
         true
     }
 
-    /// Job đang giữ ô (cho test).
+    /// The job holding the slot (for tests).
     #[cfg(test)]
     pub fn current(&self) -> Option<String> {
         self.0.lock().unwrap().as_ref().map(|j| j.job_id.clone())
@@ -117,7 +117,7 @@ impl JobState {
     }
 }
 
-/// Nơi nhận sự kiện của job: `AppHandle` trong app, bộ thu trong test tích hợp.
+/// Where a job's events go: the `AppHandle` in the app, a collector in integration tests.
 pub trait EventSink: Clone + Send + Sync + 'static {
     fn send(&self, channel: &'static str, payload: serde_json::Value);
 }
@@ -130,7 +130,7 @@ impl EventSink for AppHandle {
 
 const MAX_JOB_ID_LEN: usize = 100;
 
-/// `job_id` đến từ webview: chữ, số, `-`, `_`, không rỗng, tối đa 100 ký tự.
+/// `job_id` coming from the webview: letters, digits, `-`, `_`, non-empty, at most 100 characters.
 pub fn validate_job_id(job_id: &str) -> Result<(), String> {
     let ok = !job_id.is_empty() && job_id.len() <= MAX_JOB_ID_LEN && job_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if ok { Ok(()) } else { Err(format!("Mã job \"{job_id}\" không hợp lệ.")) }
@@ -140,7 +140,7 @@ pub fn validate_job_id(job_id: &str) -> Result<(), String> {
 #[serde(rename_all = "camelCase")]
 pub struct TranslateOptions {
     pub env_file: Option<String>,
-    /// Model LiteLLM dùng cho cả dịch lẫn soát; rỗng thì lõi lấy `PDF_TRANSLATE_MODEL` trong file env.
+    /// LiteLLM model used for both translation and review; empty means the core takes `PDF_TRANSLATE_MODEL` from the env file.
     #[serde(default)]
     pub model: Option<String>,
     pub pages: Option<String>,
@@ -149,33 +149,33 @@ pub struct TranslateOptions {
     #[serde(default)]
     pub ignore_cache: bool,
     pub out: Option<String>,
-    /// Đường dẫn lõi do người dùng đặt (lưu trong store).
+    /// Core path set by the user (saved in the store).
     pub core_path: Option<String>,
-    /// Dựng lại bản dịch đã có (`--rebuild`): lõi dùng lại `--pages` của lần trước và tự bỏ cache của BabelDOC, nên
-    /// `pages` và `ignore_cache` bị bỏ qua.
+    /// Rebuilds an existing translation (`--rebuild`): the core reuses the previous run's `--pages` and bypasses BabelDOC's cache itself, so
+    /// `pages` and `ignore_cache` are ignored.
     #[serde(default)]
     pub rebuild: bool,
-    /// Dịch thêm (`--append`): `pages` là các trang cần dịch thêm (bắt buộc, không rỗng, không bị lọc bỏ) và `out` là thư mục
-    /// bản dịch đã có; không đi cùng `rebuild`. `ignore_cache` bị bỏ qua (dịch thêm không dùng cache của BabelDOC).
+    /// Translates more (`--append`): `pages` are the pages to add (required, non-empty, never filtered out) and `out` is the existing
+    /// translation directory; never combined with `rebuild`. `ignore_cache` is ignored (appending does not use BabelDOC's cache).
     #[serde(default)]
     pub append: bool,
-    /// Ngôn ngữ nguồn người dùng chọn: `auto` (lõi tự nhận), `en` hoặc `ja`; thiếu là `auto`. Chỉ truyền cho lần dịch thường: dịch thêm và dựng
-    /// lại để lõi dùng ngôn ngữ của bản dịch đã có (truyền cờ khác bản cũ là lỗi, và trang mới toàn chữ Latin không được đổi cuốn sách Nhật thành Anh).
+    /// Source language picked by the user: `auto` (the core detects it), `en` or `ja`; missing means `auto`. Only passed for a normal translation: appending and
+    /// rebuilding let the core use the language of the existing translation (passing a flag different from the old one is an error, and new all-Latin pages must not turn a Japanese book into an English one).
     #[serde(default)]
     pub source_lang: Option<String>,
 }
-/// Ngôn ngữ nguồn lõi nhận qua `--source-lang`.
+/// Source languages the core accepts through `--source-lang`.
 pub const SOURCE_LANGS: [&str; 3] = ["auto", "en", "ja"];
 
-/// File env truyền cho lõi khi người dùng chưa chọn: rỗng, nên lõi không nạp `.env` nào ở thư mục làm việc.
+/// Env file passed to the core when the user has not picked one: empty, so the core loads no `.env` from the working directory.
 #[cfg(unix)]
 pub const NO_ENV_FILE: &str = "/dev/null";
 #[cfg(windows)]
 pub const NO_ENV_FILE: &str = "NUL";
 
-/// Biến môi trường không được đi từ app sang lõi: key, base URL của nhà cung cấp, cấu hình riêng của pdf-translate
-/// và LiteLLM. `*_BASE_URL` (OpenAI, Anthropic SDK) và `UV_ENV_FILE` (làm `uv run` nạp một file env khác) cũng đổi được
-/// nơi gửi request nên bị xóa cùng lý do.
+/// Environment variables that must not pass from the app to the core: keys, provider base URLs, pdf-translate's own config
+/// and LiteLLM's. `*_BASE_URL` (OpenAI, Anthropic SDK) and `UV_ENV_FILE` (makes `uv run` load another env file) can also change
+/// where requests go, so they are removed for the same reason.
 pub fn is_scrubbed_var(name: &OsStr) -> bool {
     let Some(name) = name.to_str() else {
         return false;
@@ -189,8 +189,8 @@ pub fn is_scrubbed_var(name: &OsStr) -> bool {
         || upper == "UV_ENV_FILE"
 }
 
-/// Xóa khỏi môi trường của tiến trình con mọi biến `is_scrubbed_var` đang có trong môi trường của app.
-/// Dùng chung cho mọi lần spawn lõi (dịch, trợ lý).
+/// Removes from the child process's environment every `is_scrubbed_var` variable present in the app's environment.
+/// Shared by every core spawn (translate, assistant).
 pub fn scrub_core_env(cmd: &mut Command) {
     for (name, _) in std::env::vars_os() {
         if is_scrubbed_var(&name) {
@@ -201,8 +201,8 @@ pub fn scrub_core_env(cmd: &mut Command) {
 
 const MAX_MODEL_LEN: usize = 200;
 
-/// Model hợp lệ theo cú pháp LiteLLM (`nhà-cung-cấp/tên`), không khoảng trắng, không bắt đầu bằng `-` để không bị
-/// argparse hiểu nhầm thành cờ. Trả về model đã cắt khoảng trắng, hoặc `None` nếu để trống.
+/// A model valid under LiteLLM syntax (`provider/name`), without whitespace, not starting with `-` so argparse cannot
+/// mistake it for a flag. Returns the trimmed model, or `None` if left empty.
 pub fn normalize_model(model: Option<&str>) -> Result<Option<String>, String> {
     let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) else {
         return Ok(None);
@@ -217,7 +217,7 @@ pub fn normalize_model(model: Option<&str>) -> Result<Option<String>, String> {
     }
 }
 
-/// File env người dùng chọn (nếu có) phải còn trên đĩa. Dùng chung cho dịch và trợ lý.
+/// The env file the user picked (if any) must still be on disk. Shared by translate and the assistant.
 pub fn validate_env_file(env_file: Option<&str>) -> Result<(), String> {
     if let Some(env) = env_file.filter(|s| !s.is_empty())
         && !Path::new(env).is_file() {
@@ -226,7 +226,7 @@ pub fn validate_env_file(env_file: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-/// Kiểm tham số đến từ webview trước khi spawn: model đúng cú pháp, file env (nếu chọn) còn tồn tại.
+/// Checks the arguments coming from the webview before spawning: model syntax is valid, the env file (if picked) still exists.
 pub fn validate_options(options: &TranslateOptions) -> Result<(), String> {
     normalize_model(options.model.as_deref())?;
     validate_env_file(options.env_file.as_deref())?;
@@ -249,9 +249,9 @@ pub fn validate_options(options: &TranslateOptions) -> Result<(), String> {
 const MAX_PAGES_LEN: usize = 256;
 const MAX_PAGE_DIGITS: usize = 6;
 
-/// Cú pháp `--pages` của lõi: các mục cách nhau dấu phẩy, mỗi mục là `N`, `N-M`, `N-` hay `-M` với số tối đa 6 chữ số,
-/// cả chuỗi tối đa 256 ký tự. Việc so với số trang của PDF do lõi làm. Chuỗi sai bị từ chối thay vì bị lọc: một chuỗi rỗng
-/// đi tiếp xuống lõi sẽ thành "dịch cả cuốn".
+/// The core's `--pages` syntax: comma-separated items, each `N`, `N-M`, `N-` or `-M` with numbers of at most 6 digits,
+/// the whole string at most 256 characters. Comparing with the PDF's page count is the core's job. An invalid string is rejected instead of filtered: an empty string
+/// passed on to the core would mean "translate the whole book".
 pub fn validate_pages(pages: &str) -> Result<(), String> {
     let bad = || Err(format!("Khoảng trang \"{}\" chưa đúng. Hãy nhập số trang, khoảng trang hoặc nhiều mục cách nhau bằng dấu phẩy, ví dụ 1-3,7.", pages.chars().take(40).collect::<String>()));
     if pages.len() > MAX_PAGES_LEN {
@@ -271,8 +271,8 @@ pub fn validate_pages(pages: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Phần chung của mọi lần spawn lõi (dịch, trợ lý): môi trường đã dọn, PATH mở rộng, Python không đệm và UTF-8,
-/// stdout/stderr qua pipe, cây tiến trình riêng (`proc_tree`), bị giết khi handle bị drop. stdin do người gọi đặt.
+/// Common part of every core spawn (translate, assistant): cleaned environment, extended PATH, unbuffered UTF-8 Python,
+/// stdout/stderr through pipes, its own process tree (`proc_tree`), killed when the handle is dropped. stdin is set by the caller.
 pub fn prepare_core_child(cmd: &mut Command) {
     scrub_core_env(cmd);
     cmd.env("PATH", core_locator::extended_path())
@@ -284,7 +284,7 @@ pub fn prepare_core_child(cmd: &mut Command) {
     proc_tree::configure(cmd);
 }
 
-/// Thư mục kết quả của một lần dịch, giống lõi: `--out` nếu có, không thì `<tên>-vi/` cạnh file gốc.
+/// Result directory of a translation, like the core: `--out` if given, otherwise `<name>-vi/` next to the original file.
 pub fn expected_out_dir(input: &str, out: Option<&str>) -> Option<PathBuf> {
     if let Some(out) = out.filter(|s| !s.is_empty()) {
         return Some(PathBuf::from(out));
@@ -293,8 +293,8 @@ pub fn expected_out_dir(input: &str, out: Option<&str>) -> Option<PathBuf> {
     Some(pdf.parent()?.join(format!("{}-vi", pdf.file_stem()?.to_string_lossy())))
 }
 
-/// Chuẩn bị tham số theo mảng, không ghép chuỗi shell, để đường dẫn có dấu tiếng Việt và khoảng trắng an toàn.
-/// Gọi `validate_options` trước; model không hợp lệ ở đây bị bỏ qua thay vì truyền cho lõi.
+/// Builds the arguments as an array, without joining a shell string, so paths with Vietnamese diacritics and spaces are safe.
+/// Call `validate_options` first; an invalid model here is dropped instead of passed to the core.
 pub fn build_command(core: &CoreInfo, input: &str, options: &TranslateOptions) -> Command {
     let c = &core.command;
     let mut cmd = Command::new(&c.program);
@@ -316,7 +316,7 @@ pub fn build_command(core: &CoreInfo, input: &str, options: &TranslateOptions) -
             if options.ignore_cache {
                 cmd.arg("--ignore-cache");
             }
-            // dịch thường: chọn tay mới truyền (auto là mặc định của lõi); dịch thêm và dựng lại dùng ngôn ngữ của bản đã có
+            // normal translation: passed only when picked by hand (auto is the core's default); appending and rebuilding use the existing translation's language
             if let Some(lang) = options.source_lang.as_deref().filter(|l| *l != "auto" && SOURCE_LANGS.contains(l)) {
                 cmd.arg("--source-lang").arg(lang);
             }
@@ -330,8 +330,8 @@ pub fn build_command(core: &CoreInfo, input: &str, options: &TranslateOptions) -
     }
     match &c.cwd {
         Some(cwd) => cmd.current_dir(cwd),
-        // Cài đặt toàn cục: chạy cạnh file PDF (đường dẫn tương đối của lõi, nếu có, tính từ đó). Một `.env` ở đây không
-        // được nạp vì `--env-file` luôn được truyền.
+        // Global settings: run next to the PDF file (the core's relative paths, if any, resolve from there). A `.env` here is not
+        // loaded because `--env-file` is always passed.
         None => match PathBuf::from(input).parent() {
             Some(dir) if dir.is_dir() => cmd.current_dir(dir),
             _ => &mut cmd,
@@ -339,7 +339,7 @@ pub fn build_command(core: &CoreInfo, input: &str, options: &TranslateOptions) -
     };
     prepare_core_child(&mut cmd);
     if cfg!(windows) {
-        // Không có SIGTERM: app xin dừng bằng cách đóng stdin (`JobState::cancel`).
+        // No SIGTERM: the app asks the core to stop by closing stdin (`JobState::cancel`).
         cmd.arg("--cancel-on-stdin-eof").stdin(Stdio::piped());
     } else {
         cmd.stdin(Stdio::null());
@@ -348,8 +348,8 @@ pub fn build_command(core: &CoreInfo, input: &str, options: &TranslateOptions) -
 }
 
 async fn forward_lines<R: AsyncRead + Unpin, S: EventSink>(sink: S, job_id: String, reader: R, is_stdout: bool) {
-    // Đọc theo byte rồi giải mã mềm: một dòng không phải UTF-8 (đầu ra thô của ghostscript) không được làm đóng pipe,
-    // vì khi đó lần ghi tiếp theo của lõi sẽ gặp BrokenPipe và hủy cả lần dịch.
+    // Read bytes, then decode leniently: a non-UTF-8 line (raw ghostscript output) must not close the pipe,
+    // because the core's next write would then hit BrokenPipe and abort the whole translation.
     let mut reader = BufReader::new(reader);
     let mut buf = Vec::new();
     loop {
@@ -362,7 +362,7 @@ async fn forward_lines<R: AsyncRead + Unpin, S: EventSink>(sink: S, job_id: Stri
         if line.trim().is_empty() {
             continue;
         }
-        // stdout chỉ nên có JSON; dòng lạ vẫn hiện trong khung log thay vì mất.
+        // stdout should only carry JSON; a stray line still shows in the log pane instead of being lost.
         match is_stdout.then(|| serde_json::from_str::<serde_json::Value>(&line).ok()).flatten() {
             Some(event) => sink.send(EVENT_CHANNEL, json!({ "job_id": job_id, "event": event })),
             None => sink.send(STDERR_CHANNEL, json!({ "job_id": job_id, "line": line })),
@@ -377,8 +377,8 @@ pub async fn core_info(core_path: Option<String>) -> Result<CoreInfo, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// Lần dựng lại chỉ nhận thư mục bản dịch đã biết và đã dịch xong (`sidecar_files::check_out_dir`): webview không
-/// chỉ được lõi ghi đè một thư mục tùy ý bằng `--rebuild --out`.
+/// A rebuild only accepts a known translation directory that has finished translating (`sidecar_files::check_out_dir`): the webview cannot
+/// point the core at an arbitrary directory to overwrite with `--rebuild --out`.
 pub fn validate_rebuild(input: &str, options: &TranslateOptions, known: impl IntoIterator<Item = PathBuf>) -> Result<(), String> {
     if !options.rebuild {
         return Ok(());
@@ -387,8 +387,8 @@ pub fn validate_rebuild(input: &str, options: &TranslateOptions, known: impl Int
     sidecar_files::check_out_dir(&dir.to_string_lossy(), known).map(|_| ()).map_err(|e| format!("Không dựng lại được: {e}"))
 }
 
-/// Dịch thêm cũng chỉ nhận thư mục bản dịch đã biết và đã dịch xong: webview không chỉ được lõi ghép trang vào một thư mục tùy ý.
-/// `pages` rỗng bị từ chối (không bị lọc bỏ: lõi sẽ hiểu là dịch cả cuốn).
+/// Appending likewise only accepts a known, finished translation directory: the webview cannot make the core splice pages into an arbitrary directory.
+/// Empty `pages` is rejected (not filtered out: the core would read it as translating the whole book).
 pub fn validate_append(input: &str, options: &TranslateOptions, known: impl IntoIterator<Item = PathBuf>) -> Result<(), String> {
     if !options.append {
         return Ok(());
@@ -401,9 +401,9 @@ pub fn validate_append(input: &str, options: &TranslateOptions, known: impl Into
     sidecar_files::check_out_dir(&dir.to_string_lossy(), known).map(|_| ()).map_err(|e| format!("Không dịch thêm được: {e}"))
 }
 
-/// Chạy một job: giữ ô job, tìm lõi (`locate`), spawn, rồi chuyển sự kiện cho `sink` ở nền cho tới khi lõi thoát hẳn
-/// (sự kiện `exit` cuối cùng). Trả về khi đã spawn; lỗi (đang có job khác, không có lõi, đã bị hủy trước khi spawn) thì
-/// ô được trả lại và không có sự kiện nào được gửi.
+/// Runs a job: takes the job slot, finds the core (`locate`), spawns it, then forwards events to `sink` in the background until the core has fully exited
+/// (the final `exit` event). Returns once spawned; on error (another job running, no core, cancelled before spawning) the
+/// slot is released and no event is sent.
 pub async fn run_job<S: EventSink>(
     jobs: JobState,
     sink: S,
@@ -436,7 +436,7 @@ pub async fn run_job<S: EventSink>(
         }
     };
     let pid = proc_tree::adopt(&mut child);
-    // Lệnh dừng đến sau lần kiểm tra trước nhưng trước khi có pid: gửi tín hiệu ngay bây giờ, nếu không nó bị mất.
+    // A stop request arrived after the previous check but before there was a pid: send the signal now, otherwise it is lost.
     if let (true, Some(pid)) = (jobs.set_pid(&job_id, pid, child.stdin.take()), pid) {
         schedule_stop(pid);
     }
@@ -486,10 +486,10 @@ pub async fn start_translate(app: AppHandle, state: State<'_, JobState>, known: 
 
 type RememberFn = Arc<dyn Fn(&Path) + Send + Sync>;
 
-/// Bọc nơi nhận sự kiện của một job: chỉ khi lõi báo xong (`done`, hoặc lúc thoát) VÀ `result.json` của thư mục kết
-/// quả báo `ok` thì thư mục đó mới thành "đã biết". Thư mục `--out` tùy ý của một lần dịch hỏng hay bị hủy không
-/// thành nơi các lệnh file cạnh bản dịch ghi được. `done` được xử lý trước khi chuyển tiếp, để giao diện mở các file cạnh
-/// bản dịch ngay khi nhận nó.
+/// Wraps a job's event sink: only when the core reports completion (`done`, or at exit) AND the result directory's `result.json`
+/// reports `ok` does that directory become "known". An arbitrary `--out` directory of a failed or cancelled translation does not
+/// become a place the file commands next to the translation can write to. `done` is handled before forwarding, so the UI can open the files next to
+/// the translation as soon as it receives it.
 #[derive(Clone)]
 struct RememberWhenOk<S> {
     sink: S,
@@ -510,7 +510,7 @@ impl<S: EventSink> EventSink for RememberWhenOk<S> {
     }
 }
 
-/// Dừng job `job_id`. Job khác đang chạy (hàng đợi đã sang file sau) không bị đụng tới.
+/// Stops job `job_id`. Another job that is running (the queue has moved on to the next file) is left untouched.
 #[tauri::command]
 pub fn cancel_translate(state: State<'_, JobState>, job_id: String) -> Result<(), String> {
     validate_job_id(&job_id)?;
@@ -518,19 +518,19 @@ pub fn cancel_translate(state: State<'_, JobState>, job_id: String) -> Result<()
     Ok(())
 }
 
-/// Xin lõi dừng êm (Unix SIGTERM cho cả group; Windows ống stdin đã được đóng trước đó); không thoát trong 5 giây thì buộc dừng.
+/// Asks the core to stop gracefully (Unix: SIGTERM to the whole group; Windows: the stdin pipe has already been closed); if it has not exited within 5 seconds, force the stop.
 fn schedule_stop(pid: i32) {
     proc_tree::request_stop(pid, GRACE_BEFORE_KILL);
 }
 
-/// Gọi khi app thoát: không để lại tiến trình dịch mồ côi (hàng đợi không được giữ lại sau khi tắt app).
+/// Called when the app quits: leaves no orphaned translate process behind (the queue is not kept after the app closes).
 pub fn shutdown(jobs: &JobState) {
     if let Some(pid) = jobs.pid() {
         proc_tree::kill(pid);
     }
 }
 
-/// Bộ thu sự kiện cho test (đơn vị và tích hợp): giữ mọi sự kiện theo thứ tự, chờ được sự kiện `exit` của một job.
+/// Event collector for tests (unit and integration): keeps every event in order and can wait for a job's `exit` event.
 #[cfg(test)]
 pub(crate) mod test_sink {
     use super::EventSink;
@@ -556,7 +556,7 @@ pub(crate) mod test_sink {
             self.0.lock().unwrap().clone()
         }
 
-        /// Chờ tối đa 10 phút tới khi có sự kiện thỏa `pred`; trả về sự kiện đó.
+        /// Waits up to 10 minutes for an event matching `pred`; returns that event.
         #[cfg(unix)]
         pub(crate) async fn wait_for(&self, pred: impl Fn(&Sent) -> bool) -> serde_json::Value {
             for _ in 0..6000 {
@@ -614,7 +614,7 @@ mod tests {
         for (name, _) in std::env::vars_os() {
             assert_eq!(removed.contains(&name), is_scrubbed_var(&name), "{name:?}");
         }
-        // PATH vẫn được đặt (mở rộng), không bị xóa.
+        // PATH is still set (extended), not removed.
         assert!(cmd.as_std().get_envs().any(|(k, v)| k == "PATH" && v.is_some()));
     }
 
@@ -688,7 +688,7 @@ mod tests {
         jobs.claim("a").unwrap();
         assert!(jobs.claim("b").unwrap_err().contains("Đang có một lần dịch chạy"));
         assert_eq!(jobs.current().as_deref(), Some("a"));
-        // Hủy hay trả ô bằng mã job khác không đụng tới job đang chạy.
+        // Cancelling or releasing the slot with another job id does not touch the running job.
         assert!(!jobs.cancel("b"));
         assert!(!jobs.release("b"));
         assert_eq!(jobs.current().as_deref(), Some("a"));
@@ -815,23 +815,23 @@ mod tests {
         std::fs::create_dir_all(&out).unwrap();
         let input = root.join("bài.pdf").display().to_string();
         let rebuild = TranslateOptions { rebuild: true, ..Default::default() };
-        // Chưa có result.json, hoặc thư mục chưa từng thấy: từ chối.
+        // No result.json yet, or a directory never seen: rejected.
         assert!(validate_rebuild(&input, &rebuild, [out.clone()]).is_err());
         std::fs::write(out.join("result.json"), r#"{"status":"ok","outputs":[]}"#).unwrap();
         assert!(validate_rebuild(&input, &rebuild, Vec::<PathBuf>::new()).unwrap_err().contains("Không dựng lại được"));
         assert!(validate_rebuild(&input, &rebuild, [out.clone()]).is_ok());
-        // --out trỏ ra thư mục lạ.
+        // --out points at a foreign directory.
         let strange = TranslateOptions { rebuild: true, out: Some("/etc".into()), ..Default::default() };
         assert!(validate_rebuild(&input, &strange, [out.clone(), PathBuf::from("/etc")]).is_err());
-        // Lần dịch trước hỏng.
+        // The previous translation failed.
         std::fs::write(out.join("result.json"), r#"{"status":"error"}"#).unwrap();
         assert!(validate_rebuild(&input, &rebuild, [out.clone()]).is_err());
-        // Dịch thường không cần thư mục có sẵn.
+        // A normal translation does not need an existing directory.
         assert!(validate_rebuild(&input, &TranslateOptions::default(), Vec::<PathBuf>::new()).is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Lõi giả bằng shell: in sự kiện JSONL, một dòng log, một dòng lạ ở stdout, rồi ngủ `$SLEEP` giây (để thử hủy).
+    /// Shell fake core: prints JSONL events, one log line, one stray stdout line, then sleeps `$SLEEP` seconds (to test cancelling).
     #[cfg(unix)]
     fn script_core(dir: &Path, sleep_s: u32) -> CoreInfo {
         use std::os::unix::fs::PermissionsExt;
@@ -858,7 +858,7 @@ mod tests {
         let core = script_core(&dir, 1);
         let c1 = core.clone();
         run_job(jobs.clone(), sink.clone(), "job-a".into(), "/x.pdf".into(), TranslateOptions::default(), move || Ok(c1)).await.unwrap();
-        // Job thứ hai bị từ chối khi job đầu còn chạy, và không gửi sự kiện nào.
+        // The second job is rejected while the first one is still running, and it sends no events.
         let c2 = core.clone();
         let err = run_job(jobs.clone(), sink.clone(), "job-b".into(), "/x.pdf".into(), TranslateOptions::default(), move || Ok(c2)).await.unwrap_err();
         assert!(err.contains("Đang có một lần dịch chạy"));
@@ -879,7 +879,7 @@ mod tests {
             assert!(mine.iter().any(|(c, p)| *c == STDERR_CHANNEL && p["line"] == "không phải json"));
         }
         assert!(events.iter().all(|(_, p)| p["job_id"] == "job-a" || p["job_id"] == "job-b"), "sự kiện nào cũng có job_id");
-        // Mọi sự kiện của job-a đến trước sự kiện đầu của job-b.
+        // Every event of job-a arrives before the first event of job-b.
         let last_a = events.iter().rposition(|(_, p)| p["job_id"] == "job-a").unwrap();
         let first_b = events.iter().position(|(_, p)| p["job_id"] == "job-b").unwrap();
         assert!(last_a < first_b);
@@ -906,7 +906,7 @@ mod tests {
         let fast = script_core(&dir, 0);
         run_job(jobs.clone(), sink.clone(), "next".into(), "/x.pdf".into(), TranslateOptions::default(), move || Ok(fast)).await.unwrap();
         assert_eq!(sink.wait_exit("next").await["cancelled"], false);
-        // Hủy trước khi lõi được tìm thấy: không spawn, báo "Đã hủy", ô được trả.
+        // Cancelled before the core is found: no spawn, reports "Đã hủy", the slot is released.
         let jobs2 = JobState::default();
         let j = jobs2.clone();
         let err = run_job(jobs2.clone(), sink.clone(), "early".into(), "/x.pdf".into(), TranslateOptions::default(), move || {
@@ -917,7 +917,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, "Đã hủy");
         assert_eq!(jobs2.current(), None);
-        // Không tìm thấy lõi: lỗi trả về, ô được trả.
+        // Core not found: an error is returned, the slot is released.
         assert_eq!(run_job(jobs2.clone(), sink.clone(), "nocore".into(), "/x.pdf".into(), TranslateOptions::default(), || Err("không có lõi".into())).await.unwrap_err(), "không có lõi");
         assert_eq!(jobs2.current(), None);
         let _ = std::fs::remove_dir_all(&dir);
@@ -944,21 +944,21 @@ mod tests {
         let progress = json!({"job_id": "j", "event": {"type": "progress", "percent": 50}});
         let done = json!({"job_id": "j", "event": {"type": "done", "result": {}}});
         let exit = json!({"job_id": "j", "code": 0, "cancelled": false});
-        // Lúc bắt đầu, giữa chừng, hay lõi chưa ghi result.json: chưa biết.
+        // At the start, halfway, or before the core has written result.json: not known yet.
         wrapped.send(EVENT_CHANNEL, progress.clone());
         wrapped.send(EXIT_CHANNEL, exit.clone());
-        // Lần dịch hỏng hay bị hủy ghi status khác ok: vẫn chưa biết.
+        // A failed or cancelled translation writes a status other than ok: still not known.
         std::fs::write(dir.join("result.json"), r#"{"status":"cancelled"}"#).unwrap();
         wrapped.send(EVENT_CHANNEL, done.clone());
         wrapped.send(EXIT_CHANNEL, exit.clone());
         assert!(seen.lock().unwrap().is_empty());
-        // Xong với status ok: nhớ ngay khi có `done`, trước khi giao diện nhận nó.
+        // Finished with status ok: remembered as soon as `done` arrives, before the UI receives it.
         std::fs::write(dir.join("result.json"), r#"{"status":"ok"}"#).unwrap();
         wrapped.send(EVENT_CHANNEL, progress);
         assert!(seen.lock().unwrap().is_empty(), "sự kiện tiến độ không làm thư mục thành đã biết");
         wrapped.send(EVENT_CHANNEL, done);
         assert_eq!(*seen.lock().unwrap(), vec![dir.clone()]);
-        // Mọi sự kiện vẫn được chuyển tiếp nguyên vẹn.
+        // Every event is still forwarded intact.
         assert_eq!(sink.all().len(), 6);
         let _ = std::fs::remove_dir_all(&dir);
     }
