@@ -1,0 +1,6 @@
+{
+ "router": {
+  "source": "router",
+  "target": "bộ định tuyến"
+ }
+}

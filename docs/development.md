@@ -1,0 +1,258 @@
+# Development
+
+How to build, test and check the repository. The task graph is `turbo.json`; each package's commands are the `scripts`
+of its `package.json`, which wrap `uv`, `vitest`, `cargo` or `node`. CI is `.github/workflows/ci.yml` (every push and
+pull request) and `.github/workflows/build.yml` (installers). Where these files and this page disagree, the files win.
+
+## Setup
+
+The repository is an npm workspace (`apps/*`, `packages/*`, one `package-lock.json` at the root) driven by Turborepo,
+plus a uv virtual workspace (root `pyproject.toml`, member `packages/core`, one `uv.lock` and `.venv` at the root).
+
+Needs:
+
+- [uv](https://docs.astral.sh/uv/) (Python 3.12 or 3.13 comes from it);
+- Node 22.13 or later (PDF.js 6 requires it; the tests of `packages/contracts` need 22.18 or later for type stripping);
+- the latest Rust through [rustup](https://rustup.rs);
+- on macOS, the Xcode Command Line Tools (`xcode-select --install`).
+
+```bash
+npm install      # once, at the root
+uv sync          # the core's Python environment (CI uses uv sync --frozen)
+```
+
+### Turborepo telemetry
+
+Turborepo sends anonymous telemetry unless it is turned off. Either set `export TURBO_TELEMETRY_DISABLED=1` in your
+shell (CI sets it), or run `npx turbo telemetry disable` once for the machine. Remote cache is not enabled.
+
+## Turbo commands
+
+```bash
+npx turbo run lint typecheck test                                  # every package: tsc, ruff, pyright, vitest, cargo test, then pytest (parallel shards)
+npx turbo run lint typecheck --filter=@pdf-translate/core          # core only: ruff check, ruff format --check, pyright
+npx turbo run typecheck test --filter=@pdf-translate/desktop       # app only (builds the UI before cargo test)
+npx turbo run test --filter=@pdf-translate/core --only             # core only, like uv run python tools/run-test-shards.py
+npm run test:full --workspace @pdf-translate/core                  # core, uv run pytest sequentially at the repository root
+```
+
+`turbo.json` makes the desktop tests run before the core tests. This is an ordering, not a real dependency: the core's
+shards take almost all the CPU for about 11 minutes, and vitest running next to them exceeds its 5-second test timeout.
+That is why running the core alone needs `--only`; otherwise turbo pulls in the desktop tests. Test tasks are never
+cached.
+
+## Python tests
+
+pytest, configured in the root `pyproject.toml` (test paths `packages/core/tests` and `tools/build-core/checks`). The
+tests cost no API: they start the fake LLM server (`packages/core/tests/support/stub_llm.py`) on a free port when
+needed. Pipeline tests run on synthetic PDFs from `tools/golden/fixtures/`; cases that need `samples/` or macOS skip
+themselves with a reason.
+
+```bash
+uv run python tools/run-test-shards.py            # the whole suite, split into shards run at once (about 11-12 minutes instead of 50)
+uv run pytest -q                                  # the whole suite, sequentially in one process
+uv run pytest -q -m "not samples and not macos"   # as in CI, sequentially
+uv run pytest -q packages/core/tests/test_progress_json.py      # --progress-json: a full run and a cancel midway
+uv run python tools/golden/golden.py compare      # golden of this platform, run on its own (see below)
+```
+
+Markers (root `pyproject.toml`):
+
+- `samples`: needs the real documents in `samples/`, which is gitignored and exists only on the owner's machine. These
+  tests run only there, and at the final acceptance; CI has pipeline tests on synthetic fixtures instead.
+- `macos`: needs Apple Vision. These run only on a Mac; CI does not run them because macOS minutes of a private
+  repository cost 10 times as much.
+- `slow`: runs the full BabelDOC pipeline. It marks every pipeline test, so it is not used to filter CI.
+
+`samples/` holds, for example, `samples/bert/bert.pdf` (the `bert` variants) and `samples/scan/`.
+
+### Shards
+
+The shards are declared in `packages/core/tests/shards.toml`, which has two layouts:
+
+- `dev` (default): everything, including the `samples` and macOS tests, all shards at once on the dev machine.
+- `ci`: what runs without `samples/` and Apple Vision, one shard per CI job (`run-test-shards.py ci --shard <name>`),
+  including the Linux golden. The CI job list is read from `run-test-shards.py ci --list`, so a shard added to the file
+  becomes a job.
+
+The last shard of each layout, `rest`, is every test not listed, so a new test always runs somewhere. Before it runs,
+the script checks with `--collect-only` that each test is in exactly one shard. It prints the result of each shard and
+the total number of checks per file over all shards. Shards are balanced on measured durations so that every CI job
+stays under 15 minutes; the measurements and the resulting layout are in
+`plans/261128-0333-cai-to-monorepo-turborepo/reports/test-speed-result.md`.
+
+On macOS, the CLI processes the tests spawn run the layout model with onnxruntime's CPU provider, like Linux (about 7
+seconds faster per call); `PDF_TRANSLATE_TEST_COREML=1` keeps CoreML. The switch is in
+`packages/core/tests/support/pytest_plugin.py` and `support/cpu-provider/`.
+
+### Where the tests are
+
+| Test file | Covers |
+|---|---|
+| `test_parmap.py` | Paragraph map, translation memory, proxy lookups |
+| `test_rebuild.py` | Rebuild, paragraph edits, glossary edits, cancel and failure midway |
+| `test_redact.py` | Key redaction, configuration only from `--env-file` |
+| `test_runs_ledger.py` | Run ledger, cost in events, review log per run, resume after cancel |
+| `test_append.py` | Appending pages |
+| `test_check_command.py` | The `check` command |
+| `test_assist.py` | The reading assistant |
+| `test_annotate.py` | Annotation export |
+| `test_toc_page.py` | Contents pages; set `TOC_CHECK_PDF=<pdf>` to print the contents pages detected in a real PDF |
+| `test_figure_labels.py` | Text inside image figures |
+| `test_review_log_title.py` | Review log, unfinished part, document title, layout labels |
+| `test_japanese_text.py` | Japanese sources: prompt, glossary, guard, proxy |
+| `test_glossary_trim.py` | Page selection and reference trimming of pass 0 |
+| `test_babeldoc_fonts.py` | The trimmed BabelDOC font table |
+| `test_imagepage_*.py` | Image-only pages: OCR, layout, translation, redraw |
+| `test_ocr_rapid.py`, `test_deskew_box.py` | OCR of scanned pages with RapidOCR, straightening |
+| `tools/build-core/checks/test_ssim_shim.py` | The reduced `structural_similarity` of the bundled core |
+
+Files without a directory are in `packages/core/tests/`.
+
+## Golden
+
+`tools/golden/golden.py` answers one question: does the pipeline still write exactly what it wrote at tag
+`pre-restructure`? It drives the core against the fake LLM server, so it costs nothing. Commands, layout and how the
+Linux baseline was recorded with Docker are in [tools/golden/README.md](../tools/golden/README.md).
+
+```bash
+uv run python tools/golden/golden.py compare   # exit 0 = same as tools/golden/baseline-<platform>
+uv run python tools/golden/golden.py record    # overwrite the baseline (only for an intended change)
+```
+
+- `baseline-darwin` holds all five fixtures and is checked on the dev machine; `baseline-linux` holds `text`, `toc` and
+  `ja` (no image pages, which Linux reads with RapidOCR) and is checked in CI as a shard of the `ci` layout.
+- Golden on darwin always runs CoreML (it builds its own environment for the child process, without the CPU-provider
+  switch of the tests).
+- Run it on its own, not next to the shards: when the machine is busy, the image pages of `slides` finish in a
+  different order, the keys of `imagepage-cache.json` come out in another order, and golden reports a difference. That
+  is why golden is not a shard of the `dev` layout.
+- Before committing a baseline, run `uv run python tools/check-no-personal-data.py` (CI runs it in the golden job).
+
+## Desktop tests
+
+```bash
+cd apps/desktop && npm test       # vitest for the UI logic, then cargo test for the Rust side
+```
+
+`cargo test` needs the UI built first (`npm run build`), or use `npx turbo run test --filter=@pdf-translate/desktop`
+at the root, which builds it.
+
+Integration with the real core through the fake LLM server is ignored by default:
+
+```bash
+cd apps/desktop/src-tauri
+cargo test translate_integration -- --ignored --nocapture --test-threads=1   # translate, rebuild, queue, cancel, export notes; ports 9931-9935 and 9941-9943
+cargo test assist_integration -- --ignored --nocapture --test-threads=1      # the assistant; ports 9921-9927
+```
+
+One thread is mandatory because one test sets an environment variable; the ports must be free. These tests run the
+repository's core through `uv run`.
+
+## Lint and typecheck
+
+Ruff and pyright of the core are pinned in the uv `dev` group and configured in `packages/core/pyproject.toml` (rules E,
+F, W, I, PLR0913, PLR0915, line length 140; pyright basic for `src/`, `tests/` only fails on unresolved imports; the
+generated `pdf_translate/contracts/` is excluded). Fix formatting with:
+
+```bash
+cd packages/core && uv run ruff format . && uv run ruff check --fix .
+```
+
+CI runs the core's lint and typecheck once, in the desktop job, which already has uv and node. The TypeScript packages
+typecheck with `tsc` (`npm run typecheck`).
+
+## Code generation
+
+`packages/contracts` owns the JSON Schemas and generates Python, Rust and TS types from them. The generated code is
+committed; CI checks it is current.
+
+```bash
+npm run gen --workspace @pdf-translate/contracts             # regenerate (commit the result)
+npm run gen --workspace @pdf-translate/contracts -- --check  # what CI runs: exit 1 with a diff when stale
+```
+
+Prerequisites, outputs and schema conventions are in [packages/contracts/README.md](../packages/contracts/README.md).
+`gen` is never cached and no task depends on it.
+
+## Desktop app
+
+Run from source:
+
+```bash
+npm install && cd apps/desktop && npm run tauri dev   # install at the repository root (npm workspaces)
+```
+
+From source, the app runs the repository's core with `uv run --package pdf-translate pdf-translate`, or a core
+installed with `uv tool install --from /path/to/pdf-translate/packages/core pdf-translate`. It refuses a core too old to
+have `--progress-json`. Other app commands (shadcn components, the override-guard cases, Rust tests) are in
+[apps/desktop/README.md](../apps/desktop/README.md#commands).
+
+### Installing a local build
+
+```bash
+apps/desktop/scripts/install-local.sh              # build the core, build the release, install to /Applications/PDF Translate.app
+apps/desktop/scripts/install-local.sh --no-build   # only copy the bundle already built
+```
+
+`install-local.sh` builds the self-contained core (`tools/build-core/build-core.py`), builds with `npm run tauri
+build`, deletes the old version in /Applications, then copies the new one. After installing, the `.app` in the build
+directory is deleted so Launchpad does not show several icons; to reinstall, build again.
+
+The app carries that core in `Contents/Resources/core` (about 670 MB, about 290 MB compressed: portable Python,
+libraries, OCR models, BabelDOC fonts and models) and uses it before the repository's `uv run pdf-translate` and an
+install on PATH, so the repository can be moved or deleted after installing. To make the app run the repository's code,
+set the core path in Settings. The core must have `--progress-json` and the `assist` and `annotate` commands; older
+ones are skipped.
+
+## Bundled core
+
+```bash
+uv run python tools/build-core/build-core.py [OUT_DIR]               # default OUT_DIR: apps/desktop/src-tauri/resources/core (not committed)
+uv run python tools/build-core/checks/bundled-core-check.py --trace  # every command of the bundled core in a clean, offline environment
+```
+
+- `build-core.py` builds the core for Apple-silicon macOS or Windows x64 from uv's portable Python, the libraries in
+  `uv.lock`, the RapidOCR models, the BabelDOC fonts and models, and the launcher `launch.py` copied from
+  `tools/build-core/core-launch.py`. It needs the network while building and prints the size of each part. Its only
+  argument is the output directory, so do not pass `--help`. A core runs only on the platform that built it.
+- The bundled core carries no Python bytecode: the first translation is about 3 seconds slower while it compiles into
+  `~/Library/Caches/pdf-translate/pycache` (Windows: `%LOCALAPPDATA%\pdf-translate\pycache`; about 60 MB); later runs
+  are normal.
+- The fonts are trimmed (see [architecture.md](architecture.md#pipeline)), and the core has no `boto3` (Bedrock models
+  do not work in the app).
+- After every upgrade of pdf2zh_next, BabelDOC or litellm-core, run `bundled-core-check.py --trace`: it runs every
+  command of the bundled core in a clean environment with the network blocked, and lists the packages no path loads, so
+  the trim list in `build-core.py` does not cut something needed.
+
+## Installers
+
+`.github/workflows/build.yml` builds the `.dmg` on `macos-15` and the NSIS installer on `windows-latest` when a `v*` tag
+is pushed or Run workflow is clicked in the Actions tab. On each platform it builds the core with
+`tools/build-core/build-core.py`, runs `bundled-core-check.py --trace`, installs only the desktop package
+(`npm ci --workspace @pdf-translate/desktop`, without turbo), runs `npm run build` and `npm test` (vitest and
+`cargo test`), then `npm run tauri build -- --bundles dmg|nsis`. The installer is an artifact of the run (kept 7 days).
+Each installer must be built on its own platform, because the core runs only where it was built.
+
+## Evaluation
+
+The blind evaluation and the seeded-error test of the review pass are in `tools/eval/` (for example
+`uv run python tools/eval/review-seeded.py`). These call a real model and cost money. Results and decisions are in
+`plans/reports/`.
+
+## Documentation links
+
+```bash
+python3 tools/check-doc-links.py   # every relative link and anchor in README.md, docs/ and the package READMEs
+```
+
+## Conventions
+
+- Code comments, docstrings, READMEs and `docs/` are in English.
+- In Vietnamese, on purpose: app UI strings (JSX, toasts, labels), CLI messages, logs and errors users see, the
+  argparse help and the docstring of `packages/core/src/pdf_translate/cli.py` (it is the head of
+  `pdf-translate --help`), LLM prompts in `packages/core/src/pdf_translate/prompts/` (their hashes are locked by a
+  test), the data tables `data/*.csv`, and `plans/`.
+- Directives in comments (`# noqa`, `# type: ignore`, `// eslint-disable…`, `// @ts-…`, `#[allow]`) keep their
+  directive; only the reason is translated.
+- Commit messages use conventional-commit prefixes; their text is in Vietnamese.

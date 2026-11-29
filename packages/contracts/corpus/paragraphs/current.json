@@ -1,0 +1,102 @@
+{
+ "version": 1,
+ "source_pdf": "sparse-routing.pdf",
+ "run_started_at": "2026-11-20T09:00:10+07:00",
+ "generator": "pdf-translate 0.1.0",
+ "paragraphs": [
+  {
+   "id": "p1-01-01b808",
+   "page": 1,
+   "kind": "body",
+   "layout_label": "title",
+   "src_box": [
+    0.11765,
+    0.1,
+    0.88235,
+    0.15
+   ],
+   "dst_boxes": [
+    [
+     0.11765,
+     0.1,
+     0.88235,
+     0.16
+    ]
+   ],
+   "src_text": "Sparse routing reduces the cost of x² translation.",
+   "dst_text": "Định tuyến thưa giảm chi phí dịch x².",
+   "source_key": "11aaaaaaaaaaaaaa",
+   "src_raw": "Sparse routing reduces the cost of {v1} translation.",
+   "dst_raw": "Định tuyến thưa giảm chi phí dịch <style id='1'>{v1}</style>."
+  },
+  {
+   "id": "p1-02-035121",
+   "page": 1,
+   "kind": "body",
+   "layout_label": null,
+   "src_box": [
+    0.11765,
+    0.1,
+    0.88235,
+    0.15
+   ],
+   "dst_boxes": [
+    [
+     0.11765,
+     0.1,
+     0.88235,
+     0.16
+    ]
+   ],
+   "src_text": "Sparse routing reduces the cost of x² translation.",
+   "dst_text": "Định tuyến thưa giảm chi phí dịch x².",
+   "source_key": "12aaaaaaaaaaaaaa",
+   "src_raw": "Sparse routing reduces the cost of {v1} translation.",
+   "dst_raw": "Định tuyến thưa giảm chi phí dịch <style id='1'>{v1}</style>."
+  },
+  {
+   "id": "p2-01-01d6f7",
+   "page": 2,
+   "kind": "toc",
+   "layout_label": null,
+   "src_box": [
+    0.11765,
+    0.1,
+    0.88235,
+    0.15
+   ],
+   "dst_boxes": [
+    [
+     0.1,
+     0.2,
+     0.9,
+     0.25
+    ]
+   ],
+   "src_text": "Sparse routing reduces the cost of x² translation.",
+   "dst_text": "Định tuyến thưa giảm chi phí dịch x².",
+   "source_key": "21aaaaaaaaaaaaaa",
+   "src_raw": "Sparse routing reduces the cost of {v1} translation.",
+   "dst_raw": "Định tuyến thưa giảm chi phí dịch <style id='1'>{v1}</style>."
+  },
+  {
+   "id": "p3-01-01f5e6",
+   "page": 3,
+   "kind": "image",
+   "layout_label": null,
+   "src_box": [
+    0.11765,
+    0.1,
+    0.88235,
+    0.15
+   ],
+   "dst_boxes": [],
+   "src_text": "Sparse routing reduces the cost of x² translation.",
+   "dst_text": "Định tuyến thưa giảm chi phí dịch x².",
+   "source_key": "31aaaaaaaaaaaaaa",
+   "src_raw": "Sparse routing reduces the cost of {v1} translation.",
+   "dst_raw": "Định tuyến thưa giảm chi phí dịch <style id='1'>{v1}</style>."
+  }
+ ],
+ "book_rev": 2
+}

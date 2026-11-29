@@ -1,0 +1,60 @@
+{
+  "items": [
+    {
+      "date": "2026-11-20T09:00:00+07:00",
+      "last_page": 4,
+      "last_read_at": "2026-11-21T08:30:00+07:00",
+      "model": "openai/gpt-5-mini",
+      "opened_at": "2026-11-21T08:00:00+07:00",
+      "out_dir": "/data/papers/sparse-routing-vi",
+      "pages": null,
+      "pdf": "/data/papers/sparse-routing.pdf",
+      "status": "ok",
+      "title": "Sparse Routing for Efficient Document Translation",
+      "title_vi": "Định tuyến thưa cho dịch tài liệu hiệu quả",
+      "total_pages": 12
+    },
+    {
+      "date": "2026-11-19T10:00:00+07:00",
+      "last_page": null,
+      "last_read_at": null,
+      "model": null,
+      "opened_at": "2026-11-19T10:00:00+07:00",
+      "out_dir": "/data/papers/scan-vi",
+      "pages": "1-3",
+      "pdf": "/data/papers/scan.pdf",
+      "status": "new",
+      "title": null,
+      "title_vi": null,
+      "total_pages": null
+    },
+    {
+      "date": "2026-11-20T09:00:00+07:00",
+      "last_page": null,
+      "last_read_at": null,
+      "model": "openai/gpt-5-mini",
+      "opened_at": "2026-11-21T08:00:00+07:00",
+      "out_dir": "/data/papers/failed-vi",
+      "pages": null,
+      "pdf": "/data/papers/failed.pdf",
+      "status": "error",
+      "title": null,
+      "title_vi": null,
+      "total_pages": 12
+    },
+    {
+      "date": "2026-11-20T09:00:00+07:00",
+      "last_page": 4,
+      "last_read_at": "2026-11-21T08:30:00+07:00",
+      "model": "openai/gpt-5-mini",
+      "opened_at": "2026-11-21T08:00:00+07:00",
+      "out_dir": "/data/papers/old-vi",
+      "pages": null,
+      "pdf": "/data/papers/old.pdf",
+      "status": "needs_retranslate",
+      "title": "Sparse Routing for Efficient Document Translation",
+      "title_vi": "Định tuyến thưa cho dịch tài liệu hiệu quả",
+      "total_pages": 12
+    }
+  ]
+}

@@ -1,0 +1,212 @@
+import { BarChart3, Highlighter, Languages, LayoutGrid, List, Search as SearchIcon, Sparkles, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { Reader } from "../../pdf/reader";
+import type { ChatStore } from "../../state/chat";
+import type { UserGlossaryStore } from "../../state/edits";
+import type { NotesStore } from "../../state/notes";
+import { useAppState, useDispatch, type SidebarTab } from "../../state/store";
+import type { ExportReport } from "../../translate/client";
+import type { ReviewEntry } from "../../translate/sidecar";
+import { ChatTab } from "./chat-tab";
+import { GlossaryTab } from "./glossary-tab";
+import { NotesTab, useNotes } from "./notes-tab";
+import { OutlineTab } from "./outline-tab";
+import { PagesTab, type PageMarks } from "./pages-tab";
+import { checkItems, ReportTab, useReview } from "./report-tab";
+import { SearchTab } from "./search-tab";
+import { keyHint } from "@/lib/platform";
+
+interface TabDef {
+  id: SidebarTab;
+  label: string;
+  hint: string;
+  icon: LucideIcon;
+}
+
+/** The Reading group and the Working group, separated by a divider. */
+const READ_TABS: TabDef[] = [
+  { id: "outline", label: "Mục lục", hint: "Mục lục", icon: List },
+  { id: "search", label: "Tìm trong tài liệu", hint: `Tìm (${keyHint(["⌘", "F"])})`, icon: SearchIcon },
+  { id: "pages", label: "Ảnh các trang", hint: "Ảnh các trang", icon: LayoutGrid },
+];
+const WORK_TABS: TabDef[] = [
+  { id: "report", label: "Thông tin bản dịch", hint: "Bản dịch: cần kiểm tra, lượt soát, chi phí", icon: BarChart3 },
+  { id: "glossary", label: "Thuật ngữ", hint: "Thuật ngữ", icon: Languages },
+  { id: "notes", label: "Highlight và ghi chú", hint: "Highlight và ghi chú", icon: Highlighter },
+  { id: "chat", label: "Hỏi AI", hint: "Hỏi AI về tài liệu", icon: Sparkles },
+];
+
+/** Tabs usable only once a translation exists: an untranslated document on one of these tabs switches to Contents. */
+export const NEEDS_TRANSLATION: ReadonlySet<SidebarTab> = new Set(["glossary", "notes", "chat"]);
+/** Windows narrower than this: the sidebar starts closed when a document opens. */
+export const OPEN_BY_DEFAULT_QUERY = "(min-width: 1100px)";
+/** At or below this width the sidebar overlays the page (sheet) instead of pushing the reading area. */
+export const OVERLAY_QUERY = "(max-width: 900px)";
+
+const matches = (query: string) => typeof window.matchMedia === "function" && window.matchMedia(query).matches;
+
+function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback(
+    (fn: () => void) => {
+      if (typeof window.matchMedia !== "function") return () => undefined;
+      const mq = window.matchMedia(query);
+      mq.addEventListener("change", fn);
+      return () => mq.removeEventListener("change", fn);
+    },
+    [query],
+  );
+  return useSyncExternalStore(subscribe, () => matches(query));
+}
+
+export interface SidebarProps {
+  reader: Reader | null;
+  notes: NotesStore | null;
+  chat: ChatStore | null;
+  glossary: UserGlossaryStore | null;
+  /** Paragraph edits rejected by the core (paragraph id → reason). */
+  rejected: ReadonlyMap<string, string>;
+  /** Paragraphs with edits not yet rebuilt. */
+  edited: readonly string[];
+  /** The pane the Pages tab renders thumbnails from. */
+  pagesSide: "left" | "right";
+  /** Focus mode: hides the sidebar (its state is kept). */
+  hidden: boolean;
+  onExport(side: "src" | "dst"): Promise<ExportReport | null>;
+  onOpenExported(path: string): Promise<void>;
+  /** Opens the Translate dialog. */
+  onTranslate(): void;
+  onRetry(jobId: string): void;
+  /** Opens the floating Note card of a highlight. */
+  onEditNote(id: string): void;
+  /** Opens the dialog of review-pass fixes. */
+  onOpenReview?(): void;
+  /** Reads `review.jsonl` (tests substitute a fake). */
+  loadReview?(outDir: string): Promise<ReviewEntry[]>;
+}
+
+/**
+ * Reader sidebar: a 52px icon column (vertical tabs, tooltips, arrows that switch tabs) and the panel of the selected tab. Opening
+ * a document in a window narrower than 1100px starts it closed; at ≤900px it opens as a sheet over the page.
+ */
+export function Sidebar(props: SidebarProps) {
+  const { reader, notes, rejected, edited, hidden } = props;
+  const state = useAppState();
+  const dispatch = useDispatch();
+  const { sidebar, translation, parmap } = state;
+  const docPath = state.doc?.path ?? null;
+  const overlay = useMediaQuery(OVERLAY_QUERY);
+  const notesSnap = useNotes(notes);
+  const review = useReview(translation?.result ?? null, props.loadReview);
+  const map = parmap.map;
+
+  // document opened: the sidebar starts open when the window is wide enough
+  useEffect(() => {
+    if (docPath) dispatch({ type: "set_sidebar", open: matches(OPEN_BY_DEFAULT_QUERY) });
+  }, [docPath, dispatch]);
+  // untranslated document on a tab that needs a translation: go back to Contents
+  const untranslated = !translation;
+  useEffect(() => {
+    if (docPath && untranslated && NEEDS_TRANSLATION.has(sidebar.tab)) dispatch({ type: "set_sidebar", tab: "outline" });
+    // only checked when the document or translation changes, so the user can still click that tab to read the explanation
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docPath, untranslated, dispatch]);
+
+  const marks = useMemo((): PageMarks => {
+    const pageOf = (id: string) => map?.byId(id)?.page;
+    const pages = (ids: Iterable<string>) => new Set([...ids].map(pageOf).filter((p): p is number => typeof p === "number"));
+    const check = checkItems(map, rejected, review);
+    return {
+      highlights: notesSnap.items,
+      editedPages: pages(edited),
+      rejectedPages: pages(rejected.keys()),
+      checkPages: new Set(check.map((c) => c.page).filter((p): p is number => p !== null)),
+    };
+  }, [map, rejected, review, edited, notesSnap.items]);
+
+  if (hidden || !sidebar.open) return null;
+
+  const body = (
+    <Tabs
+      orientation="vertical"
+      value={sidebar.tab}
+      onValueChange={(tab) => dispatch({ type: "set_sidebar", tab: tab as SidebarTab })}
+      className="flex h-full min-h-0 flex-row gap-0 bg-sidebar text-sidebar-foreground"
+    >
+      <TabsList variant="line" activateOnFocus aria-label="Công cụ" className="h-full! w-[52px] shrink-0 justify-start gap-1 rounded-none py-3">
+        {READ_TABS.map((t) => (
+          <RailTab key={t.id} tab={t} />
+        ))}
+        <span className="my-1.5 h-px w-6 bg-border" aria-hidden />
+        {WORK_TABS.map((t) => (
+          <RailTab key={t.id} tab={t} badge={t.id === "notes" && notesSnap.items.length > 0 ? notesSnap.items.length : null} />
+        ))}
+      </TabsList>
+      <div className="flex w-[300px] min-w-0 flex-col border-l max-[1180px]:w-[248px]">
+        <TabsContent value="outline" className="flex min-h-0 flex-col">
+          <OutlineTab reader={reader} />
+        </TabsContent>
+        <TabsContent value="search" className="flex min-h-0 flex-col">
+          <SearchTab reader={reader} />
+        </TabsContent>
+        <TabsContent value="pages" className="flex min-h-0 flex-col">
+          <PagesTab reader={reader} side={props.pagesSide} marks={marks} />
+        </TabsContent>
+        <TabsContent value="report" className="flex min-h-0 flex-col">
+          <ReportTab reader={reader} map={map} rejected={rejected} review={review} onTranslate={props.onTranslate} onRetry={props.onRetry} onOpenReview={props.onOpenReview} />
+        </TabsContent>
+        <TabsContent value="glossary" className="flex min-h-0 flex-col">
+          <GlossaryTab store={props.glossary} />
+        </TabsContent>
+        <TabsContent value="notes" className="flex min-h-0 flex-col">
+          <NotesTab store={notes} reader={reader} onEditNote={props.onEditNote} onExport={props.onExport} onOpenExported={props.onOpenExported} />
+        </TabsContent>
+        <TabsContent value="chat" className="flex min-h-0 flex-col">
+          <ChatTab store={props.chat} reader={reader} />
+        </TabsContent>
+      </div>
+    </Tabs>
+  );
+
+  if (overlay)
+    return (
+      <Sheet open onOpenChange={(open) => !open && dispatch({ type: "set_sidebar", open: false })}>
+        <SheetContent side="left" showCloseButton={false} className="w-auto max-w-[calc(100vw-24px)] gap-0 bg-sidebar p-0 sm:max-w-none" aria-label="Thanh bên">
+          <SheetTitle className="sr-only">Thanh bên</SheetTitle>
+          {body}
+        </SheetContent>
+      </Sheet>
+    );
+  return (
+    <aside className="flex shrink-0 border-r" aria-label="Thanh bên">
+      {body}
+    </aside>
+  );
+}
+
+function RailTab({ tab, badge = null }: { tab: TabDef; badge?: number | null }) {
+  const Icon = tab.icon;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <TabsTrigger
+            value={tab.id}
+            aria-label={badge ? `${tab.label}, ${badge} mục` : tab.label}
+            className="relative size-10 flex-none justify-center! rounded-lg p-0 text-muted-foreground hover:bg-sidebar-accent data-active:bg-background data-active:text-primary data-active:shadow-sm after:hidden [&_svg:not([class*='size-'])]:size-[18px]"
+          />
+        }
+      >
+        <Icon aria-hidden />
+        {badge !== null && (
+          <span className="absolute top-0.5 right-0.5 h-[18px] min-w-[18px] rounded-full bg-primary px-1 text-[11px] leading-[18px] font-semibold text-primary-foreground" aria-hidden>
+            {badge}
+          </span>
+        )}
+      </TooltipTrigger>
+      <TooltipContent side="right">{tab.hint}</TooltipContent>
+    </Tooltip>
+  );
+}

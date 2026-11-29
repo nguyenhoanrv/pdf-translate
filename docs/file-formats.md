@@ -1,0 +1,151 @@
+# File formats
+
+What a translation writes into its output directory (`<name>-vi/` by default, or `--out`), and the streams the core
+speaks. The **shape** of every JSON file and stream is owned by a JSON Schema in
+[`packages/contracts/schema/`](../packages/contracts/schema/); types for Python, Rust and TypeScript are generated from
+those schemas (see [packages/contracts/README.md](../packages/contracts/README.md)). This page keeps only what a schema
+cannot say: who writes each file, when, and what it means.
+
+## Output directory
+
+`<name>` is the PDF's file name without `.pdf`.
+
+| File | Written by | Schema | Meaning |
+|---|---|---|---|
+| `<name>.vi.mono.pdf` | core | | Vietnamese only (not written with `--no-mono`) |
+| `<name>.vi.dual.pdf` | core | | Bilingual: original page next to the translated page (not written with `--no-dual`) |
+| `<name>.glossary.csv`, `<name>.glossary.report.json` | core (pass 0) | | The glossary used, and the reasons for its choices. Pass 0 reuses them when the PDF, pages, domain table, models and version match |
+| `<name>.glossary.effective.csv` | core | | Only when `glossary-user.csv` has terms: that file merged over pass 0's table, used as the run's glossary |
+| `result.json` | core | [`result.schema.json`](../packages/contracts/schema/result.schema.json) | The outcome of the last run; see [below](#resultjson) |
+| `run.log` | core | | Human-readable log of the run, keys redacted |
+| `runs.jsonl` | core | [`runs.schema.json`](../packages/contracts/schema/runs.schema.json) (one line) | The run ledger; see [below](#runsjsonl) |
+| `review.jsonl` | core (proxy) | [`review.schema.json`](../packages/contracts/schema/review.schema.json) (one line) | The review-pass log; see [below](#reviewjsonl) |
+| `.resume.json` | core | | Partial work of an unfinished run; see [resuming](translation-runs.md#resuming-after-a-failure-or-a-cancel) |
+| `last-run.json` | core | [`result.schema.json`](../packages/contracts/schema/result.schema.json) | The `result.json` of a run that failed or was cancelled while a good translation already exists (retranslation, rebuild, append), so it does not hide that translation |
+| `<name>.vision.pdf` | core | | Only with image-only pages: the original PDF plus the invisible text layer the OCR read, used by pass 0 and for debugging |
+| `imagepage-cache.json` | core | | Only with image-only pages: the translation of each page, so changing how pages are drawn and translating again calls no LLM |
+| `imagepage-debug/` | core | | Layout debug images, only with `PDF_TRANSLATE_DEBUG_IMAGEPAGE=1` |
+| `paragraphs.json` | core | [`paragraphs.schema.json`](../packages/contracts/schema/paragraphs.schema.json) | The paragraph map; see [below](#paragraphsjson) |
+| `translations.json` | core (proxy) | [`translations.schema.json`](../packages/contracts/schema/translations.schema.json) | The translation memory; see [below](#translationsjson) |
+| `glossary-user.applied.json` | core | [`glossary-user-applied.schema.json`](../packages/contracts/schema/glossary-user-applied.schema.json) | Snapshot of `glossary-user.csv` at the last successful run, so the next rebuild knows which terms changed. An append leaves it unchanged |
+| `overrides.json` | app | [`overrides.schema.json`](../packages/contracts/schema/overrides.schema.json) | Paragraphs edited by hand; see [below](#overridesjson) |
+| `glossary-user.csv` | app | (CSV, no schema) | Terms edited by the user (`source,target,tgt_lng`), merged over pass 0's table on every run into `<name>.glossary.effective.csv` |
+| `notes.json` | app | [`notes.schema.json`](../packages/contracts/schema/notes.schema.json) | Highlights and notes. Version 2: every highlight has a required `color` (`yellow`, `blue`, `red`, `green`) |
+| `chat.json` | app | [`chat.schema.json`](../packages/contracts/schema/chat.schema.json) | Chat history of the reading assistant |
+
+`paragraphs.json`, `translations.json`, `overrides.json`, `glossary-user.csv`, `notes.json` and `chat.json` serve
+interactive reading: the reader app uses them, the command line does not need them. Notes and chat are not inside the
+PDF, so rebuilding does not lose them. The app writes its files only through typed Rust commands; see
+[apps/desktop/README.md](../apps/desktop/README.md#security).
+
+### `result.json`
+
+Overwritten by every run, including rebuild and append, except that a failed or cancelled run goes to `last-run.json`
+when a good translation already exists. A failed run therefore leaves no cost here; `runs.jsonl` keeps it.
+
+- Version, `status` (`ok`, `cancelled` or `error`), the pages translated, the time of each stage, tokens and money (USD)
+  of each pass, statistics.
+- `source_lang` (`en` or `ja`): the source language the core used, detected or chosen. Missing in old versions, where it
+  means `en`.
+- `run_id` (the run that produced it) and `run_ids` (the runs that still contribute to the current translation: a
+  normal translation resets the list, append and rebuild add to it; used to filter `review.jsonl`).
+- `title` and `title_vi` (the document title): the first consecutive paragraphs that BabelDOC labels `title` on page 1,
+  and their own translation. Without them, `title` is the PDF metadata title if it differs from the file name and
+  `title_vi` is `null`; without that either, both are `null`. No extra LLM call.
+- `proxy_stats` counts `reviewed` and `rejected` per request (batch), `changed`, `reviewed_items`, `changed_items` per
+  paragraph, and `resume` is the number of paragraphs taken back from the unfinished part.
+- With image-only pages: `image_mode`, `image_pages` (page numbers from 1), `layout_warnings` (translated text that had
+  to shrink by more than 70%, left its frame or overlaps another block), `image_unchanged` (blocks left in English,
+  usually proper names) and the times `vision_s`, `render_s`.
+- `paragraph_map` and `paragraph_count`; a failure to build the paragraph map is only a warning
+  (`paragraph_map_error`).
+- `override_rejected`: hand edits the core refused, with the reason.
+- `figures`: the report of [figure labels](cli.md#--no-figure-labels).
+- Rebuild adds `rebuild`, `rebuilt_pages`, `first_run` and more `proxy_stats` counters
+  ([`--rebuild`](cli.md#--rebuild)); a book adds `segments`, `source_sha256`, `book_rev`, `appended`
+  ([long books](translation-runs.md#long-books-translated-in-parts)).
+
+Money comes from the price the provider returns with each call; for providers that report no price, and models
+LiteLLM has no price table for, it is `null`. The key order differs between run paths (the schema's description lists
+the exceptions).
+
+### `runs.jsonl`
+
+Every translation, append or rebuild writes exactly one line when it ends, including when it fails or is cancelled.
+The file is only appended to, never deleted or rewritten. A run refused at the input check (rebuild with no
+translation yet, appending pages already translated) writes nothing. Written by
+`packages/core/src/pdf_translate/runs.py`.
+
+Each line: `run_id`, `source_lang` (`en` or `ja`; old lines without the key are `en`), `kind` (`translate`, `append`,
+`rebuild`), `status` (`ok`, `error`, `cancelled`), `started_at`, `finished_at`, `model`, `review_model` (`null` when
+review is off), `pages` (the pages of the run, for example `"3-4"`), `page_count`, `chars` (characters of the text layer
+of those pages), `usage` per pass `glossary`, `draft`, `review` (`prompt_tokens`, `completion_tokens`, `calls`,
+`cost_usd`), `cost_usd` (`null` when a pass had an unknown price), `timing` (`ocr_s`, `glossary_s`, `translate_s`,
+`map_s` always present, `null` when that step did not run, plus the other measured steps), `reviewed_items`,
+`changed_items`. The app's Statistics screen reads it.
+
+### `review.jsonl`
+
+One review-pass event per line; every line has `run_id`. `status` is:
+
+- `changed`: the reviewed version, or the verbatim text of a reference entry, was used (`source_key`, `draft`, `final`;
+  `reason` when it is a reference kept verbatim);
+- `rejected`: the guard refused the reviewed version and the draft was used (`source_key`, `reason`, `draft`,
+  `edited`);
+- `items`: the per-paragraph outcome of one batch.
+
+`source_key` links the line to a paragraph of `paragraphs.json`. A normal translation deletes the file at the start of
+the run; append and rebuild (whole or per page) add lines to the old log, so the app filters by the `run_ids` of
+`result.json` to see only the lines of the open translation.
+
+### `paragraphs.json`
+
+The paragraph map. Each paragraph has:
+
+- `id`, `page`, `kind` (`body`, `toc`, `image`);
+- `layout_label`: BabelDOC's layout label, such as `title` or `text`; `null` for contents paragraphs, image pages, or
+  when BabelDOC gives no label;
+- `src_box` and `dst_boxes` (0..1, origin top left). `src_box` is on the original PDF the app shows, including a slanted
+  scan straightened during OCR; `dst_boxes` are on the translation;
+- `src_text`, `dst_text`;
+- `source_key`, and `src_raw`, `dst_raw`: the text the proxy received and the raw translation, still with the
+  placeholders `{vN}` and `<style>` tags.
+
+It also carries `book_rev` for [long books](translation-runs.md#long-books-translated-in-parts). Rust accepts this file up
+to 64 MB (8 MB for the others).
+
+#### How the paragraph map is built
+
+A secondary BabelDOC run in debug mode produces it (debug mode draws debug frames into the PDF, so its output is not
+used as the result). The secondary run takes every answer from the translation memory, so it does not call the LLM. It
+adds about half the time of a normal BabelDOC run (BERT, 16 pages: about 20 to 50 s) and about 1 GB of temporary
+writes into `~/.cache/babeldoc/working/` (deleted when done). Measurements:
+`plans/reports/spike-261121-ban-do-doan-va-dung-lai.md`.
+
+### `translations.json`
+
+The translation memory: source text the proxy received (key `source_key`) → final translation after review, with the
+model that translated it and the source language. It is written to a temporary file during the run and replaces
+`translations.json` only when the run succeeds, so a cancel or a failure midway does not lose the old memory.
+
+### `overrides.json`
+
+Paragraphs the user edited: `{"version": 1, "items": {paragraph id: {"source_key", "src_text", "translation"}}}`.
+
+- Applied on every run. When there are edits, BabelDOC's cache (which cannot see them) is bypassed and the translation
+  memory of the same model replaces it; with another model, the other paragraphs are translated again with the new
+  model.
+- Placeholders and numbers must stay exactly as in the source text; otherwise the edit is refused with a reason
+  (`override_rejected` in `result.json`).
+- Keyed by source text, so paragraphs with identical source text (repeated captions or footers) change together.
+
+## Outside the output directory
+
+| File or stream | Schema | Meaning |
+|---|---|---|
+| `recents.json` (the app's data directory) | [`recents.schema.json`](../packages/contracts/schema/recents.schema.json) | The library. Written and read only by Rust (`apps/desktop/src-tauri/src/recents.rs`); no limit on the number of items |
+| `translate --progress-json` stdout | [`progress-event.schema.json`](../packages/contracts/schema/progress-event.schema.json) (one line) | Progress events; see [cli.md](cli.md#--progress-json) |
+| `assist --stdio` stdin | [`assist-request.schema.json`](../packages/contracts/schema/assist-request.schema.json) (one line) | Requests to the reading assistant; see [cli.md](cli.md#assist) |
+| `assist --stdio` stdout | [`assist-event.schema.json`](../packages/contracts/schema/assist-event.schema.json) (one line) | Events of the reading assistant |
+| `~/.cache/pdf-translate/rapidocr` | | RapidOCR models, downloaded on first use (about 31 MB) |
+| `~/.cache/pdf2zh_next/cache.v1.db` | | pdf2zh_next's machine-wide translation cache. A cache hit bypasses the review proxy, so tests and golden runs use `--ignore-cache` |

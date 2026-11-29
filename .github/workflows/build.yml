@@ -1,6 +1,6 @@
-# Dựng file cài của app cho macOS chip Apple (.dmg) và Windows x64 (trình cài NSIS .exe), không ký.
-# Mỗi nền: dựng lõi Python tự chứa, kiểm lõi chạy mọi lệnh trong môi trường sạch, chạy test giao diện và Rust, rồi đóng file cài.
-# Chạy khi đẩy tag v* hoặc bấm tay (Actions > build > Run workflow): repo private tính phút chạy, macOS gấp 10, Windows gấp 2.
+# Builds the app installers for Apple-silicon macOS (.dmg) and Windows x64 (NSIS .exe installer), unsigned.
+# Per platform: build the self-contained Python core, check that the core runs every command in a clean environment, run the UI and Rust tests, then package the installer.
+# Runs on pushing a v* tag or by hand (Actions > build > Run workflow): a private repo is billed per minute, macOS at 10x, Windows at 2x.
 name: build
 
 on:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 env:
-  PYTHONUTF8: "1"  # Python trên Windows mặc định in ra console bằng cp1252, không in được tiếng Việt
+  PYTHONUTF8: "1"  # Python on Windows prints to the console in cp1252 by default, which cannot print Vietnamese
 
 concurrency:
   group: build-${{ github.ref }}
@@ -25,14 +25,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS chip Apple
+          - name: macOS Apple silicon
             os: macos-15
             bundle: dmg
-            artifact: app/src-tauri/target/release/bundle/dmg/*.dmg
+            artifact: apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
           - name: Windows x64
             os: windows-latest
             bundle: nsis
-            artifact: app/src-tauri/target/release/bundle/nsis/*.exe
+            artifact: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10.4.0  # dự án này không có tag gộp theo bản chính
+      - uses: astral-sh/setup-uv@v10.4.0  # this project has no major-version tags
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -50,46 +50,42 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: app/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app/src-tauri
+          workspaces: apps/desktop/src-tauri
 
-      # Model RapidOCR, font và model BabelDOC mà build-core.py tải vào app/.build-cache/home (khoảng 500 MB, đổi khi nâng thư viện).
+      # RapidOCR models, BabelDOC fonts and models that build-core.py downloads into apps/desktop/.build-cache/home (about 500 MB, changes when libraries are upgraded).
       - uses: actions/cache@v6
         with:
-          path: app/.build-cache/home
+          path: apps/desktop/.build-cache/home
           key: core-models-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: core-models-${{ runner.os }}-
 
-      - name: Dựng lõi Python tự chứa
-        run: uv run python app/scripts/build-core.py
+      - name: Build the self-contained Python core
+        run: uv run python tools/build-core/build-core.py
 
-      - name: Kiểm lõi chạy mọi lệnh trong môi trường sạch
-        run: uv run python tests/bundled-core-check.py --trace
+      - name: Check the core runs every command in a clean environment
+        run: uv run python tools/build-core/checks/bundled-core-check.py --trace
 
-      - name: Cài gói giao diện
-        working-directory: app
-        run: npm ci
+      # Desktop packages only: no root devDependencies (turbo) or other packages' (code generators).
+      - name: Install UI packages
+        run: npm ci --workspace @pdf-translate/desktop
 
-      - name: Test giao diện
-        working-directory: app
-        run: npm test
-
-      # cargo test biên dịch app, mà app nhúng giao diện đã build (frontendDist).
-      - name: Build giao diện
-        working-directory: app
+      # cargo test compiles the app, and the app embeds the built UI (frontendDist), so build before testing.
+      - name: Build the UI
+        working-directory: apps/desktop
         run: npm run build
 
-      - name: Test Rust
-        working-directory: app/src-tauri
-        run: cargo test
+      - name: Test the UI and Rust
+        working-directory: apps/desktop
+        run: npm test  # vitest, then cargo test
 
-      - name: Đóng file cài
-        working-directory: app
+      - name: Package the installer
+        working-directory: apps/desktop
         run: npm run tauri build -- --bundles ${{ matrix.bundle }}
 
       - uses: actions/upload-artifact@v7

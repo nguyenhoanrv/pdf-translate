@@ -1,0 +1,46 @@
+[
+ {
+  "run_id": "<str>",
+  "kind": "translate",
+  "status": "ok",
+  "source_lang": "en",
+  "started_at": "<str>",
+  "finished_at": "<str>",
+  "model": "openai/stub",
+  "review_model": "openai/stub",
+  "pages": "1",
+  "page_count": 1,
+  "chars": 1921,
+  "usage": {
+   "glossary": {
+    "prompt_tokens": 2515,
+    "completion_tokens": 97,
+    "calls": 3,
+    "cost_usd": 0.000746
+   },
+   "draft": {
+    "prompt_tokens": 4002,
+    "completion_tokens": 545,
+    "calls": 5,
+    "cost_usd": 0.001352
+   },
+   "review": {
+    "prompt_tokens": 5785,
+    "completion_tokens": 570,
+    "calls": 3,
+    "cost_usd": 0.00186
+   }
+  },
+  "cost_usd": 0.003958,
+  "timing": {
+   "glossary_s": "<float>",
+   "translate_s": "<float>",
+   "toc_s": "<float>",
+   "figures_s": "<float>",
+   "map_s": "<float>",
+   "ocr_s": null
+  },
+  "reviewed_items": 12,
+  "changed_items": 0
+ }
+]

@@ -1,0 +1,81 @@
+# Shards of the Python test suite, read by tools/run-test-shards.py (dev machine: all shards at once) and by
+# .github/workflows/ci.yml (one CI job per shard). Node ids are relative to the repository root.
+#
+# A shard either lists node ids (`tests`, the slow scenarios, which each call the CLI 10-25 times in a row and cannot
+# be split without changing what they check) or runs a `command` with the core's Python.
+# Every layout also gets a last shard, `rest`: the whole suite with `--deselect` of every node id listed here, so a
+# new test always runs somewhere. Before `rest` runs, the script collects the full suite and every shard and fails if
+# a test is missing or would run twice (--deselect matches by prefix).
+#
+# Balance shards on measured durations (plans/261128-0333-cai-to-monorepo-turborepo/reports/test-speed.md); a test
+# left out of the lists only makes `rest` longer, it is never skipped.
+
+# Dev machine: everything, including the `samples` (bert) variants and the macOS (Apple Vision) tests. Golden is not a
+# dev shard: under the load of the other shards the image pages of `slides` finish in a different order and the keys of
+# imagepage-cache.json come out reordered, which golden reports as a difference. Run it alone (golden.py compare).
+[dev]
+pytest-args = []
+
+[[dev.shards]]
+name = "edits-bert"
+tests = ["packages/core/tests/test_rebuild.py::test_edits_and_glossary[bert]"]
+
+[[dev.shards]]
+name = "edits-synthetic"
+tests = [
+    "packages/core/tests/test_rebuild.py::test_edits_and_glossary[synthetic]",
+    "packages/core/tests/test_rebuild.py::test_toc_rows",
+]
+
+[[dev.shards]]
+name = "bert-rebuild-ledger"
+tests = [
+    "packages/core/tests/test_rebuild.py::test_rebuild_by_page[bert]",
+    "packages/core/tests/test_runs_ledger.py::test_book_ledger[bert]",
+]
+
+[[dev.shards]]
+name = "append-ledger"
+tests = [
+    "packages/core/tests/test_append.py::test_book[bert]",
+    "packages/core/tests/test_runs_ledger.py::test_book_ledger[synthetic]",
+    "packages/core/tests/test_append.py::test_toc_page_in_new_part[bert]",
+]
+
+[[dev.shards]]
+name = "rebuild-append-progress"
+tests = [
+    "packages/core/tests/test_rebuild.py::test_rebuild_by_page[synthetic]",
+    "packages/core/tests/test_append.py::test_book[synthetic]",
+    "packages/core/tests/test_rebuild.py::test_image_pages",
+    "packages/core/tests/test_progress_json.py::test_text_runs",
+    "packages/core/tests/test_progress_json.py::test_image_runs",
+]
+
+# CI (ubuntu-latest, 2 vCPU): what runs without samples/ and Apple Vision, one shard per job.
+[ci]
+pytest-args = ["-m", "not samples and not macos"]
+
+[[ci.shards]]
+name = "edits"
+tests = ["packages/core/tests/test_rebuild.py::test_edits_and_glossary[synthetic]"]
+
+[[ci.shards]]
+name = "ledger"
+tests = [
+    "packages/core/tests/test_runs_ledger.py::test_book_ledger[synthetic]",
+    "packages/core/tests/test_progress_json.py::test_text_runs[synthetic]",
+    "packages/core/tests/test_parmap.py::test_pipeline_map",
+]
+
+[[ci.shards]]
+name = "rebuild"
+tests = [
+    "packages/core/tests/test_rebuild.py::test_rebuild_by_page[synthetic]",
+    "packages/core/tests/test_rebuild.py::test_toc_rows",
+    "packages/core/tests/test_assist.py",
+]
+
+[[ci.shards]]
+name = "golden"
+command = ["tools/golden/golden.py", "compare"]  # tools/golden/baseline-linux on the runner

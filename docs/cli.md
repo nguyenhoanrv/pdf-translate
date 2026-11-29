@@ -1,0 +1,179 @@
+# Command line
+
+The `pdf-translate` command is the translation core (`packages/core`). Its `--help` text, messages and errors are in
+Vietnamese; this page describes them in English. The authority for the exact flags is
+`uv run pdf-translate <command> --help`, built in `packages/core/src/pdf_translate/cli.py`.
+
+| Command | Purpose |
+|---|---|
+| `translate <file.pdf>` | Translate a PDF into a Vietnamese-only PDF and a bilingual PDF |
+| `glossary <file.pdf> --out <glossary.csv>` | Run only pass 0: extract and review the glossary (accepts `--pages`, `--core`, `--no-review`, `--source-lang`) |
+| `ocr <scan.pdf> <out.pdf> [--lang eng\|jpn]` | OCR a scanned PDF into a PDF whose text layer sits above the image |
+| `proxy [--port 8765] [--log FILE] [--dump FILE] [--no-review]` | Run the review proxy on its own, for the evaluation scripts or debugging (`--dump` writes every request; `--log` the paragraphs changed or rejected) |
+| `annotate <file.pdf> --notes <out>/notes.json --side src\|dst --out <file>` | Export the reader's highlights and notes as PDF annotations |
+| `assist --stdio` | The resident reading assistant of the reader app |
+| `check --env-file FILE [--model M]` | Check the configuration and the connection to the model |
+
+`pdf-translate --version` prints the version.
+
+## Configuration
+
+Copy `.env.example` to `.env` in the directory you run the command from, fill in your provider's key and choose a
+model. The variables are read by `packages/core/src/pdf_translate/config.py`; every one can be overridden on the
+command line (`--model`, `--review-model`, `--glossary-model`, `--api-base`, `--qps`, `--workers`, `--env-file`).
+
+| Variable | Meaning |
+|---|---|
+| `*_API_KEY` | The provider's key (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, ...) |
+| `PDF_TRANSLATE_MODEL` | Translation model, LiteLLM syntax (default `openrouter/deepseek/deepseek-chat`; for example `anthropic/claude-sonnet-4-5`, `gemini/gemini-2.5-pro`) |
+| `PDF_TRANSLATE_REVIEW_MODEL`, `PDF_TRANSLATE_GLOSSARY_MODEL` | The review pass and pass 0 can use a model other than the translation model. Pass 0 costs as many tokens as the translation pass, so a cheap model suits it |
+| `PDF_TRANSLATE_API_BASE` | Your own OpenAI-compatible server (Ollama, LM Studio), used with `openai/<model name>` |
+| `PDF_TRANSLATE_QPS` | Default 8. Both limits the requests per second and decides how many translation requests run in parallel. On 429 errors from the provider, lower it to 4 |
+| `PDF_TRANSLATE_WORKERS` | Default 16. Number of threads of pass 0 and number of contents pages translated at once |
+| `PDF_TRANSLATE_PROVIDER_SORT` | With OpenRouter models, every call asks for the fastest provider of that model: `throughput` (default), `latency`, `price`, or `default` to let OpenRouter split as before. 429 errors are retried up to 6 times over about a minute |
+| `PDF_TRANSLATE_IMAGE_OCR` | `vision` or `rapid`: force the engine that reads image-only pages |
+| `PDF_TRANSLATE_DEBUG_IMAGEPAGE` | `1` writes layout debug images into `imagepage-debug/` |
+
+Keys are read only from the environment and from `--env-file` (default `.env` in the current directory); litellm does
+not load any other `.env`. Every `*_API_KEY` value is redacted from `run.log`, stderr and the JSONL events.
+
+## `translate` options
+
+The ones used most often. Positional: the PDF, then optional arguments for pdf2zh_next after `--`.
+
+| Option | Meaning |
+|---|---|
+| `--out DIR` | Output directory (default `<name>-vi/` next to the source file) |
+| `--no-review` | Turn the review pass off (both the glossary review and the translation review): faster and about half the cost |
+| `--glossary file.csv` | Use an existing glossary (`source,target,tgt_lng`), skipping pass 0 |
+| `--core file.csv` | Domain table used as a reference by pass 0 (default: the bundled AI/NLP table `packages/core/src/pdf_translate/data/ai-vi.csv`) |
+| `--pages 1-3,7` | Translate only some pages (syntax `1,3,5-8`, `5-` to the end, `-3` from page 1); pass 0 also extracts terms only from those pages. Page numbers outside the document are dropped; an empty `--pages` means the whole document, except with `--append`, where it is refused. A normal translation into a directory that already holds a translation made of several parts must cover every translated page; otherwise it fails and suggests `--append` (so the other parts do not turn back into English) |
+| `--append` | Translate the pages of `--pages` that are not translated yet into the book translation already in `--out` (both required). Only new pages call the LLM; the translation, paragraph map, translation memory, highlights, notes and edits of the old part stay as they are, including glossary edits waiting for a rebuild. See [long books](translation-runs.md#long-books-translated-in-parts). Not combined with `--rebuild` or `--ignore-cache` |
+| `--image-mode auto\|overlay\|babeldoc` | How image-only pages are handled. `auto` (default): Apple Vision (macOS) or RapidOCR (elsewhere) reads the text, then the translation is redrawn on the image with colour, font and size taken from the image. `overlay`: always redraw, fail if the machine has no engine. `babeldoc`: RapidOCR OCR then BabelDOC (white boxes, black text, colour and font lost) |
+| `--ocr force` / `--ocr skip` | Force the RapidOCR + BabelDOC OCR path for the whole document (`force`), or skip that path's scan detection (`skip`). Default `auto` |
+| `--source-lang auto\|en\|ja` | Language of the document. Default `auto`: detected from the PDF's text; for a scan, a quick OCR of the first pages; if a scan gives too little evidence, it fails and asks you to choose. The OCR language follows the source language. Rebuild and append use the language of the existing translation; passing a different flag fails. `--ocr-lang eng\|jpn` is an old alias (`en`, `ja`), hidden from `--help`. See [Japanese sources](translation-runs.md#japanese-sources) |
+| `--ignore-cache` | Translate again even if BabelDOC has a cache, and extract the glossary again instead of reusing the previous run's |
+| `--rebuild` | Rebuild the translation already in `--out`; see [below](#--rebuild) |
+| `--no-toc` | Do not rebuild contents pages; see [below](#--no-toc) |
+| `--no-figure-labels` | Do not translate text inside image figures; see [below](#--no-figure-labels) |
+| `--no-dual`, `--no-mono` | Do not write the bilingual PDF, or the Vietnamese-only PDF |
+| `--port PORT` | Port of the review proxy (default 8765) |
+| `--timeout SECONDS` | Timeout of each translation request |
+| `--progress-json` | Machine-readable progress on stdout; see [below](#--progress-json) |
+| `--cancel-on-stdin-eof` | Cancel (clean up, then exit with code 130) when stdin is closed; the app uses it on Windows, which has no SIGTERM |
+| `--env-file`, `--model`, `--review-model`, `--glossary-model`, `--api-base`, `--qps`, `--workers` | Override the [configuration](#configuration) |
+| `-- <arguments>` | Passed straight to pdf2zh_next, for example `-- --no-watermark` |
+
+### `--rebuild`
+
+Rebuilds the translation already in `--out` from `translations.json` plus the hand edits (`overrides.json`,
+`glossary-user.csv`); only paragraphs that are missing, or that contain a term just edited, call the LLM.
+
+- Only pages with a paragraph that differs from what it should be are run again: a hand edit not applied yet, a
+  paragraph just restored to the machine translation, a paragraph containing a term just edited, and every paragraph
+  with the same source text as those (such as running headers). The two neighbouring translated pages of each such page
+  are run too, because BabelDOC splits paragraphs using the neighbouring pages as well, so running one page alone can
+  make an edit stop matching. Other pages keep their file unchanged.
+- When no page is affected, BabelDOC does not run and the LLM is not called. Without a usable paragraph map, every
+  translated page is rebuilt as before.
+- It reuses the glossary and the translated pages of the previous run.
+- It runs in a temporary directory, then swaps: if it fails or is cancelled, the old translation stays intact (the
+  failed run is written to `last-run.json`).
+- `result.json` gets `rebuild: true`, `rebuilt_pages` (the pages run again, empty when there was nothing to do),
+  `first_run` (information about the first translation), and `proxy_stats` gets `override`, `memory`, `llm_items`.
+- Neighbouring pages come from the translation memory, so they cost no LLM call, but their lines may break slightly
+  differently.
+
+### `--no-toc`
+
+By default, contents pages (and lists of figures and tables) are redrawn with the Vietnamese entry titles in the
+columns of the original page instead of BabelDOC's version, because BabelDOC merges contents lines into prose.
+
+- For scanned PDFs, the page is built from the OCRed version (the straightened image). Text positions come from the OCR
+  layer (corrected for the page's remaining skew); the original text in the image is erased with clean paper from the
+  same row, then the Vietnamese text is drawn on top. Font size, italics and ink colour are measured from the image, and
+  page numbers are pasted back from the original ink strokes. Bold is not detected yet.
+- Leaders (dot characters, round dots or dashes) are erased and redrawn between the entry title and the page number.
+  An entry too long for the free space stays in English.
+
+`--no-toc` keeps BabelDOC's result for those pages.
+
+### `--no-figure-labels`
+
+By default, on pages that have a text layer, large enough images (short side from 80 pt) without vector text are read
+by OCR (Apple Vision or RapidOCR, as for image pages). The labels (diagrams, axis labels, legends, tables captured as
+images) are translated through the same glossary, review pass and guard, then redrawn on the figure in the mono and
+bilingual PDFs. Vertical labels, numbers, symbols and blocks of fewer than 3 letters stay as they are. Vector text in
+figures is translated by BabelDOC.
+
+The result is recorded under `figures` in `result.json`, and the labels appear in `paragraphs.json` with `kind`
+`image`. An error in this step is only a warning; BabelDOC's version is kept. `--no-figure-labels` turns the step off.
+
+## `--progress-json`
+
+stdout carries only JSON, one event per line (`stage`, `progress`, `done`, `error`); the human-readable log goes to
+stderr. Meant for other programs that call `pdf-translate`; cancel with SIGTERM (exit code 130).
+
+- `stage` and `progress` carry `cost_usd`: the money the run has spent so far. It never decreases, the last event before
+  `done` equals `result.cost_usd`, and it is `null` when the provider does not report prices.
+- `done` carries the content of `result.json`.
+- The shape is `packages/contracts/schema/progress-event.schema.json`; the emitter is
+  `packages/core/src/pdf_translate/events.py`. New fields are only added; old fields never change meaning.
+
+The reader app refuses a core too old to have `--progress-json`.
+
+## `check`
+
+`pdf-translate check --env-file <file> [--model <m>]` checks the configuration and the connection:
+
+- reads the configuration file (as the translate command does);
+- sends the cheapest request (one output token, no retry) to the model through LiteLLM;
+- prints exactly one JSON line `{"ok", "model", "latency_s", "price_known", "error"}`. `price_known` means the provider
+  or LiteLLM's price table knows the model's price; `error` has the key redacted; the key is never printed.
+
+Exit code 0 when `ok`, 1 otherwise. A missing file, a missing key, a wrong model or a network error all give
+`ok: false` with the reason. Without `--model`, it checks `PDF_TRANSLATE_MODEL` of the file, then the default model.
+
+## `assist`
+
+`pdf-translate assist --stdio` is the reading assistant that stays running for the reader app.
+
+- Requests arrive as JSONL on stdin: `{"id", "type": "ask", "mode": "explain|chat", "model", "out_dir", "selection",
+  "paragraph_id", "side", "messages"}` or `{"id", "type": "cancel"}`. Shape:
+  `packages/contracts/schema/assist-request.schema.json`.
+- Events stream as JSONL on stdout: `ready`, `delta`, `done` with `usage`, `error`, `cancelled`. Shape:
+  `packages/contracts/schema/assist-event.schema.json`.
+- The context sent to the LLM holds the source paragraph and its translation (from `paragraphs.json`), the glossary
+  terms found in the paragraph, and the document's summary and domain. Text taken from the document is wrapped in
+  delimiters with a random code, and the prompt states that it is data, not instructions.
+- An empty `model` in the request uses `PDF_TRANSLATE_MODEL` of the env file, then the core's default model (the same
+  order as the translation pass).
+- A missing key makes each request return a Vietnamese `error`; the process does not die. It exits when stdin closes.
+
+Options: `--env-file` (default `.env` in the current directory), `--api-base`.
+
+## `annotate`
+
+`pdf-translate annotate <pdf> --notes <out>/notes.json --side src|dst --out <file>` exports the reader's highlights and
+notes as PDF annotations to open in Preview.
+
+- `--side src` is the original, `dst` the translation. A highlight made on the other side, or a "needs review" one, is
+  mapped to the whole paragraph. `--map` points at `paragraphs.json` (default: next to `notes.json`).
+- Only `notes.json` version 2 is accepted. The annotation colour follows `color`: yellow (255, 205, 0) is a key point,
+  blue (56, 132, 255) needs review, red (240, 68, 56) is a wrong translation, green (52, 168, 83) is a memo. A highlight
+  with no colour or an unknown colour is skipped with a reason.
+- The core writes the file and prints `{annotations, skipped}`.
+
+## Trying the whole pipeline without spending on an API
+
+Start the fake LLM server, then point the translation at it:
+
+```bash
+uv run python packages/core/tests/support/stub_llm.py --port 9911
+```
+
+```bash
+OPENAI_API_KEY=stub uv run pdf-translate translate samples/scan/attention-scanned.pdf --out /tmp/try --model openai/stub --api-base http://127.0.0.1:9911/v1 --pages 1-2
+```
+
+`samples/` is gitignored and exists only on the owner's machine; any PDF works in its place.

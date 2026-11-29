@@ -1,0 +1,136 @@
+// The app's Translate dialogs (single document and batch) and Settings, plus the path between them: "Đổi model…" opens Settings and then returns to
+// the Translate dialog with exactly the in-progress choices. This is the only place (besides the queue's "Thử lại") that calls the controller's translate-enqueue commands.
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { docView } from "../library/library-model";
+import type { Controller } from "../state/controller";
+import { activeJob } from "../state/queue";
+import { docJob } from "../state/store";
+import { baseName } from "../translate/client";
+import { BatchTranslateDialog } from "./batch-translate-dialog";
+import { countPdfChars, type CountPdf } from "./pdf-chars";
+import { SettingsDialog, type SettingsServices } from "./settings-dialog";
+import { TranslateDialog, type TranslateRequest } from "./translate-dialog";
+import type { BookView } from "./use-book-plan";
+
+/** Enqueue the translation the user just chose in the Translate dialog. */
+export function startTranslation(controller: Pick<Controller, "translate" | "appendPages">, request: TranslateRequest): Promise<boolean> {
+  const { pages, append, numPages, estimate, choice } = request;
+  return append && pages ? controller.appendPages(pages, numPages, estimate, choice) : controller.translate(estimate, { ...choice, pages });
+}
+
+type Target = { key: number; kind: "doc"; page: number | null } | { key: number; kind: "batch"; pdfs: string[] };
+
+export interface AppDialogs {
+  /** Translate dialog of the open document; `page` is the preselected page (the "chưa dịch" banner). */
+  openTranslate(page?: number | null): void;
+  /** Batch Translate dialog for the documents selected in the Library. */
+  openBatch(pdfs: string[]): void;
+  openSettings(): void;
+  element: ReactNode;
+}
+
+interface Options {
+  onOnboarding?(): void;
+  countPdf?: CountPdf;
+  settingsServices?: SettingsServices;
+}
+
+export function useAppDialogs(controller: Controller, book: BookView, { onOnboarding, countPdf = countPdfChars, settingsServices }: Options = {}): AppDialogs {
+  const { state, dispatch } = controller;
+  const [target, setTarget] = useState<Target | null>(null);
+  const [translateOpen, setTranslateOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Settings opened from "Đổi model…": closing Settings reopens the Translate dialog. */
+  const [backToTranslate, setBackToTranslate] = useState(false);
+
+  const openTranslate = useCallback((page: number | null = null) => {
+    setTarget({ key: Date.now(), kind: "doc", page });
+    setTranslateOpen(true);
+  }, []);
+  const openBatch = useCallback((pdfs: string[]) => {
+    if (!pdfs.length) return;
+    setTarget({ key: Date.now(), kind: "batch", pdfs });
+    setTranslateOpen(true);
+  }, []);
+  const openSettings = useCallback(() => {
+    setBackToTranslate(translateOpen);
+    setTranslateOpen(false);
+    setSettingsOpen(true);
+  }, [translateOpen]);
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    if (backToTranslate) setTranslateOpen(true);
+    setBackToTranslate(false);
+  };
+  const closeTranslate = () => setTranslateOpen(false);
+
+  const history = state.runStats?.runs ?? [];
+  const batchDocs = useMemo(
+    () => (target?.kind === "batch" ? target.pdfs.flatMap((pdf) => state.recents.filter((r) => r.pdf === pdf).map((r) => docView(r, state.queue))) : []),
+    [target, state.recents, state.queue],
+  );
+
+  const element = (
+    <>
+      {target?.kind === "doc" && state.doc && (
+        <TranslateDialog
+          key={target.key}
+          open={translateOpen}
+          fileName={baseName(state.doc.path)}
+          settings={state.settings}
+          envCheck={state.envCheck}
+          core={state.core}
+          history={history}
+          translation={state.translation}
+          book={book}
+          preselectPage={target.page}
+          queueBusy={!!activeJob(state.queue) && !docJob(state)}
+          onOpenSettings={openSettings}
+          onStart={(request) => {
+            closeTranslate();
+            void startTranslation(controller, request);
+          }}
+          onClose={closeTranslate}
+        />
+      )}
+      {target?.kind === "batch" && (
+        <BatchTranslateDialog
+          key={target.key}
+          open={translateOpen}
+          docs={batchDocs}
+          settings={state.settings}
+          envCheck={state.envCheck}
+          core={state.core}
+          history={history}
+          queueBusy={!!activeJob(state.queue)}
+          countPdf={countPdf}
+          onOpenSettings={openSettings}
+          onStart={(items, choice) => {
+            closeTranslate();
+            void controller.translateFiles(items, choice);
+          }}
+          onClose={closeTranslate}
+        />
+      )}
+      <SettingsDialog
+        open={settingsOpen}
+        settings={state.settings}
+        envCheck={state.envCheck}
+        core={state.core}
+        services={settingsServices}
+        onSave={(draft) => {
+          const { settings } = state;
+          controller.changeSettings(draft);
+          // the controller does not re-check by itself when the value is unchanged: re-check so Settings and the app both see the new state (core just installed, file just edited)
+          if (draft.corePath === settings.corePath) void controller.recheckCore();
+          if (draft.envFile === settings.envFile && draft.model === settings.model) void controller.recheckEnv();
+        }}
+        onPreviewTheme={(theme) => dispatch({ type: "settings_changed", settings: { theme } })}
+        onOnboarding={onOnboarding}
+        onClose={closeSettings}
+      />
+    </>
+  );
+
+  return { openTranslate, openBatch, openSettings, element };
+}

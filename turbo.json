@@ -1,0 +1,22 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  // Loose: every task sees the whole environment. Tests need many machine variables (HOME, UV_*, CARGO_HOME,
+  // RUSTUP_HOME, PYTHONUTF8, TZ, CI, ...) and their results are never cached, so filtering them buys nothing.
+  "envMode": "loose",
+  "tasks": {
+    "build": { "outputs": ["dist/**"] },
+    "typecheck": {},
+    "lint": {},
+    "test": { "cache": false },
+    // cargo test compiles the app, which embeds the built frontend (frontendDist).
+    "@pdf-translate/desktop#test": { "dependsOn": ["build"], "cache": false },
+    // Not a real dependency, an ordering: the core's shards take most of the CPU for ~11 minutes, and vitest run next
+    // to them hits its 5 s test timeout. Desktop tests (~1-2 min) go first. Core alone: `--filter=@pdf-translate/core --only`.
+    "@pdf-translate/core#test": { "dependsOn": ["@pdf-translate/desktop#test"], "cache": false },
+    "test:ci": { "cache": false },
+    // packages/contracts: writes the generated types into other packages (core, desktop), so never cached. No task
+    // depends on it: the generated code is committed, and CI runs `gen -- --check` in the desktop job.
+    "gen": { "cache": false },
+    "test:full": { "cache": false }
+  }
+}

@@ -1,0 +1,265 @@
+"""Builds the self-contained Python core for the app: portable Python + locked libraries + OCR models + BabelDOC fonts/models,
+so the app runs on a machine without uv, without the repo and without network access (except LLM calls). Runs on Apple-silicon
+macOS and Windows x64; the built core only runs on the same platform as the build machine (the binary libraries are that
+platform's builds).
+
+  uv run python tools/build-core/build-core.py [output dir]      (default apps/desktop/src-tauri/resources/core)
+
+Needs uv and network access at build time (downloading libraries and models); rerunning rebuilds from scratch, downloads are kept
+in apps/desktop/.build-cache.
+Check the freshly built core: `uv run python tools/build-core/checks/bundled-core-check.py` (every command path in a clean
+environment, prints sizes).
+
+Output (macOS about 670 MB, about 290 MB gzipped):
+  launch.py              launcher (tools/build-core/core-launch.py): `python -B -s launch.py <command>` sets PYTHONPATH, the paths to
+                         models and the bytecode directory relative to its own location, then runs `python -m pdf_translate.cli`
+  bin/pdf-translate      (macOS) or bin/pdf-translate.cmd (Windows): calls launch.py, for command-line users; the app does not use it
+  python/                uv's portable CPython (python-build-standalone), without pip, Tk, idle; Windows adds the Visual C++
+                         runtime DLLs
+  site-packages/         the libraries of uv.lock (no dev) and pdf_translate, unused packages pruned, plus core-shims/ (a trimmed
+                         skimage); no bytecode (compiled into the user's cache on first run); on macOS the binary libraries
+                         are stripped and ad-hoc signed
+  models/rapidocr/       RapidOCR's two onnx files
+  models/babeldoc/       English font families and one symbol font, the layout model, cmaps, BabelDOC's tiktoken
+"""
+from __future__ import annotations
+
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = next(p for p in HERE.parents if (p / "uv.lock").is_file())  # repository root
+CORE = ROOT / "packages" / "core"
+CACHE = ROOT / "apps" / "desktop" / ".build-cache"
+PYVER = "3.12"
+WINDOWS = sys.platform == "win32"
+
+# Unused packages: no core path loads them (`tools/build-core/checks/bundled-core-check.py --trace` records the modules of every
+# process across every command; rerun that check after every upgrade of pdf2zh_next, BabelDOC or litellm-core). By group:
+# - pdf2zh_next's gradio web UI and the dependencies it and pandas, sklearn pull in: gradio gradio_client gradio_pdf
+#   gradio_i18n langcodes language_data marisa_trie pandas pytz narwhals sklearn rapidfuzz Levenshtein rtree typer pydub
+# - pdf2zh_next's other translators (the core always calls OpenAI-compatible through the review proxy): deepl ollama
+#   xinference_client tencentcloud
+# - Hugging Face Hub: only loaded by litellm when counting tokens for a Bedrock model; BabelDOC declares the dependency but never imports it
+# - joblib: pdf2zh_next only loads it on Windows, inside try/except, to stop a PowerShell window popping up under pythonw.exe (the core runs
+#   python.exe); PyObjCTest: PyObjC's test data; bin: the packages' commands, which the core never calls
+# Keep azure, fastapi, starlette, websockets, opentelemetry: litellm loads them depending on the user's config (azure/ models,
+# guardrail errors).
+PRUNE_PACKAGES = """gradio gradio_client gradio_pdf gradio_i18n langcodes language_data marisa_trie pandas pytz narwhals sklearn
+rapidfuzz Levenshtein rtree typer pydub deepl ollama xinference_client tencentcloud huggingface_hub hf_xet fsspec joblib PyObjCTest
+bin""".split()
+# BabelDOC only uses skimage.metrics.structural_similarity (rust_scan_service.py); scikit-image pulls in scipy, networkx, imageio,
+# tifffile. Replaced by a trimmed copy in core-shims (tools/build-core/checks/test_ssim_shim.py compares it with the real one).
+SKIMAGE_STACK = "skimage scipy scipy.libs networkx imageio tifffile lazy_loader".split()
+
+
+def die(msg: str) -> None:
+    sys.exit(f"Lỗi: {msg}")
+
+
+def step(msg: str) -> None:
+    print(f"== {msg}", flush=True)
+
+
+def run(cmd: list, **kw) -> subprocess.CompletedProcess:
+    return subprocess.run([str(c) for c in cmd], check=True, **kw)
+
+
+def rm(*paths: Path) -> None:
+    for p in paths:
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p)
+        elif p.exists() or p.is_symlink():
+            p.unlink()
+
+
+def portable_python() -> Path:
+    """uv's CPython directory (not the python of the repo's .venv, which `uv python find` may return)."""
+    target = {("Darwin", "arm64"): "macos-aarch64", ("Windows", "AMD64"): "windows-x86_64"}.get((platform.system(), platform.machine()))
+    if target is None:
+        die(f"chưa hỗ trợ dựng lõi trên {platform.system()} {platform.machine()} (chỉ macOS chip Apple và Windows x64).")
+    run(["uv", "python", "install", PYVER], stdout=subprocess.DEVNULL)
+    base = Path(subprocess.run(["uv", "python", "dir"], check=True, capture_output=True, text=True).stdout.strip())
+    pattern = re.compile(rf"cpython-{re.escape(PYVER)}\.(\d+)-{target}-none$")
+    found = sorted((int(m.group(1)), p) for p in base.iterdir() if (m := pattern.match(p.name)))
+    if not found:
+        die(f"không thấy CPython {PYVER} của uv ({target}) trong {base}.")
+    return found[-1][1]
+
+
+class Layout:
+    """Path inside the python/ directory following python-build-standalone's layout on each platform."""
+
+    def __init__(self, py: Path) -> None:
+        self.root = py
+        if WINDOWS:
+            self.exe, self.stdlib = py / "python.exe", py / "Lib"
+        else:
+            self.exe, self.stdlib = py / "bin" / "python3", py / "lib" / f"python{PYVER}"
+
+    def extras(self) -> list[Path]:
+        """Package installer, Tk UI, idle and command-line tools shipped with portable Python; the core uses none of them."""
+        lib = self.stdlib
+        common = [*lib.glob("site-packages/pip*"), *(lib / d for d in ("idlelib", "ensurepip", "tkinter", "turtledemo"))]
+        py = self.root
+        if WINDOWS:
+            return [*common, py / "tcl", py / "include", py / "libs", py / "Scripts", *py.glob("DLLs/_tkinter*"), *py.glob("DLLs/tcl*.dll"),
+                    *py.glob("DLLs/tk*.dll")]
+        return [*common, *lib.glob("lib-dynload/_tkinter*"), *(py / "lib").glob("tcl9*"), *(py / "lib").glob("tk9*"),
+                *(py / "lib").glob("thread*"), *(py / "lib").glob("itcl*"), *(py / "lib").glob("libtcl9*"), *(py / "lib").glob("libtk9*"),
+                py / "lib" / "pkgconfig", py / "include", py / "share",
+                *(py / "bin" / n for n in ("pip", "pip3", f"pip{PYVER}", "idle3", f"idle{PYVER}", "2to3", f"2to3-{PYVER}", "pydoc3", f"pydoc{PYVER}"))]
+
+
+def install_packages(layout: Layout, sp: Path) -> None:
+    step("Cài thư viện theo uv.lock")
+    req = CACHE / "requirements.txt"
+    run(["uv", "export", "--frozen", "--package", "pdf-translate", "--no-dev", "--no-editable", "--no-emit-project", "--no-hashes", "-o", req], cwd=ROOT,
+        stdout=subprocess.DEVNULL)
+    # --link-mode copy: the strip and signing steps below modify files in place, which must not leak into uv's cache if the
+    # builder set UV_LINK_MODE=hardlink
+    common = ["uv", "pip", "install", "--python", layout.exe, "--target", sp, "--no-deps", "--link-mode", "copy", "-q"]
+    run([*common, "-r", req])
+    run([*common, CORE])
+
+
+def prune(layout: Layout, sp: Path) -> None:
+    step("Cắt gói không dùng")
+    for pkg in PRUNE_PACKAGES:
+        rm(sp / pkg, *sp.glob(f"{pkg}.cp*.so"), *sp.glob(f"{pkg}.cp*.pyd"))  # some packages are a single binary library file
+    rm(*(d for d in sp.rglob("*") if d.is_dir() and d.name in ("tests", "test")))
+
+    step("Cắt phần thừa")
+    # The rapidocr wheel ships its models, identical to models/rapidocr below; rapid_engine always points Global.model_root_dir there.
+    rm(*sp.glob("rapidocr/models/*.onnx"))
+    rm(*layout.extras())
+    # onnxruntime dev tools (model conversion, quantization), the litellm proxy's admin web UI, C sources only needed at compile time.
+    rm(*(sp / "onnxruntime" / d for d in ("transformers", "tools", "quantization")), sp / "litellm" / "proxy" / "_experimental" / "out")
+    rm(*(f for f in sp.rglob("*") if f.suffix in (".c", ".h", ".pyx", ".pxd") and f.is_file()))
+    rm(*(sp / d for d in SKIMAGE_STACK))
+    shutil.copytree(HERE / "core-shims", sp, dirs_exist_ok=True)
+
+
+def fetch_models(layout: Layout, out: Path, sp: Path) -> None:
+    stage = CACHE / "home"
+    step(f"Model OCR và font BabelDOC (tải một lần vào {stage})")
+    stage.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "HOME": str(stage), "USERPROFILE": str(stage), "PYTHONPATH": str(sp)}
+    run([layout.exe, "-c", "from pdf_translate import rapid_engine\n"
+                           "from babeldoc.assets.assets import warmup\n"
+                           "rapid_engine.get_engine()  # hai model onnx vào ~/.cache/pdf-translate/rapidocr\n"
+                           "warmup()  # font, model bố cục, cmap, tiktoken vào ~/.cache/babeldoc\n"], env=env)
+    rapid = out / "models" / "rapidocr"
+    rapid.mkdir(parents=True)
+    for onnx in (stage / ".cache" / "pdf-translate" / "rapidocr").glob("*.onnx"):
+        shutil.copy2(onnx, rapid)
+    babeldoc = out / "models" / "babeldoc"
+    shutil.copytree(stage / ".cache" / "babeldoc", babeldoc, ignore=shutil.ignore_patterns("working", "cache.v1.db*"))
+    # Only the fonts in KEEP_FONTS: English families and one symbol font (pdf_translate/babeldoc_fonts.py explains why); the cache of
+    # older builds may still hold the whole CJK font set.
+    keep = subprocess.run([str(layout.exe), "-c", "from pdf_translate.babeldoc_fonts import KEEP_FONTS; print('\\n'.join(KEEP_FONTS))"],
+                          env=env, check=True, capture_output=True, text=True).stdout.split()
+    for font in (babeldoc / "fonts").iterdir():
+        if font.name not in keep:
+            rm(font)
+    have = sorted(f.name for f in (babeldoc / "fonts").iterdir())
+    if have != sorted(keep):
+        die(f"models/babeldoc/fonts không khớp KEEP_FONTS: thiếu {sorted(set(keep) - set(have))}.")
+
+
+def write_launchers(out: Path) -> None:
+    shutil.copy2(HERE / "core-launch.py", out / "launch.py")
+    (out / "bin").mkdir()
+    if WINDOWS:
+        (out / "bin" / "pdf-translate.cmd").write_text(
+            '@echo off\r\nrem Lệnh khởi chạy lõi cho người dùng dòng lệnh; mọi thiết lập nằm trong launch.py.\r\n'
+            '"%~dp0..\\python\\python.exe" -B -s "%~dp0..\\launch.py" %*\r\n', encoding="utf-8")
+    else:
+        sh = out / "bin" / "pdf-translate"
+        sh.write_text('#!/bin/sh\n# Lệnh khởi chạy lõi cho người dùng dòng lệnh; mọi thiết lập nằm trong launch.py.\n'
+                      'here=$(cd "$(dirname "$0")/.." && pwd -P)\n'
+                      'exec "$here/python/bin/python3" -B -s "$here/launch.py" "$@"\n', encoding="utf-8")
+        sh.chmod(0o755)
+    shutil.copy2(ROOT / ".env.example", out / ".env.example")  # the app takes the config template from here when there is no repo
+
+
+def strip_and_sign(out: Path, layout: Layout) -> None:
+    """macOS: local symbols take about 15% of the binary libraries. strip breaks the signature, and macOS kills a process right
+    away when it loads a library with a broken signature (tried: import cv2 dies), so re-sign each file ad hoc, then verify; a file
+    that cannot be signed fails the build."""
+    step("Strip và ký lại thư viện nhị phân")
+    exe = layout.root / "bin" / f"python{PYVER}"
+    libs = [f for f in out.rglob("*") if f.is_file() and not f.is_symlink() and (f.suffix in (".so", ".dylib") or f == exe)]
+    for lib in libs:
+        subprocess.run(["strip", "-x", lib], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # some files have nothing to strip
+        if subprocess.run(["codesign", "--force", "--sign", "-", lib], capture_output=True).returncode:
+            die(f"không ký được {lib}.")
+        if subprocess.run(["codesign", "--verify", lib], capture_output=True).returncode:
+            die(f"chữ ký hỏng sau khi ký: {lib}.")
+
+
+def bundle_vc_runtime(layout: Layout) -> None:
+    """Windows: onnxruntime and opencv need the Visual C++ C++ libraries (msvcp140.dll...), which the wheels do not ship and a
+    clean machine may not have installed. Copy the runtime DLL set from Visual Studio's Redist directory on the build machine next
+    to python.exe (Microsoft allows shipping them with an app this way; Windows looks for an extension's dependent DLLs in
+    python.exe's directory). Files the portable Python already has are kept."""
+    step("Thư viện Visual C++ cạnh python.exe")
+    roots = [Path(os.environ.get(v, "")) / "Microsoft Visual Studio" for v in ("ProgramFiles", "ProgramFiles(x86)")]
+    found = sorted((p for r in roots for p in r.glob("*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT") if p.is_dir()),
+                   key=lambda p: [int(x) for x in re.findall(r"\d+", p.parent.parent.name)])
+    if not found:
+        die("không thấy thư mục VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT của Visual Studio (cài Visual Studio Build Tools).")
+    for dll in found[-1].glob("*.dll"):
+        if not (layout.root / dll.name).exists():
+            shutil.copy2(dll, layout.root)
+    print(f"  từ {found[-1]}")
+
+
+def tree_mb(path: Path) -> int:
+    return sum(f.lstat().st_size for f in path.rglob("*") if f.is_file() and not f.is_symlink()) >> 20
+
+
+def main() -> None:
+    if not shutil.which("uv"):
+        die("không thấy uv. Cài từ https://docs.astral.sh/uv/.")
+    out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "apps" / "desktop" / "src-tauri" / "resources" / "core"
+    if out == Path(out.anchor) or out in (ROOT, CORE, HERE):
+        die(f"thư mục ra không hợp lệ: {out}")
+    py_home = portable_python()
+    step(f"Python di động {py_home.name}")
+
+    step(f"Dựng lại {out}")
+    rm(out)
+    out.mkdir(parents=True)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    (out / ".gitkeep").touch()  # Tauri requires the resources directory even before the core is built; this file is committed
+    shutil.copytree(py_home, out / "python", symlinks=True)
+    layout = Layout(out / "python")
+    sp = out / "site-packages"
+
+    install_packages(layout, sp)
+    prune(layout, sp)
+    fetch_models(layout, out, sp)
+    # No bundled bytecode (about 160 MB, next to the .py files themselves): launch.py lets Python compile into the user's cache on the first
+    # run (about 3 seconds slower, once). The model download step above wrote __pycache__ into this tree, so delete it after that step.
+    step("Bỏ bytecode")
+    rm(*(d for d in out.rglob("__pycache__") if d.is_dir()))
+    write_launchers(out)
+    if sys.platform == "darwin":
+        strip_and_sign(out, layout)
+    if WINDOWS:
+        bundle_vc_runtime(layout)
+
+    step("Kích thước")
+    for part in (out / "python", sp, out / "models" / "rapidocr", out / "models" / "babeldoc"):
+        print(f"  {tree_mb(part):6d} MB  {part}")
+    print(f"  {tree_mb(out):6d} MB  tổng")
+
+
+if __name__ == "__main__":
+    main()

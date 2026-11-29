@@ -1,0 +1,304 @@
+"""Translation step: pdf2zh_next (BabelDOC) through the review proxy for text pages, redraw for image pages."""
+
+import asyncio
+import logging
+import secrets
+import shutil
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from ... import edits, source_lang as _lang
+from ...config import Settings
+from ...events import Progress, cancel_requested
+from ...glossary import glossary_terms, reference_region
+from ...review import Proxy, ProxyState
+from ..context import REVIEW_FILE, RunContext, TranslateOptions
+from ..run_log import _LineHandler
+from . import figures, toc
+
+
+def babeldoc_cache_dir() -> Path:
+    """The `working/` folder BabelDOC uses when debug is on (fixed by the input file name)."""
+    return Path.home() / ".cache" / "babeldoc" / "working"
+
+
+def build_pdf2zh_settings(args: list[str]):
+    """Builds pdf2zh_next's `SettingsModel` from exactly the argument list the `pdf2zh_next` executable accepts.
+
+    Uses `ConfigManager().initialize_config()` (the path pdf2zh_next's own CLI takes) instead of building SettingsModel
+    by hand: defaults, validation and flag names are identical to running the executable, so we depend only on the
+    published command-line interface, not on the internal structure of the settings groups.
+    """
+    from pdf2zh_next.config import ConfigManager
+
+    saved = sys.argv
+    sys.argv = ["pdf2zh_next", *args]
+    try:
+        return ConfigManager().initialize_config()
+    finally:
+        sys.argv = saved
+
+
+async def run_pdf2zh(settings, source: Path, progress: Progress, log, base: float = 0.0, span: float = 100.0) -> dict:
+    """Runs `do_translate_async_stream`, turning `progress_update` into progress events. Returns the `finish` event.
+
+    `base` and `span` assign the range [base, base + span] of the translate stage's progress bar to this pass (documents mixing image
+    pages and text pages)."""
+    from pdf2zh_next.high_level import do_translate_async_stream
+
+    label = None
+    high = 0.0
+    last: tuple | None = None
+    async for event in do_translate_async_stream(settings, source):
+        kind = event.get("type")
+        if kind == "progress_update":
+            # BabelDOC's overall_progress sometimes goes back when moving to a new stage (94.9 then 90.2): report only non-decreasing values
+            high = max(high, float(event.get("overall_progress") or 0.0))
+            percent = base + span * high / 100.0
+            stage_name = str(event.get("stage") or "")
+            current, total = event.get("stage_current"), event.get("stage_total")
+            if (stage_name, percent, current, total) != last:
+                last = (stage_name, percent, current, total)
+                progress.progress("translate", percent, current, total, stage_name)
+            if stage_name != label:  # normal mode: one line per new stage, in place of pdf2zh_next's rich bar
+                label = stage_name
+                log(f"   [{percent:3.0f}%] {stage_name}")
+        elif kind == "finish":
+            return event
+        elif kind == "error":
+            raise RuntimeError(f"pdf2zh_next báo lỗi: {event.get('error', 'không rõ')}")
+    if cancel_requested.is_set():  # pdf2zh_next's event stream swallows KeyboardInterrupt and ends quietly
+        raise KeyboardInterrupt
+    raise RuntimeError("pdf2zh_next kết thúc mà không trả kết quả")
+
+
+@dataclass
+class BabeldocPass:
+    """One pdf2zh_next pass: input PDF, output folder and the pass's share of the progress bar; `settings`, `opts` and `progress` are passed
+    separately."""
+
+    source: Path
+    out_dir: Path
+    flags: list[str]
+    pages: str | None
+    dual: bool = True
+    mono: bool = True
+    base: float = 0.0
+    span: float = 100.0
+
+
+def babeldoc_run(
+    job: BabeldocPass, settings: Settings, opts: TranslateOptions, glossary: Path, state: ProxyState, progress: Progress
+) -> None:
+    """Translates `job.source` with pdf2zh_next through the review proxy; the outputs land in `job.out_dir` as `<source>.vi.mono.pdf` and
+    `.dual.pdf`."""
+    log = progress.log
+    with Proxy(state, port=opts.port) as proxy:
+        if proxy.port != opts.port:
+            log(f"   cổng {opts.port} bận, proxy dùng cổng {proxy.port} (cache dịch của BabelDOC sẽ không trúng)")
+        progress.stage("translate", "Dịch và dựng lại PDF")
+        log(f"== Dịch bằng pdf2zh_next qua proxy {proxy.base_url} (soát: {'bật' if opts.review else 'tắt'}, model: {settings.model})")
+        args = [
+            "--openaicompatible",
+            "--term-openaicompatible",
+            "--lang-in",
+            opts.source_lang,
+            "--lang-out",
+            "vi",
+            "--output",
+            str(job.out_dir),
+            "--qps",
+            str(int(settings.qps)),
+            "--openai-compatible-base-url",
+            proxy.base_url,
+            "--openai-compatible-api-key",
+            state.token or "proxy",
+            "--openai-compatible-model",
+            settings.model,
+            "--openai-compatible-timeout",
+            str(opts.timeout),
+            "--term-openai-compatible-base-url",
+            proxy.base_url,
+            "--term-openai-compatible-api-key",
+            state.token or "proxy",
+            "--term-openai-compatible-model",
+            settings.model,
+            "--no-auto-extract-glossary",
+            "--glossaries",
+            str(glossary),
+            "--custom-system-prompt",
+            _lang.system_prompt(opts.source_lang),
+            *job.flags,
+        ]
+        if opts.source_lang == "ja":
+            args += [
+                "--min-text-length",
+                "1",
+            ]  # the default of 5 characters skips short Japanese headings (概要, はじめに); spike: 2-character headings translate fine
+        if job.pages:
+            args += ["--pages", job.pages]
+        if not job.dual:
+            args.append("--no-dual")
+        if not job.mono:
+            args.append("--no-mono")
+        if opts.ignore_cache or opts.bypass_cache:
+            args.append("--ignore-cache")
+        args += [*opts.extra_args, str(job.source)]
+        pdf2zh_settings = build_pdf2zh_settings(args)
+        handler = _LineHandler(log)  # pdf2zh_next's log goes to the same place as the pipeline's log (stdout or stderr)
+        logging.getLogger().addHandler(handler)
+        try:
+            asyncio.run(run_pdf2zh(pdf2zh_settings, job.source, progress, log, job.base, job.span))
+        finally:
+            logging.getLogger().removeHandler(handler)
+
+
+def _overlay_base(ctx: RunContext, share: float) -> Path | None:
+    """The text pages (if any) of a mixed document go through BabelDOC first; returns the base PDF the image pages are drawn onto (None
+    when all pages are images)."""
+    from ...imagepage import pages_spec
+
+    if not ctx.text_pages:
+        return None
+    assert ctx.glossary is not None and ctx.state is not None
+    log = ctx.progress.log
+    mono_path = ctx.out_dir / f"{ctx.name}.vi.mono.pdf"
+    log(
+        f"== {len(ctx.text_pages)} trang có chữ đi đường BabelDOC (trang "
+        f"{pages_spec(ctx.text_pages)}), {len(ctx.image_pages)} trang ảnh vẽ lại sau"
+    )
+    # BabelDOC builds the base (mono only, its bilingual copy is skipped: the bilingual PDF is rebuilt from the original and final output)
+    babeldoc_run(
+        BabeldocPass(ctx.pdf, ctx.out_dir, [], pages_spec(ctx.text_pages), dual=False, mono=True, base=0.0, span=100.0 * share),
+        ctx.settings,
+        ctx.opts,
+        ctx.glossary,
+        ctx.state,
+        ctx.progress,
+    )
+    base_pdf = ctx.out_dir / f"{ctx.name}.babeldoc-base.pdf"
+    shutil.move(str(mono_path), str(base_pdf))
+    try:
+        if ctx.opts.toc:
+            toc.run(ctx, ctx.pdf, [base_pdf], ctx.text_pages)
+        if ctx.opts.figure_labels:
+            figures.run(ctx, [base_pdf], ctx.text_pages)
+    except BaseException:  # cancelled midway: keep the BabelDOC output that cost money, renamed back to mono
+        base_pdf.replace(mono_path)
+        raise
+    return base_pdf
+
+
+def overlay(ctx: RunContext) -> None:
+    """Translates and redraws the image pages; the text pages (if any) go through BabelDOC first and the image pages are drawn onto that
+    output."""
+    from ...imagepage import translate_and_render
+    from ...imagepage.render import OverlayWriter
+    from ...imagepage.translate import PageTranslator
+
+    assert ctx.glossary is not None and ctx.state is not None
+    log, opts, settings, state, out_dir, result = ctx.progress.log, ctx.opts, ctx.settings, ctx.state, ctx.out_dir, ctx.result
+    mono_path, dual_path = out_dir / f"{ctx.name}.vi.mono.pdf", out_dir / f"{ctx.name}.vi.dual.pdf"
+    share = len(ctx.text_pages) / (len(ctx.text_pages) + len(ctx.image_pages))  # share of the progress bar for text pages
+    base_pdf = _overlay_base(ctx, share)
+    if not ctx.text_pages:  # with text pages the translate stage was already reported in the BabelDOC step
+        ctx.progress.stage("translate", "Dịch và vẽ lại trang ảnh")
+    log(f"== Dịch {len(ctx.image_pages)} trang ảnh rồi vẽ lại (soát: {'bật' if opts.review else 'tắt'}, model: {settings.model})")
+    # this route calls the LLM directly (not through pdf2zh_next, which enforces --qps itself): limit the rate here, and keep only a few
+    # pages in flight so memory does not balloon
+    for llm in (state.llm, state.review_llm):
+        llm.min_interval = 1.0 / settings.qps if settings.qps > 0 else 0.0
+    parallel = max(1, min(int(settings.qps), 4))
+    translator = PageTranslator(
+        state,
+        ctx.glossary,
+        cache_path=out_dir / "imagepage-cache.json",
+        ignore_cache=opts.ignore_cache or opts.bypass_cache,
+        parallel=parallel,
+        log=log,
+        source_lang=opts.source_lang,
+    )
+    writer = OverlayWriter(ctx.pdf, base_pdf)
+    ok = False
+    try:
+        report = translate_and_render(
+            ctx.pdf,
+            ctx.image_pages,
+            ctx.lines,
+            translator,
+            writer,
+            ctx.total_pages,
+            parallel=parallel,
+            out_dir=out_dir,
+            progress=lambda done, total: ctx.progress.progress(
+                "translate", 100.0 * share + (100.0 - 100.0 * share) * done / total, done, total
+            ),
+        )
+        writer.save(mono_path if opts.mono else None, dual_path if opts.dual else None)
+        ok = True
+    finally:
+        writer.close()
+        if base_pdf is not None:
+            if ok:
+                base_pdf.unlink(missing_ok=True)
+            else:  # failed or cancelled midway: keep the BabelDOC output that cost money, renamed back to mono
+                base_pdf.replace(mono_path)
+    ctx.timing["render_s"] = report["render_s"]
+    ctx.map_rows["image"] = report.pop("blocks", [])
+    result.layout_warnings = report["warnings"]
+    if report["untranslated"]:
+        result.image_untranslated = report["untranslated"]
+    result.image_unchanged = report["unchanged"]
+    for w in report["warnings"]:
+        log(f"   cảnh báo bố cục: trang {w['page']}, {w['type']}: {w['text']!r}")
+    if report["unchanged"]:
+        log(f"   {len(report['unchanged'])} khối còn nguyên văn nguồn (tên riêng hoặc ký hiệu), xem image_unchanged trong result.json")
+
+
+def run(ctx: RunContext, overrides: dict[str, str]) -> None:
+    """Sets up the review proxy (`ctx.state`), then translates: redraw if there are image pages, otherwise one BabelDOC pass.
+    `proxy_stats` is recorded even on error."""
+    assert ctx.glossary is not None and ctx.memory is not None
+    opts, out_dir, result, run_ = ctx.opts, ctx.out_dir, ctx.result, ctx.run
+    translate_start = time.monotonic()
+    ja = opts.source_lang == "ja"
+    state = ProxyState(
+        run_.llms["draft"],
+        run_.llms["review"],
+        review=opts.review,
+        log_path=out_dir / REVIEW_FILE,
+        memory=ctx.memory,
+        overrides=overrides,
+        replay=ctx.use_memory,
+        token=secrets.token_hex(16),
+        resume=run_.resume,
+        run_id=run_.run_id,
+        source_lang=opts.source_lang,
+        glossary_terms=glossary_terms(ctx.glossary) if ja else None,
+        reference_region=reference_region(ctx.source) if ja else None,
+    )
+    ctx.state = state
+    try:
+        if ctx.image_pages:
+            overlay(ctx)
+        else:
+            babeldoc_run(
+                BabeldocPass(ctx.source, out_dir, ctx.flags, opts.pages, opts.dual, opts.mono),
+                ctx.settings,
+                opts,
+                ctx.glossary,
+                state,
+                ctx.progress,
+            )
+    finally:
+        result.proxy_stats = dict(state.stats)
+        if state.rejected:  # the proxy's guard rejected an edit: record it with the reason, that paragraph uses the machine translation
+            known = {r["id"] for r in result.override_rejected or []}
+            ids = edits.ids_by_key(out_dir)
+            result.override_rejected = (result.override_rejected or []) + [
+                {"id": ids.get(k, k), "reason": v} for k, v in state.rejected.items() if ids.get(k, k) not in known
+            ]
+        ctx.timing["translate_s"] = round(time.monotonic() - translate_start, 1)
+        state.close()

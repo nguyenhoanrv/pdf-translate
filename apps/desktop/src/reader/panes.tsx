@@ -1,0 +1,217 @@
+import { readFile } from "@tauri-apps/plugin-fs";
+import { useEffect, useRef, useState } from "react";
+import { Reader } from "../pdf/reader";
+import type { NarrowPane } from "../shell/title-bar";
+import type { QueueJob } from "../state/queue";
+import { useAppState, useDispatch } from "../state/store";
+import { baseName } from "../translate/client";
+import { translationTag } from "./use-reading";
+import { PaneHead, translationDetail } from "./pane-head";
+import { sourceLangOf } from "../translate/source-lang";
+import { announceResume, resumePageOf, usePageReport } from "./resume-reading";
+import { SplitView, toggleSolo, twoPanes, type Solo } from "./split-view";
+import { TranslatedPaneState, translatedPaneViewOf } from "./translated-pane-state";
+
+interface Props {
+  onReader: (reader: Reader | null) => void;
+  /** Narrow window: only the `pane` pane is shown. */
+  narrow: boolean;
+  pane: NarrowPane;
+  onPane(pane: NarrowPane): void;
+  /** Show one side alone in a wide window (the caller already ignores it with a single pane or a narrow window). */
+  solo: Solo;
+  onSolo(solo: Solo): void;
+  /** Focus mode: pane headers fade out. */
+  focus?: boolean;
+  /** The current page of the original changed (written to the Library). */
+  onReportPage(page: number): void;
+  /** Translation pane with no translation yet: open the Translate dialog, retry a failed job, open Settings, view the log. */
+  onTranslate(): void;
+  onRetry(id: string): void;
+  onOpenSettings(): void;
+  onShowLog(job: QueueJob): void;
+}
+
+/**
+ * Two panes (original and translation) with synchronized scrolling, each with a header. Without a translation the translation pane
+ * shows the status (not translated, translating, queued, failed). Bilingual mode is a single pane showing the core's dual PDF,
+ * with the translation pane header.
+ */
+export function Panes({ onReader, narrow, pane, onPane, solo, onSolo, focus = false, onReportPage, onTranslate, onRetry, onOpenSettings, onShowLog }: Props) {
+  const state = useAppState();
+  const { doc, translation, view, resumePage, recents } = state;
+  const dispatch = useDispatch();
+  const leftEl = useRef<HTMLDivElement>(null);
+  const rightEl = useRef<HTMLDivElement>(null);
+  const reader = useRef<Reader | null>(null);
+  const [mounted, setMounted] = useState<Reader | null>(null);
+  /** The left pane finished opening the original (including the jump to the previously read page): only from now on is the current page recorded. */
+  const [sourceReady, setSourceReady] = useState(false);
+  /** Document already checked for "resume reading" (only once per document open). */
+  const resumedDoc = useRef<string | null>(null);
+  const recentsRef = useRef(recents);
+  recentsRef.current = recents;
+
+  const leftPath = view === "dual" && translation?.dual ? translation.dual : (doc?.path ?? null);
+  const rightPath = view === "split" ? (translation?.mono ?? null) : null;
+  // A re-translation overwrites the same file name: the translation date is part of the key so the pane reopens the new file
+  // (the original needs no reopen).
+  const leftKey = view === "dual" && translation?.dual ? `${leftPath}#${translation.date}` : leftPath;
+  const rightTag = rightPath ? translationTag(rightPath, translation?.date) : null;
+
+  useEffect(() => {
+    if (!leftEl.current || !rightEl.current) return;
+    const r = new Reader(leftEl.current, rightEl.current);
+    reader.current = r;
+    setMounted(r);
+    onReader(r);
+    return () => {
+      r.destroy();
+      reader.current = null;
+      setMounted(null);
+      onReader(null);
+    };
+    // onReader is a stable setter from App
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const paneView = translatedPaneViewOf(state);
+  // No translation yet: still two panes, the translation pane shows the status. A translation without a mono PDF (dual only) is one pane as before.
+  const split = twoPanes(view, translation);
+  const single = narrow && split;
+  /** When only one pane is visible (narrow window or solo view): that pane; with two panes, "src". */
+  const oneShown = single || (split && solo !== null);
+  const shown: NarrowPane = single ? pane : split && solo ? solo : "src";
+
+  // A pane's width changed (dragging the divider, opening the sidebar, Focus, resizing the window): each pane refits to its own width.
+  // Coalesce consecutive changes.
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined" || !leftEl.current || !rightEl.current) return;
+    let timer = 0;
+    const observer = new ResizeObserver(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void reader.current?.relayout(), 120);
+    });
+    observer.observe(leftEl.current);
+    observer.observe(rightEl.current);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  // Single pane (including returning to two panes from translation-only): switching panes brings the new pane to the position being
+  // read in the old one (even with synchronized scrolling off).
+  // Not when going from two panes to one side: both panes are visible, the chosen pane keeps its own position.
+  const lastShown = useRef({ shown, one: oneShown });
+  useEffect(() => {
+    const r = reader.current;
+    const from = lastShown.current;
+    lastShown.current = { shown, one: oneShown };
+    if (!r || !from.one || from.shown === shown || !r.left.doc || !r.right.doc) return;
+    const [leader, follower] = shown === "dst" ? [r.left, r.right] : [r.right, r.left];
+    r.sync.align(leader, follower);
+  }, [shown, oneShown]);
+
+  // Single pane: jumping to a highlight on the hidden side (notes list) switches to that side.
+  const onPaneRef = useRef(single ? onPane : onSolo);
+  onPaneRef.current = single ? onPane : onSolo;
+  useEffect(() => {
+    const r = reader.current;
+    if (!r || !oneShown) return;
+    return r.overlay.onJump((side) => onPaneRef.current(side));
+  }, [oneShown]);
+
+  const read = async (path: string | null) => (path ? await readFile(path) : null);
+  // Path open in the left pane: reopening that same file (a bilingual PDF just re-translated or rebuilt) keeps the current page.
+  const leftOpened = useRef<string | null>(null);
+
+  useEffect(() => {
+    const r = reader.current;
+    if (!r) return;
+    let current = true;
+    const keep = leftOpened.current === leftPath && r.left.doc ? r.left.viewer.currentPageNumber : null;
+    const source = view === "split" && !!doc && leftPath === doc.path;
+    // first open of the document (not a view-mode change or a dual reopen): go to the previously read page
+    const resume = source && doc && resumedDoc.current !== doc.path && resumePage === null ? resumePageOf(recentsRef.current, doc.path) : null;
+    if (doc) resumedDoc.current = doc.path;
+    setSourceReady(false);
+    void (async () => {
+      try {
+        const bytes = await read(leftPath);
+        if (!current) return;
+        await r.openLeft(bytes, resumePage ?? resume ?? keep);
+        leftOpened.current = leftPath;
+        if (resumePage) dispatch({ type: "resume_page_used" });
+        if (!current) return;
+        if (resume && r.left.viewer.currentPageNumber === resume) announceResume(resume, () => r.goToPage(1));
+        setSourceReady(source && !!bytes);
+      } catch (error) {
+        if (current) dispatch({ type: "set_error", message: `Không mở được ${leftPath}: ${String(error)}` });
+      }
+    })();
+    return () => {
+      current = false;
+    };
+    // resumePage only matters when the view mode changes; it is not a reason to reopen the file
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leftKey, dispatch]);
+
+  useEffect(() => {
+    const r = reader.current;
+    if (!r) return;
+    let current = true;
+    void (async () => {
+      try {
+        const bytes = await read(rightPath);
+        if (!current) return;
+        await r.openRight(bytes, rightTag);
+      } catch (error) {
+        if (current) dispatch({ type: "set_error", message: `Không mở được ${rightPath}: ${String(error)}` });
+      }
+    })();
+    return () => {
+      current = false;
+    };
+    // rightTag already includes rightPath
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rightTag, dispatch]);
+
+  usePageReport(mounted, sourceReady && view === "split", onReportPage);
+
+  // Bilingual (one pane showing the dual PDF) uses the translation pane header
+  const headOf = (side: NarrowPane): NarrowPane => (side === "src" && view === "dual" && translation?.dual ? "dst" : side);
+  const detailOf = (side: NarrowPane) => (side === "src" ? (doc ? baseName(doc.path) : null) : translation ? translationDetail(translation.result.model, translation.date) : null);
+
+  // Solo-view button: when already single-pane (Bilingual, dual only) the visible pane's button is disabled with a reason.
+  const soloOf = (side: NarrowPane) =>
+    split
+      ? { active: solo === side, onToggle: () => onSolo(toggleSolo(solo, side)) }
+      : { active: false, disabled: view === "dual" ? "Song ngữ đã là một khung" : "Chỉ có một khung", onToggle: () => undefined };
+
+  const section = (side: NarrowPane, ref: React.RefObject<HTMLDivElement | null>, label: string) => (
+    <section className="group/pane flex h-full min-w-0 flex-col bg-desk" aria-label={label} inert={(side === "dst" && !split) || (oneShown && shown !== side)}>
+      <PaneHead side={headOf(side)} single={single} detail={detailOf(headOf(side))} focus={focus} solo={single ? undefined : soloOf(side)} sourceLang={sourceLangOf(translation?.result)} />
+      <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-0 overflow-auto" data-pane-scroll={side} ref={ref} />
+        {side === "dst" && paneView && (
+          <div className="absolute inset-0 overflow-auto bg-desk">
+            <TranslatedPaneState view={paneView} onTranslate={onTranslate} onRetry={onRetry} onOpenSettings={onOpenSettings} onShowLog={onShowLog} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
+  return (
+    <SplitView
+      split={split}
+      narrow={narrow}
+      pane={shown}
+      solo={split ? solo : null}
+      onSwipe={(direction) => onPane(direction === "next" ? "dst" : "src")}
+      left={section("src", leftEl, split ? "Bản gốc" : view === "dual" ? "Bản song ngữ" : "Tài liệu")}
+      right={section("dst", rightEl, "Bản dịch")}
+    />
+  );
+}

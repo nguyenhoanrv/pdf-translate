@@ -1,0 +1,249 @@
+import { createContext, useContext, type Dispatch } from "react";
+import type { CoreInfo, EnvCheck, RecentView, TranslateResult } from "../translate/client";
+import { pickOutputs } from "../translate/client";
+import type { ParagraphMap } from "../pdf/parmap";
+import type { AssistState } from "../translate/assist";
+import type { ChatContext } from "./chat";
+import type { RunStats } from "../translate/sidecar";
+import { actionJobId, activeJob, emptyQueue, isFinishedPhase, queueReducer, type QueueAction, type QueueJob, type QueueState } from "./queue";
+
+export interface Translation {
+  mono: string | null;
+  dual: string | null;
+  result: TranslateResult;
+  /** Translation date (ISO 8601). */
+  date: string;
+}
+
+export interface AppError {
+  message: string;
+  logPath: string | null;
+  tail: string[];
+}
+
+export interface Settings {
+  envFile: string | null;
+  /** Model for both translation and review; empty uses `PDF_TRANSLATE_MODEL` from the env file. */
+  model: string;
+  corePath: string | null;
+  pages: string;
+  noReview: boolean;
+  ignoreCache: boolean;
+  /** UI theme; `system` follows `prefers-color-scheme`. */
+  theme: "system" | "light" | "dark";
+}
+
+/** Paragraph map of the open translation (`paragraphs.json`). */
+export interface ParmapState {
+  /** none: no translation yet; missing: no map because the core could not build it (`paragraph_map_error` in result.json; cross-highlighting off); error: broken file. */
+  status: "none" | "loading" | "ready" | "missing" | "error";
+  outDir: string | null;
+  map: ParagraphMap | null;
+  /** Previous map of the same folder (before retranslating), for rebinding highlights; null if none. */
+  previous: ParagraphMap | null;
+  error: string | null;
+  /** The user dismissed the "dịch lại để bật" (retranslate to enable) hint. */
+  hintHidden: boolean;
+}
+
+export const noParmap: ParmapState = { status: "none", outDir: null, map: null, previous: null, error: null, hintHidden: false };
+
+export interface AppState {
+  doc: { path: string } | null;
+  translation: Translation | null;
+  recents: RecentView[];
+  /** Run log of the documents in the Library (Statistics, estimates); null when not read yet. */
+  runStats: RunStats | null;
+  /** Translation queue, separate from the open document: opening another document does not touch it. */
+  queue: QueueState;
+  error: AppError | null;
+  notice: string | null;
+  settings: Settings;
+  settingsLoaded: boolean;
+  /** Result of checking the env file for the selected model (Rust), null when not checked yet. */
+  envCheck: EnvCheck | null;
+  core: { status: "checking" | "ok" | "missing"; info?: CoreInfo; error?: string };
+  /** split: original and translation side by side; dual: one pane showing the core's bilingual version. */
+  view: "split" | "dual";
+  /** Page to open next when switching between the two panes and the single dual pane; used once and then dropped. */
+  resumePage: number | null;
+  sidebar: { open: boolean; tab: SidebarTab };
+  /** Incremented on each request to put the cursor in the search box (Cmd+F). */
+  searchFocus: number;
+  parmap: ParmapState;
+  /** State of the assistant process (Explain, Chat); null when nothing has been heard from Rust yet. */
+  assist: AssistState | null;
+  /** Quote card attached to the Chat tab's input box (the toolbar's Ask button). */
+  chatContext: ChatContext | null;
+  /** Incremented each time the cursor needs to go into the chat input box. */
+  chatFocus: number;
+}
+
+/** Sidebar tabs: the Reading group (contents, search, pages) and the Working group (translation, glossary, notes, ask AI). */
+export type SidebarTab = "outline" | "search" | "pages" | "report" | "glossary" | "notes" | "chat";
+
+export const initialState: AppState = {
+  doc: null,
+  translation: null,
+  recents: [],
+  runStats: null,
+  queue: emptyQueue,
+  error: null,
+  notice: null,
+  settings: { envFile: null, model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system" },
+  settingsLoaded: false,
+  envCheck: null,
+  core: { status: "checking" },
+  view: "split",
+  resumePage: null,
+  sidebar: { open: false, tab: "outline" },
+  searchFocus: 0,
+  parmap: noParmap,
+  assist: null,
+  chatContext: null,
+  chatFocus: 0,
+};
+
+export type Action =
+  | { type: "open_doc"; path: string }
+  /** Close the document, back to the library. The queue keeps running. */
+  | { type: "close_doc" }
+  | { type: "settings_loaded"; settings: Partial<Settings> }
+  | { type: "settings_changed"; settings: Partial<Settings> }
+  | { type: "core_checked"; info?: CoreInfo; error?: string }
+  | { type: "env_checked"; check: EnvCheck }
+  | { type: "recents_loaded"; recents: RecentView[] }
+  | { type: "run_stats_loaded"; stats: RunStats }
+  | { type: "translation_found"; path: string; mono: string | null; dual: string | null; result: TranslateResult; date: string }
+  | { type: "queue"; action: QueueAction }
+  | { type: "set_view"; view: AppState["view"]; page?: number | null }
+  | { type: "set_sidebar"; open?: boolean; tab?: SidebarTab }
+  | { type: "focus_search" }
+  | { type: "resume_page_used" }
+  | { type: "dismiss_error" }
+  | { type: "set_error"; message: string }
+  | { type: "set_notice"; message: string }
+  | { type: "dismiss_notice" }
+  | { type: "parmap_loading"; outDir: string }
+  | { type: "parmap_loaded"; outDir: string; map: ParagraphMap | null; error?: string }
+  | { type: "parmap_hint_hidden" }
+  | { type: "assist_state"; state: AssistState }
+  | { type: "open_chat"; context?: ChatContext | null }
+  | { type: "set_chat_context"; context: ChatContext | null };
+
+export { TAIL_LINES } from "./queue";
+
+/** Running job (starting, running, cancelling) for the open document; null if none. */
+export const docJob = (state: AppState): QueueJob | null => {
+  const job = activeJob(state.queue);
+  return job && state.doc && job.pdf === state.doc.path ? job : null;
+};
+
+/** Pending job in the queue for the open document. */
+export const docWaiting = (state: AppState): QueueJob | null =>
+  (state.doc && state.queue.jobs.find((j) => j.pdf === state.doc!.path && j.phase === "waiting")) || null;
+
+/** The core is running on the open document (translating or rebuilding): editing is locked, because the core reads edits at start. */
+export const editsLocked = (state: AppState): boolean => docJob(state) !== null;
+
+const translationOf = (result: TranslateResult): Translation => {
+  const { mono, dual } = pickOutputs(result.outputs);
+  return { mono, dual, result, date: result.finished_at ?? new Date().toISOString() };
+};
+
+/** Apply a queue operation; when a job of the open document finishes, update the translation and report errors/notices as before. */
+function onQueue(state: AppState, action: QueueAction): AppState {
+  const queue = queueReducer(state.queue, action);
+  if (queue === state.queue) return state;
+  const next = { ...state, queue };
+  const id = actionJobId(action);
+  const job = queue.jobs.find((j) => j.id === id);
+  const mine = !!job && !!state.doc && job.pdf === state.doc.path;
+  if (!mine || !job) return next;
+  if (action.type === "starting") return { ...next, error: null, notice: null };
+  const before = state.queue.jobs.find((j) => j.id === id);
+  const ended = !!before && !isFinishedPhase(before.phase) && isFinishedPhase(job.phase);
+  if (!ended) return next;
+  const rebuild = job.kind === "rebuild";
+  const append = job.kind === "append";
+  if (job.phase === "done" && job.result) {
+    const translation = translationOf(job.result);
+    return append && job.result.appended ? { ...next, translation, notice: `Đã dịch thêm trang ${job.result.appended}.` } : { ...next, translation };
+  }
+  if (job.phase === "cancelled") return { ...next, notice: rebuild ? "Đã dừng dựng lại. Bản dịch cũ vẫn còn nguyên." : append ? "Đã dừng dịch thêm. Bản dịch cũ vẫn còn nguyên." : "Đã dừng việc dịch." };
+  const err = job.error ?? { message: "Không rõ lỗi.", logPath: null, tail: [] };
+  if (rebuild) return { ...next, error: { ...err, message: `Dựng lại không thành công: ${err.message} Bản dịch cũ vẫn còn nguyên.` } };
+  return { ...next, error: append ? { ...err, message: `Dịch thêm không thành công: ${err.message} Bản dịch cũ vẫn còn nguyên.` } : err };
+}
+
+export function reducer(state: AppState, action: Action): AppState {
+  switch (action.type) {
+    case "open_doc":
+      return { ...state, doc: { path: action.path }, translation: null, error: null, notice: null, view: "split", parmap: noParmap, chatContext: null };
+    case "close_doc":
+      return { ...state, doc: null, translation: null, error: null, notice: null, view: "split", parmap: noParmap, chatContext: null, resumePage: null };
+    case "settings_loaded":
+      return { ...state, settings: { ...state.settings, ...action.settings }, settingsLoaded: true };
+    case "settings_changed":
+      return { ...state, settings: { ...state.settings, ...action.settings } };
+    case "core_checked":
+      // neither a result nor an error: being re-checked (not a missing core)
+      return { ...state, core: action.info ? { status: "ok", info: action.info } : action.error !== undefined ? { status: "missing", error: action.error } : { status: "checking" } };
+    case "env_checked":
+      return { ...state, envCheck: action.check };
+    case "recents_loaded":
+      return { ...state, recents: action.recents };
+    case "run_stats_loaded":
+      return { ...state, runStats: action.stats };
+    case "translation_found":
+      // the user has opened another document, or a job that just finished has set a newer translation
+      if (state.doc?.path !== action.path || state.translation) return state;
+      return { ...state, translation: { mono: action.mono, dual: action.dual, result: action.result, date: action.date } };
+    case "queue":
+      return onQueue(state, action.action);
+    case "set_view":
+      return { ...state, view: action.view, resumePage: action.page ?? null };
+    case "set_sidebar":
+      return { ...state, sidebar: { open: action.open ?? state.sidebar.open, tab: action.tab ?? state.sidebar.tab } };
+    case "focus_search":
+      return { ...state, sidebar: { open: true, tab: "search" }, searchFocus: state.searchFocus + 1 };
+    case "resume_page_used":
+      return { ...state, resumePage: null };
+    case "dismiss_error":
+      return { ...state, error: null };
+    case "set_error":
+      return { ...state, error: { message: action.message, logPath: null, tail: [] } };
+    case "set_notice":
+      return { ...state, notice: action.message };
+    case "dismiss_notice":
+      return { ...state, notice: null };
+    case "parmap_loading": {
+      const same = state.parmap.outDir === action.outDir;
+      return { ...state, parmap: { ...noParmap, status: "loading", outDir: action.outDir, map: same ? state.parmap.map : null, hintHidden: same && state.parmap.hintHidden } };
+    }
+    case "parmap_loaded": {
+      if (state.parmap.outDir !== action.outDir) return state; // another translation has been opened
+      const previous = state.parmap.map && action.map && state.parmap.map.file.run_started_at !== action.map.file.run_started_at ? state.parmap.map : null;
+      const status = action.map ? "ready" : action.error ? "error" : "missing";
+      return { ...state, parmap: { ...state.parmap, status, map: action.map, previous, error: action.error ?? null } };
+    }
+    case "parmap_hint_hidden":
+      return { ...state, parmap: { ...state.parmap, hintHidden: true } };
+    case "assist_state":
+      return { ...state, assist: action.state };
+    case "open_chat":
+      return {
+        ...state,
+        sidebar: { open: true, tab: "chat" },
+        chatContext: action.context === undefined ? state.chatContext : action.context,
+        chatFocus: state.chatFocus + 1,
+      };
+    case "set_chat_context":
+      return { ...state, chatContext: action.context };
+  }
+}
+
+export const StateContext = createContext<AppState>(initialState);
+export const DispatchContext = createContext<Dispatch<Action>>(() => undefined);
+export const useAppState = () => useContext(StateContext);
+export const useDispatch = () => useContext(DispatchContext);

@@ -1,0 +1,277 @@
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { chapterOf } from "../pdf/chapters";
+import { count, has } from "../pdf/page-set";
+import type { Reader } from "../pdf/reader";
+import { LibraryScreen } from "../library/library-screen";
+import { useJobToasts } from "../library/use-job-toasts";
+import { ReaderScreen } from "../reader/reader-screen";
+import { StatsScreen } from "../stats/stats-screen";
+import type { Controller } from "../state/controller";
+import { DispatchContext, docJob, docWaiting, StateContext } from "../state/store";
+import { toasts } from "../state/toasts";
+import { useAppDialogs } from "../dialogs/app-dialogs";
+import { useEditDialogs } from "../dialogs/edit-dialogs";
+import { useBookPlan } from "../dialogs/use-book-plan";
+import { useReading } from "../reader/use-reading";
+import { toggleSolo, twoPanes, type Solo } from "../reader/split-view";
+import { LogDialog, type LogSnapshot } from "./log-dialog";
+import { escapeStep, useShortcuts } from "./shortcuts";
+import { ShortcutsDialog } from "./shortcuts-dialog";
+import { linkOffReason, StatusButton, statusOf } from "./status-button";
+import { LibraryTitleBar, ReaderTitleBar, type NarrowPane, type TranslateLabel } from "./title-bar";
+import { useNoticeToasts } from "./use-notice-toasts";
+
+/** The screen currently shown; App picks it from state. */
+export type Screen = "library" | "reader" | "stats";
+
+/**
+ * App breakpoints (section 8 of plans/reports/design-261123-redesign-report.md), written with the Tailwind prefix `max-[…px]:` (width below the value):
+ * 1180 hides the document name subline; 1024 hides the zoom group and the Song song/Song ngữ labels; 900 hides the document name and
+ * the sidebar overlays the page; 760 is single-pane, the Translate and status buttons become icon-only; 560 hides Focus and Open PDF
+ * becomes icon-only. Only the 760 breakpoint (single pane) is needed in JS here.
+ */
+const NARROW_QUERY = "(max-width: 759.98px)";
+/** The swipe hint in single-pane mode is only shown the first time (persisted across app launches). */
+const SWIPE_HINT_KEY = "pdf-translate.swipe-hint-shown";
+
+function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback(
+    (fn: () => void) => {
+      if (typeof window.matchMedia !== "function") return () => undefined;
+      const mq = window.matchMedia(query);
+      mq.addEventListener("change", fn);
+      return () => mq.removeEventListener("change", fn);
+    },
+    [query],
+  );
+  return useSyncExternalStore(subscribe, () => typeof window.matchMedia === "function" && window.matchMedia(query).matches);
+}
+
+function swipeHintShown(): boolean {
+  try {
+    if (window.localStorage.getItem(SWIPE_HINT_KEY)) return true;
+    window.localStorage.setItem(SWIPE_HINT_KEY, "1");
+  } catch {
+    // localStorage is unavailable: still show the hint (once per app launch)
+  }
+  return false;
+}
+
+/** Drag and drop PDFs onto the window: `onDrop` receives the list of paths; returns the dragging state to show the overlay. */
+function useFileDrop(onDrop: (paths: string[]) => void): boolean {
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        const payload = event.payload;
+        setDragging(payload.type === "enter" || payload.type === "over");
+        if (payload.type === "drop") onDrop(payload.paths);
+      })
+      .then((fn) => (disposed ? fn() : (unlisten = fn)))
+      .catch((error) => console.warn("Không nghe được kéo thả file:", error));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [onDrop]);
+  return dragging;
+}
+
+/** Application shell: title bar, current screen, dialogs, notification toasts, shortcuts, Focus mode, drag and drop. */
+export function AppShell({ controller, screen, onStats, onOnboarding }: { controller: Controller; screen: Screen; onStats?(open: boolean): void; onOnboarding?(): void }) {
+  const { state, dispatch } = controller;
+  const [reader, setReader] = useState<Reader | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [log, setLog] = useState<{ open: boolean; snapshot: LogSnapshot | null }>({ open: false, snapshot: null });
+  const [focusMode, setFocusMode] = useState(false);
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const [pane, setPane] = useState<NarrowPane>("dst");
+  // View one side only in wide windows; meaningful only with two panes (narrow windows are already single-pane, per `pane`).
+  const [soloPick, setSolo] = useState<Solo>(null);
+  const hasTwoPanes = twoPanes(state.view, state.translation);
+  const solo = hasTwoPanes && !narrow ? soloPick : null;
+  const reading = useReading(reader, controller);
+  const book = useBookPlan(reader, state.translation, state.queue, state.doc?.path ?? null);
+  const inReader = screen === "reader";
+  const focus = focusMode && inReader;
+
+  // Translate dialog (one document, or a batch) and Settings: every translation goes through here
+  const dialogs = useAppDialogs(controller, book, { onOnboarding });
+  const { openSettings, openTranslate: openOptions } = dialogs;
+  const showLog = useCallback((snapshot: LogSnapshot | null) => setLog({ open: true, snapshot }), []);
+  useJobToasts(controller);
+  useNoticeToasts(state, dispatch, { onShowLog: showLog, onOpenSettings: openSettings, onTranslate: () => openOptions() });
+
+  // Dropping or picking one file opens it; several files are only added to the Library (all translations go through the Translate dialog).
+  const { openOrAdd } = controller;
+  const dragging = useFileDrop(useCallback((paths: string[]) => void openOrAdd(paths), [openOrAdd]));
+
+  // The "chưa dịch" band in the translation pane: only when the translation does not cover the whole book; the page set belongs to the
+  // open translation, so it resets when that changes
+  const partial = state.translation !== null && state.translation.result.pages != null && book.numPages > 0;
+  const { translated: translatedPages, queued: queuedPages, chapters: bookChapters } = book;
+  useEffect(() => {
+    reader?.overlay.setTranslatedPages(
+      partial ? translatedPages : null,
+      partial ? { titleOf: (page) => chapterOf(bookChapters, page)?.title ?? null, queued: (page) => has(queuedPages, page), onTranslate: (page) => openOptions(page) } : null,
+    );
+    // openOptions only sets state, so it need not be in the dependency list
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reader, partial, translatedPages, queuedPages, bookChapters]);
+
+  const translateLabel: TranslateLabel = !state.translation ? "Dịch" : partial && count(translatedPages) < book.numPages ? "Dịch thêm" : "Dịch lại";
+
+  // Single pane: a document with a translation opens on the translation, otherwise on the original. The swipe hint shows only once.
+  const translatedDoc = state.translation?.mono ? state.translation.result.out_dir : null;
+  useEffect(() => setPane(translatedDoc ? "dst" : "src"), [translatedDoc]);
+  // Opening another document returns to two panes
+  const docPath = state.doc?.path ?? null;
+  useEffect(() => setSolo(null), [docPath]);
+  useEffect(() => {
+    if (narrow && inReader && translatedDoc && state.view === "split" && !swipeHintShown()) toasts.show("Vuốt ngang trên trang để chuyển giữa bản gốc và bản dịch.");
+  }, [narrow, inReader, translatedDoc, state.view]);
+
+  const floatingOpen = !!(reading.selection || reading.editTarget || reading.composing || reading.explain);
+  const toggleSidebar = () => {
+    if (!state.doc) return;
+    setFocusMode(false);
+    dispatch({ type: "set_sidebar", open: !(state.sidebar.open && !focus) });
+  };
+  // ⇧⌘1, ⇧⌘2: in wide windows toggle viewing one side only; in narrow windows (already single-pane) switch to that side
+  const soloKey = (side: NarrowPane) => {
+    if (!inReader || !hasTwoPanes) return;
+    if (narrow) setPane(side);
+    else setSolo((current) => toggleSolo(current, side));
+  };
+  const turn = (delta: number) => {
+    if (!inReader || !reader) return;
+    reader.goToPage(reader.getSnapshot().page + delta);
+  };
+
+  useShortcuts({
+    open: () => void controller.pickPdf(),
+    settings: openSettings,
+    find: () => {
+      if (!state.doc) return;
+      setFocusMode(false);
+      dispatch({ type: "focus_search" });
+    },
+    findNext: () => reader?.search.next(),
+    findPrev: () => reader?.search.prev(),
+    zoomIn: () => reader?.zoomBy(1),
+    zoomOut: () => reader?.zoomBy(-1),
+    zoomFit: () => reader?.setZoom("page-width"),
+    sidebar: toggleSidebar,
+    help: () => setHelpOpen(true),
+    nextPage: () => turn(1),
+    prevPage: () => turn(-1),
+    focus: () => inReader && setFocusMode((on) => !on),
+    soloSource: () => soloKey("src"),
+    soloTranslation: () => soloKey("dst"),
+    bothPanes: () => setSolo(null),
+    // Esc closes floating toolbars and cards first, then exits Focus, then returns to two panes
+    escape: () => {
+      const step = escapeStep({ floatingOpen, focus, solo: solo !== null });
+      if (step === "focus") setFocusMode(false);
+      else if (step === "solo") setSolo(null);
+    },
+  });
+
+  const status = statusOf({
+    job: docJob(state),
+    waiting: docWaiting(state),
+    rejected: reading.rejected,
+    map: reading.map,
+    pending: reading.pending.total,
+    mapLoading: state.parmap.status === "loading",
+    linkOff: linkOffReason(state),
+  });
+  const showRejected = (id: string) => {
+    if (narrow) setPane("dst");
+    reader?.overlay.revealParagraph(id);
+  };
+  // Edit the translation, preview before rebuilding ("Dựng lại · N" opens this dialog), the spots the review pass fixed
+  const editDialogs = useEditDialogs(controller, reading, { onGo: showRejected });
+
+  return (
+    <StateContext.Provider value={state}>
+      <DispatchContext.Provider value={dispatch}>
+        <div className="flex h-full flex-col overflow-clip" data-app-shell>
+          {inReader && !focus && (
+            <ReaderTitleBar
+              onLibrary={controller.closeDoc}
+              onToggleSidebar={toggleSidebar}
+              onToggleFocus={() => setFocusMode(true)}
+              onTranslate={() => openOptions()}
+              onSettings={openSettings}
+              onView={(view) => dispatch({ type: "set_view", view, page: reader?.getSnapshot().page || null })}
+              narrow={narrow}
+              pane={pane}
+              onPane={setPane}
+              translateLabel={translateLabel}
+              status={
+                <StatusButton
+                  view={status}
+                  onStop={() => void controller.cancel()}
+                  onUnqueue={(id) => void controller.cancelJob(id)}
+                  onShowRejected={showRejected}
+                  onRebuild={editDialogs.openRebuild}
+                  onShowLog={() => showLog(null)}
+                />
+              }
+            />
+          )}
+          {screen === "library" && <LibraryTitleBar onOpen={() => void controller.pickPdf()} onStats={onStats && (() => onStats(true))} onSettings={openSettings} />}
+          {screen === "stats" && <LibraryTitleBar onSettings={openSettings} />}
+          {screen === "stats" ? (
+            <StatsScreen stats={state.runStats} recents={state.recents} onLibrary={() => onStats?.(false)} onOpen={() => void controller.pickPdf()} />
+          ) : inReader ? (
+            <ReaderScreen
+              controller={controller}
+              reader={reader}
+              onReader={setReader}
+              reading={reading}
+              focus={focus}
+              onExitFocus={() => setFocusMode(false)}
+              narrow={narrow}
+              pane={pane}
+              onPane={setPane}
+              solo={solo}
+              onSolo={setSolo}
+              onTranslate={() => openOptions()}
+              onOpenSettings={openSettings}
+              onShowLog={showLog}
+              onOpenReview={editDialogs.openReview}
+            />
+          ) : (
+            <div className="relative min-h-0 flex-1">
+              <LibraryScreen
+                controller={controller}
+                onTranslate={(pdf) => {
+                  controller.openPdf(pdf);
+                  openOptions();
+                }}
+                onTranslateMany={dialogs.openBatch}
+                onSettings={openSettings}
+                onShowLog={showLog}
+                onStats={onStats && (() => onStats(true))}
+              />
+            </div>
+          )}
+        </div>
+        {dragging && (
+          <div className="pt-ui pointer-events-none fixed inset-0 z-50 flex items-center justify-center border-2 border-dashed border-primary bg-background/80 text-lg font-medium">
+            Thả PDF để thêm vào Thư viện
+          </div>
+        )}
+        {dialogs.element}
+        {inReader && editDialogs.element}
+        <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+        <LogDialog open={log.open} snapshot={log.snapshot} onClose={() => setLog((l) => ({ ...l, open: false }))} />
+      </DispatchContext.Provider>
+    </StateContext.Provider>
+  );
+}

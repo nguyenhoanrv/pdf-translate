@@ -1,0 +1,159 @@
+# Checks on every push and PR, on Ubuntu (the cheapest runner for a private repo):
+# - core: one job per shard of the [ci] layout in packages/core/tests/shards.toml (the core's pytest except `samples` and
+#   `macos`, split so every job stays under 15 minutes; Linux golden is one shard), with the personal-data check in the golden job.
+# - desktop: typecheck, UI tests, UI build, Rust tests, the tests of packages/contracts, and a check that the code generated from the schemas
+#   matches the committed files (`gen -- --check`). This job has uv because the Rust tests call the repo's core through `uv run`, and because
+#   `gen` runs datamodel-code-generator (the `codegen` uv group). The core's lint (ruff) and typecheck (pyright) also run here,
+#   once for the whole CI, because the job already has both the uv and the node environment.
+# Both jobs go through turbo (`npx turbo run ...`), the same commands as on a dev machine; see turbo.json and each package's package.json.
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+  PYTHONUTF8: "1"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Shard names are read from shards.toml, so adding a shard there adds a job; the `rest` shard checks itself that no test is left out.
+  shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      names: ${{ steps.list.outputs.names }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: list
+        run: echo "names=$(python3 tools/run-test-shards.py ci --list)" >> "$GITHUB_OUTPUT"
+
+  core:
+    needs: shards
+    name: core (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false  # see every broken shard in one run
+      matrix:
+        shard: ${{ fromJSON(needs.shards.outputs.names) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0  # same version as build.yml
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Set up the Python environment
+        run: uv sync --frozen
+
+      # BabelDOC's fonts, layout model, cmaps and tiktoken (about 500 MB) and the RapidOCR models (31 MB). Not cached:
+      # ~/.cache/babeldoc/working (the working directory) or ~/.cache/pdf2zh_next (the translation cache, which would make tests bypass the review proxy).
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/babeldoc/models
+            ~/.cache/babeldoc/fonts
+            ~/.cache/babeldoc/cmap
+            ~/.cache/babeldoc/tiktoken
+            ~/.cache/pdf-translate/rapidocr
+          key: ci-models-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: ci-models-${{ runner.os }}-
+
+      # Download all models when the cache is empty (does nothing when it is already there): BabelDOC's font test runs in a network-blocked directory,
+      # so it would FAIL with a cold cache, and the RapidOCR test would skip without the models.
+      - name: Warm up BabelDOC and RapidOCR models
+        run: |
+          uv run python -c "from babeldoc.assets.assets import warmup; warmup()"
+          uv run python -c "from pdf_translate import ocr_rapid; ocr_rapid._engine()"
+
+      # No npm cache here: only turbo is installed, and a cache sharing its key with the desktop job would be saved without the desktop's packages.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Only turbo (a root devDependency); the core has no npm packages.
+      - name: Install turbo
+        run: npm ci --workspace @pdf-translate/core --include-workspace-root
+
+      - name: Configure the runner
+        run: nproc; free -m
+
+      # packages/core's test:ci script calls tools/run-test-shards.py ci; after the first `--` come that script's arguments.
+      - name: Test the core (${{ matrix.shard }})
+        run: >-
+          npx turbo run test:ci --filter=@pdf-translate/core --log-order=stream --log-prefix=none
+          -- --shard "${{ matrix.shard }}" -- -v --durations=20
+
+      - name: Block personal data in test data
+        if: matrix.shard == 'golden'
+        run: uv run python tools/check-no-personal-data.py
+
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      # The Rust test locate_finds_the_repo_core_via_uv runs `uv run pdf-translate --help` in the repo.
+      - name: Set up the Python environment
+        run: uv sync --frozen
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # Package list from https://v2.tauri.app/start/prerequisites/ (Debian/Ubuntu).
+      - name: Install Tauri system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Install npm packages
+        run: npm ci
+
+      # ruff check, ruff format --check and pyright for packages/core (pinned in the `dev` uv group); pyright needs the job's node.
+      - name: Lint and typecheck the core
+        run: npx turbo run lint typecheck --filter=@pdf-translate/core --log-order=stream
+
+      # typecheck (tsc), UI build, then tests: vitest and cargo test (cargo test needs the built UI, see turbo.json);
+      # plus typecheck and tests of packages/contracts (corpus through the schemas, the zod validators agree with ajv).
+      - name: Typecheck, UI tests, Rust tests and contracts tests
+        run: npx turbo run typecheck test --filter=@pdf-translate/desktop --filter=@pdf-translate/contracts --log-order=stream
+
+      # cargo-typify is installed by scripts/gen.mjs into packages/contracts/.tools (cargo install --locked, about 2 minutes without a cache).
+      - uses: actions/cache@v6
+        with:
+          path: packages/contracts/.tools
+          key: contracts-tools-${{ runner.os }}-${{ hashFiles('packages/contracts/scripts/gen.mjs') }}
+          restore-keys: contracts-tools-${{ runner.os }}-
+
+      # Regenerates Python, Rust and TS into a temp directory and compares with the committed files; on a difference it prints the diff and exits 1. rustfmt comes from
+      # the toolchain pinned in gen.mjs (the script installs a minimal one itself), not the job's stable toolchain.
+      - name: Code generated from the schemas matches the committed files
+        run: npm run gen --workspace @pdf-translate/contracts -- --check

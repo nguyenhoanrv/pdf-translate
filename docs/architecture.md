@@ -1,0 +1,121 @@
+# Architecture
+
+The repository is a Turborepo monorepo (npm workspaces plus a uv workspace). Each block below has one owner directory;
+the code there is the authority for behaviour, this page only says where things are and why they are split this way.
+
+| Block | Directory | Language | Role |
+|---|---|---|---|
+| Core | `packages/core` | Python (uv) | The `pdf-translate` command: the translation pipeline on top of pdf2zh_next/BabelDOC, OCR, the review proxy, the reading assistant, annotation export |
+| Desktop | `apps/desktop` | TypeScript (React, PDF.js) + Rust (Tauri 2) | The side-by-side reader. Runs the core as a child process; never translates by itself |
+| Contracts | `packages/contracts` | JSON Schema, generators | One schema per file or stream shared by the core, the Rust shell and the web UI; Python, Rust and TS types are generated from it |
+| Tools | `tools/` | Python | Maintainer tools: golden check, test shard runner, building and checking the bundled core, evaluation scripts, data and comment gates |
+| Sync (reserved) | `apps/sync` (not created) | | See [below](#reserved-appssync) |
+
+## Why the blocks are split this way
+
+- **The core is a command line, not a library or a server.** The app spawns it and reads JSONL, so the app and the
+  command line run the same code, and cancelling means stopping the child's process tree (`proc_tree.rs`). The app has
+  no backend and stores no key.
+- **The layout engine is not ours.** pdf2zh_next/BabelDOC only talks to an OpenAI-compatible endpoint, so the core puts
+  an in-process proxy in front of the LLM (see [pipeline](#pipeline)). This is where the Vietnamese layer lives:
+  glossary, review, guard, translation memory, hand edits.
+- **One schema per shared format.** The intermediate files used to be declared separately in Python (the writer), Rust
+  and TypeScript (twice: interfaces plus zod), a standing source of drift. The schemas in `packages/contracts/schema/` now own the shape, and the generated
+  types are committed (CI checks them with `gen -- --check`). Each reader still keeps its own hand-written handling of
+  bad data on purpose: Rust refuses app files with unknown keys, the web UI repairs field by field, the core drops item
+  by item. Details: [packages/contracts/README.md](../packages/contracts/README.md).
+
+## Data flow
+
+```text
+               ┌──────────── apps/desktop ─────────────┐
+ PDF ─────────►│ web UI (React, PDF.js)                │
+               │   │ invoke / events (typed)           │
+               │ Rust shell (Tauri)                    │
+               │   ├─ translate.rs ── spawns ──────────┼──► pdf-translate translate --progress-json
+               │   ├─ assist.rs ───── spawns ──────────┼──► pdf-translate assist --stdio
+               │   ├─ export_notes.rs ─ spawns ────────┼──► pdf-translate annotate
+               │   ├─ sidecar_files.rs ─ reads/writes ─┼──► app files in <out>/ (notes, chat, overrides, glossary-user.csv)
+               │   └─ recents.rs ─ reads/writes ───────┼──► recents.json (app data directory)
+               └───────────────────────────────────────┘
+                                                            packages/core
+                                                              │ writes <out>/: PDFs, result.json, paragraphs.json,
+                                                              │ translations.json, runs.jsonl, review.jsonl, ...
+                                                              │ reads the app files on the next run
+                                                              └─► LLM provider via LiteLLM (the user's key)
+```
+
+- The app passes configuration only through `--env-file`, and cleans the child's environment; see
+  [reader-app.md](reader-app.md#settings).
+- The core writes every file of the output directory except the app's files; the app reads the core's files and writes
+  its own only through typed Rust commands. Who writes and reads each file: [file-formats.md](file-formats.md) and the
+  table in [packages/contracts/README.md](../packages/contracts/README.md).
+- The contract between the app and the core (commands, events, channels, limits) is in
+  [apps/desktop/README.md](../apps/desktop/README.md#contract-with-the-core).
+
+## Core layout
+
+Entry: `packages/core/src/pdf_translate/cli.py`. The translate command goes through `pipeline/entry.py` (one call is one
+line in `runs.jsonl` and one `done` event) → `pipeline/orchestrator.py` (one run) → the steps in `pipeline/steps/`, which
+share a `RunContext` (`pipeline/context.py`); `pipeline/rebuild.py` is the rebuild path and `book.py` with `splice.py`
+the append path. `contracts_io.py` is the only place joining the generated types with the core's handling of bad data.
+
+### Pipeline
+
+1. **Image-only pages** (`imagepage/`). A page with fewer than 50 characters in its text layer and images covering at
+   least 60% of its area takes a separate path; mixed documents are split per page.
+   - Apple Vision or RapidOCR reads the text. `vision.py` chooses the engine; `rapid.py` is the RapidOCR version
+     (detection boxes enlarged 1.8, line boxes shrunk vertically to the ink, word boxes enlarged by 0.16 of the line
+     height). RapidOCR loses to Vision on slides with photo backgrounds; the per-group gate is in
+     `plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md`.
+   - Lines are grouped into translation blocks (paragraphs, buttons, table cells, labels) with their container, colour,
+     Noto Sans or Serif font, weight and size taken from the image (`layout.py`).
+   - Blocks go through the same glossary, prompt, draft, review and guard as the BabelDOC path (`translate.py`).
+   - The original text is erased and the translation redrawn as real text, then checked for overflow and overlap
+     (`render.py`). The source image keeps its bytes; the erased parts are small image patches.
+   - Scanned pages dense with small text (books, papers) and `--image-mode babeldoc` go instead through OCRmyPDF
+     (`ocr.py`) with the RapidOCR plugin (`ocr_rapid.py`: PP-OCRv6 small, CJK lines dropped, reading order by XY-cut so a
+     two-column page reads the whole left column before the right) when 80% of the pages have no text layer. Pages are
+     straightened (`--deskew`, because a scan tilted by even a few tenths of a degree gives a slanted text layer that
+     BabelDOC ignores, and the whole page goes untranslated), then the text layer is moved above the image, because
+     OCRmyPDF draws it below the image and the translation would be hidden by the image. The result is white boxes with
+     black text.
+2. **Pass 0** (`glossary.py`). Summarise the document, extract terms from blocks of 600 tokens (skipping the reference
+   list, and only from the pages being translated), merge and vote on translations, the domain table wins on conflict,
+   then LLM review passes over the table run in parallel. Running again with the same PDF, pages, domain table, models and
+   version in the same directory reuses the previous table. It writes a CSV for pdf2zh_next's `--glossaries`;
+   BabelDOC's own term extraction is turned off.
+3. **Review proxy** (`review.py`). pdf2zh_next only talks to an OpenAI-compatible endpoint, so an in-process proxy
+   receives BabelDOC's requests, gets the draft through LiteLLM (any provider), then runs an editor pass that checks
+   meaning, numbers, terms, and missing or extra sentences. A guard compares the review with the source paragraph
+   (placeholders, numbers, length ratio); if it fails, the draft is returned. Reference entries are returned verbatim
+   without calling the LLM.
+4. **pdf2zh_next** translates and rebuilds the pages that have a text layer with the Vietnamese system prompt
+   (`prompts/system-vi.txt`). The prompt has rules for scientific prose: keep the source's level of certainty (no
+   dropping of hedges; "associated with" does not become causation), "we" becomes "chúng tôi" or "ta" depending on
+   context, Figure/Table/Eq. become Hình/Bảng/Phương trình. These rules are checked by `tools/eval/style-check.py` on the
+   sample passages of `tools/eval/blind-eval.py`.
+
+After BabelDOC, contents pages are redrawn by `tocpage/` ([`--no-toc`](cli.md#--no-toc)), text in image figures by
+`imagepage/figures.py` ([`--no-figure-labels`](cli.md#--no-figure-labels)), and the paragraph map is built
+([file-formats.md](file-formats.md#how-the-paragraph-map-is-built)). Japanese sources take the same path with their own
+prompt and domain table ([translation-runs.md](translation-runs.md#japanese-sources)).
+
+The bundled BabelDOC fonts are trimmed: only the English font families (Noto Sans, Noto Serif, GoNotoKurrent), plus
+`SourceHanSansCN-Regular` as the fallback for symbols (→ ≤ ∈ ✓ ●) and for Chinese characters the LLM adds to the
+translation, plus `SourceHanSansJP-Regular` and `-Bold` (11.5 MB more) for Japanese text left in the translation
+(names, quotations, references) in Japanese glyph shapes, instead of the 34 Chinese, Japanese and Korean fonts before.
+Those symbols and Chinese characters are always drawn with Source Han Sans, even inside serif paragraphs. This also
+applies when running from the repository; details in `packages/core/src/pdf_translate/babeldoc_fonts.py`.
+
+## Desktop layout
+
+The web UI (`apps/desktop/src/`) and the Rust shell (`apps/desktop/src-tauri/src/`) are mapped directory by directory in
+[apps/desktop/README.md](../apps/desktop/README.md#layout). The Rust shell finds the core in this order: a path set by
+hand, the core bundled in the app, the repository's `uv run`, then an install on PATH (`core_locator.rs`).
+
+## Reserved: `apps/sync`
+
+A sync backend (sign-in and library sync across devices) has been decided but is not built and is out of scope of the
+monorepo restructure. Its place is `apps/sync/`, which does not exist yet; the only design note recorded in the
+repository is that it targets Cloudflare (`plans/261127-0641-dich-nhat-sang-viet/plan.md`).

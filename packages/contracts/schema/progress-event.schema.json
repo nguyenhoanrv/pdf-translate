@@ -1,0 +1,60 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pdf-translate.invalid/contracts/progress-event.schema.json",
+  "title": "TranslateEvent",
+  "description": "One stdout line of `pdf-translate translate --progress-json` (`events.Progress`), flushed at once; logs for people go to stderr. Rust (`translate.rs`) parses each line as a `serde_json::Value` and forwards it on `translate://event`; the web UI casts it. New keys may be added, existing ones never change meaning.",
+  "type": "object",
+  "discriminator": { "propertyName": "type" },
+  "oneOf": [
+    {
+      "title": "StageEvent",
+      "description": "A stage starts.",
+      "type": "object",
+      "required": ["type", "stage", "message"],
+      "properties": {
+        "type": { "type": "string", "const": "stage" },
+        "stage": { "$ref": "#/definitions/Stage" },
+        "message": { "type": "string" },
+        "cost_usd": { "description": "Always written: USD spent by this run so far, never decreasing, equal to `result.cost_usd` at the last event before `done`; null when a price is unknown.", "type": ["number", "null"] }
+      }
+    },
+    {
+      "title": "ProgressEvent",
+      "type": "object",
+      "required": ["type", "stage", "percent", "current", "total", "message"],
+      "properties": {
+        "type": { "type": "string", "const": "progress" },
+        "stage": { "$ref": "#/definitions/Stage" },
+        "percent": { "description": "0 to 100, one decimal.", "type": "number", "minimum": 0, "maximum": 100 },
+        "current": { "description": "Always written; null when the step only knows a percentage.", "type": ["integer", "null"], "minimum": 0 },
+        "total": { "description": "Always written; null when the step only knows a percentage.", "type": ["integer", "null"], "minimum": 0 },
+        "message": { "type": "string" },
+        "cost_usd": { "description": "Always written, as in `stage`.", "type": ["number", "null"] }
+      }
+    },
+    {
+      "title": "DoneEvent",
+      "description": "The run finished; written after the `runs.jsonl` line.",
+      "type": "object",
+      "required": ["type", "result"],
+      "properties": {
+        "type": { "type": "string", "const": "done" },
+        "result": { "$ref": "result.schema.json" }
+      }
+    },
+    {
+      "title": "ErrorEvent",
+      "type": "object",
+      "required": ["type", "message", "log_path"],
+      "properties": {
+        "type": { "type": "string", "const": "error" },
+        "message": { "type": "string" },
+        "log_path": { "description": "Always written; null when there is no log yet.", "type": ["string", "null"] },
+        "cancelled": { "description": "Always written by the current core: the run was cancelled, not failed.", "type": "boolean" }
+      }
+    }
+  ],
+  "definitions": {
+    "Stage": { "type": "string", "enum": ["ocr", "glossary", "translate"] }
+  }
+}

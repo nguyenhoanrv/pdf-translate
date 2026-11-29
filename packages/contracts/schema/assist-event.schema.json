@@ -1,0 +1,72 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://pdf-translate.invalid/contracts/assist-event.schema.json",
+  "title": "AssistEvent",
+  "description": "One stdout line of `pdf-translate assist --stdio` (`assist.serve`); logs go to stderr. Rust (`assist.rs`) parses each line as a `serde_json::Value`, uses only `type` and `id`, and forwards it on `assist://event` (it may replace a `cancelled` nobody asked for by an `error`).",
+  "type": "object",
+  "discriminator": { "propertyName": "type" },
+  "oneOf": [
+    {
+      "title": "ReadyEvent",
+      "description": "Once, when the session can take requests.",
+      "type": "object",
+      "required": ["type", "version"],
+      "properties": {
+        "type": { "type": "string", "const": "ready" },
+        "version": { "description": "Core version.", "type": "string" }
+      }
+    },
+    {
+      "title": "DeltaEvent",
+      "type": "object",
+      "required": ["id", "type", "text"],
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "const": "delta" },
+        "text": { "description": "Next piece of the answer.", "type": "string" }
+      }
+    },
+    {
+      "title": "DoneEvent",
+      "type": "object",
+      "required": ["id", "type", "usage"],
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "const": "done" },
+        "usage": { "$ref": "#/definitions/AssistUsage" }
+      }
+    },
+    {
+      "title": "ErrorEvent",
+      "description": "Without `id` for an error of the session or of a line that could not be read (not JSON, too large, no id).",
+      "type": "object",
+      "required": ["type", "message"],
+      "properties": {
+        "id": { "description": "May be absent (see above).", "type": "string" },
+        "type": { "type": "string", "const": "error" },
+        "message": { "type": "string" }
+      }
+    },
+    {
+      "title": "CancelledEvent",
+      "description": "The request stopped after a `cancel` (or because the core was stopped).",
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "const": "cancelled" }
+      }
+    }
+  ],
+  "definitions": {
+    "AssistUsage": {
+      "type": "object",
+      "required": ["prompt_tokens", "completion_tokens", "cost_usd"],
+      "properties": {
+        "prompt_tokens": { "type": "integer", "minimum": 0 },
+        "completion_tokens": { "type": "integer", "minimum": 0 },
+        "cost_usd": { "description": "Null when the price is unknown.", "type": ["number", "null"] }
+      }
+    }
+  }
+}

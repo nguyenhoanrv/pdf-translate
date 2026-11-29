@@ -1,0 +1,250 @@
+"""Text inside bitmap figures on pages that have a text layer: BabelDOC translates vector text in figures but cannot read text that
+lives inside an image (architecture diagrams, chart axis labels, tables captured as images). This step runs after BabelDOC: it finds
+large enough images on ordinary pages, OCRs the image area, translates the blocks through the existing Vietnamese layer, then erases
+the original text and draws the translation onto that same area.
+
+It reuses the image-page path as is: the `PageScan` of an image area has `origin` at the top-left corner of the box and `pt_per_px`
+from the rendered image, so `layout.analyze`, `PageTranslator` and `render_page` need not know it is part of a page. Thresholds were
+measured on Attention, BERT and the PLOS screen-time paper (plans/261127-1408-luat-dich-van-khoa-hoc/reports/spike-chu-trong-hinh.md).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+import numpy as np
+
+from ..events import cancel_requested
+from ..memory import source_key
+from .layout import analyze
+from .render import Fonts, render_page
+from .translate import PageTranslator
+from .vision import Line, PageScan, image_only_pages, reading_order, recognize
+
+MIN_SIDE_PT = 80  # an image whose short side is below this is a logo or an icon
+MAX_LAYER_CHARS = 20  # more text-layer characters than this inside the image box: the figure has vector text, BabelDOC translated it
+VERTICAL_RATIO = 1.5  # an OCR line taller than this many times its width is vertical text (rotated axis label): redrawn horizontally
+#                       it would overflow the figure
+MIN_BLOCK_LETTERS = 3  # a block with fewer letters is a symbol (error bars OCR reads as "H", "HO") or a stray character: kept as is
+MIN_LETTER_LINES = 2  # at least this many lines with 2 or more letters are needed before a figure counts as having text
+CODE_SYMBOLS = set('{}[]=;"<>')
+CODE_LINE_SYMBOLS = 2  # a line with at least this many code symbols is a code line
+CODE_SHARE = 0.5  # a figure with at least this share of code lines is code captured as an image (code stays as is, untranslated)
+DPI = 300
+HINT = (
+    "Each item is one text label inside a figure (diagram, chart axis, legend, or a table drawn as an image) on page {page} of {total} "
+    "of a technical document. Translate it as a short label; keep symbols, units, variable names and proper names unchanged. "
+    "Use ASCII punctuation. If an item is source code, a command or a data listing, return it unchanged."
+)
+
+
+@dataclass
+class Figure:
+    page: int  # page index, from 0
+    box: tuple[float, float, float, float]  # image box in PDF points
+
+
+def find_figures(pdf: Path, pages: list[int] | None = None) -> list[Figure]:
+    """Large enough images without vector text on pages that have a text layer (image-only pages and rotated pages already have
+    their own path or are not supported yet)."""
+    import pymupdf
+
+    skip = set(image_only_pages(pdf))
+    found: list[Figure] = []
+    with pymupdf.open(str(pdf)) as doc:
+        indexes = [i for i in (pages if pages is not None else range(len(doc))) if 0 <= i < len(doc)]
+        for i in indexes:
+            page = doc[i]
+            if i in skip or page.rotation:
+                continue
+            words = page.get_text("words")
+            seen: set[tuple[float, ...]] = set()
+            for info in page.get_image_info():
+                box = pymupdf.Rect(info["bbox"]) & page.rect
+                key = tuple(round(v, 1) for v in box)
+                if box.is_empty or min(box.width, box.height) < MIN_SIDE_PT or key in seen:
+                    continue
+                seen.add(key)
+                if sum(len(w[4]) for w in words if pymupdf.Rect(w[:4]).intersects(box)) > MAX_LAYER_CHARS:
+                    continue
+                found.append(Figure(i, (box.x0, box.y0, box.x1, box.y1)))
+    return found
+
+
+def figure_scan(pdf: Path, fig: Figure, languages: tuple[str, ...] = ("en-US",)) -> PageScan:
+    """A 300 dpi image of the figure area (rendering content drawn over the image too) and its OCR lines with vertical text dropped."""
+    import pymupdf
+
+    with pymupdf.open(str(pdf)) as doc:
+        page = doc[fig.page]
+        box = pymupdf.Rect(fig.box)
+        pix = page.get_pixmap(clip=box, dpi=DPI, alpha=False)
+        rgb = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3]
+        scan = PageScan(
+            fig.page,
+            np.ascontiguousarray(rgb[:, :, ::-1]),
+            page.rect.width,
+            page.rect.height,
+            (box.x0, box.y0),
+            (box.width / pix.w, box.height / pix.h),
+        )
+    for text, conf, b, words in recognize(scan.image, languages):
+        if (b[3] - b[1]) > VERTICAL_RATIO * (b[2] - b[0]) and len(text.strip()) > 1:
+            continue
+        scan.lines.append(Line(text, conf, b, scan.to_pt(b), words))
+    scan.lines = reading_order(scan.lines)
+    return scan
+
+
+def has_labels(scan: PageScan) -> bool:
+    """The figure has text labels to translate: enough lines with letters, and it is not code captured as an image."""
+    lines = [ln.text for ln in scan.lines if sum(c.isalpha() for c in ln.text) >= 2]
+    if len(lines) < MIN_LETTER_LINES:
+        return False
+    code = sum(1 for text in [ln.text for ln in scan.lines] if sum(c in CODE_SYMBOLS for c in text) >= CODE_LINE_SYMBOLS)
+    return code < CODE_SHARE * len(scan.lines)
+
+
+def ascii_punctuation(text: str) -> str:
+    """Full-width punctuation (：，（） from Japanese sources) to ASCII: the label font lacks those glyphs and would draw boxes."""
+    return "".join(chr(ord(c) - 0xFEE0) if 0xFF01 <= ord(c) <= 0xFF5E and not c.isalnum() else c for c in text)
+
+
+def _targets(doc, src, index: int) -> tuple[int, float] | None:
+    """(page, x offset) of the translation of page `index` in a result PDF: mono, bilingual with one double-width page, or bilingual
+    with interleaved pages."""
+    import pymupdf
+
+    from ..tocpage.render import _first_is_source
+
+    w, h = src[index].rect.width, src[index].rect.height
+    reference = src[index].get_text()
+    if len(doc) == len(src) and abs(doc[index].rect.width - w) < 1:
+        return index, 0.0
+    if len(doc) == len(src) and abs(doc[index].rect.width - 2 * w) < 1:
+        left = doc[index].get_text(clip=pymupdf.Rect(0, 0, w, h))
+        right = doc[index].get_text(clip=pymupdf.Rect(w, 0, 2 * w, h))
+        return index, (w if _first_is_source(left, right, reference, True) else 0.0)
+    if len(doc) == 2 * len(src):
+        first_is_source = _first_is_source(doc[2 * index].get_text(), doc[2 * index + 1].get_text(), reference, True)
+        return 2 * index + (1 if first_is_source else 0), 0.0
+    return None
+
+
+def _save(doc, path: Path) -> None:
+    import os
+
+    try:
+        doc.subset_fonts()
+    except Exception:  # noqa: BLE001 - if subsetting fails the file is only larger
+        pass
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        doc.save(str(tmp), garbage=1, deflate=True)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def translate_figures(  # noqa: PLR0913 - positional interface that the pipeline and the tests call
+    pdf: Path,
+    outputs: list[Path],
+    figures: list[Figure],
+    translator: PageTranslator,
+    total_pages: int,
+    languages: tuple[str, ...] = ("en-US",),
+    log: Callable[[str], None] = print,
+) -> dict:
+    """OCR, translate, then redraw each figure into every PDF in `outputs` (mono, bilingual halves or interleaved pages), finishing one
+    figure before the next so only one 300 dpi image is held in memory. All PyMuPDF, pdfium and OCR calls run on the calling thread.
+
+    A figure whose translation fails (provider error) is skipped and recorded in `failed`; the other figures are still drawn. A PDF whose
+    page count differs from the original (BabelDOC kept only the translated pages) is not touched and is recorded in `skipped_outputs`.
+    A file is rewritten, through a temporary file, only when some figure was drawn.
+    Returns {"found", "drawn", "failed", "skipped_outputs", "warnings", "untranslated", "blocks"}; `blocks` are rows for the paragraph
+    map."""
+    import dataclasses
+
+    import pymupdf
+
+    report: dict = {
+        "found": len(figures),
+        "drawn": [],
+        "failed": [],
+        "skipped_outputs": [],
+        "warnings": [],
+        "untranslated": [],
+        "blocks": [],
+    }
+    if not figures or not outputs:
+        return report
+    with pymupdf.open(str(pdf)) as src:
+        docs = []
+        try:
+            for path in outputs:
+                doc = pymupdf.open(str(path))
+                if all(_targets(doc, src, f.page) is not None for f in figures):
+                    docs.append((path, doc, Fonts()))
+                else:
+                    doc.close()
+                    report["skipped_outputs"].append(path.name)
+                    log(f"   {path.name}: số trang khác PDF gốc, bỏ qua bước chữ trong hình")
+            if not docs:
+                return report
+            for fig in figures:
+                if cancel_requested.is_set():
+                    raise KeyboardInterrupt
+                scan = figure_scan(pdf, fig, languages)
+                if not has_labels(scan):
+                    continue
+                layout = analyze(scan)
+                for b in layout.blocks:
+                    if sum(c.isalpha() for c in b.text) < MIN_BLOCK_LETTERS:
+                        b.translate = False
+                if not any(b.translate for b in layout.blocks):
+                    continue
+                try:
+                    result = translator.translate_page(
+                        fig.page, total_pages, layout.blocks, hint=HINT.format(page=fig.page + 1, total=total_pages)
+                    )
+                except RuntimeError as e:  # one failed figure does not lose the figures already translated (already paid for)
+                    report["failed"].append({"page": fig.page + 1, "error": str(e)})
+                    log(f"   bỏ qua một hình ở trang {fig.page + 1}: {e}")
+                    continue
+                result.outputs = {k: ascii_punctuation(v) for k, v in result.outputs.items()}
+                for n, (_path, doc, fonts) in enumerate(docs):
+                    # the result PDFs of this very run, in a layout `_targets` knows (None still fails on unpacking, as before)
+                    page_no, dx = cast(tuple[int, float], _targets(doc, src, fig.page))
+                    ox, oy = scan.origin
+                    drawn = render_page(dataclasses.replace(scan, origin=(ox + dx, oy)), layout, result.outputs, doc[page_no], fonts)
+                    if n == 0:  # same layout in every file: warnings are recorded once
+                        report["warnings"] += drawn.warnings
+                report["drawn"].append({"page": fig.page + 1, "box": [round(v, 1) for v in fig.box]})
+                blocks = {b.id: b for b in layout.blocks}
+                report["untranslated"] += [{"page": fig.page + 1, "text": blocks[k].text} for k in result.missing]
+                report["blocks"] += [
+                    {
+                        "page": fig.page,
+                        "box": list(b.bbox_pt),
+                        "page_w": scan.page_w,
+                        "page_h": scan.page_h,
+                        "src": b.text,
+                        "dst": result.outputs[b.id],
+                        "source_key": source_key(b.marked),
+                        "src_raw": b.marked,
+                        "dst_raw": result.outputs[b.id],
+                    }
+                    for b in layout.blocks
+                    if b.translate and b.id in result.outputs and b.id not in result.missing
+                ]
+            if report["drawn"]:
+                for path, doc, _fonts in docs:
+                    _save(doc, path)
+        finally:
+            for _path, doc, _fonts in docs:
+                if not doc.is_closed:
+                    doc.close()
+    return report
