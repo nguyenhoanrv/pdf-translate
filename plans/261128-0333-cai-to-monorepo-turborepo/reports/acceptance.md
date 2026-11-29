@@ -171,3 +171,15 @@ Lần chạy [46219578546](https://github.com/nguyenhoanrv/pdf-translate/actions
 | `desktop` | 4 phút 30 giây |
 | `core (golden)` | 2 phút 28 giây |
 | `shards` | 7 giây |
+
+Lần chạy [46222255255](https://github.com/nguyenhoanrv/pdf-translate/actions/runs/46222255255) (`8f12fc1`, commit chỉ sửa `plans/`, mã giống `6920c24`): mọi job xanh. Mọi job đều dưới mốc 15 phút.
+
+| Job | Thời gian |
+|---|---:|
+| `core (edits)` | 9 phút 39 giây |
+| `core (ledger)` | 7 phút 25 giây |
+| `core (rebuild)` | 7 phút 19 giây |
+| `core (rest)` | 6 phút 45 giây |
+| `desktop` | 4 phút 43 giây |
+| `core (golden)` | 3 phút 33 giây |
+| `shards` | 5 giây |
