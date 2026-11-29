@@ -1,11 +1,11 @@
-# Kiểm ở mọi push và PR, trên Ubuntu (rẻ nhất cho repo private):
-# - core: một job cho mỗi shard ở bố cục [ci] của packages/core/tests/shards.toml (pytest của lõi trừ `samples` và
-#   `macos`, chia để mỗi job dưới 15 phút; golden Linux là một shard), chặn dữ liệu cá nhân ở job golden.
-# - desktop: typecheck, test giao diện, build giao diện, test Rust, test của packages/contracts, và kiểm mã sinh từ schema
-#   khớp với file đã commit (`gen -- --check`). Job này có uv vì test Rust gọi lõi trong repo qua `uv run`, và vì
-#   `gen` chạy datamodel-code-generator (nhóm uv `codegen`). Lint (ruff) và typecheck (pyright) của lõi cũng chạy ở đây,
-#   một lần cho cả CI, vì job đã có sẵn môi trường uv và node.
-# Cả hai job gọi qua turbo (`npx turbo run ...`), cùng lệnh như ở máy dev; xem turbo.json và package.json của từng gói.
+# Checks on every push and PR, on Ubuntu (the cheapest runner for a private repo):
+# - core: one job per shard of the [ci] layout in packages/core/tests/shards.toml (the core's pytest except `samples` and
+#   `macos`, split so every job stays under 15 minutes; Linux golden is one shard), with the personal-data check in the golden job.
+# - desktop: typecheck, UI tests, UI build, Rust tests, the tests of packages/contracts, and a check that the code generated from the schemas
+#   matches the committed files (`gen -- --check`). This job has uv because the Rust tests call the repo's core through `uv run`, and because
+#   `gen` runs datamodel-code-generator (the `codegen` uv group). The core's lint (ruff) and typecheck (pyright) also run here,
+#   once for the whole CI, because the job already has both the uv and the node environment.
+# Both jobs go through turbo (`npx turbo run ...`), the same commands as on a dev machine; see turbo.json and each package's package.json.
 name: ci
 
 on:
@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Tên shard đọc từ shards.toml, nên thêm shard ở đó là có thêm job; shard `rest` tự kiểm không ca nào bị sót.
+  # Shard names are read from shards.toml, so adding a shard there adds a job; the `rest` shard checks itself that no test is left out.
   shards:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -44,13 +44,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
-      fail-fast: false  # thấy hết shard hỏng trong một lần chạy
+      fail-fast: false  # see every broken shard in one run
       matrix:
         shard: ${{ fromJSON(needs.shards.outputs.names) }}
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10.4.0  # cùng bản với build.yml
+      - uses: astral-sh/setup-uv@v10.4.0  # same version as build.yml
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -58,8 +58,8 @@ jobs:
       - name: Cài môi trường Python
         run: uv sync --frozen
 
-      # Font, model bố cục, cmap, tiktoken của BabelDOC (khoảng 500 MB) và model RapidOCR (31 MB). Không cache
-      # ~/.cache/babeldoc/working (thư mục làm việc) hay ~/.cache/pdf2zh_next (cache dịch, làm test bỏ qua proxy soát).
+      # BabelDOC's fonts, layout model, cmaps and tiktoken (about 500 MB) and the RapidOCR models (31 MB). Not cached:
+      # ~/.cache/babeldoc/working (the working directory) or ~/.cache/pdf2zh_next (the translation cache, which would make tests bypass the review proxy).
       - uses: actions/cache@v6
         with:
           path: |
@@ -71,26 +71,26 @@ jobs:
           key: ci-models-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: ci-models-${{ runner.os }}-
 
-      # Tải đủ model khi cache trống (không làm gì khi cache đã có): test font của BabelDOC chạy trong thư mục chặn mạng
-      # nên sẽ FAIL nếu cache lạnh, và test RapidOCR sẽ skip nếu không có model.
+      # Download all models when the cache is empty (does nothing when it is already there): BabelDOC's font test runs in a network-blocked directory,
+      # so it would FAIL with a cold cache, and the RapidOCR test would skip without the models.
       - name: Làm ấm model BabelDOC và RapidOCR
         run: |
           uv run python -c "from babeldoc.assets.assets import warmup; warmup()"
           uv run python -c "from pdf_translate import ocr_rapid; ocr_rapid._engine()"
 
-      # Không dùng cache npm ở đây: chỉ cài turbo, và cache chung khóa với job desktop sẽ bị lưu thiếu gói của desktop.
+      # No npm cache here: only turbo is installed, and a cache sharing its key with the desktop job would be saved without the desktop's packages.
       - uses: actions/setup-node@v7
         with:
           node-version: 22
 
-      # Chỉ turbo (devDependency ở gốc); lõi không có gói npm nào.
+      # Only turbo (a root devDependency); the core has no npm packages.
       - name: Cài turbo
         run: npm ci --workspace @pdf-translate/core --include-workspace-root
 
       - name: Cấu hình máy chạy
         run: nproc; free -m
 
-      # Script test:ci của packages/core gọi tools/run-test-shards.py ci; sau `--` đầu là tham số của script đó.
+      # packages/core's test:ci script calls tools/run-test-shards.py ci; after the first `--` come that script's arguments.
       - name: Test lõi (${{ matrix.shard }})
         run: >-
           npx turbo run test:ci --filter=@pdf-translate/core --log-order=stream --log-prefix=none
@@ -111,7 +111,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      # Test Rust locate_finds_the_repo_core_via_uv chạy `uv run pdf-translate --help` trong repo.
+      # The Rust test locate_finds_the_repo_core_via_uv runs `uv run pdf-translate --help` in the repo.
       - name: Cài môi trường Python
         run: uv sync --frozen
 
@@ -121,7 +121,7 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      # Danh sách gói theo https://v2.tauri.app/start/prerequisites/ (Debian/Ubuntu).
+      # Package list from https://v2.tauri.app/start/prerequisites/ (Debian/Ubuntu).
       - name: Cài gói hệ thống của Tauri
         run: |
           sudo apt-get update
@@ -137,23 +137,23 @@ jobs:
       - name: Cài gói npm
         run: npm ci
 
-      # ruff check, ruff format --check và pyright của packages/core (ghim trong nhóm uv `dev`); pyright cần node của job.
+      # ruff check, ruff format --check and pyright for packages/core (pinned in the `dev` uv group); pyright needs the job's node.
       - name: Lint và typecheck lõi
         run: npx turbo run lint typecheck --filter=@pdf-translate/core --log-order=stream
 
-      # typecheck (tsc), build giao diện, rồi test: vitest và cargo test (cargo test cần giao diện đã build, xem turbo.json);
-      # cùng typecheck và test của packages/contracts (corpus qua schema, validator zod khớp ajv).
+      # typecheck (tsc), UI build, then tests: vitest and cargo test (cargo test needs the built UI, see turbo.json);
+      # plus typecheck and tests of packages/contracts (corpus through the schemas, the zod validators agree with ajv).
       - name: Typecheck, test giao diện, test Rust và test contracts
         run: npx turbo run typecheck test --filter=@pdf-translate/desktop --filter=@pdf-translate/contracts --log-order=stream
 
-      # cargo-typify do scripts/gen.mjs cài vào packages/contracts/.tools (cargo install --locked, khoảng 2 phút khi chưa có cache).
+      # cargo-typify is installed by scripts/gen.mjs into packages/contracts/.tools (cargo install --locked, about 2 minutes without a cache).
       - uses: actions/cache@v6
         with:
           path: packages/contracts/.tools
           key: contracts-tools-${{ runner.os }}-${{ hashFiles('packages/contracts/scripts/gen.mjs') }}
           restore-keys: contracts-tools-${{ runner.os }}-
 
-      # Sinh lại Python, Rust, TS vào thư mục tạm và so với file đã commit; khác thì in diff và thoát 1. rustfmt lấy từ
-      # toolchain ghim trong gen.mjs (script tự cài bản minimal), không phải toolchain stable của job.
+      # Regenerates Python, Rust and TS into a temp directory and compares with the committed files; on a difference it prints the diff and exits 1. rustfmt comes from
+      # the toolchain pinned in gen.mjs (the script installs a minimal one itself), not the job's stable toolchain.
       - name: Mã sinh từ schema khớp với file đã commit
         run: npm run gen --workspace @pdf-translate/contracts -- --check

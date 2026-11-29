@@ -6,13 +6,13 @@ readme = "README.md"
 requires-python = ">=3.12,<3.14"
 license = "AGPL-3.0-or-later"
 dependencies = [
-    # pipeline.py dựng settings qua ConfigManager và gọi do_translate_async_stream: API này chưa ổn định giữa các bản, nâng cấp phải chạy lại packages/core/tests/test_progress_json.py
+    # pipeline.py builds settings through ConfigManager and calls do_translate_async_stream: this API is not stable across releases, so an upgrade must rerun packages/core/tests/test_progress_json.py
     "pdf2zh-next>=2.10.2,<2.11",
-    # litellm-core: cùng SDK và namespace `litellm`, bỏ giao diện quản trị và các phụ thuộc bắt buộc boto3, tokenizers, huggingface-hub; không cài chung với `litellm`
+    # litellm-core: same SDK and `litellm` namespace, without the admin UI and the required dependencies boto3, tokenizers, huggingface-hub; never install it together with `litellm`
     "litellm-core>=1.110,<1.111",
     "pypdfium2>=4.30",
     "pikepdf>=9",
-    # ocr_rapid.py thay check_options của plugin Tesseract trong OCRmyPDF 17 (chi tiết bên trong, không phải API công khai): nâng lên 18 phải chạy lại packages/core/tests/test_ocr_rapid.py
+    # ocr_rapid.py replaces check_options of OCRmyPDF 17's Tesseract plugin (an internal detail, not a public API): upgrading to 18 must rerun packages/core/tests/test_ocr_rapid.py
     "ocrmypdf>=17,<18",
     "rapidocr>=3.10,<3.11",
     "onnxruntime>=1.20",
@@ -23,7 +23,7 @@ dependencies = [
     "pymupdf>=1.24",
     "pillow>=10.1",
     "filelock>=3.12",
-    # kiểu sinh từ packages/contracts/schema (pdf_translate/contracts/, pydantic v2): bên đọc và bên ghi file trung gian dùng qua contracts_io.py
+    # types generated from packages/contracts/schema (pdf_translate/contracts/, pydantic v2): readers and writers of intermediate files use them through contracts_io.py
     "pydantic>=2.14,<3",
 ]
 
