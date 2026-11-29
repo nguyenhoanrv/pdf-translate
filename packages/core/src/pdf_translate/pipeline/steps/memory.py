@@ -1,4 +1,4 @@
-"""Bộ nhớ dịch và chỗ người dùng sửa (overrides.json, glossary-user.csv) cho lần chạy."""
+"""Translation memory and user edits (overrides.json, glossary-user.csv) for the run."""
 
 import dataclasses
 
@@ -8,15 +8,16 @@ from ..context import MEMORY_FILE, MEMORY_TMP, RunContext
 
 
 def run(ctx: RunContext) -> dict[str, str]:
-    """Nạp bộ nhớ dịch (`ctx.memory`), áp thuật ngữ của người dùng lên `ctx.glossary`; trả về các bản sửa đoạn được nhận."""
+    """Loads the translation memory (`ctx.memory`), applies the user's terms over `ctx.glossary`; returns the accepted paragraph edits."""
     assert ctx.glossary is not None
     log, out_dir, result, settings = ctx.progress.log, ctx.out_dir, ctx.result, ctx.settings
-    # chỗ người dùng sửa (overrides.json, glossary-user.csv) được áp ở mọi lần chạy
+    # user edits (overrides.json, glossary-user.csv) are applied on every run
     memory_final = out_dir / MEMORY_FILE
     memory = TranslationMemory(memory_final, source_lang=ctx.opts.source_lang)
     has_overrides = bool(edits.load_overrides(out_dir)[0])
-    # Cache của BabelDOC khóa theo prompt nên không thấy chỗ sửa: có chỗ sửa thì bỏ qua nó và dùng bộ nhớ dịch (cùng model) thay vào chỗ của
-    # nó. Đổi model thì bộ nhớ không dùng được (như cache), các đoạn được dịch lại bằng model mới và chỗ sửa vẫn được áp.
+    # BabelDOC's cache is keyed by the prompt, so it cannot see edits: when there are edits, skip it and use the translation memory (same
+    # model) in its place. With a different model the memory is unusable (like the cache), the paragraphs are retranslated with the new
+    # model and the edits are still applied.
     bypass = has_overrides and not ctx.opts.ignore_cache and not ctx.opts.replay_memory
     if bypass:
         ctx.opts = dataclasses.replace(ctx.opts, bypass_cache=True)
@@ -27,14 +28,14 @@ def run(ctx: RunContext) -> dict[str, str]:
     elif bypass:
         memory.load(expect_model=settings.model)
     if not opts.replay_memory or opts.appending:
-        memory.model = settings.model  # dịch thêm: model của file là model của lần dịch thêm mới nhất (`segments` ghi model từng phần)
+        memory.model = settings.model  # appending: the file's model is the latest append's model (`segments` records each part's)
     memory.path = (
         out_dir / MEMORY_TMP
-    )  # ghi dần vào file tạm; chỉ đổi tên thành translations.json khi lần chạy thành công (hủy hay hỏng thì bộ nhớ cũ còn nguyên)
+    )  # written to a temp file as it goes; renamed to translations.json only on success (cancel or failure leaves the old memory intact)
     user_terms = edits.load_user_glossary(out_dir)
     changed = (
         [] if opts.appending else edits.changed_terms(user_terms, edits.load_applied(out_dir))
-    )  # dịch thêm không dựng lại trang cũ nên không dùng hết chỗ sửa đang chờ
+    )  # appending does not rebuild old pages, so it does not consume all pending edits
     if changed and use_memory:
         dropped = memory.drop_matching(changed)
         result.glossary_terms_changed = changed

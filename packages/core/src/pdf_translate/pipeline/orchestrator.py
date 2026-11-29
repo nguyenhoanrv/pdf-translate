@@ -1,4 +1,4 @@
-"""Một lần chạy đầy đủ (`_run`): mở log, tạo `result`, gọi các bước theo thứ tự (`translate_steps`), ghi `result.json` và dọn."""
+"""One full run (`_run`): open the log, create `result`, call the steps in order (`translate_steps`), write `result.json` and clean up."""
 
 import dataclasses
 import json
@@ -21,7 +21,7 @@ from .steps import detect, figures, finalize, glossary, memory, paragraph_map, t
 
 
 def previous_ok(result_path: Path) -> bool:
-    """result.json hiện có là của một lần dịch thành công (`book.result_ok`) và file kết quả còn đó."""
+    """The existing result.json belongs to a successful translation (`book.result_ok`) and its output files are still there."""
     try:
         old = json.loads(result_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -31,8 +31,8 @@ def previous_ok(result_path: Path) -> bool:
 
 
 def prune_review_log(out_dir: Path, run_ids: list[str]) -> None:
-    """Chỉ giữ các dòng của `review.jsonl` thuộc `run_ids` (dòng hỏng cũng bỏ). Gọi sau khi lần dịch thường đã ghi result.json tốt:
-    trước đó bản dịch cũ vẫn là bản hiện hành nên nhật ký soát của nó phải còn nguyên."""
+    """Keeps only the lines of `review.jsonl` that belong to `run_ids` (broken lines are dropped too). Called after a plain translation has
+    written a good result.json: before that the old translation is still the current one, so its review log must stay intact."""
     path = out_dir / REVIEW_FILE
     try:
         text = path.read_text(encoding="utf-8")
@@ -51,20 +51,20 @@ def prune_review_log(out_dir: Path, run_ids: list[str]) -> None:
 
 
 def _open_llms(ctx: RunContext) -> None:
-    """Ba LLM của lần chạy (lượt 0, nháp, soát) vào `ctx.run.llms`."""
+    """The run's three LLMs (pass 0, draft, review) into `ctx.run.llms`."""
     settings = ctx.settings
-    # lượt 0 tự giới hạn tốc độ. Settings.from_env sets review_model and glossary_model (falls back to model)
+    # pass 0 limits its own rate. Settings.from_env sets review_model and glossary_model (falls back to model)
     llm = LLM(cast(str, settings.glossary_model), qps=settings.qps, api_base=settings.api_base)
-    # pdf2zh_next đã giới hạn --qps ở phía nó, proxy không giới hạn thêm (mỗi request cần 2 lần gọi: nháp và soát)
+    # pdf2zh_next already enforces --qps on its side, the proxy adds no limit (each request needs 2 calls: draft and review)
     draft_llm = LLM(settings.model, qps=0, api_base=settings.api_base)
     review_llm = LLM(cast(str, settings.review_model), qps=0, api_base=settings.api_base)
     ctx.run.llms = {"glossary": llm, "draft": draft_llm, "review": review_llm}
-    ctx.progress.set_cost_source(ctx.run.cost)  # mọi sự kiện từ đây mang tiền đã tốn của ba LLM này
+    ctx.progress.set_cost_source(ctx.run.cost)  # every event from here on carries the money spent by these three LLMs
 
 
 def translate_steps(ctx: RunContext) -> None:
-    """Các bước của một lần dịch, theo thứ tự."""
-    ctx.started_at = time.time()  # file IL của lượt lấy bản đồ phải mới hơn mốc này
+    """The steps of one translation, in order."""
+    ctx.started_at = time.time()  # the map pass's IL file must be newer than this
     _open_llms(ctx)
     counts = detect.count_pages(ctx)
     detect.find_image_pages(ctx, counts)
@@ -74,17 +74,17 @@ def translate_steps(ctx: RunContext) -> None:
     overrides = memory.run(ctx)
     translate.run(ctx, overrides)
     if ctx.opts.toc and not ctx.image_pages:
-        # scan: dựng trang từ PDF đã OCR, nơi có ảnh đã xoay thẳng (--deskew) khớp với lớp chữ và với bản dịch của BabelDOC
+        # scan: build pages from the OCRed PDF, whose deskewed (--deskew) image matches the text layer and BabelDOC's translation
         toc.run(
             ctx,
             ctx.source,
             sorted(ctx.out_dir.glob(f"{ctx.source.stem}.vi.*.pdf")),
             ctx.selected,
             ocr=ctx.source if ctx.source != ctx.pdf else None,
-        )  # trước khi bỏ đuôi .ocr khỏi tên kết quả
+        )  # before the .ocr suffix is dropped from the output names
     if (
         ctx.opts.figure_labels and not ctx.image_pages and ctx.source == ctx.pdf
-    ):  # PDF scan: trang là ảnh có lớp chữ OCR, không có hình riêng để đọc
+    ):  # scanned PDF: each page is an image with an OCR text layer, there are no separate figures to read
         figures.run(ctx, sorted(ctx.out_dir.glob(f"{ctx.name}.vi.*.pdf")), ctx.selected)
     finalize.collect_outputs(ctx)
     records = paragraph_map.run(ctx)
@@ -105,7 +105,7 @@ def _new_result(pdf: Path, out_dir: Path, settings: Settings, opts: TranslateOpt
             "workers": settings.workers,
             "source_lang": opts.source_lang,
             "run_id": run.run_id,
-            "run_ids": [run.run_id],  # dịch thêm và dựng lại nối run_ids của bản cũ lúc commit (book._commit, _rebuild)
+            "run_ids": [run.run_id],  # append and rebuild join the old translation's run_ids at commit (book._commit, _rebuild)
         }
     )
 
@@ -115,15 +115,15 @@ def _write_result(result: RunResult, out_dir: Path, start: float) -> None:
     result.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
     target = out_dir / "result.json"
     if result.status != "ok" and previous_ok(target):
-        target = out_dir / "last-run.json"  # lần dịch lại hỏng hoặc bị hủy không được che mất bản dịch tốt đã có
+        target = out_dir / "last-run.json"  # a failed or cancelled retranslation must not hide the good existing translation
     target.write_text(dump_result(result, indent=2), encoding="utf-8")
 
 
 def _finish(ctx: RunContext, file_handler: logging.FileHandler, saved_level: int) -> None:
-    """Phần `finally` của `_run`: tiền đã tốn, phần dở dang, đóng log, ghi result.json, dọn nhật ký soát cũ."""
+    """The `finally` part of `_run`: money spent, partial work, close the log, write result.json, prune the old review log."""
     log, out_dir, run, result = ctx.progress.log, ctx.out_dir, ctx.run, ctx.result
-    (out_dir / MEMORY_TMP).unlink(missing_ok=True)  # bản chép làm việc của bộ nhớ; phần dở dang để chạy lại nằm ở run.resume
-    if "usage" not in result and run.llms:  # lần chạy lỗi hay bị hủy vẫn ghi số tiền đã tốn
+    (out_dir / MEMORY_TMP).unlink(missing_ok=True)  # the memory's working copy; partial work for a rerun lives in run.resume
+    if "usage" not in result and run.llms:  # a failed or cancelled run still records the money spent
         result.usage, result.cost_usd = usage_of(run.llms)
     if run.resume is not None:
         try:
@@ -133,18 +133,19 @@ def _finish(ctx: RunContext, file_handler: logging.FileHandler, saved_level: int
     close_run_log(file_handler, saved_level)
     _write_result(result, out_dir, ctx.start)
     if run.kind == "translate" and result.status == "ok":
-        # dịch thường xong là bản dịch mới: bỏ nhật ký soát của bản cũ. Lần hỏng hay bị hủy không đụng tới, vì bản cũ vẫn là bản hiện hành
+        # a finished plain translation is the new translation: drop the old one's review log. A failed or cancelled run leaves it
+        # alone, since the old translation is still the current one
         try:
             prune_review_log(out_dir, result.run_ids or [])
-        except OSError as e:  # app đã lọc theo run_ids, dọn không được chỉ để file lớn hơn
+        except OSError as e:  # the app already filters by run_ids, failing to prune only leaves the file bigger
             log(f"   cảnh báo: không dọn được nhật ký soát cũ {out_dir / REVIEW_FILE}: {e}")
 
 
 def _run(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress) -> RunResult:
-    """Một lần chạy đầy đủ vào `opts.out_dir`; không phát sự kiện `done` (người gọi phát)."""
+    """One full run into `opts.out_dir`; does not emit the `done` event (the caller does)."""
     from ..bundled_assets import link_babeldoc_assets
 
-    link_babeldoc_assets()  # lõi đóng gói trong app: font và model BabelDOC có sẵn, không tải
+    link_babeldoc_assets()  # core bundled in the app: BabelDOC fonts and models are already there, no download
     start = time.monotonic()
     pdf = pdf.resolve()
     name = pdf.stem

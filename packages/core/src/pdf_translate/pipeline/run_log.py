@@ -1,5 +1,5 @@
-"""Nhật ký của một lần chạy: `run.log` trong thư mục kết quả, và log của pdf2zh_next chuyển thành dòng của pipeline. Mọi dòng đều đã che
-key."""
+"""The log of one run: `run.log` in the output folder, and pdf2zh_next's log turned into pipeline lines. Every line has the key
+redacted."""
 
 import logging
 from pathlib import Path
@@ -10,19 +10,19 @@ NOISY_LOGGERS = ("httpx", "httpcore", "openai", "http11", "asyncio", "pdfminer",
 
 
 class _RedactingFormatter(logging.Formatter):
-    """Formatter che key khỏi mọi dòng log (kể cả traceback), vì lỗi của nhà cung cấp có thể chứa một phần key."""
+    """Formatter that redacts the key from every log line (tracebacks included), because a provider error can contain part of the key."""
 
     def format(self, record: logging.LogRecord) -> str:
         return redact(super().format(record))
 
 
 class _LineHandler(logging.Handler):
-    """Chuyển bản ghi log của pdf2zh_next thành một dòng văn bản gửi cho `emit_line`."""
+    """Turns a pdf2zh_next log record into one line of text sent to `emit_line`."""
 
     def __init__(self, emit_line):
         super().__init__(logging.INFO)
         self.emit_line = emit_line
-        self.setFormatter(_RedactingFormatter("%(message)s"))  # bản ghi từ tiến trình con đã mang sẵn "LEVEL:tên:" trong message
+        self.setFormatter(_RedactingFormatter("%(message)s"))  # records from the child process already carry "LEVEL:name:" in the message
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -32,7 +32,7 @@ class _LineHandler(logging.Handler):
 
 
 def open_run_log(run_log: Path) -> tuple[logging.FileHandler, int]:
-    """Ghi log gốc (mức INFO) nối vào `run_log`; trả về handler và mức cũ của logger gốc để `close_run_log` trả lại."""
+    """Appends the root log (INFO level) to `run_log`; returns the handler and the root logger's old level for `close_run_log`."""
     file_handler = logging.FileHandler(run_log, mode="a", encoding="utf-8")
     file_handler.setFormatter(_RedactingFormatter("%(asctime)s %(message)s"))
     root = logging.getLogger()

@@ -1,8 +1,8 @@
-"""Nối các bước thành một lần dịch: đọc chữ trang ảnh (Apple Vision hoặc RapidOCR, hoặc OCR RapidOCR nếu là scan) → lượt 0 (glossary) → dịch
-bằng proxy soát (pdf2zh_next cho trang có chữ, vẽ lại cho trang ảnh) → PDF mono và song ngữ.
+"""Chains the steps into one translation run: read the text of image pages (Apple Vision or RapidOCR, or RapidOCR OCR for a scan) → pass 0
+(glossary) → translate through the review proxy (pdf2zh_next for pages with text, redraw for image pages) → mono and bilingual PDFs.
 
-Bố cục: `entry.translate` (lối vào của lệnh) → `orchestrator._run` (một lần chạy) → `orchestrator.translate_steps` gọi các bước trong
-`steps/` với một `RunContext`; `rebuild._rebuild` là đường dựng lại. Các tên dưới đây là giao diện mà module khác và test đang dùng."""
+Layout: `entry.translate` (the command's entry point) → `orchestrator._run` (one run) → `orchestrator.translate_steps` calls the steps in
+`steps/` with a `RunContext`; `rebuild._rebuild` is the rebuild path. The names below are the interface other modules and tests use."""
 
 from ..events import Progress
 from .context import MEMORY_FILE, MEMORY_TMP, REBUILD_KEEP, REBUILD_SEED, REVIEW_FILE, RunContext, TranslateOptions

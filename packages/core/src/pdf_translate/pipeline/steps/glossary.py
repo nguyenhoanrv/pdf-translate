@@ -1,4 +1,4 @@
-"""Lượt 0: bảng thuật ngữ của lần chạy."""
+"""Pass 0: the run's glossary."""
 
 import time
 from typing import cast
@@ -9,8 +9,8 @@ from ..context import RunContext
 
 
 def run(ctx: RunContext) -> None:
-    """Lượt 0: dùng bảng thuật ngữ có sẵn, dùng lại bản cũ, hoặc rút và soát từ `ctx.source` (PDF có lớp chữ). Gán đường dẫn CSV vào
-    `ctx.glossary`."""
+    """Pass 0: use the given glossary, reuse the previous one, or extract and review one from `ctx.source` (the PDF with a text layer).
+    Sets the CSV path on `ctx.glossary`."""
     log, opts, settings, progress, result = ctx.progress.log, ctx.opts, ctx.settings, ctx.progress, ctx.result
     glossary = opts.glossary
     if glossary is None:
@@ -43,7 +43,7 @@ def run(ctx: RunContext) -> None:
                 source_lang=opts.source_lang,
             )
             result.glossary_usage = report["usage"]
-            if opts.appending:  # bảng của cuốn: hàng đã có giữ nguyên bản dịch, hàng mới được thêm
+            if opts.appending:  # the book's table: existing rows keep their translation, new rows are added
                 merge_book_glossary(opts.book_glossary, glossary, glossary)
         ctx.timing["glossary_s"] = round(time.monotonic() - glossary_start, 1)
     result.glossary = str(glossary)

@@ -1,5 +1,5 @@
-"""Bước đầu của lần dịch: đếm trang, mở phần dở dang, tìm trang chỉ có ảnh và đọc chữ của chúng, OCR PDF scan, chọn PDF nguồn
-(`ctx.source`)."""
+"""First steps of a translation: count pages, open the partial work, find image-only pages and read their text, OCR a scanned PDF, pick the
+source PDF (`ctx.source`)."""
 
 import time
 from pathlib import Path
@@ -14,7 +14,7 @@ from ..context import RunContext, TranslateOptions
 
 
 def _resume_fingerprint(pdf: Path, out_dir: Path, settings: Settings, opts: TranslateOptions, total_pages: int) -> dict:
-    """Mọi thứ làm đổi bản dịch của một đoạn hay một khối thuật ngữ: chỉ phần dở dang cùng dấu vân tay mới được dùng lại."""
+    """Everything that changes the translation of a paragraph or a glossary chunk: only partial work with the same fingerprint is reused."""
     selected = parse_pages(opts.pages, total_pages)
     return {
         "pdf_sha256": sha256_of(pdf),
@@ -30,12 +30,13 @@ def _resume_fingerprint(pdf: Path, out_dir: Path, settings: Settings, opts: Tran
         "version": __version__,
         **(
             {"source_lang": opts.source_lang} if opts.source_lang != _lang.DEFAULT else {}
-        ),  # không có khóa = tiếng Anh: phần dở dang cũ vẫn dùng được
+        ),  # no key = English: old partial work stays usable
     }
 
 
 def count_pages(ctx: RunContext) -> list[int]:
-    """Số trang, trang được chọn và cỡ của lần chạy (vào `ctx.run`); mở phần dở dang của lần trước. Trả về số ký tự từng trang."""
+    """Page count, selected pages and size of the run (into `ctx.run`); opens the previous run's partial work. Returns the character count
+    of each page."""
     run, result = ctx.run, ctx.result
     counts = chars_per_page(ctx.pdf)
     total_pages = len(counts)
@@ -55,8 +56,8 @@ def count_pages(ctx: RunContext) -> list[int]:
 
 
 def find_image_pages(ctx: RunContext, counts: list[int]) -> None:
-    """Trang chỉ có ảnh (`ctx.image_pages`) đi đường vẽ lại; chỉ tài liệu có trang ít chữ mới phải xét (tài liệu toàn trang có chữ đi thẳng
-    đường cũ)."""
+    """Image-only pages (`ctx.image_pages`) take the redraw route; only documents with low-text pages need checking (a document of all text
+    pages goes straight down the old route)."""
     opts, selected = ctx.opts, ctx.selected
     if opts.image_mode != "babeldoc" and opts.ocr != "force" and any(c < MIN_CHARS_PER_PAGE for c in counts):
         from ...imagepage import detect_pages
@@ -69,7 +70,8 @@ def find_image_pages(ctx: RunContext, counts: list[int]) -> None:
 
 
 def read_image_pages(ctx: RunContext) -> bool:
-    """Đọc chữ của các trang ảnh bằng engine đọc ảnh. Trả về True khi chúng là trang tài liệu dày chữ và phải đi đường OCR + BabelDOC."""
+    """Reads the text of image pages with the image engine. Returns True when they are text-dense document pages and must take the OCR +
+    BabelDOC route."""
     if not ctx.image_pages:
         return False
     from ...imagepage import backend_name, read_lines
@@ -85,16 +87,16 @@ def read_image_pages(ctx: RunContext) -> bool:
     ctx.lines, dense = read_lines(ctx.pdf, image_pages, ctx.progress.callback("ocr"), _lang.vision_languages(opts.source_lang))
     ctx.timing["vision_s"] = round(time.monotonic() - vision_start, 1)
     if opts.image_mode == "auto" and len(dense) * 2 >= len(image_pages):
-        # scan sách hoặc bài báo (chữ nhỏ dày đặc, công thức): đường BabelDOC bố cục tốt hơn đường vẽ lại, xem
+        # a scanned book or paper (small dense text, formulas): the BabelDOC route lays out better than the redraw route, see
         # plans/reports/eval-261120-trang-anh-ve-lai-chu.md
         log(
             f"== {len(dense)}/{len(image_pages)} trang ảnh là trang tài liệu dày "
             f"chữ: dùng đường OCR + BabelDOC (ép vẽ lại bằng --image-mode overlay)"
         )
         ctx.image_pages, ctx.lines = [], {}
-        force_ocr = True  # trang ảnh không có lớp chữ: BabelDOC cần OCR dù tài liệu chưa đủ 80% trang ảnh để được coi là scan
+        force_ocr = True  # image pages have no text layer: BabelDOC needs OCR although under 80% image pages is not deemed a scan
         result.discard("image_pages")
-    if ctx.image_pages and opts.glossary is None:  # lượt 0 đọc chữ từ PDF: dựng bản có lớp chữ ẩn của engine đọc ảnh trên các trang ảnh
+    if ctx.image_pages and opts.glossary is None:  # pass 0 reads text from the PDF: build a copy with the image engine's hidden text layer
         ctx.source = ctx.out_dir / f"{ctx.name}.vision.pdf"
         write_text_layer_pdf(ctx.pdf, ctx.lines, ctx.source, opts.source_lang)
         result.vision_layer = str(ctx.source)
@@ -102,7 +104,7 @@ def read_image_pages(ctx: RunContext) -> bool:
 
 
 def ocr_scan(ctx: RunContext, force_ocr: bool) -> None:
-    """PDF scan (hoặc trang ảnh dày chữ): OCR RapidOCR thành `<tên>.ocr.pdf`, PDF nguồn của các bước sau."""
+    """Scanned PDF (or text-dense image pages): RapidOCR OCR into `<name>.ocr.pdf`, the source PDF of the following steps."""
     opts = ctx.opts
     if ctx.image_pages or not (opts.ocr == "force" or force_ocr or (opts.ocr == "auto" and is_scanned(ctx.pdf))):
         return
@@ -114,8 +116,8 @@ def ocr_scan(ctx: RunContext, force_ocr: bool) -> None:
     log(f"== PDF scan: OCR RapidOCR ({_lang.ocr_code(opts.source_lang)}) -> {source}")
     moved = ocr_pdf(ctx.pdf, source, lang=_lang.ocr_code(opts.source_lang), deskew=ctx.deskew)
     log(f"   lớp chữ đã đưa lên trên ảnh ở {moved} trang")
-    # Bật thẳng: cờ tự bật (--auto-enable-ocr-workaround) không nhận ra PDF đã qua OCR của ta ở BabelDOC 0.7, chữ Việt bị vẽ chồng lên chữ
-    # gốc còn nguyên. Ta đã quyết định đây là scan ở trên, nên không cần BabelDOC đoán lại.
+    # Turn it on directly: the auto flag (--auto-enable-ocr-workaround) does not recognise our OCRed PDF in BabelDOC 0.7, and the Vietnamese
+    # text is drawn over the original text that is still there. We already decided above that this is a scan, so BabelDOC need not guess.
     ctx.flags += ["--ocr-workaround", "--enhance-compatibility"]
     ctx.result.ocr = str(source)
     ctx.timing["ocr_s"] = round(time.monotonic() - ocr_start, 1)

@@ -1,4 +1,4 @@
-"""Bước chữ trong hình: OCR chữ trong hình dạng ảnh của trang có chữ, dịch rồi vẽ lại nhãn dịch lên PDF kết quả."""
+"""Figure-label step: OCR the text in bitmap figures of text pages, translate it, then redraw the translated labels on the output PDFs."""
 
 import time
 from pathlib import Path
@@ -13,16 +13,17 @@ from ..context import RunContext, TranslateOptions
 
 
 def run(ctx: RunContext, outputs: list[Path], page_indexes: list[int] | None) -> None:
-    """Dịch chữ trong hình dạng ảnh của trang có chữ rồi vẽ lại lên `outputs` (PDF mono hoặc song ngữ); lỗi không làm mất bản dịch đã có."""
+    """Translates the text in bitmap figures of text pages and redraws it on `outputs` (mono or bilingual PDF); a failure does not lose the
+    translation already made."""
     assert ctx.glossary is not None and ctx.state is not None
     log, result, state, settings, opts = ctx.progress.log, ctx.result, ctx.state, ctx.settings, ctx.opts
     start = time.monotonic()
-    try:  # không phát sự kiện stage riêng: hợp đồng giai đoạn của app là ocr, glossary, translate
+    try:  # no separate stage event: the app's stage contract is ocr, glossary, translate
         from ...imagepage import ocr_available
         from ...imagepage.figures import (
             find_figures,
             translate_figures,
-        )  # import trong hàm: test thay `translate_figures` của module bằng bản giả
+        )  # imported inside the function: tests replace the module's `translate_figures` with a fake
         from ...imagepage.translate import PageTranslator
 
         if not outputs or not ocr_available():
@@ -32,7 +33,7 @@ def run(ctx: RunContext, outputs: list[Path], page_indexes: list[int] | None) ->
             result.figures = {"found": 0, "drawn": []}
             return
         log(f"== Chữ trong hình: {len(figures)} hình dạng ảnh, đọc bằng OCR rồi dịch")
-        for llm in (state.llm, state.review_llm):  # gọi LLM trực tiếp, không qua pdf2zh_next vốn tự giới hạn --qps
+        for llm in (state.llm, state.review_llm):  # calls the LLM directly, not through pdf2zh_next which enforces --qps itself
             llm.min_interval = 1.0 / settings.qps if settings.qps > 0 else 0.0
         translator = PageTranslator(
             state,
@@ -52,14 +53,14 @@ def run(ctx: RunContext, outputs: list[Path], page_indexes: list[int] | None) ->
             )
     except KeyboardInterrupt:
         raise
-    except Exception as e:  # noqa: BLE001 - lỗi ở bước này không được làm mất bản dịch BabelDOC đã có
+    except Exception as e:  # noqa: BLE001 - a failure in this step must not lose the BabelDOC translation already made
         result.figures = {"error": str(e)}
         log(f"   bỏ qua bước chữ trong hình: {e}")
     finally:
         ctx.timing["figures_s"] = round(time.monotonic() - start, 1)
 
 
-def _figure_step(  # noqa: PLR0913 - giữ giao diện cho test
+def _figure_step(  # noqa: PLR0913 - keeps the interface for tests
     pdf: Path,
     outputs: list[Path],
     page_indexes: list[int] | None,
@@ -74,8 +75,8 @@ def _figure_step(  # noqa: PLR0913 - giữ giao diện cho test
     total_pages: int,
     out_dir: Path,
 ) -> None:
-    """Chữ ký cũ của bước chữ trong hình (test gọi theo vị trí): dựng một `RunContext` mang `result` (dict của người gọi, chép vào một
-    `RunResult` rồi chép ngược lại sau bước), `timing` và `map_rows` của người gọi rồi chạy `run`."""
+    """Old signature of the figure-label step (tests call it positionally): builds a `RunContext` carrying the caller's `result` (a dict,
+    copied into a `RunResult` and copied back after the step), `timing` and `map_rows`, then runs `run`."""
     run_result = RunResult.from_data(result)
     ctx = RunContext(
         run=Run(kind="translate", home=out_dir, result=run_result),

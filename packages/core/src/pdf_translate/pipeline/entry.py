@@ -1,4 +1,4 @@
-"""Lối vào của lệnh `translate`: một lần gọi `translate` là một dòng trong `runs.jsonl` và một sự kiện `done`."""
+"""Entry point of the `translate` command: one call to `translate` is one line in `runs.jsonl` and one `done` event."""
 
 import dataclasses
 from pathlib import Path
@@ -14,8 +14,9 @@ from .rebuild import _rebuild
 
 
 def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: Progress | None = None) -> RunResult:
-    """Dịch một PDF (hoặc dựng lại nếu `opts.rebuild`, dịch thêm nếu `opts.append`). Luôn ghi `result.json` (kể cả khi lỗi hoặc bị hủy, với
-    `status` tương ứng) rồi mới ném lỗi. Mỗi lần gọi ghi đúng một dòng vào `runs.jsonl` (xem runs.py), trước sự kiện `done`."""
+    """Translates one PDF (or rebuilds it if `opts.rebuild`, appends to it if `opts.append`). Always writes `result.json` (even on error or
+    cancel, with the matching `status`) before raising. Each call writes exactly one line to `runs.jsonl` (see runs.py), before the `done`
+    event."""
     progress = progress or Progress()
     kind = "append" if opts.append else "rebuild" if opts.rebuild else "translate"
     home = opts.out_dir.resolve() if opts.out_dir else None if opts.append else (pdf.resolve().parent / f"{pdf.stem}-vi").resolve()
@@ -35,7 +36,7 @@ def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: P
             assert home is not None
             _book.check_not_overwriting(
                 home, _book.page_count(pdf), opts.pages
-            )  # dịch thường không được ghi đè cuốn sách đã dịch nhiều phần
+            )  # a plain translation must not overwrite a book translated in several parts
             result = _run(pdf, settings, opts, progress)
         status = "ok"
     except KeyboardInterrupt:
@@ -45,16 +46,16 @@ def translate(pdf: Path, settings: Settings, opts: TranslateOptions, progress: P
         try:
             run.write(status)
             if status == "ok" and run.resume is not None:
-                run.resume.discard()  # lần chạy xong: phần dở dang không còn cần
-        except OSError as e:  # sổ không ghi được không làm hỏng bản dịch đã xong
+                run.resume.discard()  # the run finished: the partial work is no longer needed
+        except OSError as e:  # failing to write the run ledger does not spoil a finished translation
             progress.log(f"   cảnh báo: không ghi được sổ lần chạy hoặc dọn phần dở dang: {e}")
     progress.done(result)
     return result
 
 
 def _resolve_source_lang(pdf: Path, home: Path | None, opts: TranslateOptions, progress: Progress) -> str:
-    """Ngôn ngữ nguồn của lần chạy: `en` hoặc `ja`. Dựng lại và dịch thêm dùng ngôn ngữ của bản dịch đã có (không dò lại: trang mới toàn chữ
-    Latin của một cuốn sách Nhật không được đổi nó thành `en`); chỉ báo lỗi khi cờ truyền rõ khác bản cũ."""
+    """The run's source language: `en` or `ja`. Rebuild and append use the language of the existing translation (no re-detection: new
+    all-Latin pages of a Japanese book must not turn it into `en`); errors only when an explicitly passed flag differs from the old one."""
     if opts.rebuild or opts.append:
         old = _book.read_result(home) if home is not None else None
         old_lang = ((old or {}).get("source_lang") or _lang.DEFAULT) if old else None

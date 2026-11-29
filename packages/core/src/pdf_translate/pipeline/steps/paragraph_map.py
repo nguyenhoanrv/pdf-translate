@@ -1,4 +1,4 @@
-"""Bản đồ đoạn (`paragraphs.json`): lượt phụ lấy IL của BabelDOC cộng hàng của trang mục lục, trang ảnh và nhãn trong hình."""
+"""Paragraph map (`paragraphs.json`): a side pass that takes BabelDOC's IL, plus rows of contents pages, image pages and figure labels."""
 
 import dataclasses
 import shutil
@@ -13,8 +13,8 @@ from .translate import BabeldocPass, babeldoc_cache_dir, babeldoc_run
 
 
 class _QuietProgress(Progress):
-    """Progress cho lượt phụ (lấy bản đồ đoạn): không phát sự kiện tiến độ và không in log, để thanh tiến độ của lượt chính không chạy
-    lại."""
+    """Progress for the side pass (building the paragraph map): emits no progress events and prints no log, so the main pass's progress bar
+    does not run again."""
 
     def __init__(self):
         super().__init__(jsonl=False)
@@ -24,10 +24,11 @@ class _QuietProgress(Progress):
 
 
 def map_pass(ctx: RunContext, pages: str | None) -> list[dict]:
-    """Lượt phụ lấy bản đồ đoạn: chạy lại BabelDOC với debug để có IL. Mọi câu trả lời đến từ bộ nhớ dịch của proxy (không tốn LLM).
+    """Side pass that builds the paragraph map: reruns BabelDOC with debug to get the IL. Every answer comes from the proxy's translation
+    memory (no LLM cost).
 
-    Debug làm PDF kết quả bị vẽ thêm khung và chữ gỡ lỗi, nên lượt này chạy trên bản chép của PDF với tên riêng và thư mục
-    kết quả tạm: không đụng tới kết quả chính, và thư mục làm việc của BabelDOC (đặt theo tên file) không lẫn lần chạy khác."""
+    Debug draws extra boxes and debug text on the output PDF, so this pass runs on a copy of the PDF with its own name and a temporary
+    output folder: it does not touch the main output, and BabelDOC's working folder (named after the file) does not mix with other runs."""
     assert ctx.glossary is not None and ctx.state is not None
     state, opts = ctx.state, ctx.opts
     work = ctx.out_dir / ".map-work"
@@ -51,7 +52,7 @@ def map_pass(ctx: RunContext, pages: str | None) -> list[dict]:
         records = parmap.read_il_paragraphs(babel_dir, ctx.started_at)
         for src, out in parmap.tracking_pairs(
             babel_dir, ctx.started_at
-        ):  # bản dịch lấy từ cache của BabelDOC chưa qua proxy: bổ sung cho bộ nhớ đầy đủ
+        ):  # translations BabelDOC took from its cache never went through the proxy: add them so the memory is complete
             if state.memory.get(source_key(src)) is None:
                 state.remember(src, out)
         state.memory.save()
@@ -64,23 +65,23 @@ def map_pass(ctx: RunContext, pages: str | None) -> list[dict]:
 
 
 def _merge_rows(ctx: RunContext, records: list[dict]) -> list[dict]:
-    """Thêm hàng của trang mục lục, trang ảnh và nhãn trong hình vào các đoạn của BabelDOC, rồi bổ sung bản dịch của chúng cho bộ nhớ."""
+    """Adds the rows of contents pages, image pages and figure labels to BabelDOC's paragraphs, then their translations to the memory."""
     assert ctx.state is not None
     state, map_rows, pdf = ctx.state, ctx.map_rows, ctx.pdf
     toc = parmap.records_from_rows("toc", parmap.fix_rotation(map_rows.get("toc", []), "toc", pdf))
-    records = parmap.merge_records(records, toc, {r["page"] for r in toc})  # trang mục lục đã được vẽ lại: hàng thay cho đoạn của BabelDOC
+    records = parmap.merge_records(records, toc, {r["page"] for r in toc})  # contents pages were redrawn: rows replace BabelDOC paragraphs
     records += parmap.records_from_rows("image", parmap.fix_rotation(map_rows.get("image", []), "image", pdf))
     records += parmap.records_from_rows(
         "image", map_rows.get("figure", []), after=records
-    )  # nhãn trong hình của trang có chữ: trang không xoay (find_figures bỏ trang xoay)
+    )  # figure labels of text pages: the page is not rotated (find_figures skips rotated pages)
     records = parmap.unrotate_src_boxes(
         records, ctx.deskew, ctx.source
-    )  # trang scan được xoay thẳng: ô bên trái phải nằm trên PDF gốc nghiêng mà app hiển thị
+    )  # scanned pages were deskewed: the left-hand boxes must sit on the tilted original PDF the app shows
     for row in [
         *map_rows.get("toc", []),
         *map_rows.get("image", []),
         *map_rows.get("figure", []),
-    ]:  # bản dịch lấy từ cache của trang ảnh chưa qua proxy: bổ sung cho bộ nhớ đầy đủ
+    ]:  # translations taken from the image-page cache never went through the proxy: add them so the memory is complete
         if state.memory.get(source_key(row["src_raw"])) is None and row["source_key"] == source_key(row["src_raw"]):
             state.remember(row["src_raw"], row["dst_raw"])
     state.memory.save()
@@ -88,11 +89,11 @@ def _merge_rows(ctx: RunContext, records: list[dict]) -> list[dict]:
 
 
 def run(ctx: RunContext) -> list[dict]:
-    """Ghi `paragraphs.json` và trả về các đoạn của nó. Lỗi ở bước này chỉ là cảnh báo (trả về danh sách rỗng): bản dịch đã xong không được
-    hỏng vì bản đồ."""
+    """Writes `paragraphs.json` and returns its paragraphs. A failure in this step is only a warning (returns an empty list): a finished
+    translation must not be spoiled by the map."""
     log, out_dir, result = ctx.progress.log, ctx.out_dir, ctx.result
     image_pages = ctx.image_pages
-    text_pages = ctx.text_pages if image_pages else None  # trang ảnh dày chữ đã chuyển sang đường OCR: trang có chữ không còn tách riêng
+    text_pages = ctx.text_pages if image_pages else None  # dense image pages went to the OCR route: text pages are no longer split out
     map_start = time.monotonic()
     pages = ctx.opts.pages
     if image_pages and text_pages:
@@ -101,7 +102,7 @@ def run(ctx: RunContext) -> list[dict]:
         pages = pages_spec(text_pages)
     try:
         records: list[dict] = []
-        if not image_pages or text_pages:  # toàn trang ảnh thì không có IL của BabelDOC
+        if not image_pages or text_pages:  # all image pages means there is no BabelDOC IL
             log("== Bản đồ đoạn: chạy lượt phụ lấy IL của BabelDOC (không gọi LLM)")
             ctx.progress.progress("translate", 100.0, message="Dựng bản đồ đoạn")
             records = map_pass(ctx, pages)
@@ -110,8 +111,8 @@ def run(ctx: RunContext) -> list[dict]:
         result.paragraph_map = str(path)
         result.paragraph_count = len(records)
         log(f"   {len(records)} đoạn -> {path}")
-    except Exception as e:  # noqa: BLE001 - lỗi bản đồ không làm hỏng bản dịch
-        (out_dir / parmap.FILE_NAME).unlink(missing_ok=True)  # bản đồ của lần chạy trước không còn khớp với PDF vừa tạo
+    except Exception as e:  # noqa: BLE001 - a map failure does not spoil the translation
+        (out_dir / parmap.FILE_NAME).unlink(missing_ok=True)  # the previous run's map no longer matches the PDF just produced
         result.paragraph_map_error = str(e)
         log(f"   cảnh báo: không dựng được bản đồ đoạn: {e}")
         records = []

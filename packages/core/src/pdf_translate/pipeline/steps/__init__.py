@@ -1,1 +1,2 @@
-"""Các bước của một lần dịch, theo thứ tự gọi trong `orchestrator.translate_steps`. Mỗi bước là một hàm thường nhận `RunContext`."""
+"""The steps of one translation run, in the order `orchestrator.translate_steps` calls them. Each step is a plain function taking a
+`RunContext`."""
