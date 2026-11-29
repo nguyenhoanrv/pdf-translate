@@ -1,6 +1,6 @@
 //! Runs the core's `pdf-translate translate --progress-json` as a child process and forwards its events to the UI.
 //!
-//! Contract (see the root README, section `--progress-json`): every stdout line is one JSON value; stderr is a human-readable log.
+//! Contract (see docs/cli.md, section `--progress-json`): every stdout line is one JSON value; stderr is a human-readable log.
 //! Every translation (or rebuild) is a job with a `job_id` set by the UI (the app's queue lives in the webview). Every Tauri
 //! event carries the `job_id`, so a late event of an old job is never taken for the next job's:
 //!   `translate://event`   payload `{ job_id, event }`, `event` is the core's JSONL event as is
