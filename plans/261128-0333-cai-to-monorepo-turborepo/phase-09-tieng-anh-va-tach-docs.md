@@ -61,3 +61,11 @@ Comment điều khiển công cụ (`# noqa`, `# type: ignore`, `// eslint-disab
 - `uv run pytest -q` xanh, gồm test khóa hash prompt. Golden khớp. `npx turbo run lint typecheck test` xanh.
 - Không còn comment tiếng Việt: `git grep -nP '[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]' -- '*.py' '*.rs' '*.ts' '*.tsx' '*.css' '*.yml' '*.toml'`, sau khi lọc bỏ dòng có chuỗi trong dấu nháy, chỉ còn chuỗi UI, thông báo và docstring của `cli.py`. Kiểm tay danh sách còn lại, vì phép grep này cũng bắt dòng tiếp nối ` * …` của JSDoc.
 - Mọi link trong `README.md` và `docs/` trỏ tới file có thật (kiểm bằng một script nhỏ).
+
+## Kết quả bước 1 (cổng "chỉ comment")
+
+- Đã có `tools/check-comment-only-diff.py`, test `tools/test_check_comment_only_diff.py` (21 test, repo git tạm; tools/ không nằm trong testpaths nên chạy tay: `uv run pytest tools/test_check_comment_only_diff.py -q`).
+- Cách chạy sau mỗi commit dịch: `uv run python tools/check-comment-only-diff.py HEAD~1 --paths <thư mục của commit>`. Thêm `--allow-non-code '*.md'` nếu commit có Markdown, `--allow-trailing` sau khi đã duyệt tay các dòng `REVIEW`.
+- Lệch so với spec ban đầu: esbuild chạy với `minifyWhitespace: true` (bản không minify vẫn giữ vài JSDoc trong thân class/object, đo trên 264 file thật). TS/TSX còn qua thêm phép so từng dòng, vì esbuild bỏ kiểu nên đổi kiểu sẽ lọt. Comment điều khiển (`noqa: CODE`, `type: ignore[...]`, `eslint-disable… rule`, `@ts-…`) phải giữ nguyên; phần lý do sau ` - ` / ` -- ` được dịch. Phủ thêm `.js`, `.mjs`, `.sh`, `.swift`, `.example`, `.gitignore`, `Dockerfile`.
+- Chạy thật: `HEAD~5` (phase 8, có đổi mã) thoát 1 với 36 lỗi; sửa giả chỉ comment trên 264 file thật (ts/tsx/rs/yml/css/toml/mjs/sh và `packages/core/src/*.py`) thoát 0.
+- esbuild 0.28.2 ghim ở `package.json` gốc. Lockfile chỉ thêm (esbuild và các gói `@esbuild/*` theo nền tảng), không đổi bản nào khác. Vite 8 khai esbuild là peer tùy chọn nên `npm ls` báo deduped. Job shard lõi cài `--include-workspace-root` nên giờ tải thêm esbuild (một binary theo nền tảng, cỡ 10 MB).

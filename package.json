@@ -8,6 +8,7 @@
     "packages/*"
   ],
   "devDependencies": {
+    "esbuild": "0.28.2",
     "turbo": "2.11.13"
   }
 }
