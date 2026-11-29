@@ -14,7 +14,7 @@ describe("loose matching", () => {
   it("matches decomposed Vietnamese and ligatures", () => {
     const decomposed = "Tiếng Việt"; // NFD
     expect(findAll("Tiếng Việt là", decomposed)).toEqual([[0, 10]]);
-    expect(findAll("the ﬁnal word", "final")).toEqual([[4, 8]]); // "ﬁ" là một ký tự
+    expect(findAll("the ﬁnal word", "final")).toEqual([[4, 8]]); // "ﬁ" is a single character
   });
 
   it("finds text broken across lines or mid-word by the text layer", () => {
@@ -47,7 +47,7 @@ describe("spans from PDF.js text content", () => {
       const { viewport, content } = await tinyPage(r, [{ x: 100, y: 700, text: "Hello world" }]);
       const spans = spansFromTextContent(content.items, viewport);
       expect(spans).toHaveLength(1);
-      // khung chưa xoay của dòng chữ: x 100..~199 trên 600, chân chữ y=700 trên 800
+      // unrotated box of the text line: x 100..~199 out of 600, baseline y=700 out of 800
       const unrotated = spans.map((s) => s.box)[0];
       const expected = rotateBox([100 / 600, (800 - 700 - 16) / 800, 198.9 / 600, (800 - 700 + 4) / 800], normalizeRotation(viewport.rotation));
       unrotated.forEach((v, i) => expect(v).toBeCloseTo(expected[i], 3));
@@ -109,7 +109,7 @@ describe("joinChunks", () => {
 });
 
 describe("chữ tiếng Nhật (tô sáng chéo, chọn chữ, tìm kiếm trên ô bản gốc)", () => {
-  // src_text của paragraphs.json bỏ dấu cách ở chỗ xuống dòng (lõi: strip_cjk_spaces); text layer của pdf.js có thể còn dấu cách hay xuống dòng ở đó
+  // src_text in paragraphs.json drops spaces at line breaks (core: strip_cjk_spaces); the pdf.js text layer may still have a space or newline there
   const srcText = "近年の大規模言語モデルの発展は目覚ましく、機械翻訳を含む技術は大きな進展を遂げている。";
   const layer = "近年の大規模言語モデルの発展は目覚ましく、機械 翻訳を含む技\n術は大きな進展を遂げている。";
 

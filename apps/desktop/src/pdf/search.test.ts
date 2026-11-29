@@ -4,7 +4,7 @@ import type { PdfPane } from "./viewer";
 
 type Handler = (e: never) => void;
 
-/** Khung giả: bus sự kiện, bộ tìm của pdf.js (chỗ khớp, chỗ đang chọn) và tài liệu có chữ theo trang. */
+/** Fake frame: event bus, the pdf.js find controller (matches, selected match) and a document with per-page text. */
 function fakePane(pages: string[][]) {
   const handlers = new Map<string, Handler[]>();
   const dispatched: { name: string; type?: string; findPrevious?: boolean; matchDiacritics?: boolean }[] = [];
@@ -51,7 +51,7 @@ describe("Search", () => {
     const { search, left } = setup();
     search.find("attention", "left");
     expect(left.dispatched[left.dispatched.length - 1]).toMatchObject({ name: "find", type: "", matchDiacritics: false });
-    // chữ trang 3 là "self-attention layer\nand attention heads\n"
+    // page 3 text is "self-attention layer\nand attention heads\n"
     left.findController.pageMatches = [[0], [], [5, 25]];
     left.findController.pageMatchesLength = [[9], [], [9, 9]];
     left.findController.selected = { pageIdx: 0, matchIdx: 0 };
@@ -89,7 +89,7 @@ describe("Search", () => {
     search.select(2);
     expect(left.raw.viewer.currentPageNumber).toBe(3);
     expect(left.dispatched).toEqual([expect.objectContaining({ type: "" })]);
-    // pdf.js chọn chỗ đầu của trang 3, rồi app bước thêm một chỗ
+    // pdf.js selects the first match on page 3, then the app steps one more
     left.findController.selected = { pageIdx: 2, matchIdx: 0 };
     left.emit("updatefindcontrolstate", { state: 0, matchesCount: { current: 2, total: 3 } });
     expect(left.dispatched.slice(1)).toEqual([expect.objectContaining({ type: "again", findPrevious: false })]);
@@ -97,7 +97,7 @@ describe("Search", () => {
     left.emit("updatefindcontrolstate", { state: 0, matchesCount: { current: 3, total: 3 } });
     expect(left.dispatched).toHaveLength(2);
     expect(search.getSnapshot().active).toBe(2);
-    // cùng trang: chỉ bước lùi
+    // same page: just step back
     left.dispatched.length = 0;
     search.select(1);
     expect(left.dispatched).toEqual([expect.objectContaining({ type: "again", findPrevious: true })]);

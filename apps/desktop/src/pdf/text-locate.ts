@@ -1,13 +1,13 @@
-// Tìm một đoạn chữ trên trang và tính hình chữ nhật của nó, từ text content của PDF.js (không cần trang đã vẽ).
-// Dùng khi tạo highlight (tính `offset`) và khi bám lại highlight sau khi bản dịch đổi. Logic thuần, có test.
+// Find a piece of text on a page and compute its rectangles, from PDF.js text content (the page need not be rendered).
+// Used when creating a highlight (to compute `offset`) and when re-anchoring highlights after the translation changes. Pure logic, tested.
 //
-// Chữ của text layer và chữ của bản đồ đoạn không khớp từng ký tự: text layer ngắt dòng, đôi khi ngắt giữa từ (lỗi đã
-// biết của bản dịch BabelDOC), có chữ ghép (ﬁ) và dấu tiếng Việt có thể ở dạng tổ hợp. Vì vậy mọi phép so khớp
-// đi qua `looseKey`: chuẩn hóa NFC, tách chữ ghép (NFKC từng ký tự) và bỏ hết khoảng trắng, giữ bảng vị trí về chuỗi gốc.
+// The text-layer text and the paragraph-map text do not match character for character: the text layer breaks lines, sometimes mid-word
+// (a known flaw of BabelDOC translations), has ligatures (ﬁ), and Vietnamese diacritics may be in combining form. So every match goes
+// through `looseKey`: NFC normalization, ligature splitting (NFKC per character) and removal of all whitespace, keeping a position table back to the original string.
 import { containsPoint, type Rotation } from "./parmap";
 import type { Box } from "../translate/sidecar";
 
-/** Một mục chữ của trang: chữ (đã NFC) và khung ở khung hiển thị, chuẩn hóa 0..1. */
+/** A text item of the page: its text (already NFC) and box in the display frame, normalized 0..1. */
 export interface Span {
   text: string;
   box: Box;
@@ -15,11 +15,11 @@ export interface Span {
 
 export interface LooseKey {
   key: string;
-  /** `map[i]` là vị trí trong chuỗi gốc (sau NFC) của ký tự thứ i của `key`. */
+  /** `map[i]` is the position in the original string (after NFC) of the i-th character of `key`. */
   map: number[];
 }
 
-/** Khóa so khớp của một chuỗi đã NFC; vị trí trả về tính trên `s` (đã NFC). */
+/** Match key of an already-NFC string; returned positions refer to `s` (already NFC). */
 export function looseKey(s: string): LooseKey {
   let key = "";
   const map: number[] = [];
@@ -37,10 +37,10 @@ export function looseKey(s: string): LooseKey {
   return { key, map };
 }
 
-/** Gộp khoảng trắng và chuẩn hóa NFC: dạng lưu `text` của highlight. */
+/** Collapse whitespace and normalize to NFC: the stored form of a highlight's `text`. */
 export const cleanText = (s: string): string => s.normalize("NFC").replace(/\s+/gu, " ").trim();
 
-/** Mọi lần xuất hiện của `needle` trong `hay` (bỏ qua khoảng trắng), dạng [đầu, cuối) trên `hay` đã NFC. */
+/** Every occurrence of `needle` in `hay` (ignoring whitespace), as [start, end) on the NFC form of `hay`. */
 export function findAll(hay: string, needle: string): [number, number][] {
   const nfc = hay.normalize("NFC");
   const h = looseKey(nfc);
@@ -52,28 +52,28 @@ export function findAll(hay: string, needle: string): [number, number][] {
     const at = h.key.indexOf(n, from);
     if (at < 0) return out;
     const end = h.map[at + n.length - 1];
-    // cuối là ký tự cuối khớp; cộng độ dài của nó (cặp UTF-16 thay thế có độ dài 2)
+    // end is the last matched character; add its length (a UTF-16 surrogate pair has length 2)
     const last = nfc.codePointAt(end) ?? 0;
     out.push([h.map[at], end + (last > 0xffff ? 2 : 1)]);
     from = at + 1;
   }
 }
 
-/** Lần xuất hiện gần `near` nhất (theo vị trí đầu); hòa thì lấy lần trước. Không có thì null. */
+/** The occurrence nearest to `near` (by start position); on a tie take the earlier one. Null if there is none. */
 export function findNearest(hay: string, needle: string, near: number): [number, number] | null {
   let best: [number, number] | null = null;
   for (const m of findAll(hay, needle)) if (!best || Math.abs(m[0] - near) < Math.abs(best[0] - near)) best = m;
   return best;
 }
 
-/** Kích thước và phép đổi điểm của PDF.js `PageViewport` mà ta cần (để test được bằng bản giả). */
+/** The size and point transform of PDF.js `PageViewport` that we need (so it can be tested with a fake). */
 export interface ViewportLike {
   width: number;
   height: number;
   convertToViewportPoint(x: number, y: number): number[];
 }
 
-/** Mục chữ của PDF.js `getTextContent()` (bỏ `TextMarkedContent`, là mục không có `str`). */
+/** A PDF.js `getTextContent()` text item (excluding `TextMarkedContent`, which has no `str`). */
 export interface TextItemLike {
   str: string;
   transform: number[];
@@ -82,9 +82,9 @@ export interface TextItemLike {
 }
 
 /**
- * Đổi text content của PDF.js thành các span ở khung hiển thị, chuẩn hóa theo kích thước viewport (scale bất kỳ).
- * Khung của mỗi mục: theo hướng chữ (a, b) dài `width`, theo hướng lên (c, d) từ -0,2 đến 0,8 chiều cao
- * (gần đúng phần dưới chân chữ và phần trên); viewport lo việc xoay trang.
+ * Convert PDF.js text content into spans in the display frame, normalized to the viewport size (any scale).
+ * Box of each item: along the text direction (a, b) of length `width`, along the up direction (c, d) from -0.2 to 0.8 of the height
+ * (roughly the descender and ascender parts); the viewport handles page rotation.
  */
 export function spansFromTextContent(items: readonly unknown[], viewport: ViewportLike): Span[] {
   const spans: Span[] = [];
@@ -114,7 +114,7 @@ export function spansFromTextContent(items: readonly unknown[], viewport: Viewpo
   return spans;
 }
 
-/** Các span có tâm nằm trong một trong các khung (khung hiển thị), giữ thứ tự đọc của trang. */
+/** Spans whose center lies inside one of the boxes (display frame), keeping the page's reading order. */
 export function spansIn(spans: Span[], boxes: Box[], pad = 0.004): Span[] {
   return spans.filter((s) => {
     const cx = (s.box[0] + s.box[2]) / 2;
@@ -124,9 +124,9 @@ export function spansIn(spans: Span[], boxes: Box[], pad = 0.004): Span[] {
 }
 
 /**
- * Hình chữ nhật của các lần xuất hiện của `text` trong chuỗi ghép các span (bỏ qua khoảng trắng). Phần của mỗi span
- * được chia theo tỉ lệ số ký tự trên bề rộng span (chữ trong một span gần đều nhau). Theo hướng ngang của trang
- * hiển thị; với span dựng đứng (trang xoay) thì chia theo chiều dọc.
+ * Rectangles of the occurrences of `text` in the concatenation of the spans (ignoring whitespace). Each span's share is split
+ * in proportion to its character count over the span width (characters within one span are nearly uniform). Along the horizontal
+ * direction of the displayed page; for upright spans (rotated page) the split is vertical.
  */
 export function occurrenceRects(spans: Span[], text: string): Box[][] {
   const joined = spans.map((s) => s.text).join("");
@@ -153,7 +153,7 @@ export function occurrenceRects(spans: Span[], text: string): Box[][] {
   });
 }
 
-/** Chỉ số của lần xuất hiện (trong `candidates`) chồng nhiều nhất với các hình chữ nhật của vùng chọn; không chồng thì 0. */
+/** Index (into `candidates`) of the occurrence overlapping the selection rectangles the most; 0 when none overlaps. */
 export function bestOccurrence(candidates: Box[][], selection: Box[]): number {
   let best = 0;
   let bestScore = 0;
@@ -172,7 +172,7 @@ export function bestOccurrence(candidates: Box[][], selection: Box[]): number {
   return best;
 }
 
-/** Bố cục chữ của một trang ở một bên: các span và góc xoay hiển thị. */
+/** Text layout of a page on one side: the spans and the display rotation. */
 export interface PageText {
   spans: Span[];
   rotation: Rotation;

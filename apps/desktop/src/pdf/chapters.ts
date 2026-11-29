@@ -1,12 +1,12 @@
-// Chương và mục của một cuốn sách, tính từ mục lục PDF của BẢN GỐC (bản dịch có thể mất mục lục sau các lần ghép), mỗi mục kèm dải trang.
+// Chapters and sections of a book, computed from the PDF outline of the ORIGINAL (the translation may lose its outline after splicing), each section with its page range.
 import type { OutlineNode } from "./outline";
 import { count, fromRanges, intersect, type PageSet } from "./page-set";
 
 export interface Chapter {
-  /** Đường đi trong cây: "0", "0.2"; "front" cho phần đầu sách. Ổn định khi mục lục không đổi. */
+  /** Path in the tree: "0", "0.2"; "front" for the front matter. Stable as long as the outline does not change. */
   id: string;
   title: string;
-  /** Trang đầu và trang cuối (từ 1, gồm cả hai đầu). */
+  /** First and last page (1-based, both inclusive). */
   start: number;
   end: number;
   children: Chapter[];
@@ -22,7 +22,7 @@ interface Flat {
   end: number;
 }
 
-/** Cây mục lục đã bỏ mục không có trang hay có trang ngoài [1, numPages]; con của mục bị bỏ được đưa lên cấp của nó. */
+/** Outline tree without entries that have no page or a page outside [1, numPages]; children of a dropped entry are lifted to its level. */
 function valid(nodes: OutlineNode[], numPages: number): OutlineNode[] {
   return nodes.flatMap((n) => {
     const children = valid(n.children, numPages);
@@ -31,10 +31,10 @@ function valid(nodes: OutlineNode[], numPages: number): OutlineNode[] {
 }
 
 /**
- * Dải trang của từng mục: từ trang của mục tới trước trang của mục kế tiếp cùng cấp hay cao hơn. Quy tắc ở ranh giới:
- *   - mục kế bắt đầu cùng trang với mục này: mục này chỉ có đúng trang đó (trang thuộc cả hai mục);
- *   - mục kế bắt đầu giữa trang (đích nằm dưới đỉnh trang): trang đó cũng chứa phần cuối của mục này nên thuộc cả hai mục;
- *   - mục cuối cùng phủ tới hết sách; các trang trước mục đầu tiên là chương giả "Phần đầu sách".
+ * Page range of each entry: from the entry's page up to before the page of the next entry at the same or a higher level. Boundary rules:
+ *   - the next entry starts on the same page as this one: this entry has exactly that page (the page belongs to both entries);
+ *   - the next entry starts mid-page (destination below the top of the page): that page also holds the end of this entry, so it belongs to both;
+ *   - the last entry runs to the end of the book; pages before the first entry form the pseudo chapter "Phần đầu sách" (front matter).
  */
 export function buildChapters(outline: OutlineNode[], numPages: number): Chapter[] {
   const tree = valid(outline, numPages);
@@ -68,13 +68,13 @@ export const chapterSet = (c: Pick<Chapter, "start" | "end">): PageSet => fromRa
 
 export type ChapterStatus = "done" | "partial" | "none";
 
-/** Đã dịch hết, một phần hay chưa dịch, theo tập trang đã dịch. */
+/** Fully translated, partially translated or untranslated, based on the set of translated pages. */
 export function chapterStatus(c: Pick<Chapter, "start" | "end">, translated: PageSet): ChapterStatus {
   const covered = count(intersect(chapterSet(c), translated));
   return covered === 0 ? "none" : covered === c.end - c.start + 1 ? "done" : "partial";
 }
 
-/** Mục cấp 1 chứa trang `page` (mục bắt đầu muộn nhất trong các mục chứa nó, để trang chung của hai mục thuộc mục sau). */
+/** Level-1 entry containing page `page` (the latest-starting entry among those that contain it, so a page shared by two entries belongs to the later one). */
 export function chapterOf(chapters: Chapter[], page: number): Chapter | null {
   let best: Chapter | null = null;
   for (const c of chapters) if (page >= c.start && page <= c.end && (!best || c.start >= best.start)) best = c;

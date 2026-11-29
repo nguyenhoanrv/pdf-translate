@@ -5,16 +5,16 @@ import type { ParagraphMap } from "./parmap";
 
 export interface OutlineNode {
   title: string;
-  /** Số trang (từ 1) mà mục trỏ tới; null khi mục là liên kết ngoài hoặc đích không giải được. */
+  /** Page number (1-based) the entry points to; null when the entry is an external link or the destination cannot be resolved. */
   page: number | null;
-  /** Đích nằm giữa trang (cách đỉnh trang hơn `MID_PAGE_FRACTION`): mục này bắt đầu giữa trang `page`, nên trang đó cũng chứa phần cuối của mục trước. */
+  /** Destination is mid-page (further than `MID_PAGE_FRACTION` from the top): this entry starts mid-way through `page`, so that page also holds the end of the previous entry. */
   midPage?: boolean;
-  /** Mục tự tạo từ một tiêu đề của bản đồ đoạn: bấm thì nhảy tới đúng đoạn đó. */
+  /** Entry generated from a heading of the paragraph map: clicking it jumps to exactly that paragraph. */
   paragraphId?: string;
   children: OutlineNode[];
 }
 
-/** Đích cách đỉnh trang quá ngần này (tỉ lệ chiều cao trang) thì coi là bắt đầu giữa trang. */
+/** A destination further than this from the top of the page (as a fraction of page height) counts as starting mid-page. */
 export const MID_PAGE_FRACTION = 0.15;
 
 interface RawOutlineItem {
@@ -23,7 +23,7 @@ interface RawOutlineItem {
   items?: RawOutlineItem[];
 }
 
-/** Đích của mục lục có thể là tên (named destination) hoặc mảng [ref, /XYZ, left, top, zoom]; ref là đối tượng hoặc số trang. */
+/** An outline destination can be a name (named destination) or an array [ref, /XYZ, left, top, zoom]; ref is an object or a page number. */
 async function pageOf(doc: PDFDocumentProxy, dest: RawOutlineItem["dest"]): Promise<{ page: number; midPage: boolean } | null> {
   try {
     const resolved = typeof dest === "string" ? await doc.getDestination(dest) : dest;
@@ -35,12 +35,12 @@ async function pageOf(doc: PDFDocumentProxy, dest: RawOutlineItem["dest"]): Prom
     if (page === null) return null;
     return { page, midPage: await startsMidPage(doc, page, resolved) };
   } catch {
-    // đích hỏng thì mục vẫn hiện nhưng không bấm nhảy được
+    // a broken destination still shows the entry, it just cannot be clicked to jump
   }
   return null;
 }
 
-/** Đích kiểu /XYZ hay /FitH có tọa độ top: nằm dưới đỉnh trang quá `MID_PAGE_FRACTION` chiều cao thì mục bắt đầu giữa trang. */
+/** A /XYZ or /FitH destination has a top coordinate: more than `MID_PAGE_FRACTION` of the page height below the top means the entry starts mid-page. */
 async function startsMidPage(doc: PDFDocumentProxy, page: number, dest: unknown[]): Promise<boolean> {
   const kind = (dest[1] as { name?: string } | null)?.name;
   const top = kind === "XYZ" ? dest[3] : kind === "FitH" || kind === "FitBH" ? dest[2] : null;
@@ -72,7 +72,7 @@ export async function loadOutline(doc: PDFDocumentProxy): Promise<OutlineNode[]>
   return raw?.length ? convert(doc, raw) : [];
 }
 
-/** Lấy mục lục của bản dịch; không có thì dùng của bản gốc. */
+/** Take the outline of the translation; fall back to the original's when it has none. */
 export async function loadOutlineWithFallback(primary: PDFDocumentProxy | null, fallback: PDFDocumentProxy | null): Promise<OutlineNode[]> {
   if (primary) {
     const own = await loadOutline(primary);
@@ -85,19 +85,19 @@ export function flatten(nodes: OutlineNode[]): OutlineNode[] {
   return nodes.flatMap((n) => [n, ...flatten(n.children)]);
 }
 
-/** Mục đang đọc: mục cuối cùng theo thứ tự tài liệu có trang không vượt quá trang hiện tại. */
+/** Current entry: the last entry in document order whose page does not exceed the current page. */
 export function activeNode(nodes: OutlineNode[], page: number): OutlineNode | null {
   let active: OutlineNode | null = null;
   for (const n of flatten(nodes)) if (n.page !== null && n.page <= page) active = n;
   return active;
 }
 
-// ---------- Mục lục tự tạo (PDF không có outline) ----------
+// ---------- Generated outline (PDF without an outline) ----------
 
-/** Số mục đánh số ở đầu tiêu đề: "3", "3.1", "A.2" (chữ cái chỉ khi có số con, để "A Simple Model" không bị coi là mục A). */
+/** Section number at the start of a heading: "3", "3.1", "A.2" (letters only with a sub-number, so "A Simple Model" is not taken as section A). */
 const SECTION_NUMBER = /^(?:(\d{1,3})((?:\.\d{1,3})*)|[A-Z]((?:\.\d{1,3})+))\.?\s+\S/u;
 
-/** Cấp của tiêu đề theo số mục ("3" là 1, "3.1" là 2); không đánh số thì null. */
+/** Heading level from its section number ("3" is 1, "3.1" is 2); null when unnumbered. */
 export function sectionDepth(text: string): number | null {
   const m = SECTION_NUMBER.exec(text.trim());
   if (!m) return null;
@@ -108,9 +108,10 @@ export function sectionDepth(text: string): number | null {
 const cleanTitle = (s: string) => s.replace(/\s+/gu, " ").trim();
 
 /**
- * Mục lục từ các đoạn `layout_label: "title"` của bản đồ đoạn, chỉ trên các trang `pages` nhận (trang đã dịch). Tên mục là bản dịch
- * (rỗng thì chữ gốc). Cấp lấy theo số mục của chữ gốc ("3.1" là con của "3"); tiêu đề không đánh số ở cấp 1. Hai đoạn tiêu đề liền nhau
- * trên cùng trang mà đoạn sau không đánh số và nằm sát ngay dưới (tiêu đề dài bị BabelDOC tách theo dòng) được gộp làm một mục.
+ * Outline from the `layout_label: "title"` paragraphs of the paragraph map, only on the pages in `pages` (translated pages). The entry
+ * title is the translation (the source text when empty). The level comes from the source's section number ("3.1" is a child of "3");
+ * unnumbered headings are level 1. Two consecutive heading paragraphs on the same page where the second is unnumbered and sits right
+ * below the first (a long heading split per line by BabelDOC) are merged into one entry.
  */
 export function outlineFromTitles(paragraphs: readonly ParagraphRecord[], pages: (page: number) => boolean): OutlineNode[] {
   const entries: { record: ParagraphRecord; index: number; src: string; dst: string; depth: number }[] = [];
@@ -144,14 +145,14 @@ export function outlineFromTitles(paragraphs: readonly ParagraphRecord[], pages:
   return roots;
 }
 
-/** Phần của một mục chữ PDF.js (`TextItem`) mà việc dò tiêu đề cần. */
+/** The part of a PDF.js text item (`TextItem`) that heading detection needs. */
 export interface TextItemLike {
   str: string;
-  /** Ma trận [a, b, c, d, e, f] của chữ trên trang. */
+  /** Matrix [a, b, c, d, e, f] of the text on the page. */
   transform: number[];
 }
 
-/** Chữ lớn hơn chữ thân bài ít nhất ngần này lần (và ít nhất 1pt) thì coi là tiêu đề. */
+/** Text at least this many times larger than body text (and at least 1pt larger) counts as a heading. */
 export const HEADING_SIZE_RATIO = 1.2;
 const HEADING_MAX_CHARS = 120;
 
@@ -162,7 +163,7 @@ interface Line {
   text: string;
 }
 
-/** Gộp các mục chữ cùng cỡ, cùng đường chân chữ thành dòng; bỏ chữ xoay (chữ dọc ở lề, nhãn trục của hình). */
+/** Group text items of the same size on the same baseline into lines; drop rotated text (vertical text in margins, figure axis labels). */
 function linesOf(page: number, items: readonly TextItemLike[]): Line[] {
   const lines: Line[] = [];
   for (const item of items) {
@@ -179,8 +180,9 @@ function linesOf(page: number, items: readonly TextItemLike[]): Line[] {
 }
 
 /**
- * Mục lục cấp 1 dò theo cỡ chữ trên lớp chữ PDF.js, cho các trang chưa có bản đồ đoạn: cỡ chữ thân bài là cỡ có nhiều ký tự nhất; dòng
- * có chữ lớn hơn `HEADING_SIZE_RATIO` lần là tiêu đề. Các dòng tiêu đề cùng cỡ nằm sát nhau được gộp (tiêu đề dài hai dòng).
+ * Level-1 outline detected from font size on the PDF.js text layer, for pages without a paragraph map: the body size is the size with
+ * the most characters; a line with text more than `HEADING_SIZE_RATIO` times larger is a heading. Adjacent heading lines of the same
+ * size are merged (a long two-line heading).
  */
 export function headingsFromText(pages: readonly { page: number; items: readonly TextItemLike[] }[]): OutlineNode[] {
   const lines = pages.flatMap((p) => linesOf(p.page, p.items));
@@ -207,26 +209,27 @@ export function headingsFromText(pages: readonly { page: number; items: readonly
   return out;
 }
 
-/** Số trang tối đa đọc chữ để dò tiêu đề (sách rất dày chỉ dò phần đầu). */
+/** Maximum number of pages whose text is read for heading detection (very thick books only scan the beginning). */
 export const MAX_SCAN_PAGES = 1500;
 
 export interface ReaderOutline {
   nodes: OutlineNode[];
-  /** Mục lục do app tự tạo (PDF không có outline): giao diện ghi rõ "tự tạo". */
+  /** Outline generated by the app (PDF without an outline): the UI labels it "tự tạo" (generated). */
   generated: boolean;
 }
 
 export interface GeneratedOutlineInput {
-  /** Bản đồ đoạn của bản dịch đang mở; null khi chưa có bản dịch hay không có bản đồ. */
+  /** Paragraph map of the open translation; null when there is no translation or no map. */
   map: ParagraphMap | null;
-  /** Các trang đã dịch; null là cả tài liệu (khi có bản đồ). */
+  /** Translated pages; null means the whole document (when there is a map). */
   translated: PageSet | null;
 }
 
 /**
- * Mục lục cho thanh bên: outline của bản dịch, không có thì của bản gốc (`fallback`). Cả hai đều không có thì tự tạo: trang đã dịch lấy
- * tiêu đề từ bản đồ đoạn (đủ mục con), trang chưa dịch dò theo cỡ chữ trên `fallback` (chỉ cấp 1). Danh sách chương của chế độ dịch dần
- * không dùng hàm này (`chapters.ts` chỉ đọc outline thật), để mã chương không đổi theo ngưỡng dò.
+ * Outline for the sidebar: the translation's outline, else the original's (`fallback`). When neither has one, generate it: translated
+ * pages take headings from the paragraph map (with sub-entries), untranslated pages are detected by font size on `fallback` (level 1
+ * only). The chapter list of incremental translation does not use this function (`chapters.ts` only reads the real outline), so chapter
+ * IDs do not change with the detection threshold.
  */
 export async function loadReaderOutline(primary: PDFDocumentProxy | null, fallback: PDFDocumentProxy | null, auto: GeneratedOutlineInput | null): Promise<ReaderOutline> {
   const own = await loadOutlineWithFallback(primary, fallback);

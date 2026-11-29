@@ -39,7 +39,7 @@ describe("rotation", () => {
   });
 
   it("matches PDF.js viewports of pages with /Rotate", async () => {
-    // Khung chưa xoay của bản đồ: (u, v) ↔ điểm PDF (u·W, H − v·H). Khung hiển thị = điểm viewport / kích thước viewport.
+    // Unrotated frame of the map: (u, v) ↔ PDF point (u·W, H − v·H). Display frame = viewport point / viewport size.
     for (const r of ROTATIONS) {
       const { viewport } = await tinyPage(r);
       expect(normalizeRotation(viewport.rotation)).toBe(r);
@@ -67,7 +67,7 @@ describe("geometry", () => {
       [0.1, 0.1, 0.2, 0.12],
       [0.2, 0.1005, 0.35, 0.1205],
       [0.1, 0.13, 0.3, 0.15],
-      [0.5, 0.5, 0.5, 0.6], // rỗng
+      [0.5, 0.5, 0.5, 0.6], // empty
     ]);
     expect(merged).toHaveLength(2);
     close(merged[0], [0.1, 0.1, 0.35, 0.1205]);
@@ -100,11 +100,11 @@ describe("parseParagraphMap", () => {
       version: 1,
       paragraphs: [
         { id: "a", page: 1, src_box: [0, 0, 1, 1], dst_boxes: [[0, 0, 1, 1]], source_key: "ka" },
-        { id: "a", page: 1, src_box: [0, 0, 1, 1], source_key: "ka" }, // trùng mã
+        { id: "a", page: 1, src_box: [0, 0, 1, 1], source_key: "ka" }, // duplicate id
         { id: "b", page: 0, src_box: [0, 0, 1, 1], source_key: "kb" }, // trang sai
-        { id: "c", page: 1, src_box: [1, 1, 0, 0], source_key: "kc" }, // khung ngược
+        { id: "c", page: 1, src_box: [1, 1, 0, 0], source_key: "kc" }, // inverted box
         { id: "d", page: 2, src_box: [0, 0, 0.5, 0.5], dst_boxes: "x", kind: "weird", source_key: "kd" },
-        { id: "e", page: 1, src_box: [0, 0, 1, 1] }, // thiếu khóa nối với lõi
+        { id: "e", page: 1, src_box: [0, 0, 1, 1] }, // missing the key that links to the core
         { id: "f", page: 1, src_box: [0, 0, 1, 1], source_key: "" },
         "junk",
       ],
@@ -112,7 +112,7 @@ describe("parseParagraphMap", () => {
     expect(file.paragraphs.map((p) => p.id)).toEqual(["a", "d"]);
     const d = file.paragraphs[1];
     expect(d.kind).toBe("body");
-    expect(d.dst_boxes).toEqual([[0, 0, 0.5, 0.5]]); // thiếu khung đích thì dùng khung gốc
+    expect(d.dst_boxes).toEqual([[0, 0, 0.5, 0.5]]); // without target boxes the source boxes are used
     expect(d.src_text).toBe("");
     expect(d.source_key).toBe("kd");
   });
@@ -121,12 +121,12 @@ describe("parseParagraphMap", () => {
 describe("hitTest", () => {
   it("finds the paragraph under a point on either side", () => {
     const map = bert();
-    // "Abstract": khung gốc [0.2671, 0.26755, 0.34163, 0.27755], khung dịch rộng hơn [.. 0.50803, 0.28081]
+    // "Abstract": source box [0.2671, 0.26755, 0.34163, 0.27755], translated box is wider [.. 0.50803, 0.28081]
     expect(map.hitTest("src", 1, 0.3, 0.272)?.id).toBe("p1-03-d79da3");
     expect(map.hitTest("dst", 1, 0.45, 0.275)?.id).toBe("p1-03-d79da3");
     expect(map.hitTest("src", 1, 0.45, 0.275)).toBeNull();
     expect(map.hitTest("src", 1, 0.3, 0.9)).toBeNull();
-    expect(map.hitTest("src", 3, 0.3, 0.272)).toBeNull(); // trang không có trong bản đồ
+    expect(map.hitTest("src", 3, 0.3, 0.272)).toBeNull(); // page not in the map
   });
 
   it("prefers the smallest box when boxes overlap", () => {
@@ -146,7 +146,7 @@ describe("hitTest", () => {
 
   it("maps a click on a rotated page back to the map frame", () => {
     const map = bert();
-    const center: [number, number] = [0.3, 0.272]; // giữa "Abstract", khung chưa xoay
+    const center: [number, number] = [0.3, 0.272]; // middle of "Abstract", unrotated frame
     for (const r of ROTATIONS) {
       const [x, y] = rotatePoint(center[0], center[1], r);
       expect(map.hitTest("src", 1, x, y, r)?.id).toBe("p1-03-d79da3");
@@ -155,11 +155,11 @@ describe("hitTest", () => {
 });
 
 describe("fromSelection", () => {
-  const abstractBody: Box = [0.14961, 0.28913, 0.45909, 0.50233]; // đoạn p1-04
+  const abstractBody: Box = [0.14961, 0.28913, 0.45909, 0.50233]; // paragraph p1-04
 
   it("picks the paragraph holding most of the selection", () => {
     const map = bert();
-    // phần nhỏ chạm "Abstract", phần lớn nằm trong đoạn tóm tắt
+    // a small part touches "Abstract", most of it lies in the abstract paragraph
     const rects: Box[] = [
       [0.27, 0.27, 0.3, 0.275],
       [0.15, 0.3, 0.45, 0.32],

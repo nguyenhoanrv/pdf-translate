@@ -1,5 +1,5 @@
-// PDF tiếng Nhật dùng font không nhúng và CMap Adobe: pdf.js chỉ ra được chữ khi có `cMapUrl`. Test này chạy pdf.js THẬT (bản legacy cho Node) với và không
-// có các tùy chọn của `PDFJS_ASSETS`, để chứng minh hằng số có tác dụng chứ không phải ca nào cũng qua.
+// Japanese PDFs use non-embedded fonts and Adobe CMaps: pdf.js only extracts text when `cMapUrl` is set. This test runs the REAL pdf.js (legacy build for Node) with and without
+// the `PDFJS_ASSETS` options, to prove the constant actually matters rather than every case passing anyway.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";

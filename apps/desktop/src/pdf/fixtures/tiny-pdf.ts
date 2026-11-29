@@ -1,5 +1,5 @@
-// Cho test: PDF một trang viết tay (pdf.js tự dựng lại bảng xref), có /Rotate và các dòng chữ Helvetica cỡ 20.
-// Nạp bằng bản build chạy được trong Node của pdf.js để lấy viewport và text content THẬT làm chuẩn so sánh.
+// For tests: a hand-written one-page PDF (pdf.js rebuilds the xref table itself), with /Rotate and lines of 20pt Helvetica text.
+// Loaded with the Node-capable build of pdf.js to get the REAL viewport and text content as the reference for comparisons.
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 export interface TinyLine {

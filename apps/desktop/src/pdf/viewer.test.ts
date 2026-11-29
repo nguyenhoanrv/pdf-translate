@@ -2,8 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
- * PDF.js giả, giữ đúng hành vi của PDFViewer thật mà lỗi phụ thuộc vào: setDocument chỉ xóa nội dung của khung trang khi thay
- * một tài liệu đang mở; tài liệu đầu tiên thì các trang được nối vào sau những gì đang có, rồi mới phát "pagesinit".
+ * Fake PDF.js that keeps exactly the behavior of the real PDFViewer the bug depends on: setDocument only clears the page container
+ * when replacing an open document; for the first document the pages are appended after whatever is already there, then "pagesinit" fires.
  */
 const pdfjs = vi.hoisted(() => {
   type Handler = (event: unknown) => void;

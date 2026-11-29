@@ -1,9 +1,9 @@
-// Lớp sáng phía trên text layer của PDF.js (làm sáng chéo theo đoạn, highlight) và các sự kiện bấm/chọn chữ trên hai khung.
+// Highlight layer above the PDF.js text layer (paragraph cross-highlighting, highlights) and the click/selection events on both panes.
 //
-// - Lớp là một div `pt-layer` trong div của từng trang, `pointer-events: none` nên không chặn việc chọn chữ hay bấm link.
-//   Các khung vẽ theo phần trăm của trang nên tự co giãn theo zoom. PDF.js xóa mọi lớp lạ khi dựng lại trang
-//   (`PDFPageView.reset`, ví dụ khi đổi zoom), nên lớp được vẽ lại ở mỗi sự kiện `pagerendered`/`textlayerrendered`.
-// - Mọi khung của bản đồ đoạn được quy đổi sang khung hiển thị theo góc xoay của trang (`rotateBox`).
+// - The layer is a `pt-layer` div inside each page's div, with `pointer-events: none` so it does not block text selection or link clicks.
+//   Boxes are drawn in percentages of the page, so they scale with zoom on their own. PDF.js removes every foreign layer when it
+//   re-renders a page (`PDFPageView.reset`, e.g. on zoom change), so the layer is redrawn on every `pagerendered`/`textlayerrendered` event.
+// - Every box of the paragraph map is converted to the display frame according to the page rotation (`rotateBox`).
 import type { Side } from "../translate/assist";
 import type { Box, Highlight, ParagraphRecord } from "../translate/sidecar";
 import { has, type PageSet } from "./page-set";
@@ -12,57 +12,57 @@ import type { SyncScroll } from "./sync-scroll";
 import { cleanText, spansFromTextContent, type PageText } from "./text-locate";
 import type { PdfPane } from "./viewer";
 
-/** Một phần của vùng chọn trên một trang, kèm chữ của phần đó. */
+/** The part of a selection on one page, with that part's text. */
 export interface SelectionPartText extends SelectionPart {
   text: string;
 }
 
-/** Vùng chọn vừa xong trên một khung (nhả chuột). */
+/** A selection just completed on one pane (mouse released). */
 export interface PaneSelection {
-  /** Bên của vùng chọn; null ở chế độ một khung (bản song ngữ), khi không có bản gốc/bản dịch riêng. */
+  /** Side of the selection; null in single-pane mode (bilingual PDF), when there is no separate original/translation. */
   side: Side | null;
-  /** Chữ đã chọn (gộp khoảng trắng). */
+  /** Selected text (whitespace collapsed). */
   text: string;
   parts: SelectionPartText[];
-  /** Đoạn chứa phần lớn vùng chọn; null khi không có bản đồ hoặc vùng chọn không chạm đoạn nào. */
+  /** Paragraph holding most of the selection; null when there is no map or the selection touches no paragraph. */
   paragraph: ParagraphRecord | null;
-  /** Khung của vùng chọn trên màn hình (px, theo viewport của cửa sổ), để đặt thanh công cụ và thẻ Explain. */
+  /** Box of the selection on screen (px, in the window viewport), to place the toolbar and the Explain card. */
   anchor: { top: number; bottom: number; left: number; right: number };
 }
 
-/** Bấm (không kéo) vào một đoạn: đoạn đó vừa được làm sáng ở cả hai bên. */
+/** A click (not a drag) on a paragraph: that paragraph has just been highlighted on both sides. */
 export interface ParagraphClick {
   id: string;
   side: Side;
-  /** Điểm bấm trên màn hình (px, theo viewport của cửa sổ), để đặt nút "Sửa". */
+  /** Click point on screen (px, in the window viewport), to place the "Sửa" (Edit) button. */
   x: number;
   y: number;
-  /** Điểm bấm nằm trên highlight này (highlight của chính bên đó): giao diện cho bỏ highlight hay mở ghi chú. */
+  /** The click point lies on this highlight (a highlight of that same side): the UI offers removing the highlight or opening the note. */
   highlightId?: string;
 }
 
 /**
- * Dấu trên đoạn ở bên dịch: edited là đoạn đã sửa tay mà PDF chưa dựng lại (gạch đứt dưới đoạn), rejected là bản sửa bị chốt chặn của lõi
- * từ chối (gạch lượn sóng màu nguy hiểm, kèm nhãn "Bị từ chối" bấm được).
+ * Marker on a paragraph on the translated side: edited is a hand-edited paragraph whose PDF has not been rebuilt yet (dashed underline),
+ * rejected is an edit refused by the core's guard (wavy underline in the danger color, with a clickable "Bị từ chối" (Rejected) label).
  */
 export type ParagraphMark = "edited" | "rejected";
 
-/** Bấm nhãn "Bị từ chối" của một đoạn: `anchor` là khung của nhãn trên màn hình (px, theo viewport của cửa sổ). */
+/** Click on a paragraph's "Bị từ chối" (Rejected) label: `anchor` is the label's box on screen (px, in the window viewport). */
 export interface RejectedClick {
   id: string;
   anchor: { top: number; bottom: number; left: number; right: number };
 }
 
-/** split: hai khung gốc và dịch, có sáng chéo; single: một khung (chỉ chọn chữ); off: chưa có bản dịch, không làm gì. */
+/** split: two panes, original and translation, with cross-highlighting; single: one pane (text selection only); off: no translation yet, do nothing. */
 export type OverlayMode = "split" | "single" | "off";
 
-/** Băng "chưa dịch" ở đầu mỗi trang chưa dịch của một bản dịch một phần (khung bản dịch). */
+/** "Not translated" banner at the top of each untranslated page of a partial translation (translation pane). */
 export interface UntranslatedBanner {
-  /** Tên chương chứa trang; null khi sách không có mục lục (băng ghi "Trang này chưa dịch"). */
+  /** Name of the chapter containing the page; null when the book has no outline (the banner reads "Trang này chưa dịch"). */
   titleOf(page: number): string | null;
-  /** Trang đã nằm trong lần dịch thêm đang chờ hay đang chạy: băng ghi "Đang chờ dịch". */
+  /** The page is already in a pending or running additional translation run: the banner reads "Đang chờ dịch". */
   queued(page: number): boolean;
-  /** Bấm nút của băng: mở hộp Dịch với chương (hay trang) này chọn sẵn. */
+  /** Click on the banner's button: open the Translate dialog with this chapter (or page) preselected. */
   onTranslate(page: number): void;
 }
 
@@ -71,18 +71,18 @@ const RENDER_FINISHED = 3;
 
 interface Active {
   id: string;
-  /** Các bên được làm sáng. Bấm vào đoạn: cả hai; bôi đen: chỉ bên kia (bên này đã có vùng chọn). */
+  /** Sides that get highlighted. Clicking a paragraph: both; selecting text: only the other side (this side already has the selection). */
   sides: Side[];
 }
 
 const CLICK_SLOP_PX = 4;
 const FLASH_MS = 1600;
-/** Cuộn bằng chương trình gây ra sự kiện scroll; trong khoảng này không coi là người dùng cuộn (không ẩn thanh công cụ). */
+/** Programmatic scrolling fires scroll events; within this window they do not count as user scrolling (the toolbar is not hidden). */
 const PROGRAMMATIC_SCROLL_MS = 400;
 
 const percent = (v: number) => `${(v * 100).toFixed(3)}%`;
 
-/** Chữ của trang (text content của PDF.js) theo từng tài liệu đang mở; đổi tài liệu thì bỏ. */
+/** Page text (PDF.js text content) per open document; dropped when the document changes. */
 type TextCache = WeakMap<object, Map<number, Promise<PageText | null>>>;
 
 export class Overlay {
@@ -92,7 +92,7 @@ export class Overlay {
   private marks = new Map<string, ParagraphMark>();
   private active: Active | null = null;
   private flashId: string | null = null;
-  /** Đoạn vừa được nhảy tới (mục lục, Chat, danh sách cần kiểm tra): nháy sáng một lần ở cả hai bên. */
+  /** Paragraph just jumped to (outline, Chat, review list): flashes once on both sides. */
   private flashParagraphId: string | null = null;
   private pageFlash = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
   private rejectedListeners = new Set<(c: RejectedClick) => void>();
@@ -143,9 +143,9 @@ export class Overlay {
       });
     }
     const onUp = (e: PointerEvent) => {
-      // bấm trong thanh công cụ hay thẻ Explain không phải là chọn chữ mới
+      // a click inside the toolbar or the Explain card is not a new text selection
       if (e.button !== 0 || (e.target as Element | null)?.closest?.(".pt-ui")) return;
-      // đợi trình duyệt chốt vùng chọn (nhấp đúp/ba lần chọn từ/dòng sau pointerup)
+      // wait for the browser to settle the selection (double/triple click selects a word/line after pointerup)
       requestAnimationFrame(() => this.readSelection());
     };
     document.addEventListener("pointerup", onUp);
@@ -158,31 +158,31 @@ export class Overlay {
     this.pageFlash.forEach((timer) => clearTimeout(timer));
   }
 
-  /** Bấm nhãn "Bị từ chối" trên một đoạn của khung bản dịch: giao diện mở thẻ lý do. */
+  /** Click on a "Bị từ chối" (Rejected) label on a paragraph of the translation pane: the UI opens the reason card. */
   onRejectedClick(fn: (c: RejectedClick) => void): () => void {
     this.rejectedListeners.add(fn);
     return () => this.rejectedListeners.delete(fn);
   }
 
-  /** Nhận vùng chọn mới (null khi vùng chọn bị bỏ hoặc rỗng). */
+  /** Receive a new selection (null when the selection is dropped or empty). */
   onSelect(fn: (s: PaneSelection | null) => void): () => void {
     this.selectListeners.add(fn);
     return () => this.selectListeners.delete(fn);
   }
 
-  /** Bấm vào một đoạn (đoạn được làm sáng) hoặc ra ngoài đoạn (null). */
+  /** Click on a paragraph (the paragraph gets highlighted) or outside any paragraph (null). */
   onParagraphClick(fn: (c: ParagraphClick | null) => void): () => void {
     this.clickListeners.add(fn);
     return () => this.clickListeners.delete(fn);
   }
 
-  /** Người dùng cuộn một khung: thanh công cụ bôi đen nên ẩn. */
+  /** The user scrolls a pane: the selection toolbar should hide. */
   onDismiss(fn: () => void): () => void {
     this.dismissListeners.add(fn);
     return () => this.dismissListeners.delete(fn);
   }
 
-  /** Chương trình đưa một bên tới highlight của bên đó (danh sách ghi chú): khung hẹp chỉ hiện một bên thì chuyển sang bên này. */
+  /** The program brings a side to one of that side's highlights (notes list): a narrow layout showing only one side switches to this side. */
   onJump(fn: (side: Side) => void): () => void {
     this.jumpListeners.add(fn);
     return () => this.jumpListeners.delete(fn);
@@ -200,8 +200,9 @@ export class Overlay {
   }
 
   /**
-   * Các trang đã dịch của bản dịch đang mở; `null` (cả cuốn, hay chưa có bản dịch) thì không vẽ băng nào. Trang ngoài tập này ở khung bản
-   * dịch hiện trang gốc kèm băng báo chưa dịch. Tập này thuộc về bản dịch đang mở: bên gọi đặt lại khi đổi tài liệu hay nạp lại bản dịch.
+   * Translated pages of the open translation; `null` (the whole book, or no translation yet) draws no banner. Pages outside this set in the
+   * translation pane show the original page with a "not translated" banner. This set belongs to the open translation: the caller resets it
+   * when the document changes or the translation is reloaded.
    */
   setTranslatedPages(pages: PageSet | null, banner: UntranslatedBanner | null = null): void {
     this.translated = pages;
@@ -224,7 +225,7 @@ export class Overlay {
     this.redrawAll();
   }
 
-  /** Dấu nhỏ ở góc đoạn bên dịch (mã đoạn → loại dấu). */
+  /** Small markers at the corner of paragraphs on the translated side (paragraph id → marker kind). */
   setMarks(marks: ReadonlyMap<string, ParagraphMark>): void {
     const same = marks.size === this.marks.size && [...marks].every(([id, m]) => this.marks.get(id) === m);
     if (same) return;
@@ -232,7 +233,7 @@ export class Overlay {
     this.redrawAll();
   }
 
-  /** Tắt làm sáng chéo (Esc, bấm ra ngoài). */
+  /** Turn off cross-highlighting (Esc, click outside). */
   clearActive(): void {
     if (!this.active) return;
     this.active = null;
@@ -240,7 +241,7 @@ export class Overlay {
   }
 
   /**
-   * Làm sáng đoạn `id` ở các bên `sides`, và cuộn các bên trong `scroll` để đoạn hiện ra nếu nó đang ngoài màn hình.
+   * Highlight paragraph `id` on sides `sides`, and scroll the sides in `scroll` so the paragraph comes into view if it is off screen.
    */
   activate(id: string, sides: Side[], scroll: Side[] = []): boolean {
     if (this.mode !== "split" || !this.map?.byId(id)) return false;
@@ -253,7 +254,7 @@ export class Overlay {
     return true;
   }
 
-  /** Nhảy tới một highlight (tab Ghi chú) và nháy nó vài giây. Trả false nếu khung của nó chưa mở. */
+  /** Jump to a highlight (Notes tab) and flash it for a few seconds. Returns false if its pane is not open. */
   revealHighlight(h: Highlight): boolean {
     const pane = this.mode === "split" ? this.panes[h.side] : this.panes.src;
     if (!pane.doc) return false;
@@ -266,7 +267,7 @@ export class Overlay {
         if (place) this.reveal(h.side, place.page, place.boxes, true);
         else this.goToPage(pane, h.page);
       }
-      // bên kia theo tới đoạn tương ứng nếu có bản đồ
+      // the other side follows to the matching paragraph if there is a map
       const other = this.map?.place(h.paragraph_id, otherSide(h.side));
       if (other) this.reveal(otherSide(h.side), other.page, other.boxes, true);
     } else this.goToPage(pane, h.page);
@@ -274,21 +275,21 @@ export class Overlay {
     return true;
   }
 
-  /** Nhảy tới đoạn (mục lục tự tạo, thẻ trích dẫn trong Chat, danh sách cần kiểm tra), làm sáng nó ở cả hai bên và nháy sáng một lần. */
+  /** Jump to a paragraph (generated outline, citation card in Chat, review list), highlight it on both sides and flash it once. */
   revealParagraph(id: string): boolean {
     if (this.mode !== "split" || !this.activate(id, ["src", "dst"], ["src", "dst"])) return false;
     this.flash(null, id);
     return true;
   }
 
-  /** Nháy sáng một lần trang `page` ở các khung đang mở (nhảy tới một mục lục không có đoạn cụ thể). */
+  /** Flash page `page` once in the open panes (jumping to an outline entry with no specific paragraph). */
   flashPage(page: number): void {
     for (const pane of [this.panes.src, this.panes.dst]) {
       const div = pane.doc ? (pane.viewer.getPageView(page - 1)?.div as HTMLElement | undefined) : undefined;
       if (!div) continue;
       clearTimeout(this.pageFlash.get(div));
       div.classList.remove("pt-page-flash");
-      // đọc bố cục để trình duyệt chạy lại hiệu ứng khi nháy cùng trang hai lần liền
+      // read layout so the browser restarts the animation when the same page is flashed twice in a row
       void div.offsetWidth;
       div.classList.add("pt-page-flash");
       this.pageFlash.set(
@@ -318,8 +319,8 @@ export class Overlay {
   }
 
   /**
-   * Đưa các khung `boxes` của trang `page` vào màn hình nếu chưa thấy hết. `mapFrame`: khung ở khung của bản đồ
-   * (chưa xoay), cần quy đổi; ngược lại là khung hiển thị.
+   * Bring boxes `boxes` of page `page` into view if they are not fully visible. `mapFrame`: the boxes are in the map's frame
+   * (unrotated) and need converting; otherwise they are display-frame boxes.
    */
   private reveal(side: Side, page: number, boxes: Box[], mapFrame: boolean): void {
     const pane = this.panes[side];
@@ -350,7 +351,7 @@ export class Overlay {
       const drawn = this.drawn.get(pane)!;
       for (const p of new Set([...drawn, ...want])) this.drawPage(side, p);
     }
-    // băng chưa dịch: các trang đã có băng, và các trang đã dựng xong ở khung bản dịch
+    // not-translated banners: pages that already have a banner, and pages already rendered in the translation pane
     const pane = this.panes.dst;
     const rendered = this.wantsBanner() && pane.doc ? Array.from({ length: pane.viewer.pagesCount }, (_, i) => i + 1).filter((p) => pane.viewer.getPageView(p - 1)?.renderingState === RENDER_FINISHED) : [];
     for (const p of new Set([...this.bannered, ...rendered])) this.syncBanner(p);
@@ -360,7 +361,7 @@ export class Overlay {
     return this.mode === "split" && this.translated !== null && this.banner !== null;
   }
 
-  /** Vẽ, cập nhật hay bỏ băng "chưa dịch" của trang `page` ở khung bản dịch. */
+  /** Draw, update or remove the "not translated" banner of page `page` in the translation pane. */
   private syncBanner(page: number): void {
     const pane = this.panes.dst;
     const div = (pane.doc ? pane.viewer.getPageView(page - 1)?.div : null) as HTMLDivElement | null | undefined;
@@ -375,7 +376,7 @@ export class Overlay {
       this.bannered.delete(page);
       return;
     }
-    // Thẻ giữa trang kiểu `empty` của shadcn, dựng bằng DOM vì nằm trong trang của PDF.js (ngoài React); kiểu ở pdf-layer.css.
+    // Mid-page card in the style of shadcn's `empty`, built with DOM because it lives inside a PDF.js page (outside React); styles in pdf-layer.css.
     const el = existing ?? document.createElement("div");
     el.className = "pt-banner pt-ui";
     const title = banner.titleOf(page);
@@ -435,7 +436,7 @@ export class Overlay {
     return pages;
   }
 
-  /** Các khung cần vẽ trên trang `page` bên `side`, ở khung hiển thị. */
+  /** Boxes to draw on page `page` of side `side`, in the display frame. */
   private boxesFor(side: Side, page: number, rotation: Rotation): { box: Box; cls: string; id?: string }[] {
     const out: { box: Box; cls: string; id?: string }[] = [];
     if (this.mode !== "split") return out;
@@ -464,7 +465,7 @@ export class Overlay {
     return out;
   }
 
-  /** Nhãn "Bị từ chối" ở góc trên trái của đoạn bị từ chối trên trang `page` của khung bản dịch, ở khung hiển thị. */
+  /** "Bị từ chối" (Rejected) labels at the top-left corner of rejected paragraphs on page `page` of the translation pane, in the display frame. */
   private flagsFor(page: number, rotation: Rotation): { id: string; box: Box }[] {
     const map = this.map;
     if (this.mode !== "split" || !map) return [];
@@ -501,7 +502,7 @@ export class Overlay {
       layer.className = "pt-layer";
       layer.setAttribute("aria-hidden", "true");
     }
-    // luôn đặt cuối để nằm trên text layer (PDF.js có thể chèn lớp mới sau lớp của ta)
+    // always keep it last so it sits above the text layer (PDF.js may insert new layers after ours)
     if (div.lastElementChild !== layer) div.append(layer);
     layer.replaceChildren(
       ...boxes.map(({ box, cls, id }) => {
@@ -519,8 +520,8 @@ export class Overlay {
   }
 
   /**
-   * Nhãn "Bị từ chối" trên trang của khung bản dịch: lớp riêng (không `aria-hidden` như lớp sáng, vì nhãn là nút bấm được), mang `pt-ui`
-   * để bấm vào không bị coi là chọn chữ hay bấm đoạn.
+   * "Bị từ chối" (Rejected) labels on a page of the translation pane: a separate layer (not `aria-hidden` like the highlight layer, because
+   * the labels are clickable buttons), carrying `pt-ui` so clicking them is not treated as a text selection or a paragraph click.
    */
   private drawFlags(div: HTMLDivElement, page: number, rotation: Rotation): void {
     const flags = this.flagsFor(page, rotation);
@@ -555,7 +556,7 @@ export class Overlay {
     );
   }
 
-  /** Điểm bấm (px màn hình) → vị trí chuẩn hóa trên trang. */
+  /** Click point (screen px) → normalized position on the page. */
   private pointOnPage(pageDiv: HTMLElement, clientX: number, clientY: number): [number, number] {
     const r = pageDiv.getBoundingClientRect();
     return [(clientX - r.left - pageDiv.clientLeft) / (pageDiv.clientWidth || 1), (clientY - r.top - pageDiv.clientTop) / (pageDiv.clientHeight || 1)];
@@ -565,9 +566,9 @@ export class Overlay {
     if (this.mode !== "split" || e.button !== 0) return;
     const down = this.down;
     this.down = null;
-    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > CLICK_SLOP_PX) return; // kéo để chọn, không phải bấm
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > CLICK_SLOP_PX) return; // dragging to select, not a click
     const sel = window.getSelection();
-    if (sel && !sel.isCollapsed && sel.toString().trim()) return; // nhấp đúp/ba lần đã chọn chữ: phần chọn lo
+    if (sel && !sel.isCollapsed && sel.toString().trim()) return; // a double/triple click selected text: the selection path handles it
     const target = e.target as Element | null;
     if (target?.closest("a, button, input, textarea, select, .annotationLayer section")) return;
     const pageDiv = target?.closest<HTMLElement>(".page");
@@ -588,7 +589,7 @@ export class Overlay {
     this.clickListeners.forEach((fn) => fn(click));
   }
 
-  /** Đọc vùng chọn hiện tại của cửa sổ và báo cho người nghe (null khi rỗng hay nằm ngoài hai khung). */
+  /** Read the window's current selection and notify the listener (null when empty or outside both panes). */
   readSelection(): void {
     const result = this.mode === "off" ? null : this.currentSelection();
     if (result?.paragraph && result.side && this.mode === "split") this.activate(result.paragraph.id, [otherSide(result.side)], [otherSide(result.side)]);
@@ -611,7 +612,7 @@ export class Overlay {
     return { side, text, parts, paragraph, anchor: { top: box.top, bottom: box.bottom, left: box.left, right: box.right } };
   }
 
-  /** Chữ của trang `page` (từ 1) bên `side` trong tài liệu đang mở; null nếu chưa mở hay không đọc được. */
+  /** Text of page `page` (1-based) on side `side` of the open document; null if not open or unreadable. */
   pageText(side: Side, page: number): Promise<PageText | null> {
     const doc = this.panes[side].doc;
     if (!doc || page < 1 || page > doc.numPages) return Promise.resolve(null);
@@ -636,7 +637,7 @@ export class Overlay {
 
 const HIGHLIGHT_HIT_PAD = 0.002;
 
-/** Highlight của bên `side` trên trang `page` nằm dưới điểm (x, y) chuẩn hóa ở khung hiển thị; cái tạo sau cùng nằm trên cùng. */
+/** Highlight of side `side` on page `page` under the normalized point (x, y) in the display frame; the most recently created one is on top. */
 export function hitHighlight(list: readonly Highlight[], side: Side, page: number, x: number, y: number): Highlight | null {
   for (let i = list.length - 1; i >= 0; i--) {
     const h = list[i]!;
@@ -647,8 +648,8 @@ export function hitHighlight(list: readonly Highlight[], side: Side, page: numbe
 }
 
 /**
- * Tách vùng chọn theo trang: với mỗi nút chữ trong text layer nằm trong vùng chọn, lấy các hình chữ nhật của phần được
- * chọn (chỉ nút chữ, không lấy khung của cả phần tử, nên không có hình to bất thường), chuẩn hóa theo div của trang.
+ * Split a selection by page: for each text node in the text layer that lies inside the selection, take the rectangles of the selected
+ * part (text nodes only, not the box of the whole element, so there are no abnormally large rectangles), normalized to the page div.
  */
 export function selectionParts(range: Range, rotationOf: (page: number) => Rotation): SelectionPartText[] {
   const root = range.commonAncestorContainer;
@@ -689,7 +690,7 @@ export function selectionParts(range: Range, rotationOf: (page: number) => Rotat
     .filter((p) => p.rects.length > 0 && p.text);
 }
 
-/** Ghép chữ của các nút: sang dòng mới thì thêm một khoảng trắng, cùng dòng thì ghép liền (text layer hay tách giữa từ). */
+/** Join the text of the nodes: add a space on a new line, join directly on the same line (the text layer often splits mid-word). */
 export function joinChunks(chunks: { text: string; top: number }[]): string {
   let out = "";
   let lastTop: number | null = null;

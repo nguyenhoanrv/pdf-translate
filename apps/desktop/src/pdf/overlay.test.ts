@@ -14,7 +14,7 @@ const PAGE_W = 600;
 const PAGE_H = 800;
 const GAP = 10;
 
-/** Khung PDF.js giả: các div `.page` xếp dọc, container cuộn được, eventBus tối thiểu. */
+/** Fake PDF.js frame: `.page` divs stacked vertically, a scrollable container, a minimal eventBus. */
 function fakePane(pages: number, rotation: Rotation = 0) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -89,7 +89,7 @@ describe("Overlay drawing", () => {
     mine[0].forEach((v, i) => expect(v).toBeCloseTo([0.27, 0.268, 0.07, 0.009][i], 4));
     const other = boxes(dst.views[0].div, "pt-hl-soft");
     expect(other).toHaveLength(1);
-    expect(other[0][2]).toBeCloseTo(0.50803 - 0.2671, 4); // khung dịch của "Abstract"
+    expect(other[0][2]).toBeCloseTo(0.50803 - 0.2671, 4); // translated box of "Abstract"
     expect(boxes(src.views[1].div, "pt-hl")).toHaveLength(0);
   });
 
@@ -210,10 +210,10 @@ describe("Overlay interaction", () => {
     overlay.onParagraphClick((c) => clicks.push(c));
     click(src.views[0].div.querySelector(".textLayer")!, 0.3 * PAGE_W, 0.272 * PAGE_H);
     expect(clicks[0]).toMatchObject({ side: "src", highlightId: "h1" });
-    // cùng đoạn nhưng ngoài khung highlight: có đoạn, không có highlight
+    // same paragraph but outside the highlight box: paragraph yes, highlight no
     click(src.views[0].div.querySelector(".textLayer")!, 0.5 * PAGE_W, 0.272 * PAGE_H);
     expect(clicks[1]?.highlightId).toBeUndefined();
-    // highlight của bên gốc không bắt cú bấm bên dịch
+    // a highlight on the source side does not catch clicks on the translated side
     click(dst.views[0].div.querySelector(".textLayer")!, 0.3 * PAGE_W, 0.272 * PAGE_H);
     expect(clicks[2]?.highlightId).toBeUndefined();
   });
@@ -253,7 +253,7 @@ describe("Overlay interaction", () => {
     overlay.onParagraphClick((c) => clicks.push(c));
     flag.click();
     expect(got).toEqual([expect.objectContaining({ id: "p1-03-d79da3", anchor: expect.any(Object) })]);
-    expect(clicks).toEqual([]); // bấm nhãn không phải bấm đoạn
+    expect(clicks).toEqual([]); // clicking the label is not clicking the paragraph
 
     overlay.setMarks(new Map());
     expect(dst.views[0].div.querySelector(".pt-rejected")).toBeNull();
@@ -298,7 +298,7 @@ describe("Overlay interaction", () => {
     expect(scrolled).toHaveLength(1);
     expect(scrolled[0].pane).toBe(dst.pane);
     expect(scrolled[0].top).toBeCloseTo(PAGE_H + GAP + p2.dst_boxes[0][1] * PAGE_H - 700 * 0.25, 3);
-    // đã thấy trên màn hình thì không cuộn
+    // already visible on screen, so no scrolling
     overlay.activate("p1-03-d79da3", ["src", "dst"], ["dst"]);
     expect(scrolled).toHaveLength(1);
     expect(src.pane.container.scrollTop).toBe(0);
@@ -401,7 +401,7 @@ describe("băng chưa dịch", () => {
     expect(bannerOf(dst.views[1].div)!.querySelector("button")!.textContent).toBe("Dịch trang này");
     overlay.setTranslatedPages(fromRanges([[1, 1]]), info({ queued: (p) => p === 2 }));
     expect(bannerOf(dst.views[1].div)!.textContent).toContain("Đang chờ dịch");
-    expect(bannerOf(dst.views[1].div)!.querySelector("button")).toBeNull(); // đã nằm trong lần dịch đang chờ: thay nút bằng trạng thái
+    expect(bannerOf(dst.views[1].div)!.querySelector("button")).toBeNull(); // already in the pending translation run: the button is replaced by a status
   });
 
   it("nút gọi onTranslate đúng trang và không làm sáng đoạn nào", () => {
@@ -430,7 +430,7 @@ describe("băng chưa dịch", () => {
     overlay.setTranslatedPages(fromRanges([[1, 2]]), info());
     expect(bannerOf(dst.views[1].div)).toBeNull();
     overlay.setTranslatedPages(fromRanges([[1, 1]]), info());
-    bannerOf(dst.views[1].div)!.remove(); // PDF.js xóa mọi lớp lạ khi dựng lại trang
+    bannerOf(dst.views[1].div)!.remove(); // PDF.js removes every foreign layer when it re-renders a page
     dst.fire("pagerendered", 2);
     expect(bannerOf(dst.views[1].div)).not.toBeNull();
     overlay.setMode("single");

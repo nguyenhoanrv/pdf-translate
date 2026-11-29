@@ -15,14 +15,14 @@ export interface PdfPane {
   findController: PDFFindController;
   doc: PDFDocumentProxy | null;
   task: PDFDocumentLoadingTask | null;
-  /** Mở PDF từ bytes; resolve khi các trang đã được dựng khung và zoom đã áp. */
+  /** Open a PDF from bytes; resolves once the page boxes are built and zoom is applied. */
   load(data: Uint8Array, scale?: string): Promise<PDFDocumentProxy>;
   close(): Promise<void>;
 }
 
 /**
- * Tạo một khung PDF.js trong `container`. Container phải có `position: absolute` và `overflow: auto`
- * (PDFViewer đo kích thước và vị trí cuộn từ chính phần tử này).
+ * Create a PDF.js pane in `container`. The container must have `position: absolute` and `overflow: auto`
+ * (PDFViewer measures size and scroll position from this very element).
  */
 export function createPane(container: HTMLDivElement): PdfPane {
   const viewerEl = document.createElement("div");
@@ -30,18 +30,18 @@ export function createPane(container: HTMLDivElement): PdfPane {
   container.replaceChildren(viewerEl);
 
   const eventBus = new EventBus();
-  // Link ngoài phải mang target="_blank": plugin opener của Tauri chỉ chặn loại link này để mở bằng trình duyệt mặc
-  // của máy. Không có target, webview sẽ tự điều hướng ngay trong app.
+  // External links must carry target="_blank": Tauri's opener plugin only intercepts this kind of link to open it in the system's
+  // default browser. Without a target, the webview would navigate inside the app itself.
   const linkService = new PDFLinkService({ eventBus, externalLinkTarget: LinkTarget.BLANK });
   const findController = new PDFFindController({ linkService, eventBus });
   const viewer = new PDFViewer({ container, viewer: viewerEl, eventBus, linkService, findController, l10n: new GenericL10n("vi") });
   linkService.setViewer(viewer);
-  // Trang tải dần (kiểu ở pdf-layer.css): trang vẽ xong thì mang data-pt-ready để hết lấp lánh và hiện dần. PDF.js giữ div của trang khi
-  // vẽ lại (đổi zoom), nên dấu chỉ đặt một lần mỗi trang.
+  // Progressive page loading (styles in pdf-layer.css): a rendered page gets data-pt-ready to stop shimmering and fade in. PDF.js keeps the
+  // page div when re-rendering (zoom change), so the marker is set only once per page.
   eventBus.on("pagerendered", ({ pageNumber }: { pageNumber: number }) => {
     viewer.getPageView(pageNumber - 1)?.div?.setAttribute("data-pt-ready", "");
   });
-  // pdf.js chỉ giải phóng bộ nhớ khi rảnh nếu bên nhúng nối onIdle (viewer.html của pdf.js cũng làm vậy).
+  // pdf.js only frees memory when idle if the embedder wires up onIdle (pdf.js's own viewer.html does the same).
   (viewer.renderingQueue as unknown as { onIdle: () => void }).onIdle = () => {
     viewer.cleanup();
     void pane.doc?.cleanup();
@@ -57,9 +57,9 @@ export function createPane(container: HTMLDivElement): PdfPane {
     task: null,
     async load(data, scale = "page-width") {
       await pane.close();
-      // Khung chờ lúc PDF.js còn đọc file. PDF.js chỉ xóa nội dung của viewerEl khi thay một tài liệu đang mở, còn tài liệu đầu
-      // tiên (và mọi lần mở sau close()) thì các trang được nối vào sau khung chờ: khung chờ phải tự gỡ, nếu không nó nằm lại thành
-      // hai trang trắng ở đầu tài liệu.
+      // Placeholder while PDF.js is still reading the file. PDF.js only clears viewerEl's content when replacing an open document; for the
+      // first document (and every open after close()) the pages are appended after the placeholder: the placeholder must remove itself,
+      // otherwise it stays behind as two blank pages at the start of the document.
       const skeletons = Array.from({ length: 2 }, () => {
         const el = document.createElement("div");
         el.className = "pt-skeleton";
@@ -79,7 +79,7 @@ export function createPane(container: HTMLDivElement): PdfPane {
         viewer.setDocument(doc);
         linkService.setDocument(doc, null);
         await ready;
-        // gỡ khung chờ trước khi áp tỉ lệ: PDF.js cuộn tới trang hiện tại theo vị trí đo lúc áp, khung chờ còn đó thì lệch
+        // remove the placeholder before applying the scale: PDF.js scrolls to the current page using the position measured at apply time, so a leftover placeholder offsets it
         settle();
         viewer.currentScaleValue = scale;
         pane.doc = doc;

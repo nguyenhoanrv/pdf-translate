@@ -1,6 +1,6 @@
 import type { PdfPane } from "./viewer";
 
-/** Vị trí đọc: chỉ số trang (từ 0) và phần lẻ trong trang (0 ≤ frac < 1), độc lập với mức zoom của từng khung. */
+/** Reading position: page index (0-based) and fraction within the page (0 ≤ frac < 1), independent of each pane's zoom level. */
 export interface ReadingPosition {
   page: number;
   frac: number;
@@ -29,7 +29,7 @@ export function getPosition(pane: PdfPane): ReadingPosition {
   return { page, frac: Math.min(Math.max((scrollTop - g.top) / g.pitch, 0), 0.999) };
 }
 
-/** Đặt vị trí cuộn của khung theo ReadingPosition và trả về scrollTop thực sau khi trình duyệt chặn biên. */
+/** Set a pane's scroll position from a ReadingPosition and return the actual scrollTop after the browser clamps it. */
 export function setPosition(pane: PdfPane, pos: ReadingPosition): number {
   const page = Math.min(Math.max(pos.page, 0), Math.max(pane.viewer.pagesCount - 1, 0));
   const g = pageGeometry(pane, page);
@@ -41,20 +41,20 @@ export function setPosition(pane: PdfPane, pos: ReadingPosition): number {
 export interface SyncScroll {
   enabled: boolean;
   setEnabled(on: boolean): void;
-  /** Kéo `follower` về đúng vị trí của `leader` ngay lập tức (dùng sau khi mở tài liệu hoặc đổi zoom). */
+  /** Snap `follower` to `leader`'s position immediately (used after opening a document or changing zoom). */
   align(leader: PdfPane, follower: PdfPane): void;
   /**
-   * Cuộn một khung tới `top` bằng chương trình (ví dụ đưa đoạn tương ứng vào màn hình) mà KHÔNG kéo khung kia theo:
-   * scroll của chính lần đặt này được nhận là dội lại và bỏ qua, nên không có vòng phản hồi.
+   * Scroll a pane to `top` programmatically (e.g. bringing the matching paragraph into view) WITHOUT dragging the other pane along:
+   * the scroll from this very set is recognized as an echo and ignored, so there is no feedback loop.
    */
   scrollPane(pane: PdfPane, top: number): void;
   destroy(): void;
 }
 
 /**
- * Đồng bộ cuộn hai khung theo (trang, phần lẻ). Chống vòng lặp phản hồi bằng cách nhớ scrollTop mà chính ta vừa đặt
- * cho khung đích: sự kiện scroll của khung đích có đúng giá trị đó là dội lại của ta nên bị bỏ qua, còn mọi giá trị
- * khác là người dùng cuộn thật. Mỗi khung gom sự kiện theo requestAnimationFrame.
+ * Synchronize the scrolling of two panes by (page, fraction). Feedback loops are prevented by remembering the scrollTop we just set
+ * on the target pane: a scroll event from the target with exactly that value is our own echo and is ignored, while any other
+ * value is a real user scroll. Each pane coalesces events per requestAnimationFrame.
  */
 export function createSyncScroll(a: PdfPane, b: PdfPane): SyncScroll {
   const expected = new Map<PdfPane, number>();

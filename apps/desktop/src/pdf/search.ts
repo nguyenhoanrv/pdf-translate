@@ -3,15 +3,15 @@ import type { PdfPane } from "./viewer";
 
 export type SearchPane = "left" | "right";
 
-/** Giá trị của `FindState` trong pdf.js. */
+/** Values of `FindState` in pdf.js. */
 const FIND_NOT_FOUND = 1;
 const FIND_PENDING = 3;
 
-/** Số ký tự trích quanh chỗ khớp trong danh sách kết quả. */
+/** Number of characters of context excerpted around a match in the result list. */
 const BEFORE_CHARS = 40;
 const AFTER_CHARS = 70;
 
-/** Một chỗ khớp: trang, thứ tự trong trang (trùng `matchIdx` của pdf.js) và trích đoạn quanh nó. */
+/** One match: page, index within the page (same as pdf.js `matchIdx`) and the excerpt around it. */
 export interface SearchResult {
   page: number;
   index: number;
@@ -25,11 +25,11 @@ export interface SearchSnapshot {
   pane: SearchPane;
   current: number;
   total: number;
-  /** pending: đang đếm; found; empty: không có kết quả; idle: chưa tìm. */
+  /** pending: counting; found; empty: no results; idle: not searched yet. */
   status: "idle" | "pending" | "found" | "empty";
-  /** Các chỗ khớp theo thứ tự trang, cùng cách khớp và cùng số lượng với pdf.js. */
+  /** Matches in page order, with the same matching rules and the same count as pdf.js. */
   results: SearchResult[];
-  /** Vị trí trong `results` của chỗ pdf.js đang chọn; -1 khi chưa chọn. */
+  /** Index in `results` of the match pdf.js has selected; -1 when none is selected. */
   active: number;
 }
 
@@ -42,12 +42,12 @@ interface MatchesCount {
 
 const IDLE: Omit<SearchSnapshot, "pane"> = { query: "", current: 0, total: 0, status: "idle", results: [], active: -1 };
 
-/** Gộp khoảng trắng (cả xuống dòng giữa các dòng chữ) thành một dấu cách cho trích đoạn. */
+/** Collapse whitespace (including newlines between text lines) into a single space for excerpts. */
 const squash = (s: string) => s.replace(/\s+/g, " ");
 
 /**
- * Trích đoạn cho các chỗ khớp của một trang. `text` là chữ của trang dựng đúng như pdf.js (nối `str` của các mục, thêm "\n" sau mục
- * có `hasEOL`); `starts`, `lengths` là `pageMatches`, `pageMatchesLength` của pdf.js, tính trên chính chuỗi đó.
+ * Excerpts for the matches of one page. `text` is the page text built exactly like pdf.js does (joining the items' `str`, adding "\n"
+ * after items with `hasEOL`); `starts`, `lengths` are pdf.js `pageMatches`, `pageMatchesLength`, computed on that same string.
  */
 export function pageResults(page: number, text: string, starts: readonly number[], lengths: readonly number[]): SearchResult[] {
   return starts.map((at, index) => {
@@ -64,7 +64,7 @@ export function pageResults(page: number, text: string, starts: readonly number[
   });
 }
 
-/** Chữ của một trang theo đúng cách pdf.js dựng để tìm (nhờ vậy vị trí trong `pageMatches` dùng được trên chuỗi này). */
+/** Text of a page built exactly the way pdf.js builds it for searching (so positions in `pageMatches` apply to this string). */
 async function readPageText(doc: PDFDocumentProxy, pageIdx: number): Promise<string> {
   const page = await doc.getPage(pageIdx + 1);
   const content = await page.getTextContent({ disableNormalization: true });
@@ -78,20 +78,20 @@ async function readPageText(doc: PDFDocumentProxy, pageIdx: number): Promise<str
 }
 
 /**
- * Tìm kiếm trên viewer của khung được chọn. Khung kia theo trang kết quả nhờ đồng bộ cuộn.
- * Khung dịch khớp đúng dấu tiếng Việt (chú ý khác chủ y); khung gốc dùng cách khớp mặc định của pdf.js.
- * Danh sách kết quả lấy từ chính các chỗ khớp của pdf.js (`pageMatches`), kèm trích đoạn từ chữ của trang.
+ * Search in the viewer of the selected pane. The other pane follows to the result's page via scroll sync.
+ * The translation pane matches Vietnamese diacritics exactly ("chú ý" differs from "chủ y"); the original pane uses pdf.js default matching.
+ * The result list is taken from pdf.js's own matches (`pageMatches`), with excerpts from the page text.
  */
 export class Search {
   private snap: SearchSnapshot = { ...IDLE, pane: "right" };
   private listeners = new Set<() => void>();
-  /** Chữ của từng trang, theo tài liệu (đổi tài liệu thì bộ nhớ cũ tự mất). */
+  /** Text of each page, keyed by document (changing the document drops the old cache automatically). */
   private texts = new WeakMap<PDFDocumentProxy, Map<number, Promise<string>>>();
-  /** Lần dựng danh sách kết quả mới nhất; lần cũ hơn bỏ kết quả của nó. */
+  /** The latest result-list build; older builds discard their results. */
   private build = 0;
   private building = false;
   private rebuildAgain = false;
-  /** Chỗ khớp người dùng bấm trong danh sách, chờ pdf.js chọn tới trang của nó. */
+  /** The match the user clicked in the list, waiting for pdf.js to select up to its page. */
   private target: SearchResult | null = null;
 
   constructor(private readonly panes: Record<SearchPane, PdfPane>) {
@@ -116,14 +116,14 @@ export class Search {
 
   private onCount(side: SearchPane, count: MatchesCount, state?: number): void {
     if (side !== this.snap.pane || !this.snap.query) return;
-    // updatefindmatchescount không mang state: tổng 0 lúc đang đếm chưa có nghĩa là không thấy, chỉ NOT_FOUND mới kết luận
+    // updatefindmatchescount carries no state: a total of 0 while counting does not mean nothing was found, only NOT_FOUND settles it
     const status = state === FIND_PENDING ? "pending" : count.total > 0 ? "found" : state === FIND_NOT_FOUND ? "empty" : this.snap.status;
     this.set({ current: count.current, total: count.total, status, active: this.activeIndex(this.snap.results) });
     if (count.total !== this.snap.results.length) this.scheduleResults();
     if (state !== undefined) this.stepToTarget();
   }
 
-  /** Vị trí trong `results` của chỗ pdf.js đang chọn. */
+  /** Index in `results` of the match pdf.js has selected. */
   private activeIndex(results: readonly SearchResult[]): number {
     const { pageIdx, matchIdx } = this.panes[this.snap.pane].findController.selected ?? NONE_SELECTED;
     if (pageIdx < 0 || matchIdx < 0) return -1;
@@ -141,7 +141,7 @@ export class Search {
     return text;
   }
 
-  /** Dựng lại danh sách kết quả từ các chỗ khớp pdf.js đã tính; gọi dồn khi đang dựng thì dựng thêm một lần sau cùng. */
+  /** Rebuild the result list from the matches pdf.js has computed; calls arriving during a build trigger one more build at the end. */
   private scheduleResults(): void {
     if (this.building) {
       this.rebuildAgain = true;
@@ -181,7 +181,7 @@ export class Search {
     target.eventBus.dispatch("find", { source: target, type, query, caseSensitive: false, entireWord: false, highlightAll: true, findPrevious, matchDiacritics: pane === "right" });
   }
 
-  /** Tìm mới `query` trong `pane`; xóa tô sáng ở khung còn lại. */
+  /** Start a new search for `query` in `pane`; clear highlighting in the other pane. */
   find(query: string, pane: SearchPane): void {
     const other: SearchPane = pane === "left" ? "right" : "left";
     if (this.snap.pane !== pane || !query) this.panes[other].eventBus.dispatch("findbarclose", { source: this.panes[other] });
@@ -203,8 +203,8 @@ export class Search {
   }
 
   /**
-   * Tới kết quả thứ `i` của danh sách. Cùng trang với chỗ đang chọn thì bước tới; khác trang thì mở trang đó và tìm lại từ đầu trang
-   * (pdf.js bắt đầu ở trang đang xem), rồi bước tới đúng thứ tự trong trang khi pdf.js báo đã chọn.
+   * Go to result `i` of the list. On the same page as the selected match, step to it; on another page, open that page and search again
+   * from its start (pdf.js starts from the page being viewed), then step to the right index within the page when pdf.js reports a selection.
    */
   select(i: number): void {
     const r = this.snap.results[i];
@@ -242,7 +242,7 @@ export class Search {
     this.set({ ...IDLE });
   }
 
-  /** Đổi khung tìm kiếm và tìm lại cùng từ khóa. */
+  /** Switch the search pane and search again with the same query. */
   setPane(pane: SearchPane): void {
     const { query } = this.snap;
     this.set({ pane });

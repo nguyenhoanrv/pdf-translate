@@ -5,13 +5,13 @@ export interface GlossaryRow {
   target: string;
 }
 
-/** Tách CSV theo RFC 4180 (có ngoặc kép, dấu phẩy và xuống dòng trong ô); bỏ dòng mà mọi ô đều trống. */
+/** Parse CSV per RFC 4180 (double quotes, commas and newlines inside cells); drop rows whose cells are all empty. */
 export function parseCsv(text: string): string[][] {
-  // Papa đoán một kiểu xuống dòng cho cả file; file sửa tay có thể lẫn \r\n, \n và \r, nên chuẩn hóa trước.
+  // Papa guesses one newline style for the whole file; a hand-edited file may mix \r\n, \n and \r, so normalize first.
   return Papa.parse<string[]>(text.replace(/\r\n?/g, "\n"), { delimiter: ",", newline: "\n", skipEmptyLines: "greedy" }).data.filter((r) => r.some((v) => v.trim() !== ""));
 }
 
-/** Bảng thuật ngữ do lõi ghi: cột `source,target,tgt_lng`, dòng đầu là tiêu đề. */
+/** Glossary written by the core: columns `source,target,tgt_lng`, the first row is the header. */
 export function parseGlossary(text: string): GlossaryRow[] {
   const [header, ...body] = parseCsv(text.replace(/^﻿/, ""));
   if (!header) return [];

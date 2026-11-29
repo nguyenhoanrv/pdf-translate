@@ -8,13 +8,13 @@ import { ParagraphMap, parseParagraphMap } from "./parmap";
 
 const map = () => new ParagraphMap(parseParagraphMap(fixture)!);
 const all = () => true;
-/** Cây mục lục rút gọn thành [tên, trang, con] để so. */
+/** Outline tree reduced to [title, page, children] for comparison. */
 type Shape = [string, number | null, Shape[]];
 const shape = (nodes: OutlineNode[]): Shape[] => nodes.map((n) => [n.title, n.page, shape(n.children)]);
 
-/** Mục chữ ngang cỡ `size` ở độ cao `y` (gốc PDF ở dưới trái). */
+/** Horizontal text item of size `size` at height `y` (PDF origin at bottom left). */
 const text = (str: string, size: number, y: number): TextItemLike => ({ str, transform: [size, 0, 0, size, 72, y] });
-/** Mục chữ xoay dọc 90° (như chữ arXiv ở lề trái). */
+/** Text item rotated vertically by 90° (like the arXiv stamp in the left margin). */
 const vertical = (str: string, size: number): TextItemLike => ({ str, transform: [0, size, -size, 0, 30, 200] });
 const body = (y: number) => text("Đây là một dòng thân bài đủ dài để làm cỡ chữ chính của trang.", 10, y);
 
@@ -86,7 +86,7 @@ describe("headingsFromText", () => {
   });
 });
 
-/** PDF.js giả: outline thô, và chữ từng trang. */
+/** Fake PDF.js: raw outline, and the text of each page. */
 function fakeDoc(outline: unknown[] | null, pages: Record<number, TextItemLike[]> = {}, numPages = 6) {
   const getPage = vi.fn(async (n: number) => ({ getTextContent: async () => ({ items: pages[n] ?? [] }), view: [0, 0, 600, 800] }));
   const doc = { numPages, getOutline: async () => outline, getPage, getDestination: async () => null, getPageIndex: async () => 0 };

@@ -4,18 +4,18 @@ import { createSyncScroll, getPosition, setPosition, type SyncScroll } from "./s
 import { createPane, type PdfPane } from "./viewer";
 
 export interface ReaderSnapshot {
-  /** Trang đang đọc ở khung trái (từ 1) và tổng số trang của khung trái; 0 khi chưa mở gì. */
+  /** Current page in the left pane (1-based) and the left pane's page count; 0 when nothing is open. */
   page: number;
   pages: number;
   scale: number;
   syncOn: boolean;
-  /** Tăng mỗi khi khung trái hoặc phải đổi tài liệu, để giao diện nạp lại mục lục. */
+  /** Incremented whenever the left or right pane changes document, so the UI reloads the outline. */
   docs: number;
 }
 
 const ZOOM_STEP = 1.1;
 
-/** Đợi `n` khung hình (bố cục của PDF.js ổn định sau khi đổi tài liệu hay tỉ lệ). */
+/** Wait `n` frames (PDF.js layout settles after a document or scale change). */
 const frames = (n: number) => new Promise<void>((resolve) => {
   const step = (left: number) => (left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
   step(n);
@@ -24,22 +24,22 @@ const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 5;
 
 /**
- * Hai khung PDF.js cuộn đồng bộ, một mức zoom chung. Khung trái là khung gốc (hoặc bản dual ở chế độ một khung),
- * khung phải là bản dịch. Mọi thao tác điều hướng và zoom của giao diện đi qua đây.
+ * Two PDF.js panes with synchronized scrolling and one shared zoom level. The left pane is the original (or the dual PDF in single-pane
+ * mode), the right pane is the translation. All navigation and zoom actions of the UI go through here.
  */
 export class Reader {
   readonly left: PdfPane;
   readonly right: PdfPane;
   readonly sync: SyncScroll;
   readonly search: Search;
-  /** Lớp sáng chéo và highlight, sự kiện bấm và chọn chữ (khung trái là bản gốc, khung phải là bản dịch). */
+  /** Cross-highlight and highlight layer, click and selection events (left pane is the original, right pane is the translation). */
   readonly overlay: Overlay;
-  /** Nhãn của tài liệu đang mở ở khung phải (do bên gọi đặt), để biết khung phải đã là bản dịch mới chưa. */
+  /** Tag of the document open in the right pane (set by the caller), to know whether the right pane already shows the new translation. */
   rightTag: string | null = null;
   private zoomValue = "page-width";
   private docs = 0;
   private listeners = new Set<() => void>();
-  /** PDF.js không chịu hai lần load chồng lên nhau trên cùng một khung: mọi lần mở đi tuần tự. */
+  /** PDF.js does not tolerate two overlapping loads on the same pane: every open runs sequentially. */
   private chain: Promise<unknown> = Promise.resolve();
   private snap: ReaderSnapshot = { page: 0, pages: 0, scale: 1, syncOn: true, docs: 0 };
 
@@ -73,7 +73,7 @@ export class Reader {
     return run;
   }
 
-  /** Mở PDF vào khung trái, hoặc đóng khung khi `bytes` là null. */
+  /** Open a PDF in the left pane, or close the pane when `bytes` is null. */
   openLeft(bytes: Uint8Array | null, page?: number | null): Promise<void> {
     return this.enqueue(async () => {
       if (bytes) await this.left.load(bytes, this.zoomValue);
@@ -85,13 +85,13 @@ export class Reader {
     });
   }
 
-  /** Mở bản dịch vào khung phải, hoặc đóng khung phải khi `bytes` là null. `tag` gắn nhãn cho tài liệu vừa mở. */
+  /** Open the translation in the right pane, or close the right pane when `bytes` is null. `tag` labels the newly opened document. */
   openRight(bytes: Uint8Array | null, tag: string | null = null): Promise<void> {
     return this.enqueue(async () => {
       this.rightTag = null;
-      // Đóng rồi mở lại khung phải (dịch lại, dựng lại) làm nó cuộn về đầu, và PDF.js giữ tỉ lệ cũ dù giá trị vẫn là
-      // "page-width". Trong lúc nạp, đồng bộ cuộn bị tắt để khung trái không bị kéo theo; tỉ lệ được áp lại khi bố cục đã
-      // ổn định, khung trái giữ chỗ đang đọc, khung phải căn theo nó, rồi mới bật lại đồng bộ.
+      // Closing and reopening the right pane (retranslate, rebuild) scrolls it back to the top, and PDF.js keeps the old scale even though
+      // the value is still "page-width". While loading, scroll sync is off so the left pane is not dragged along; the scale is reapplied once
+      // the layout has settled, the left pane keeps the reading position, the right pane aligns to it, and only then is sync turned back on.
       const keep = this.left.doc ? getPosition(this.left) : null;
       const syncOn = this.sync.enabled;
       this.sync.enabled = false;
@@ -99,13 +99,13 @@ export class Reader {
         if (bytes) {
           await this.right.load(bytes, this.zoomValue);
           await frames(2);
-          // cả hai khung cùng một mức zoom (khung trái có thể còn tỉ lệ tính theo bề rộng cũ, ví dụ trước khi mở thanh bên)
+          // both panes at the same zoom level (the left pane may still have a scale computed from the old width, e.g. before the sidebar opened)
           for (const pane of [this.left, this.right]) if (pane.doc) pane.viewer.currentScaleValue = this.zoomValue;
           await frames(1);
         } else await this.right.close();
         if (keep && this.left.doc) setPosition(this.left, keep);
         this.alignIfBoth();
-        await frames(1); // sự kiện cuộn do việc nạp gây ra tới khi đồng bộ còn tắt
+        await frames(1); // scroll events caused by the load arrive while sync is still off
       } finally {
         this.sync.enabled = syncOn;
       }
@@ -120,7 +120,7 @@ export class Reader {
     if (this.left.doc && this.right.doc) this.sync.align(this.left, this.right);
   }
 
-  /** `value` là giá trị của PDF.js: "page-width", "page-fit" hoặc số tỉ lệ. Áp cho cả hai khung. */
+  /** `value` is a PDF.js value: "page-width", "page-fit" or a numeric scale. Applied to both panes. */
   setZoom(value: string): void {
     this.zoomValue = value;
     for (const pane of [this.left, this.right]) if (pane.doc) pane.viewer.currentScaleValue = value;
@@ -129,8 +129,8 @@ export class Reader {
   }
 
   /**
-   * Bề rộng của khung đổi (kéo thanh chia, mở hay thu khung phải): áp lại tỉ lệ kiểu "page-width" hoặc "page-fit" cho cả hai
-   * khung mà không đổi mức zoom đã chọn. Zoom số (người dùng đã phóng to hay thu nhỏ) thì giữ nguyên.
+   * The pane width changed (dragging the divider, opening or collapsing the right pane): reapply a "page-width" or "page-fit" scale to both
+   * panes without changing the chosen zoom mode. A numeric zoom (the user zoomed in or out) is left unchanged.
    */
   relayout(): Promise<void> {
     return this.enqueue(async () => {
@@ -147,7 +147,7 @@ export class Reader {
     this.setZoom(String(next));
   }
 
-  /** Nhảy tới trang `page` (từ 1) ở cả hai khung, kể cả khi đang tắt đồng bộ cuộn. */
+  /** Jump to page `page` (1-based) in both panes, even while scroll sync is off. */
   goToPage(page: number): void {
     for (const pane of [this.left, this.right]) {
       if (pane.doc) pane.viewer.currentPageNumber = Math.min(Math.max(Math.round(page), 1), pane.viewer.pagesCount);

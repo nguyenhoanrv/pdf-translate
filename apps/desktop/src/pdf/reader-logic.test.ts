@@ -69,7 +69,7 @@ describe.skipIf(!existsSync(attention))("outline of the translated Attention pap
     const all = flatten(nodes);
     expect(all).toHaveLength(22);
     expect(all.every((n) => n.page !== null && n.page >= 1 && n.page <= doc.numPages)).toBe(true);
-    // thứ tự trang không giảm theo thứ tự tài liệu
+    // page order does not decrease along document order
     const pages = all.map((n) => n.page as number);
     expect(pages).toEqual([...pages].sort((a, b) => a - b));
     console.log(all.map((n) => `${n.page}: ${n.title}`).join("\n"));
