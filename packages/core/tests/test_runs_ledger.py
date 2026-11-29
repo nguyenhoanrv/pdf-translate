@@ -1,18 +1,19 @@
-"""Kiểm sổ lần chạy, chi phí trực tiếp, nhật ký soát theo lần chạy và dịch tiếp sau hủy, qua máy chủ LLM giả (không tốn API).
+"""Test the runs ledger, live cost, the per-run review log and resuming after a cancel, through a fake LLM server (no API spend).
 
   uv run pytest -q packages/core/tests/test_runs_ledger.py
 
-Ba stub: thường (có log), trả 401 sau vài request (lỗi giữa chừng), chậm 1 s mỗi request (kịp hủy). Trên một cuốn thử dịch dần
-(tổng hợp, và BERT khi có samples/):
-  - mọi sự kiện stage và progress có cost_usd, không giảm, sự kiện cuối trước done bằng result.cost_usd (dịch thường, dựng lại cả bản,
-    dịch thêm, dựng lại theo trang);
-  - runs.jsonl có đúng một dòng cho mỗi lần chạy (ok, error, cancelled), khớp run_id, tiền và usage của result.json hay last-run.json; không
-    bị viết lại;
-  - result.json có run_id và run_ids: dịch thường đặt lại, dịch thêm và dựng lại nối thêm; title, title_vi từ trang 1;
-  - review.jsonl: mọi dòng có run_id; dựng lại (cả bản và theo trang) và dịch thêm nối vào log cũ; dịch thường xong mới bỏ dòng của bản cũ,
-    dịch thường lại mà hỏng giữa chừng thì result.json và review.jsonl của bản dịch tốt còn nguyên;
-  - hủy một lần dịch thêm giữa chừng rồi chạy lại cùng dấu vân tay: các đoạn và khối thuật ngữ đã xong không gọi LLM lại
-    (llm_items + resume bằng llm_items của một lần chạy trọn, không request rút thuật ngữ nào), phần dở dang bị xóa khi xong.
+Three stubs: normal (with log), returning 401 after a few requests (mid-run error), 1 s slow per request (time to cancel). On a test book
+translated in steps (synthetic, and BERT when samples/ is present):
+  - every stage and progress event has cost_usd, non-decreasing, the last event before done equals result.cost_usd (plain translation,
+    full rebuild, append, per-page rebuild);
+  - runs.jsonl has exactly one line per run (ok, error, cancelled), matching run_id, cost and usage of result.json or last-run.json; it is
+    never rewritten;
+  - result.json has run_id and run_ids: a plain translation resets them, append and rebuild add to them; title, title_vi from page 1;
+  - review.jsonl: every line has run_id; rebuilds (full and per page) and appends add to the old log; a plain translation drops the old
+    version's lines only once it finishes, and a plain re-translation that fails midway leaves result.json and review.jsonl of the good
+    translation intact;
+  - cancel an append midway then run again with the same fingerprint: finished paragraphs and glossary blocks do not call the LLM again
+    (llm_items + resume equals llm_items of one full run, no glossary extraction request), the partial state is deleted when done.
 """
 
 import json

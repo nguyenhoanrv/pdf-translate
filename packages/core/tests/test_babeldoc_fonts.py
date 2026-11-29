@@ -1,14 +1,15 @@
-"""Kiểm bảng font của BabelDOC chỉ còn font giữ lại (packages/core/src/pdf_translate/babeldoc_fonts.py), ký hiệu vẫn vào PDF, và lần dịch
-chạy khi chỉ có các font đó.
+"""Test that BabelDOC's font table keeps only the retained fonts (packages/core/src/pdf_translate/babeldoc_fonts.py), that symbols still
+make it into the PDF, and that a translation runs with only those fonts present.
 
   uv run pytest -q packages/core/tests/test_babeldoc_fonts.py
 
-Kiểm: bảng metadata đúng các font giữ lại; mọi danh sách của mọi họ chỉ chứa font giữ lại và không rỗng; font ký hiệu nằm trong
-danh sách fallback của "vi"; tám font Noto có glyph cho mọi chữ tiếng Việt dựng sẵn; các ký hiệu hay gặp (mũi tên, toán tử, dấu
-tích, hình, số khoanh tròn) có trong font fallback; một PDF tiếng Anh có chữ Hán dịch xong bằng LLM giả (fixture `stub_llm`, `--tag-file`
-chèn ký hiệu vào mọi bản dịch) trong môi trường chỉ có các font giữ lại, HOME rỗng và mạng bị chặn, và các ký hiệu đó có trong chữ
-của PDF dịch. Tức tiến trình con của pdf2zh_next cũng nhận bảng đã cắt, không đòi tải font, và không bỏ ký hiệu.
-Phần dịch cần font và model BabelDOC đã có trong ~/.cache/babeldoc (marker `slow`).
+Checks: the metadata table holds exactly the retained fonts; every list of every family contains only retained fonts and is not empty; the
+symbol font is in the "vi" fallback list; the eight Noto fonts have glyphs for every precomposed Vietnamese letter; common symbols (arrows,
+operators, check marks, shapes, circled numbers) exist in the fallback font; an English PDF containing Han characters translates with a fake
+LLM (fixture `stub_llm`, `--tag-file` inserts symbols into every translation) in an environment with only the retained fonts, an empty HOME
+and the network blocked, and those symbols appear in the text of the translated PDF. That is, pdf2zh_next's child process also gets the
+trimmed table, does not ask to download fonts, and does not drop symbols.
+The translation part needs BabelDOC's fonts and models already in ~/.cache/babeldoc (marker `slow`).
 """
 
 import json
@@ -21,7 +22,7 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-import pdf_translate  # noqa: F401  cài finder cắt bảng font trước khi BabelDOC nạp
+import pdf_translate  # noqa: F401  installs the finder that trims the font table before BabelDOC loads
 
 # isort: split
 from babeldoc.assets import assets
@@ -30,7 +31,7 @@ from babeldoc.assets.embedding_assets_metadata import ALL_FONT_FAMILY, EMBEDDING
 from pdf_translate.babeldoc_fonts import KEEP_FONTS, SYMBOL_FONT
 from support.paths import CORE
 
-# Ký hiệu hay gặp trong bài kỹ thuật và slide; ✔ ✗ ✘ ► không có trong font Source Han nào nên vốn đã thiếu trước khi cắt.
+# Symbols common in technical papers and slides; ✔ ✗ ✘ ► are in no Source Han font, so they were already missing before the trimming.
 SYMBOLS = "→←↑↓↔⇒⇐⇔≤≥≠≈≡∈∉⊂⊆∪∩∑∏√∞±×÷∀∃∂∇∫✓●○■□▲△▶★☆①②③④⑤•…‰°℃™©®"
 INJECTED = "→≤∈≈✓●"
 

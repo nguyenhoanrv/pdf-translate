@@ -1,19 +1,23 @@
-"""Kiểm không cần mạng: nhật ký soát (review.jsonl), bộ đếm theo đoạn, phần dở dang, tên bài, nhãn bố cục, chi phí trong sự kiện, sổ lần
-chạy.
+"""Offline tests: the review log (review.jsonl), per-paragraph counters, the partial resume state, the paper title, layout labels, cost in
+events, the runs ledger.
 
 uv run pytest -q packages/core/tests/test_review_log_title.py
 
-- năm chỗ ghi dòng changed/rejected của review.jsonl (lô: tham khảo giữ nguyên văn, bản soát nhận, bản soát bị chốt chặn; một đoạn: bị chốt
-  chặn, được nhận, kể cả mục tham khảo) đều có run_id và source_key của đoạn nguồn; đường một đoạn ghi reason như đường theo lô;
-- proxy_stats.reviewed_items và changed_items đếm theo đoạn, các trường cũ giữ nguyên nghĩa;
-- ResumeStore: dùng lại khi cùng dấu vân tay, bỏ khi khác hoặc khi "dịch lại từ đầu"; proxy tra nó sau chỗ sửa và bộ nhớ, ghi bản dịch mới
-  vào đó; lượt 0 dùng lại tóm tắt và khối đã rút, không gọi LLM;
-- đoạn lấy từ phần dở dang ghi lại dòng changed/rejected của lần bị ngắt dưới run_id mới (mỗi đoạn một lần), không gọi LLM;
-- dịch thường xong chỉ giữ dòng review.jsonl của run_ids mới (chỉ dọn sau khi thành công);
-- result.json thiếu status (hay finished_at) không phải bản dịch tốt: không được giữ khi dịch lại hỏng, không dịch thêm vào được;
-- tên bài từ các đoạn layout_label "title" liền nhau đầu tiên của trang 1, rồi metadata PDF khác tên file, rồi null;
-- paragraphs.json mang layout_label từ IL của BabelDOC;
-- sự kiện stage và progress mang cost_usd; Run ghi sổ một dòng, không ghi khi chưa bắt đầu.
+- the five places that write changed/rejected lines to review.jsonl (batch: reference kept verbatim, review accepted, review blocked by
+  the guard; single paragraph: blocked by the guard, accepted, including reference entries) all carry run_id and the source paragraph's
+  source_key; the single-paragraph route writes reason like the batch route;
+- proxy_stats.reviewed_items and changed_items count per paragraph, the old fields keep their meaning;
+- ResumeStore: reused for the same fingerprint, dropped when it differs or on "translate again from scratch"; the proxy looks it up after
+  edits and memory and writes new translations into it; pass 0 reuses the summary and extracted blocks without calling the LLM;
+- paragraphs taken from the partial state rewrite the interrupted run's changed/rejected lines under the new run_id (once per paragraph),
+  without calling the LLM;
+- a plain translation that finishes keeps only the review.jsonl lines of the new run_ids (pruned only after success);
+- a result.json without status (or finished_at) is not a good translation: it is not kept when a re-translation fails, and cannot be
+  appended to;
+- the title comes from the first consecutive layout_label "title" paragraphs of page 1, then PDF metadata other than the file name, then
+  null;
+- paragraphs.json carries layout_label from BabelDOC's IL;
+- stage and progress events carry cost_usd; Run writes one ledger line, none when it never started.
 """
 
 import io
@@ -39,7 +43,7 @@ REFERENCE = (
 
 
 class ScriptedLLM:
-    """LLM giả: `answers` là danh sách câu trả lời theo thứ tự gọi; đếm số lần gọi."""
+    """Fake LLM: `answers` is the list of replies in call order; counts the calls."""
 
     def __init__(self, answers: list[str], model: str = "fake/model"):
         self.answers = list(answers)
@@ -80,7 +84,8 @@ def test_review_log(check, tmp_path: Path) -> None:
     edited_ok = "Chúng tôi huấn luyện mô hình 3 epoch với lô cỡ 32 trên kho ngữ liệu."
     edited_bad = "Chúng tôi huấn luyện mô hình 4 epoch với lô cỡ 32 trên kho ngữ liệu."
     other = "This paragraph is reviewed and kept exactly as the draft by the reviewer."
-    # lô 1: mục tham khảo (nháp dịch nó) + đoạn được soát sửa + đoạn bị chốt chặn (đổi số) + đoạn không đổi
+    # batch 1: reference entry (the draft translates it) + paragraph corrected by review + paragraph blocked by the guard (number changed)
+    # + unchanged paragraph
     draft1 = json.dumps(
         [
             {"id": 1, "output": "Bản dịch của mục tham khảo"},
@@ -99,7 +104,7 @@ def test_review_log(check, tmp_path: Path) -> None:
         ],
         ensure_ascii=False,
     )
-    # một đoạn: bị chốt chặn, được nhận, mục tham khảo (không gọi lượt soát)
+    # single paragraph: blocked by the guard, accepted, reference entry (no review pass call)
     draft_llm = ScriptedLLM([draft1, "Nháp 3 epoch lô 32.", "Nháp 3 epoch lô 32 nữa.", "Bản dịch của mục tham khảo"])
     review_llm = ScriptedLLM([review1, edited_bad, edited_ok])
     state = ProxyState(draft_llm, review_llm, review=True, log_path=log, run_id="run-a")
@@ -114,11 +119,11 @@ def test_review_log(check, tmp_path: Path) -> None:
     check(bool(lines) and all(line.get("run_id") == "run-a" for line in lines), f"mọi dòng ({len(lines)}) có run_id")
     marked = [line for line in lines if line["status"] in ("changed", "rejected")]
     expect = {
-        ("changed", source_key(REFERENCE), "reference kept verbatim"),  # lô: tham khảo
-        ("changed", source_key(body), None),  # lô: bản soát được nhận
-        ("rejected", source_key(b3), "numbers"),  # lô: bị chốt chặn
-        ("rejected", source_key(s1), "numbers"),  # một đoạn: bị chốt chặn
-        ("changed", source_key(s2), None),  # một đoạn: được nhận
+        ("changed", source_key(REFERENCE), "reference kept verbatim"),  # batch: reference
+        ("changed", source_key(body), None),  # batch: review accepted
+        ("rejected", source_key(b3), "numbers"),  # batch: blocked by the guard
+        ("rejected", source_key(s1), "numbers"),  # single paragraph: blocked by the guard
+        ("changed", source_key(s2), None),  # single paragraph: accepted
     }
     got = {(m["status"], m.get("source_key"), m.get("reason")) for m in marked}
     check(
@@ -232,7 +237,7 @@ def test_resume(check, tmp_path: Path) -> None:
     gstore.save(force=True)
     again = ResumeStore(home, {"g": 1})
     again.open()
-    second = ScriptedLLM([])  # không được gọi lần nào
+    second = ScriptedLLM([])  # must not be called at all
     report2 = extract_glossary(pdf, tmp / "g2.csv", second, workers=1, review=False, log=lambda *_: None, resume=again)
     check(
         calls_first == 1 + report["chunks"] and second.calls == 0,
@@ -447,7 +452,7 @@ def test_resume_reviews(check, tmp_path: Path) -> None:
     first.open()
     state = ProxyState(ScriptedLLM([draft]), ScriptedLLM([reviewed]), review=True, log_path=log, resume=first, run_id="run-1")
     code, _ = state.handle(batch_request({1: body, 2: bad, 3: kept}))
-    first.save(force=True)  # lần chạy bị ngắt: phần dở dang được ghi lần cuối
+    first.save(force=True)  # interrupted run: the partial state is written one last time
     old = [line for line in log_lines(log) if line["status"] in ("changed", "rejected")]
     check(
         code == 200 and {(m["status"], m["source_key"]) for m in old} == {("changed", source_key(body)), ("rejected", source_key(bad))},
@@ -465,8 +470,8 @@ def test_resume_reviews(check, tmp_path: Path) -> None:
     check(again.open() == 3 and len(again.reviews(source_key(bad))) == 1, "nạp lại phần dở dang có cả dòng soát")
     state2 = ProxyState(
         ScriptedLLM([]), ScriptedLLM([]), review=True, log_path=log, resume=again, run_id="run-2"
-    )  # gọi LLM là lỗi (danh sách trả lời rỗng)
-    for _ in range(2):  # BabelDOC có thể hỏi lại cùng đoạn: dòng soát chỉ được ghi lại một lần
+    )  # calling the LLM is an error (empty answer list)
+    for _ in range(2):  # BabelDOC may ask for the same paragraph again: the review line is rewritten only once
         code, _ = state2.handle(batch_request({1: body, 2: bad, 3: kept}))
     state2.handle(single_request(body))
     new = [line for line in log_lines(log) if line.get("run_id") == "run-2"]
@@ -527,7 +532,7 @@ def test_review_prune_and_status(check, tmp_path: Path) -> None:
     )
     prune_review_log(home, ["new"])
     check([line["run_id"] for line in log_lines(log)] == ["new", "new"], "chỉ còn dòng của run_ids mới, dòng hỏng bị bỏ")
-    prune_review_log(home / "khong-co", ["new"])  # chưa có nhật ký: không lỗi
+    prune_review_log(home / "khong-co", ["new"])  # no log yet: no error
 
     out = home / "doc-vi"
     out.mkdir()

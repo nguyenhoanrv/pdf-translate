@@ -1,15 +1,17 @@
-"""Kiểm dịch thêm vào cuốn sách (`--append`), qua máy chủ LLM giả (có mã riêng của mỗi lần chạy và thuật ngữ).
+"""Test appending to a book translation (`--append`) through a fake LLM server (with a per-run tag and glossary terms).
 
   uv run pytest -q packages/core/tests/test_append.py
 
-Trên cuốn thử (tổng hợp 10 trang, và BERT 16 trang khi có samples/; dịch trang 1–2 rồi thêm 3–4, rồi 5–6), một tài liệu có trang mục lục
-nằm trong phần mới và một tài liệu trộn trang ảnh (cần samples/ và Apple Vision):
-  - trang cũ giữ nguyên chữ (mã của lần chạy đầu còn nguyên), trang mới mang mã của lần thêm; mục lục PDF giống bản gốc;
-  - log của stub không có request nào cho chữ nguồn chỉ có ở trang cũ;
-  - paragraphs.json, translations.json, result.json (pages, segments, book_rev), bảng thuật ngữ (hàng cũ thắng, hàng mới thêm);
-  - chỗ sửa đang chờ (bản sửa đoạn, thuật ngữ): glossary-user.applied.json không đổi, vẫn được tính là đang chờ;
-  - bị từ chối: --pages rỗng, trùng hết trang đã dịch, PDF khác cuốn, bản dịch thiếu bộ nhớ, dịch thường thiếu trang đã dịch, book_rev lệch;
-  - request lỗi, hủy (SIGTERM): mọi file cũ còn nguyên, không còn thư mục tạm; thư mục tạm sót lại bị dọn.
+On test books (a 10-page synthetic one, and the 16-page BERT when samples/ is present; translate pages 1–2, then append 3–4, then 5–6), a
+document with a contents page inside the new part, and a document mixed with image pages (needs samples/ and Apple Vision):
+  - old pages keep their text (the first run's tag is intact), new pages carry the append run's tag; the PDF outline matches the original;
+  - the stub log has no request for source text that exists only on old pages;
+  - paragraphs.json, translations.json, result.json (pages, segments, book_rev), the glossary (old rows win, new rows are added);
+  - pending edits (paragraph edit, glossary term): glossary-user.applied.json is unchanged, the edits still count as pending;
+  - rejected: empty --pages, all pages already translated, a different book's PDF, a translation without memory, a plain translation missing
+    already-translated pages, mismatched book_rev;
+  - failed request, cancel (SIGTERM): every old file is intact, no temporary directory remains; a leftover temporary directory is cleaned
+    up.
 """
 
 import hashlib
@@ -58,7 +60,7 @@ def make_cli(api_base: str):
 
 
 def requests(log: Path, since: int = 0) -> list[str]:
-    """Nội dung (ghép các message) của mỗi request stub nhận được, từ request thứ `since`."""
+    """Content (the messages joined) of each request the stub received, starting from request number `since`."""
     if not log.exists():
         return []
     out = []
@@ -85,8 +87,8 @@ def sha(path: Path) -> str:
 
 
 def snapshot(out: Path) -> dict[str, str]:
-    """Băm mọi file của thư mục kết quả (trừ run.log, last-run.json, sổ runs.jsonl và phần dở dang .resume.json mà lần hỏng được phép
-    ghi)."""
+    """Hash every file of the output directory (except run.log, last-run.json, the runs.jsonl ledger and the partial .resume.json, which a
+    failed run is allowed to write)."""
     return {
         p.name: sha(p)
         for p in sorted(out.iterdir())
@@ -101,7 +103,7 @@ def leftovers(out: Path) -> list[str]:
 
 
 class Tag:
-    """Mã riêng của lần chạy: stub gắn nó vào mọi bản dịch và thuật ngữ nó trả về."""
+    """Per-run tag: the stub attaches it to every translation and glossary term it returns."""
 
     def __init__(self, path: Path):
         self.path = path
@@ -146,7 +148,7 @@ def test_book(check, stub_llm, book, tag, tmp_path):
         "bảng thuật ngữ lần đầu có thuật ngữ của trang 1–2",
     )
 
-    # chỗ sửa đang chờ: một bản sửa đoạn ở trang 1 và một thuật ngữ người dùng
+    # pending edits: one paragraph edit on page 1 and one user glossary term
     target = next(
         r
         for r in map1
@@ -228,7 +230,7 @@ def test_book(check, stub_llm, book, tag, tmp_path):
     only12 = {r["src_raw"] for r in map1 if r["page"] <= 2} - {r["src_raw"] for r in parmap.read_map(out)["paragraphs"] if r["page"] > 2}
     sent = "\n".join(
         q for q in requests(log, n0) if "Phần đầu tài liệu:" not in q
-    )  # lượt 0 đọc phần đầu tài liệu để có ngữ cảnh, không dịch nó
+    )  # pass 0 reads the start of the document for context, it does not translate it
     leaked = [s for s in only12 if len(s) > 60 and s in sent]
     check(
         len(requests(log, n0)) > 0 and not leaked,
@@ -300,7 +302,7 @@ def test_book(check, stub_llm, book, tag, tmp_path):
     refused(["--append", "--pages", "5"], "không phải cuốn sách", "PDF khác đường dẫn", pdf_arg=tmp / pdf.name)
     (tmp / pdf.name).unlink()
     (tmp / "short").mkdir()
-    shorter = tmp / "short" / pdf.name  # cùng tên file: kiểm số trang chứ không phải tên
+    shorter = tmp / "short" / pdf.name  # same file name: checks the page count, not the name
     short_pages = book.pages // 2
     with pymupdf.open(str(pdf)) as src:
         short = pymupdf.open()
@@ -415,7 +417,7 @@ def test_toc_page_in_new_part(check, stub_llm, book, tag, tmp_path):
 @pytest.mark.samples
 @pytest.mark.slow
 def test_image_page_in_new_part(check, stub_llm, sample, tag, tmp_path):
-    """Trang ảnh trong phần mới; máy không có Apple Vision thì bỏ qua, như script cũ."""
+    """Image pages in the new part; skipped on machines without Apple Vision, like the old script."""
     import pymupdf
 
     slides = sample("slides/opus-effort-levels.pdf")

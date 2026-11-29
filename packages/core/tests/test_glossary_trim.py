@@ -1,7 +1,8 @@
-"""Kiểm offline (không gọi LLM) phần chọn trang và cắt phần tham khảo của lượt 0.
+"""Offline test (no LLM calls) of the page selection and reference-section trimming of pass 0.
 
-Dùng:  uv run pytest -q packages/core/tests/test_glossary_trim.py
-Các ca dùng chuỗi dựng sẵn; hai bài mẫu BERT và Attention (thư mục samples/, không có trong git) được kiểm thêm nếu có (marker `samples`).
+Usage:  uv run pytest -q packages/core/tests/test_glossary_trim.py
+The cases use prebuilt strings; the BERT and Attention sample papers (directory samples/, not in git) are also checked when present
+(marker `samples`).
 """
 
 import pytest
@@ -52,7 +53,7 @@ def test_trim_on_sample(check, sample, name, pdf):
     check(0 < removed <= 0.3 * (before + len(raw)), f"{name} có cắt tham khảo")
     joined = PAGE_SEP.join(raw)
     start = list(REFERENCES_HEADING.finditer(joined))[-1].start()
-    last = flatten(joined[start + removed - 80 : start + removed])  # đoạn cuối của phần đã bỏ (mục tham khảo cuối cùng)
+    last = flatten(joined[start + removed - 80 : start + removed])  # the last part of what was removed (the final reference entry)
     check(last and last not in " ".join(flatten(r) for r in trimmed), f"{name}: mục tham khảo cuối không còn trong văn bản rút")
     check(
         len(chunks_of([flatten(trimmed[i]) for i in parse_pages("1-2", len(trimmed))])) <= 2 * 4,

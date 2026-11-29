@@ -1,12 +1,13 @@
-"""Kiểm cách gộp khối và nhận dạng kiểu chữ (phase 2) trên 3 slide mẫu.
+"""Test block grouping and font style recognition (phase 2) on the 3 sample slides.
 
   uv run pytest -q packages/core/tests/test_imagepage_layout.py
   IMAGEPAGE_LAYOUT_DEBUG=DIR uv run pytest -q packages/core/tests/test_imagepage_layout.py
-      # ghi ảnh gỡ lỗi (khung khối, vật chứa, nhãn kiểu chữ)
+      # writes debug images (block boxes, containers, font style labels)
 
-Fixture (packages/core/tests/fixtures/slides-opus-effort-blocks.json) liệt kê các khối đúng của từng trang, viết tay từ ảnh: văn bản
-khối, họ font, độ đậm (null: không kiểm). Đạt khi mọi khối trong fixture xuất hiện đúng ranh giới, không có khối dịch
-nào thừa, và ít nhất 90% khối đúng cả họ font lẫn độ đậm. Cần samples/slides/opus-effort-levels.pdf và Apple Vision.
+The fixture (packages/core/tests/fixtures/slides-opus-effort-blocks.json) lists the correct blocks of each page, written by hand from the
+images: block text, font family, weight (null: not checked). Passes when every block in the fixture appears with the right boundaries,
+there is no extra translated block, and at least 90% of blocks get both font family and weight right. Needs
+samples/slides/opus-effort-levels.pdf and Apple Vision.
 """
 
 import json
@@ -46,7 +47,7 @@ def test_blocks_and_styles(check, sample):
             candidates = [b for b in pool if norm(b.text) == want]
             if (
                 not candidates
-            ):  # Vision đọc khác bản chép tay (biểu tượng thành "00", "Pass rate" dính liền): vẫn là đúng khối nếu chữ rất giống
+            ):  # Vision reads differently from the transcript (icon as "00", "Pass rate" joined): still the right block if very similar
                 near = [b for b in pool if SequenceMatcher(None, norm(b.text), want).ratio() >= OCR_VARIANT_RATIO]
                 if near:
                     best = max(near, key=lambda b: SequenceMatcher(None, norm(b.text), want).ratio())
@@ -54,7 +55,7 @@ def test_blocks_and_styles(check, sample):
                     candidates = [best]
             if (
                 not candidates
-            ):  # chữ cỡ lớn đọc ra ký tự không hợp lệ (ví dụ "~7x" thành "~7\ufffe"): khối đó không có chữ để dịch, bỏ qua kiểu chữ
+            ):  # large text is read as invalid characters (e.g. "~7x" becomes "~7\ufffe"): no text to translate there, skip font style
                 garbled = [b for b in layout.blocks if not b.translate and "\ufffe" in b.text and b.text[:1] == want[:1]]
                 if garbled:
                     print(f"trang {index + 1}: Vision đọc {garbled[0].text!r} thay cho {want!r}: ghi nhận, không tính lỗi")

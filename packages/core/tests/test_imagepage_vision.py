@@ -1,15 +1,17 @@
-"""Kiểm đường đọc chữ bằng Apple Vision (phase 1): tỉ lệ từ đúng so với bản chép tay, phát hiện trang chỉ có ảnh, lớp chữ ẩn.
+"""Test the Apple Vision text reading route (phase 1): correct word ratio against the hand transcript, detection of image-only pages, the
+hidden text layer.
 
   uv run pytest -q packages/core/tests/test_imagepage_vision.py
 
-Mặc định: samples/slides/opus-effort-levels.pdf với packages/core/tests/fixtures/slides-opus-effort.txt (mỗi trang mở đầu bằng
-dòng "## page N"). Tỉ lệ là số từ trong bản chép tay mà Vision đọc đúng chia cho tổng số từ chép tay, không kể thứ tự;
-từ thừa Vision đọc thêm (biểu tượng, nét vẽ) chỉ được liệt kê.
+Default: samples/slides/opus-effort-levels.pdf with packages/core/tests/fixtures/slides-opus-effort.txt (each page starts with a
+"## page N" line). The ratio is the number of transcript words Vision reads correctly divided by the total number of transcript words,
+ignoring order; extra words Vision reads (icons, strokes) are only listed.
 
-Biến môi trường (thay cho tham số dòng lệnh của script cũ), ví dụ để đo bộ slide của packages/core/tests/support/make-slide-samples.py:
+Environment variables (replacing the old script's command-line arguments), e.g. to measure the slide decks of
+packages/core/tests/support/make-slide-samples.py:
   IMAGEPAGE_VISION_PDF=samples/slides/dark-deck.pdf IMAGEPAGE_VISION_FIXTURE=packages/core/tests/fixtures/slides-dark-deck.txt
-  IMAGEPAGE_VISION_MIN=0.98 (tỉ lệ từ đúng tối thiểu), IMAGEPAGE_VISION_KEEP=DIR (giữ PDF lớp chữ ẩn).
-Phần phát hiện trang chỉ có ảnh trên BERT và bản scan Attention không cần Vision.
+  IMAGEPAGE_VISION_MIN=0.98 (minimum correct word ratio), IMAGEPAGE_VISION_KEEP=DIR (keep the hidden-text-layer PDF).
+The image-only page detection on BERT and the scanned Attention does not need Vision.
 """
 
 import os
@@ -26,7 +28,7 @@ from support.image_ocr import SLIDES, require_vision
 from support.paths import REPO, TEST_FIXTURES
 
 DEFAULT_MIN_RATIO = 0.98
-MAX_LAYER_MISSING = 0.05  # lớp chữ ẩn thiếu tối đa 5% số từ Vision đọc được
+MAX_LAYER_MISSING = 0.05  # the hidden text layer misses at most 5% of the words Vision read
 
 
 def tokens(text: str) -> Counter:

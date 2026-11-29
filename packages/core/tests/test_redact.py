@@ -1,11 +1,12 @@
-"""Kiểm việc che key (`config.redact`) và việc cấu hình chỉ đến từ --env-file.
+"""Test key redaction (`config.redact`) and that configuration comes only from --env-file.
 
   uv run pytest -q packages/core/tests/test_redact.py
 
-Phần đơn vị: giá trị `*_API_KEY` trong môi trường, chuỗi giống key và Bearer, giá trị giữ chỗ và quá ngắn không bị coi là key, luồng stderr
-bọc, sự kiện JSONL và log của Progress. Phần chạy thật: `translate --progress-json` tới máy chủ giả luôn trả 401 kèm key; key không được lọt
-ra stdout (sự kiện), stderr, run.log hay result.json; và một file cấu hình ở thư mục làm việc không đổi được nơi gửi key hay model. Phần
-chạy thật dịch 2 trang của tools/golden/fixtures/text.pdf (không cần samples/).
+Unit part: `*_API_KEY` values in the environment, key-like strings and Bearer, placeholder and too-short values not treated as keys, the
+wrapped stderr stream, JSONL events and the Progress log. Real-run part: `translate --progress-json` against a fake server that always
+returns 401 with the key; the key must not leak into stdout (events), stderr, run.log or result.json; and a config file in the working
+directory cannot change where the key or model is sent. The real-run part translates 2 pages of tools/golden/fixtures/text.pdf (no
+samples/ needed).
 """
 
 import io
@@ -105,7 +106,7 @@ def test_key_never_leaks_from_real_runs(check, stub_llm, tmp_path):
     for name, blob in (("stdout", proc.stdout), ("stderr", proc.stderr), ("run.log", run_log), ("result.json", result)):
         check(SECRET not in blob and "redactcheck" not in blob, f"{name} không chứa key")
     check(bool(run_log) and bool(result), "run.log và result.json có được ghi")
-    # file cấu hình ở thư mục làm việc và cạnh PDF không đổi được nơi gửi key hay model
+    # a config file in the working directory and next to the PDF cannot change where the key or model is sent
     work = tmp / "work"
     work.mkdir()
     dotenv = work / ("." + "env")

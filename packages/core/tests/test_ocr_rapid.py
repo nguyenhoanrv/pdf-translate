@@ -1,16 +1,17 @@
-"""Kiểm engine OCR RapidOCR của đường PDF scan (packages/core/src/pdf_translate/ocr_rapid.py), không cần Tesseract.
+"""Test the RapidOCR engine of the scanned-PDF route (packages/core/src/pdf_translate/ocr_rapid.py), no Tesseract needed.
 
   uv run pytest -q packages/core/tests/test_ocr_rapid.py
 
-Phần đơn vị (không cần model): thứ tự đọc XY-cut, lọc dòng CJK, từ chối ngôn ngữ khác tiếng Anh.
-Phần tích hợp (cần model RapidOCR; lần đầu tải khoảng 31 MB, không tải được thì skip kèm lý do): dựng PDF scan hai cột
-nghiêng 0,8 độ từ trang 2 của samples/bert/bert.pdf, chạy `ocr_pdf` với Tesseract bị giấu khỏi PATH, rồi kiểm:
-  - chiều của get_deskew đúng chiều mà Pillow `rotate` dùng để dựng thẳng;
-  - lớp chữ nằm ngang sau khi xoay thẳng;
-  - cột trái được đọc hết trước cột phải;
-  - phủ chữ so với lớp chữ gốc của bert.pdf;
-  - text_on_top đã đảo lớp chữ lên trên ảnh.
-Bản scan tiếng Nhật cần samples/ja/digital-guidebook.pdf (đúng sha256).
+Unit part (no model needed): XY-cut reading order, CJK line filtering, rejecting languages other than English.
+Integration part (needs the RapidOCR model; about 31 MB downloaded the first time, skipped with a reason if it cannot be downloaded):
+builds a two-column scanned PDF skewed by 0.8 degrees from page 2 of samples/bert/bert.pdf, runs `ocr_pdf` with Tesseract hidden from
+PATH, then checks:
+  - the direction of get_deskew matches the direction Pillow `rotate` uses to straighten;
+  - the text layer is horizontal after straightening;
+  - the left column is read completely before the right column;
+  - text coverage compared with the original text layer of bert.pdf;
+  - text_on_top has moved the text layer above the image.
+The Japanese scan needs samples/ja/digital-guidebook.pdf (with the right sha256).
 """
 
 import difflib
@@ -39,7 +40,7 @@ JA_SHA = "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2"
 
 @pytest.fixture
 def scan_env(monkeypatch):
-    """Phần tích hợp: model RapidOCR có sẵn, Tesseract bị giấu khỏi PATH."""
+    """Integration part: the RapidOCR model available, Tesseract hidden from PATH."""
     require_rapid_model()
     hide_tesseract(monkeypatch)
 
@@ -52,7 +53,7 @@ def rows(x0, x1, y0, count, step=30, height=20):
     return [box(x0, y0 + i * step, x1, y0 + i * step + height) for i in range(count)]
 
 
-# ------------------------------------------------------------------------------------------------ đơn vị
+# ------------------------------------------------------------------------------------------------ unit
 def test_reading_order(check):
     order = ocr_rapid.reading_order
     one = rows(50, 550, 50, 6)
@@ -60,7 +61,7 @@ def test_reading_order(check):
     check(order(one[::-1]) == list(range(5, -1, -1)), "một cột: thứ tự vào không quan trọng")
 
     left, right = rows(50, 280, 50, 6), rows(320, 550, 50, 6)
-    interleaved = [b for pair in zip(left, right) for b in pair]  # RapidOCR trả theo y: trái, phải, trái, phải...
+    interleaved = [b for pair in zip(left, right) for b in pair]  # RapidOCR returns them by y: left, right, left, right...
     got = order(interleaved)
     check(got == [0, 2, 4, 6, 8, 10, 1, 3, 5, 7, 9, 11], "hai cột thẳng hàng theo dòng: hết cột trái rồi mới sang cột phải")
 
@@ -75,7 +76,7 @@ def test_reading_order(check):
     boxes = [b for part in parts for b in part]
     names = [i for i, part in enumerate(parts) for _ in part]
     expect = [0] * len(top_l) + [1] * len(top_r) + [2] + [3] * len(bot_l) + [4] * len(bot_r)
-    shuffled = sorted(range(len(boxes)), key=lambda i: (boxes[i][1], boxes[i][0]))  # như RapidOCR: y rồi x
+    shuffled = sorted(range(len(boxes)), key=lambda i: (boxes[i][1], boxes[i][0]))  # like RapidOCR: y then x
     got = [names[shuffled[i]] for i in order([boxes[i] for i in shuffled])]
     check(got == expect, "chú thích hình ở giữa: cột trên, chú thích, rồi cột dưới")
     check(order([]) == [] and order([box(0, 0, 10, 10)]) == [0], "không có dòng và một dòng")
@@ -113,7 +114,7 @@ def test_japanese_words(check, monkeypatch):
         return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dtype=float)
 
     def chars(text: str, x0: float, y0: float, width: float = 20.0, height: float = 20.0):
-        """RapidOCR trả mỗi ký tự một khung khi dòng có kanji: (chữ, độ tin, khung)."""
+        """RapidOCR returns one box per character when a line has kanji: (text, confidence, box)."""
         return [(c, 0.99, poly(x0 + i * width, y0, x0 + (i + 1) * width, y0 + height)) for i, c in enumerate(text)]
 
     line = "APIの設計と機械学習"
@@ -151,7 +152,7 @@ def test_japanese_words(check, monkeypatch):
 
 
 def test_language(check):
-    # mã ngôn ngữ được kiểm trước khi mở file, nên PDF nào cũng được: dùng fixture có sẵn thay cho bert.pdf
+    # the language code is checked before the file is opened, so any PDF works: use an existing fixture instead of bert.pdf
     pdf = FIXTURES / "text.pdf"
     try:
         ocr_pdf(pdf, Path("/nonexistent/out.pdf"), lang="vie")
@@ -164,7 +165,7 @@ def test_language(check):
     check(run.returncode == 2 and "chỉ hỗ trợ eng hoặc jpn" in run.stderr, "CLI báo lỗi rõ ràng với --ocr-lang ngoài eng, jpn")
 
 
-# ------------------------------------------------------------------------------------------------ tích hợp
+# ------------------------------------------------------------------------------------------------ integration
 def words_of(text: str) -> Counter:
     return Counter(re.findall(r"[a-z0-9]+", text.lower()))
 
@@ -179,7 +180,7 @@ def test_deskew_direction(check, sample, scan_env, tmp_path):
         png = tmp / f"deskew{deg:+.1f}.png"
         tilted.save(png)
         angles[deg] = engine.get_deskew(png, None)
-        # OCRmyPDF xoay ảnh bằng Pillow rotate(góc): làm đúng như vậy rồi đo lại, phải thẳng
+        # OCRmyPDF rotates the image with Pillow rotate(angle): do exactly that and measure again, it must come out straight
         fixed = tmp / f"fixed{deg:+.1f}.png"
         tilted.rotate(angles[deg], resample=Image.BICUBIC, fillcolor=(255, 255, 255)).save(fixed)
         residual = engine.get_deskew(fixed, None)
@@ -189,7 +190,7 @@ def test_deskew_direction(check, sample, scan_env, tmp_path):
 
 @pytest.mark.samples
 def test_scan_pipeline(check, sample, scan_env, tmp_path):
-    """PDF scan hai cột nghiêng 0,8°, không có Tesseract."""
+    """Two-column scanned PDF skewed by 0.8°, without Tesseract."""
     bert, tmp = sample(BERT), tmp_path
     scan, _ = tilt_scan(bert, tmp, 0.8)
     out = tmp / "ocr.pdf"
@@ -208,7 +209,7 @@ def test_scan_pipeline(check, sample, scan_env, tmp_path):
             f"lớp chữ nằm ngang (lớn nhất {max(map(abs, dirs), default=-1):.2f}°, {len(dirs)} dòng)",
         )
         mid = page.rect.width / 2
-        words = page.get_text("words", sort=False)  # thứ tự ghi trong lớp chữ, là thứ tự BabelDOC đọc
+        words = page.get_text("words", sort=False)  # order written in the text layer, which is the order BabelDOC reads
         sides = ["L" if (w[0] + w[2]) / 2 < mid else "R" for w in words]
         last_left = max((i for i, s in enumerate(sides) if s == "L"), default=-1)
         first_right = min((i for i, s in enumerate(sides) if s == "R"), default=len(sides))
@@ -226,7 +227,7 @@ def test_scan_pipeline(check, sample, scan_env, tmp_path):
 
 
 def raster_pdf(src: Path, pages: list[int], dpi: int, dst: Path) -> Path:
-    """Scan giả: các trang `pages` (từ 0) của `src` dựng thành ảnh dpi cho trước, bỏ lớp chữ."""
+    """Fake scan: pages `pages` (0-based) of `src` built into images at the given dpi, text layer removed."""
     with pymupdf.open(str(src)) as doc:
         out = pymupdf.open()
         for i in pages:
@@ -239,13 +240,13 @@ def raster_pdf(src: Path, pages: list[int], dpi: int, dst: Path) -> Path:
 
 @pytest.mark.samples
 def test_japanese_scan(check, sample, scan_env, tmp_path):
-    """Bản scan tiếng Nhật (sách hướng dẫn của Cơ quan Số)."""
+    """The Japanese scan (guidebook of the Digital Agency)."""
     from pdf_translate.tocpage import find_toc_pages
 
     guidebook, tmp = sample(JA_GUIDEBOOK, sha256=JA_SHA), tmp_path
 
     def norm(text: str) -> str:
-        return re.sub(r"[\s.…‥・·]", "", unicodedata.normalize("NFKC", text))  # NFKC, bỏ khoảng trắng và chấm dẫn
+        return re.sub(r"[\s.…‥・·]", "", unicodedata.normalize("NFKC", text))  # NFKC, drop whitespace and leader dots
 
     def accuracy(a: str, b: str) -> float:
         sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
@@ -274,7 +275,8 @@ def test_japanese_scan(check, sample, scan_env, tmp_path):
             "không có dấu cách giữa hai chữ Nhật trong lớp chữ",
         )
         orig = {t.index: t for t in find_toc_pages(guidebook, [3, 4, 5])}
-    # trang 目次 4–6 ở 300 dpi (200 dpi làm OCR bỏ chấm dẫn và số trang, trang 4 không được nhận ra: xem báo cáo phase 7)
+    # 目次 pages 4–6 at 300 dpi (at 200 dpi OCR drops the leader dots and page numbers, and page 4 is not recognized:
+    # see the phase 7 report)
     toc = raster_pdf(guidebook, [3, 4, 5], 300, tmp / "ja-toc.pdf")
     ocr_pdf(toc, tmp / "ja-toc-ocr.pdf", lang="jpn")
     found = {t.index + 3: t for t in find_toc_pages(tmp / "ja-toc-ocr.pdf", None, deskew=True)}

@@ -1,12 +1,13 @@
-"""Smoke test cho `pdf-translate assist --stdio` qua máy chủ LLM giả lập (fixture `stub_llm`, cổng trống, không tốn API).
+"""Smoke test for `pdf-translate assist --stdio` through a fake LLM server (fixture `stub_llm`, free port, no API spend).
 
   uv run pytest -q packages/core/tests/test_assist.py
 
-Kiểm: sự kiện ready; Explain và chat trả delta rồi done kèm usage; ngữ cảnh gửi đi (đoạn gốc và dịch, thuật ngữ chỉ khi có trong đoạn,
-tóm tắt, tên tài liệu, dấu phân cách chống lệnh lẫn trong tài liệu); hai câu hỏi chạy song song; cancel dừng delta trong 1 giây và
-đóng kết nối HTTP; thiếu key thì báo lỗi mà tiến trình không chết; lỗi nhà cung cấp chứa key thì key không lọt ra sự kiện hay stderr;
-model đi kèm từng request; request sai (JSON hỏng, thiếu id, mode lạ, out_dir lạ, role system...) báo lỗi chứ không làm chết tiến trình; tin
-nhắn có khóa lạ vẫn được trả lời; đóng stdin thì thoát; ghi stdout bị vỡ ống thì thoát; SIGTERM thì thoát; thời gian tới chữ đầu tiên.
+Checks: the ready event; Explain and chat return deltas then done with usage; the context sent (source and translated paragraph, glossary
+terms only when they occur in the paragraph, summary, document title, delimiters against instructions embedded in the document); two
+questions run in parallel; cancel stops deltas within 1 second and closes the HTTP connection; a missing key reports an error without
+killing the process; a provider error containing the key does not leak the key into events or stderr; the model travels with each request;
+bad requests (broken JSON, missing id, unknown mode, unknown out_dir, system role...) report an error rather than killing the process;
+messages with unknown keys still get an answer; closing stdin exits; a broken pipe on stdout exits; SIGTERM exits; time to first token.
 """
 
 import json
@@ -24,7 +25,7 @@ import pytest
 from support.paths import CORE
 
 SECRET = "sk-or-v1-testsecretkey1234567890abcdef"
-_PROCS: list[subprocess.Popen] = []  # mọi tiến trình assist của test, bị dừng ở teardown dù test hỏng giữa chừng
+_PROCS: list[subprocess.Popen] = []  # every assist process of the tests, stopped at teardown even if a test fails midway
 
 
 @pytest.fixture(autouse=True)
@@ -63,7 +64,7 @@ class Client:
                     ev = {"type": "NOT_JSON", "raw": line}
                 self.log.append(ev)
                 self.events.put(ev)
-        except ValueError:  # test đóng stdout để giả lập app chết
+        except ValueError:  # the test closes stdout to simulate the app dying
             pass
 
     def _read_err(self):
@@ -385,7 +386,8 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
         c.send(line)
         ev = c.wait_for(lambda e, b=before: c.log.index(e) >= b and e.get("type") == "error", 5)
         check(ev is not None and (rid is None or ev.get("id") == rid), f"lỗi cho request sai {line[:40]!r}: {ev and ev.get('message')}")
-    # tin nhắn có khóa lạ (ở dòng và ở từng message, như corpus/assist-request/unknown-key.jsonl) không làm phiên assist sập
+    # messages with unknown keys (on the line and on each message, like corpus/assist-request/unknown-key.jsonl) do not crash the assist
+    # session
     c.send(
         {
             "id": "u1",
@@ -485,7 +487,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
         err is not None and "thiếu key" in err["message"] and "OPENROUTER_API_KEY" in err["message"],
         f"thiếu key báo lỗi tiếng Việt nêu tên biến: {err and err['message']}",
     )
-    # model trống: dùng model mặc định của lõi (cùng thứ tự với lượt dịch), không bắt người dùng chọn lại
+    # empty model: use the core's default model (same order as the translation pass), do not make the user choose again
     nk.send({"id": "k0", "type": "ask", "mode": "explain", "model": "", "out_dir": str(out), "selection": "abc"})
     err = nk.wait_for(lambda e: e.get("id") == "k0" and e.get("type") == "error")
     check(
@@ -498,7 +500,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
         "tiến trình sống và báo lỗi tiếp ở request sau",
     )
     nk.close()
-    # file cấu hình ở thư mục làm việc không được tự nạp: chỉ --env-file có hiệu lực
+    # a config file in the working directory is not loaded automatically: only --env-file takes effect
     cwd = tmp / "cwd-co-env"
     cwd.mkdir()
     (cwd / ("." + "env")).write_text(
@@ -584,7 +586,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
         }
     )
     c4.wait_for(lambda e: e.get("id") == "p1" and e.get("type") == "delta")
-    c4.proc.stdout.close()  # app chết: không còn ai đọc stdout
+    c4.proc.stdout.close()  # the app died: nobody reads stdout any more
     try:
         code = c4.proc.wait(timeout=8)
     except subprocess.TimeoutExpired:

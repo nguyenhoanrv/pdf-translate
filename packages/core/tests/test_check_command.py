@@ -1,11 +1,11 @@
-"""Kiểm lệnh `pdf-translate check` qua ba máy chủ LLM giả (báo giá, không báo giá, luôn trả 401 kèm key), không tốn API.
+"""Test the `pdf-translate check` command against three fake LLM servers (reports price, no price, always 401 with the key), no API spend.
 
 uv run pytest -q packages/core/tests/test_check_command.py
 
-- cấu hình đúng: stdout đúng một dòng JSON {ok, model, latency_s, price_known, error}, mã thoát 0; --model thay model của file;
-- nhà cung cấp không báo giá (và LiteLLM không có bảng giá): price_known false;
-- lỗi xác thực có chứa key: ok false, error đã che key, key không xuất hiện ở stdout lẫn stderr, mã thoát 1;
-- thiếu file cấu hình, thiếu key, không kết nối được: ok false kèm lý do.
+- valid config: stdout is exactly one JSON line {ok, model, latency_s, price_known, error}, exit code 0; --model overrides the file's model;
+- provider that reports no price (and LiteLLM has no price table for it): price_known false;
+- authentication error containing the key: ok false, error has the key redacted, the key appears in neither stdout nor stderr, exit code 1;
+- missing config file, missing key, cannot connect: ok false with a reason.
 """
 
 import json

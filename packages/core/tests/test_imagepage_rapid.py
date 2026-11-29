@@ -1,12 +1,13 @@
-"""Kiểm backend RapidOCR của đường trang ảnh (`imagepage/rapid.py`) và việc chọn engine đọc ảnh.
+"""Test the RapidOCR backend of the image-page route (`imagepage/rapid.py`) and the choice of image OCR engine.
 
   uv run pytest -q packages/core/tests/test_imagepage_rapid.py
 
-Không cần model: chọn engine theo nền tảng và theo PDF_TRANSLATE_IMAGE_OCR (giá trị lạ là lỗi, engine bị ép mà không chạy được thì
-không lặng lẽ đổi engine), lọc dòng chữ Hán/kana/Hangul, khung từ chia theo số ký tự khi model không có khung từ, ngưỡng trang dày chữ
-của từng engine.
-Cần model RapidOCR (lần đầu tải khoảng 31 MB; không tải được thì skip kèm lý do): ảnh slide dựng bằng Pillow, `recognize` trả đúng
-kiểu của `vision.recognize`, đọc đúng chữ, khung dòng và khung từ nằm trong ảnh, khung từ nằm trong khung dòng.
+No model needed: engine choice by platform and by PDF_TRANSLATE_IMAGE_OCR (an unknown value is an error; a forced engine that cannot run
+does not silently switch engines), filtering of Han/kana/Hangul lines, word boxes split by character count when the model has no word boxes,
+the dense-text-page threshold of each engine.
+Needs the RapidOCR model (about 31 MB downloaded the first time; skipped with a reason if it cannot be downloaded): a slide image built with
+Pillow, `recognize` returns the same type as `vision.recognize`, reads the right text, line and word boxes lie inside the image, word boxes
+lie inside line boxes.
 """
 
 from types import SimpleNamespace
@@ -23,7 +24,7 @@ ENV = vision.IMAGE_OCR_ENV
 
 @pytest.fixture
 def with_env(monkeypatch):
-    """with_env(value, fn): fn() với biến chọn engine đặt bằng `value` (None: không đặt)."""
+    """with_env(value, fn): fn() with the engine selection variable set to `value` (None: unset)."""
 
     def run(value, fn):
         if value is None:
@@ -70,7 +71,7 @@ def test_backend_choice(check, with_env, monkeypatch):
 
 
 def fake_result(items):
-    """Kết quả của RapidOCR: items = [(chữ, (x0, y0, x1, y1), có khung từ)]."""
+    """RapidOCR results: items = [(text, (x0, y0, x1, y1), has word boxes)]."""
     boxes = [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], float) for _, (x0, y0, x1, y1), _ in items]
     words = []
     for text, (x0, y0, x1, y1), native in items:

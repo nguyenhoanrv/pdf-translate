@@ -1,12 +1,14 @@
-"""Kiểm bước dịch chữ trong hình dạng ảnh của trang có chữ (packages/core/src/pdf_translate/imagepage/figures.py), không gọi LLM thật.
+"""Test the step that translates text inside image figures of pages that have text (packages/core/src/pdf_translate/imagepage/figures.py),
+without calling a real LLM.
 
   uv run pytest -q packages/core/tests/test_figure_labels.py
 
-Dựng PDF: trang 1 có đoạn văn, một sơ đồ dạng ảnh có nhãn, một ảnh nhiễu không chữ, một logo nhỏ có chữ; trang 2 chỉ có
-một ảnh phủ kín (đường trang ảnh lo). Kiểm: chỉ sơ đồ có nhãn được vẽ lại; nhãn dịch (stub trả "[VI] ...") nằm trong khung ảnh
-ở PDF mono và ở nửa bản dịch của PDF song ngữ hai nửa lẫn xen trang; PDF có số trang khác bị bỏ qua mà không đổi file;
-một hình dịch lỗi không làm mất bước; lỗi trong bước được ghi vào result.json mà PDF giữ nguyên;
-cờ --no-figure-labels tắt bước này. Phần vẽ lại cần engine OCR (Apple Vision hoặc RapidOCR); không có thì bỏ qua. Stub LLM chạy trong luồng.
+Builds a PDF: page 1 has a paragraph, an image diagram with labels, a noise image without text, a small logo with text; page 2 has only
+one full-page image (handled by the image-page route). Checks: only the labeled diagram is redrawn; the translated labels (the stub returns
+"[VI] ...") sit inside the image frame in the mono PDF and in the translated half of the dual PDF, both side-by-side and alternating pages;
+a PDF with a different page count is skipped without changing the file; one figure failing to translate does not lose the step; an error
+inside the step is recorded in result.json while the PDF stays unchanged; the --no-figure-labels flag turns the step off. The redraw part
+needs an OCR engine (Apple Vision or RapidOCR); skipped without one. The LLM stub runs in a thread.
 """
 
 import hashlib
@@ -108,7 +110,7 @@ def test_units(check):
 
 @pytest.fixture
 def settings(stub_module, monkeypatch):
-    """Settings trỏ tới stub LLM chạy trong luồng của test, trên cổng trống."""
+    """Settings pointing at the LLM stub running in the test's thread, on a free port."""
     stub = stub_module()
     server = ThreadingHTTPServer(("127.0.0.1", 0), stub.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()

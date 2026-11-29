@@ -1,9 +1,10 @@
-"""Kiểm phần tiếng Nhật của prompt, thuật ngữ, chốt chặn và proxy (không gọi LLM thật, không tốn API).
+"""Test the Japanese parts of the prompt, glossary, guard and proxy (no real LLM calls, no API spend).
 
   uv run pytest -q packages/core/tests/test_japanese_text.py
 
-Dùng chuỗi trích từ các PDF mẫu giấy phép mở (packages/core/tests/fixtures/ja/*.json, mỗi file ghi nguồn và giấy phép); các phép kiểm trên
-chính PDF mẫu trong samples/ja/ chạy khi có file và sha256 đúng, không thì bỏ qua (marker `samples`).
+Uses strings extracted from openly licensed sample PDFs (packages/core/tests/fixtures/ja/*.json, each file records its source and
+license); the checks on the sample PDFs themselves in samples/ja/ run when the files exist with the right sha256, and are skipped otherwise
+(marker `samples`).
 """
 
 import hashlib
@@ -25,14 +26,14 @@ SHA256 = {
     "jxiv-1746.pdf": "7a67a6d3783b2072596893bf2511068dd0b44a4057991982b54356ae9292fd14",
     "digital-guidebook.pdf": "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2",
 }
-# sha256 của các prompt tiếng Anh trước khi thêm nguồn tiếng Nhật: đường en phải ra đúng từng chữ
+# sha256 of the English prompts before the Japanese source was added: the en route must produce them word for word
 EN_HASHES = {
     "extract": "fba17c739ee6fd175ea7f5a494ffd7628f89a6e4161d9ba55d472fd79cf615d5",
     "summary": "3086e2971dfac574e31b002e422d430328b1add09e3f6592edea72a397862de7",
     "glossary_review": "502caf8f0d47402553fbb0ae9ace919013eac3ebaec26bbc0f39c0c2c93db861",
     "review_single": "cfb99fb9269371ec1ee1fdea4f252b02320275a351dbff0eaf76460b4bb707ff",
     "review_batch": "3190fee2f8170d76ca2591692f5b9e1bd7bc9c2438d97bf0cd4fc134a79c85b1",
-    # đổi có chủ ý: thêm luật rào đón, "we", Hình/Bảng (eval/style-check.py)
+    # deliberate change: added the hedging, "we", Hình/Bảng rules (eval/style-check.py)
     "system": "3d1f858f9bae9b1576e43db21ad46fd35974c214aa8ad7957435427acd882c28",
     "image_page": "487644e38bb966ccad2ffcba398ab62d40654bf1bf62af66087203ae1f6499fd",
     "chat": "2aa845c23d12d518d36629d9d52d2f102953f14d397025a1b1dce79624ab2946",
@@ -51,7 +52,7 @@ def fixture(name: str) -> list[str]:
 
 
 def ja_sample(sample, name: str) -> Path:
-    """samples/ja/<name> đúng sha256, không thì skip."""
+    """samples/ja/<name> with the right sha256, skipped otherwise."""
     return sample(f"ja/{name}", SHA256[name])
 
 
@@ -193,7 +194,7 @@ def test_references(check) -> None:
     )
     english_form = fixture("refs-jxiv-1746.json")[1]
     check(R.is_reference_entry(english_form, "ja"), "mục dạng 'Tác giả (năm) “tên bài,” ... pp.' trong tài liệu Nhật nhận được")
-    region = "".join(R.TAG_RE.sub("", t) for t in refs).replace(" ", "")  # chữ của PDF không có placeholder của BabelDOC
+    region = "".join(R.TAG_RE.sub("", t) for t in refs).replace(" ", "")  # text of the PDF without BabelDOC's placeholders
     check(all(R.is_reference_entry(t, "ja", region) for t in refs if len(t) >= 40), "mọi mục mẫu nằm trong phần sau tiêu đề được nhận")
     footnote = "(注13):2 つの機械翻訳システムの出力群を比較し,どちらのシステムがより高い翻訳品質であるかを判定する評価方法."
     check(
@@ -226,7 +227,7 @@ def test_references_on_sample(check, sample, name) -> None:
         for pg in doc
         for b in pg.get_text("blocks")
         if has_cjk(b[4]) and len(b[4]) > 30 and squeeze(b[4]) not in region and not R.JA_ENTRY_NUMBER_RE.match(b[4])
-    ]  # khối nằm trong phần tham khảo thì khỏi xét
+    ]  # blocks inside the reference section are not considered
     false_pos = [b[:50] for b in blocks if R.is_reference_entry(b, "ja", region)]
     check(not false_pos, f"{name}: không khối chữ thân bài nào ({len(blocks)}) bị coi là tham khảo ({false_pos[:2]})")
 
@@ -284,7 +285,7 @@ def test_proxy(check, tmp_path: Path) -> None:
 
     def draft(messages):
         content = messages[-1]["content"]
-        if "=== BẢN NHÁP" in content:  # lượt soát: trả nguyên bản nháp
+        if "=== BẢN NHÁP" in content:  # review pass: return the draft unchanged
             return content.split("=== BẢN NHÁP (JSON) ===\n", 1)[1]
         return json.dumps(
             [{"id": 0, "output": "Dịch máy dùng mô hình ngôn ngữ lớn."}, {"id": 1, "output": "{v1}[1] Yamada (2020) bài báo pp. 1–10."}],

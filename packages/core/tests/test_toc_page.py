@@ -1,15 +1,15 @@
-"""Kiểm đường riêng cho trang mục lục (packages/core/src/pdf_translate/tocpage) bằng PDF tự dựng, không gọi LLM thật.
+"""Test the dedicated route for contents pages (packages/core/src/pdf_translate/tocpage) with self-built PDFs, without calling a real LLM.
 
   uv run pytest -q packages/core/tests/test_toc_page.py
-  TOC_CHECK_PDF=sach.pdf TOC_CHECK_PAGES=7 uv run pytest -q packages/core/tests/test_toc_page.py -k real_pdf -s   # PDF thật
-  TOC_CHECK_KEEP=thu-muc uv run pytest -q packages/core/tests/test_toc_page.py -k scenario                       # lưu ảnh trang đã vẽ lại
+  TOC_CHECK_PDF=book.pdf TOC_CHECK_PAGES=7 uv run pytest -q packages/core/tests/test_toc_page.py -k real_pdf -s   # a real PDF
+  TOC_CHECK_KEEP=DIR uv run pytest -q packages/core/tests/test_toc_page.py -k scenario                           # keep redrawn page images
 
-Kịch bản trên PDF tự dựng: mục lục số trang liền sau tên (như sách mẫu), mục lục số trang canh lề phải, mục lục có tên
-xuống dòng. Mỗi kịch bản phải: nhận ra là mục lục, dựng lại với tên tiếng Việt dài hơn mà số mục không đổi, số trang không
-đè lên tên, mọi chữ nằm trong trang; sau đó thay vào PDF mono và song ngữ giả. Trang văn xuôi và trang bảng số liệu không
-được nhận nhầm. Nếu đặt `TOC_CHECK_PDF`, in thêm các trang được nhận ra của PDF đó (và kiểm các trang trong `TOC_CHECK_PAGES`,
-từ 1, cách nhau bằng dấu phẩy). PDF dựng sẵn nằm trong packages/core/tests/support/toc.py; phần trên sách hướng dẫn thật cần samples/ja
-(marker `samples`).
+Scenarios on self-built PDFs: a contents list with page numbers right after the titles (like the sample book), one with right-aligned page
+numbers, one with titles wrapping onto a second line. Each scenario must: be recognized as contents, be rebuilt with longer Vietnamese
+titles while section numbers stay the same, page numbers do not overlap titles, all text stays inside the page; then be swapped into fake
+mono and dual PDFs. Prose pages and numeric table pages must not be misrecognized. If `TOC_CHECK_PDF` is set, it also prints the
+recognized pages of that PDF (and checks the pages in `TOC_CHECK_PAGES`, 1-based, comma-separated). The prebuilt PDFs live in
+packages/core/tests/support/toc.py; the part on the real guidebook needs samples/ja (marker `samples`).
 """
 
 import json
@@ -105,7 +105,7 @@ def test_scenario(check, kind: str) -> None:
     )
     text = page.get_text()
     check("Giới thiệu" in text and "Introduction" not in text, "tên mục đã là tiếng Việt, không còn tiếng Anh")
-    for e in toc.entries:  # số mục giữ nguyên chỗ, số trang đứng sau tên và không đè lên tên
+    for e in toc.entries:  # section numbers stay in place, page numbers stand after the titles and do not overlap them
         if e.number is not None:
             hit = [w for w in ws if abs(w[0] - e.number.x0) < 0.6 and abs(w[3] - e.number.y1) < 3 and w[4] == e.number.text.strip()]
             if not hit:
@@ -141,7 +141,7 @@ def test_scenario(check, kind: str) -> None:
         check(any(abs(r - 500) <= 1 for r in rights), "số trang vẫn canh lề phải")
     with tempfile.TemporaryDirectory() as tmp:
         mono, dual = Path(tmp, "x.vi.mono.pdf"), Path(tmp, "x.vi.dual.pdf")
-        base = pymupdf.open()  # PDF kết quả giả: 3 trang, trang 1 là trang mục lục (với song ngữ rộng gấp đôi)
+        base = pymupdf.open()  # fake output PDF: 3 pages, page 1 is the contents page (twice as wide for dual)
         for _ in range(3):
             base.new_page(width=576, height=648).insert_text((60, 100), "English body", fontname="tiro", fontsize=10)
         base.save(str(mono))
@@ -182,7 +182,7 @@ def test_overflow(check) -> None:
     toc = parse_page(src[0], 0)
     translate_page(toc, fake_state(), None, "SYSTEM")
     key = next(k for k, t in toc.keyed() if t == "Applications")
-    toc.texts[key] = "Các ứng dụng " + "rất dài " * 40  # không thể vừa dù thu nhỏ 68%
+    toc.texts[key] = "Các ứng dụng " + "rất dài " * 40  # cannot fit even when shrunk to 68%
     page = build_pages(src, [toc])[0]
     text = page.get_text()
     ws = page.get_text("words")
@@ -194,9 +194,9 @@ def test_overflow(check) -> None:
 
 
 def plain_toc(rows, heading=None, two_col=False, links=False, italic_all=False) -> pymupdf.Document:
-    """Mục lục đơn giản: số mục, tên, số trang đi liền sau tên. two_col: nửa đầu ở cột trái, nửa sau ở cột phải."""
+    """Simple contents: number, title, page number right after the title. two_col: first half in the left column, rest in the right."""
     doc = pymupdf.open()
-    for _ in range(4 if links else 1):  # có liên kết thì thêm trang đích ở xa trang mục lục, như mục lục thật
+    for _ in range(4 if links else 1):  # with links, add target pages far from the contents page, like a real contents page
         doc.new_page(width=576, height=648)
     page = doc[0]
     if heading:
@@ -213,7 +213,7 @@ def plain_toc(rows, heading=None, two_col=False, links=False, italic_all=False) 
         if links:
             page.insert_link(
                 {"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(x, y - 9, x + 25 + w + 25, y + 2), "page": 2, "to": pymupdf.Point(0, 0)}
-            )  # trỏ tới trang xa, như mục lục thật
+            )  # points to a far page, like a real contents page
     return doc
 
 
@@ -333,7 +333,7 @@ def test_edge_cases(check, tmp_path: Path) -> None:
     print("chữ đầu trang canh lề phải")
     rt = plain_toc(rows, "Contents")
     rp = rt[0]
-    rp.insert_text((475, 46), "contents", fontname="tiro", fontsize=10)  # đầu trang lẻ: sát mép phải, sau đó là số trang
+    rp.insert_text((475, 46), "contents", fontname="tiro", fontsize=10)  # odd-page header: flush right, then the page number
     rp.insert_text((532, 46), "ix", fontname="tiro", fontsize=10)
     toc = parse_page(rt[0], 0)
     translate_page(toc, vi_state({**mapping, "contents": "mục lục của sách"}), None, "S")
@@ -404,21 +404,21 @@ def test_scan(check) -> None:
 
     text_pdf = build_source("ragged")
     toc0 = parse_page(text_pdf[0], 0)
-    longest = max(toc0.entries, key=lambda e: e.lines[-1].x1)  # mục có chữ gốc dài nhất, để thử xóa sạch
+    longest = max(toc0.entries, key=lambda e: e.lines[-1].x1)  # the entry with the longest original text, to test clean erasing
     with tempfile.TemporaryDirectory() as tmp:
         scan = pymupdf.open()
         sp = scan.new_page(width=576, height=648)
         sp.insert_image(sp.rect, pixmap=text_pdf[0].get_pixmap(dpi=200))
         scan_path, ocr_path = Path(tmp, "scan.pdf"), Path(tmp, "scan.ocr.pdf")
         scan.save(str(scan_path))
-        text_pdf.save(str(ocr_path))  # lớp chữ OCR giả: cùng vị trí chữ với ảnh
+        text_pdf.save(str(ocr_path))  # fake OCR text layer: same text positions as the image
         mono, dual = Path(tmp, "scan.ocr.vi.mono.pdf"), Path(tmp, "scan.ocr.vi.dual.pdf")
         for path, width in ((mono, 576), (dual, 1152)):
             d = pymupdf.open()
             d.new_page(width=width, height=648).insert_text(
                 (60 if width == 576 else 640, 100), "English merged paragraph", fontname="tiro", fontsize=10
             )
-            d.save(str(path))  # song ngữ: nửa phải là bản dịch có chữ
+            d.save(str(path))  # dual: the right half is the translation, with text
         short = {e.title: "Ngắn" for e in toc0.entries} | {"Contents": "Mục lục", "contents": "nội dung"}
         report = retouch_contents(scan_path, [mono, dual], None, vi_state(short), None, "S", lambda *_: None, ocr=ocr_path)
         check(report["pages"] == [1] and report["scanned"], "nhận ra trang mục lục từ lớp chữ OCR")
@@ -438,7 +438,8 @@ def test_scan(check) -> None:
         d = pymupdf.open(str(dual))
         right = d[0].get_text(clip=pymupdf.Rect(576, 0, 1152, 648))
         check("Ngắn" in right and d[0].rect.width == 1152, "song ngữ: nửa phải là trang đã vẽ lại")
-        # BabelDOC với scan: nửa gốc chỉ là ảnh (không có chữ), nửa dịch có chữ trùng số trang với lớp OCR
+        # BabelDOC with scans: the original half is only an image (no text), the translated half has text whose page numbers match the
+        # OCR layer
         real = Path(tmp, "scan2.ocr.vi.dual.pdf")
         bd = pymupdf.open()
         bp = bd.new_page(width=1152, height=648)
@@ -451,7 +452,7 @@ def test_scan(check) -> None:
             "Ngắn" in r.get_text(clip=pymupdf.Rect(576, 0, 1152, 648)) and not r.get_text(clip=pymupdf.Rect(0, 0, 576, 648)).strip(),
             "song ngữ scan: nửa không có chữ vẫn là bản gốc dù nửa dịch trùng số với OCR",
         )
-    # OCR hay đọc sai số mục ("3.1" thành "3-1", "4.1" thành "4a"): vẫn nhận ra
+    # OCR often misreads section numbers ("3.1" as "3-1", "4.1" as "4a"): still recognized
     ocr_rows = [
         ("3.", "Bracketing", "43"),
         ("3-1", "Unimodality", "43"),
@@ -476,7 +477,7 @@ def test_scan_measure_and_tilt(check) -> None:
 
     text_pdf = build_source("ragged")
     toc = parse_page(text_pdf[0], 0)
-    for e in toc.entries:  # lớp OCR đo sai cỡ và kiểu chữ: gán bậy để chứng minh giá trị cuối là đo từ ảnh
+    for e in toc.entries:  # the OCR layer measures size and style wrongly: assign junk to prove the final value is measured from the image
         for c in [*e.lines, e.page]:
             c.size, c.italic = 6.0, False
     sc = pymupdf.open()
@@ -489,7 +490,7 @@ def test_scan_measure_and_tilt(check) -> None:
     check(sections and not any(e.lines[0].italic for e in sections), "tên mục con (chữ đứng) không bị nhận là nghiêng")
     numbered = [
         e for e in toc.entries if e.number is not None
-    ]  # Noto rộng hơn Times nên cỡ khớp bề rộng nhỏ hơn cỡ thật vài chục phần trăm
+    ]  # Noto is wider than Times, so the width-fitted size is a few tens of percent smaller than the real size
     check(
         all(0.75 < e.lines[0].size / (10 if e in chapters else 9) < 1.1 for e in numbered)
         and len({e.lines[0].size for e in sections}) == 1,
@@ -521,7 +522,7 @@ def test_scan_measure_and_tilt(check) -> None:
             for ln in b["lines"]
         ]
         print(f"    góc lớp chữ sau xoay thẳng: lớn nhất {math.degrees(max(map(abs, ocr_dirs))):.2f} độ")
-        # --deskew với RapidOCR: không có nó lớp chữ nghiêng đủ 1 độ
+        # --deskew with RapidOCR: without it the text layer is skewed by a full 1 degree
         residual = math.radians(0.15)
         check(
             len(ocr_dirs) >= 8 and all(abs(a) < residual for a in ocr_dirs),
@@ -538,7 +539,7 @@ def test_scan_measure_and_tilt(check) -> None:
         m.new_page(width=576, height=648)
         m.save(str(mono))
         names = {e.title: "Ngắn" for e in found[0].entries}
-        # như pipeline: trang dựng từ PDF đã OCR (ảnh đã xoay thẳng), không từ bản scan gốc
+        # like the pipeline: the page is built from the OCRed PDF (image already straightened), not from the original scan
         report = retouch_contents(
             ocr_path,
             [mono],
@@ -570,7 +571,7 @@ def test_scan_measure_and_tilt(check) -> None:
 
 
 def test_parallel_pages(check) -> None:
-    """Nhiều trang mục lục dịch song song cho đúng kết quả và đúng các request như khi dịch lần lượt từng trang."""
+    """Several contents pages translated in parallel give the right result and the same requests as translating them one page at a time."""
     import threading
     import time
 
@@ -664,8 +665,8 @@ JA_SHA = "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2"
 
 
 def build_ja_page(lines: list[str]) -> pymupdf.Document:
-    """Trang 目次 dựng từ dòng của lớp chữ thật (packages/core/tests/fixtures/ja): số mục toàn chiều rộng, chấm dẫn, mục xuống dòng quay về
-    lề trái."""
+    """目次 page built from the lines of a real text layer (packages/core/tests/fixtures/ja): full-width section numbers, leader dots,
+    wrapped entries returning to the left margin."""
     import re
 
     doc = pymupdf.open()
@@ -775,7 +776,7 @@ def test_not_toc(check) -> None:
 
 
 def test_real_pdf(check) -> None:
-    """Chẩn đoán trên một PDF thật do người chạy chỉ định, thay cho tham số dòng lệnh của script cũ."""
+    """Diagnostics on a real PDF chosen by the person running it, replacing the old script's command-line arguments."""
     pdf = os.environ.get("TOC_CHECK_PDF")
     if not pdf:
         pytest.skip("chỉ chạy khi đặt TOC_CHECK_PDF")

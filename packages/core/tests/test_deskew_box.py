@@ -1,18 +1,22 @@
-"""Kiểm ô đoạn (`src_box` của paragraphs.json) của trang scan nghiêng khớp với PDF gốc mà app hiển thị bên trái.
+"""Test that the paragraph boxes (`src_box` in paragraphs.json) of a skewed scanned page line up with the original PDF the app shows on the
+left.
 
   uv run pytest -q packages/core/tests/test_deskew_box.py
 
-OCRmyPDF `--deskew` xoay ảnh trang quanh tâm bằng Pillow `rotate(góc)` rồi mới OCR, nên bản dịch và lớp chữ nằm trong khung ảnh đã
-thẳng, còn app mở PDF gốc còn nghiêng: ô đoạn cách tâm trang 300 pt lệch 300 × sin 1° ≈ 5 pt. `parmap.unrotate_src_boxes` đưa `src_box`
-về khung gốc bằng góc `ocr_pdf` ghi lại (`deskew=`).
+OCRmyPDF `--deskew` rotates the page image around its center with Pillow `rotate(angle)` before OCR, so the translation and the text layer
+sit in the straightened image frame, while the app opens the original, still skewed PDF: a paragraph box 300 pt from the page center is off
+by 300 × sin 1° ≈ 5 pt. `parmap.unrotate_src_boxes` brings `src_box` back to the original frame using the angle `ocr_pdf` recorded
+(`deskew=`).
 
-Không cần model (đơn vị): phép xoay ngược đúng dấu và đúng tâm so với Pillow thật; chỉ `src_box` của trang có góc đổi.
-Cần model RapidOCR (không có thì skip kèm lý do) và samples/bert/bert.pdf: trang 2 của samples/bert/bert.pdf render 150 dpi, xoay ±1° và 0°,
-OCR bằng `ocr_pdf`:
-  - góc được ghi cho trang 1 (bắt việc OCRmyPDF đổi tên file ảnh trang) và ngược dấu với độ nghiêng;
-  - tâm từng từ của lớp chữ sau xoay ngược lệch ≤ 1 pt (trung vị) so với vị trí thật của từ trên ảnh nghiêng, trong khi chưa xoay ngược thì
-    lệch ≥ 2 pt;
-  - cả pipeline với LLM giả: ô góc trên trái của đoạn gần từ đầu đoạn trên ảnh nghiêng hơn so với ô chưa xoay ngược.
+No model needed (unit): the inverse rotation has the right sign and the right center compared with real Pillow; only `src_box` of pages with
+an angle changes.
+Needs the RapidOCR model (skipped with a reason otherwise) and samples/bert/bert.pdf: page 2 of samples/bert/bert.pdf rendered at 150 dpi,
+rotated by ±1° and 0°, OCRed with `ocr_pdf`:
+  - the angle is recorded for page 1 (catches OCRmyPDF renaming the page image files) and has the opposite sign of the skew;
+  - the center of each word of the text layer after inverse rotation is off by ≤ 1 pt (median) from the word's true position on the skewed
+    image, while without inverse rotation it is off by ≥ 2 pt;
+  - the whole pipeline with a fake LLM: the top-left corner of a paragraph box is closer to the paragraph's first word on the skewed image
+    than the box without inverse rotation.
 """
 
 import math
@@ -30,7 +34,7 @@ from support.image_ocr import BERT, hide_tesseract, require_rapid_model, tilt_sc
 
 @pytest.fixture
 def bert(sample, monkeypatch):
-    """Phần tích hợp: samples/bert/bert.pdf, model RapidOCR có sẵn, Tesseract bị giấu khỏi PATH."""
+    """Integration part: samples/bert/bert.pdf, the RapidOCR model available, Tesseract hidden from PATH."""
     path = sample(BERT)
     require_rapid_model()
     hide_tesseract(monkeypatch)
@@ -38,7 +42,7 @@ def bert(sample, monkeypatch):
 
 
 def forward(x: float, y: float, degrees: float, w: float, h: float) -> tuple[float, float]:
-    """Điểm (x, y) trong ảnh gốc → vị trí sau Pillow `rotate(degrees)` (cùng quy ước với parmap.unrotate_box, chiều xuôi)."""
+    """Point (x, y) in the original image → position after Pillow `rotate(degrees)` (same convention as parmap.unrotate_box, forward)."""
     c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
     px, py = x - w / 2, y - h / 2
     return px * c + py * s + w / 2, -px * s + py * c + h / 2
@@ -56,7 +60,7 @@ def test_unrotate_against_pillow(check):
         worst = 0.0
         for x, y in marks:
             fx, fy = forward(x, y, degrees, w, h)
-            sx, sy, total = 0.0, 0.0, 0.0  # trọng tâm vùng tối quanh vị trí dự kiến
+            sx, sy, total = 0.0, 0.0, 0.0  # centroid of the dark area around the expected position
             for yy in range(int(fy) - 6, int(fy) + 7):
                 for xx in range(int(fx) - 6, int(fx) + 7):
                     weight = 255 - rotated.getpixel((xx, yy))
@@ -68,7 +72,7 @@ def test_unrotate_against_pillow(check):
 
 
 def test_records(check, tmp_path):
-    """Chỉ src_box của trang có góc đổi."""
+    """Only src_box of pages with an angle changes."""
     pdf = tmp_path / "blank.pdf"
     doc = pymupdf.open()
     for _ in range(3):
@@ -98,7 +102,7 @@ def center(b):
 
 
 def nearest_pairs(ocr_words, truth_words, limit=12.0):
-    """Mỗi từ OCR dài ≥ 4 ký tự ghép với từ thật cùng chữ ở gần nhất (trong khung đã thẳng) nếu cách ≤ limit pt."""
+    """Pair each OCR word of ≥ 4 chars with the nearest true word of the same text (in the straightened frame) if it is ≤ limit pt away."""
     by_token: dict[str, list] = {}
     for token, b in truth_words:
         by_token.setdefault(token, []).append(b)
@@ -115,7 +119,7 @@ def nearest_pairs(ocr_words, truth_words, limit=12.0):
 
 @pytest.mark.samples
 def test_word_offsets(check, bert, tmp_path):
-    """Tâm từ sau xoay ngược so với vị trí thật trên ảnh nghiêng."""
+    """Word centers after inverse rotation compared with the true positions on the skewed image."""
     tmp = tmp_path
     with pymupdf.open(str(bert)) as src:
         truth = words_of(src[1])
@@ -128,7 +132,8 @@ def test_word_offsets(check, bert, tmp_path):
         with pymupdf.open(str(out)) as doc:
             return angles, words_of(doc[0])
 
-    # độ lệch cố định của khung chữ OCR so với hộp chữ của PyMuPDF (cao hơn/thấp hơn vài điểm) đo ở ảnh thẳng, rồi trừ đi
+    # fixed offset of the OCR text boxes from PyMuPDF's text boxes (a few points higher/lower), measured on the straight image, then
+    # subtracted
     angles0, ocr0 = run(0.0)
     pairs0 = nearest_pairs(ocr0, truth)
     bias = (
@@ -147,7 +152,7 @@ def test_word_offsets(check, bert, tmp_path):
         for b, t in nearest_pairs(ocr, truth):
             ub = parmap.unrotate_box([b[0] / w, b[1] / h, b[2] / w, b[3] / h], angle, w, h)
             ucx, ucy = (ub[0] + ub[2]) / 2 * w, (ub[1] + ub[3]) / 2 * h
-            tx, ty = forward(*center(t), degrees, w, h)  # vị trí thật của từ trên ảnh nghiêng
+            tx, ty = forward(*center(t), degrees, w, h)  # true position of the word on the skewed image
             fixed.append(math.hypot(ucx - tx - bias[0], ucy - ty - bias[1]))
             raw.append(math.hypot(center(b)[0] - tx - bias[0], center(b)[1] - ty - bias[1]))
         med_fixed, med_raw = statistics.median(fixed), statistics.median(raw)
@@ -162,7 +167,7 @@ def test_word_offsets(check, bert, tmp_path):
 @pytest.mark.samples
 @pytest.mark.slow
 def test_pipeline(check, bert, tmp_path, stub_llm, monkeypatch):
-    """Cả pipeline (LLM giả): ô đoạn trong paragraphs.json."""
+    """Whole pipeline (fake LLM): paragraph boxes in paragraphs.json."""
     from pdf_translate import cli
 
     degrees = 1.0
@@ -228,7 +233,7 @@ def test_pipeline(check, bert, tmp_path, stub_llm, monkeypatch):
             min(c[1] for c in corners),
             max(c[0] for c in corners),
             max(c[1] for c in corners),
-        )  # hộp bao của đoạn trên ảnh nghiêng
+        )  # bounding box of the paragraph on the skewed image
         fixed.append(iou([a["src_box"][0] * w, a["src_box"][1] * h, a["src_box"][2] * w, a["src_box"][3] * h], hull))
         raw.append(iou([b["src_box"][0] * w, b["src_box"][1] * h, b["src_box"][2] * w, b["src_box"][3] * h], hull))
     check(len(fixed) >= 4, f"ghép được {len(fixed)} đoạn dài với hộp bao của chữ thật trên ảnh nghiêng (≥ 4)")

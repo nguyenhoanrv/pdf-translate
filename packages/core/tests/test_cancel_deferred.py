@@ -1,9 +1,11 @@
-"""Kiểm cách lõi giữ lời hủy lại khi đang đổi chỗ một bộ file (`events.cancel_deferred`), không cần mạng hay LLM.
+"""Test how the core holds back a cancel request while it swaps a set of files into place (`events.cancel_deferred`), no network or LLM
+needed.
 
   uv run pytest -q packages/core/tests/test_cancel_deferred.py
 
-Lời hủy từ luồng phụ (`request_cancel`, đường của Windows: app đóng stdin) đến giữa khối thì KeyboardInterrupt chỉ tới sau khối; ngoài
-khối thì tới ngay. Trên Unix, SIGTERM đến giữa khối cũng chỉ được xử lý sau khối.
+A cancel request from a helper thread (`request_cancel`, the Windows route: the app closes stdin) that arrives mid-block raises
+KeyboardInterrupt only after the block; outside the block it arrives immediately. On Unix, a SIGTERM arriving mid-block is also handled only
+after the block.
 """
 
 import json
@@ -31,7 +33,7 @@ def _reset_cancel():
 
 
 def interrupted_during(block_work, from_thread) -> tuple[bool, bool]:
-    """Chạy `block_work` trong `cancel_deferred`, gửi lời hủy giữa khối; trả về (khối chạy hết, KeyboardInterrupt tới sau khối)."""
+    """Run `block_work` in `cancel_deferred`, cancel mid-block; return (block ran fully, KeyboardInterrupt came after the block)."""
     events.cancel_requested.clear()
     finished = False
     try:
@@ -39,7 +41,7 @@ def interrupted_during(block_work, from_thread) -> tuple[bool, bool]:
             from_thread()
             block_work()
             finished = True
-        time.sleep(0.5)  # lời ngắt tới ở lệnh bytecode kế tiếp sau khối
+        time.sleep(0.5)  # the interrupt arrives at the next bytecode instruction after the block
         return finished, False
     except KeyboardInterrupt:
         return finished, True

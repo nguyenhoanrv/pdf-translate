@@ -1,11 +1,11 @@
-"""Kiểm `pdf-translate annotate` (packages/core/src/pdf_translate/annotate.py) trên PDF tự dựng, không cần mạng.
+"""Test `pdf-translate annotate` (packages/core/src/pdf_translate/annotate.py) on self-built PDFs, no network needed.
 
   uv run pytest -q packages/core/tests/test_annotate.py
 
-Highlight đúng bên được vẽ theo hình chữ nhật đã lưu; highlight bên kia và highlight "cần xem lại" thành cả đoạn; ghi chú thành nội dung
-annotation; màu của highlight (notes.json phiên bản 2) thành màu annotation đúng RGB của token hl-*; phiên bản khác bị từ chối; trang xoay;
-mục sai dạng, thiếu màu hay màu lạ, trang ngoài tài liệu, đoạn không có trong bản đồ bị bỏ qua có lý do; file ghi chú hỏng; tham số sai; ghi
-nguyên tử.
+A highlight on the side it was drawn on follows the saved rectangle; a highlight on the other side and a "needs review" highlight become
+the whole paragraph; a note becomes the annotation content; the highlight color (notes.json version 2) becomes an annotation color with the
+exact RGB of the hl-* token; other versions are rejected; rotated pages; malformed entries, missing or unknown colors, pages outside the
+document, and paragraphs absent from the map are skipped with a reason; a broken notes file; bad arguments; atomic write.
 """
 
 import json
@@ -36,10 +36,10 @@ def norm_box(page: pymupdf.Page, rect: pymupdf.Rect) -> list[float]:
 
 def annots(path: Path, page_no: int) -> list:
     with pymupdf.open(str(path)) as doc:
-        page = doc[page_no - 1]  # giữ tham chiếu trang trong lúc dùng annotation
+        page = doc[page_no - 1]  # keep a reference to the page while its annotations are in use
         out = []
         for a in page.annots():
-            xs, ys = [v[0] for v in a.vertices], [v[1] for v in a.vertices]  # khung thật của các quad (a.rect có thêm lề)
+            xs, ys = [v[0] for v in a.vertices], [v[1] for v in a.vertices]  # the real bounds of the quads (a.rect adds a margin)
             out.append(
                 (
                     a.type[1],
@@ -172,7 +172,7 @@ def test_annotate(check, tmp_path):
         any(abs(a[2][0] - 0.3 * 600) < 1 and abs(a[2][1] - 0.3 * 800) < 1 and a[4] == (56, 132, 255) for a in b1),
         "highlight làm ở bên dst dùng hình chữ nhật đã lưu, màu xanh dương (56, 132, 255)",
     )
-    multi = [a for a in b1 if abs(a[2][0] - 0.06 * 600) < 1]  # h1 (làm ở bên src, có ghi chú) quy về cả đoạn dst
+    multi = [a for a in b1 if abs(a[2][0] - 0.06 * 600) < 1]  # h1 (made on the src side, has a note) maps to the whole dst paragraph
     check(
         len(multi) == 1 and abs(multi[0][2][3] - 0.25 * 800) < 1 and multi[0][1].startswith("Ghi chú"),
         "highlight bên kia thành cả đoạn gồm cả hai dst_boxes (một annotation nhiều quad) và giữ ghi chú",
@@ -184,8 +184,8 @@ def test_annotate(check, tmp_path):
     rpdf = tmp / "rot.pdf"
     make_pdf(rpdf, 90)
     with pymupdf.open(str(rpdf)) as d:
-        rot_hello = d[0].search_for("HELLO")[0]  # tọa độ chưa xoay (như PyMuPDF trả)
-        box = norm_box(d[0], rot_hello * d[0].rotation_matrix)  # hộp theo khung nhìn đã xoay, như app thấy
+        rot_hello = d[0].search_for("HELLO")[0]  # unrotated coordinates (as PyMuPDF returns them)
+        box = norm_box(d[0], rot_hello * d[0].rotation_matrix)  # box in the rotated view frame, as the app sees it
     rn = tmp / "rnotes.json"
     rn.write_text(
         json.dumps(
@@ -196,7 +196,7 @@ def test_annotate(check, tmp_path):
     ro = tmp / "rot-out.pdf"
     rep = annotate(rpdf, rn, "src", ro)
     with pymupdf.open(str(ro)) as d:
-        page = d[0]  # giữ tham chiếu trang: annotation không dùng được khi trang đã bị giải phóng
+        page = d[0]  # keep a page reference: annotations are unusable once the page has been freed
         ann = next(iter(page.annots()))
         xs, ys = [v[0] for v in ann.vertices], [v[1] for v in ann.vertices]
     got = (min(xs), min(ys), max(xs), max(ys))
@@ -205,7 +205,8 @@ def test_annotate(check, tmp_path):
         f"trang xoay 90 độ: highlight phủ đúng chữ ({got} so với {tuple(rot_hello)})",
     )
 
-    # cả đoạn trên trang xoay: khung đoạn của bản đồ là khung chưa xoay (CropBox), highlight cả đoạn phải phủ đúng chữ
+    # whole paragraph on a rotated page: the map's paragraph box is the unrotated box (CropBox), the whole-paragraph highlight must cover
+    # the text exactly
     with pymupdf.open(str(rpdf)) as d:
         unrot_hello = d[0].search_for("HELLO")[0]
         base = d[0].rect * d[0].derotation_matrix
@@ -313,7 +314,7 @@ def test_annotate(check, tmp_path):
     except AnnotateError:
         ok = True
     check(ok, "file ghi chú không tồn tại báo lỗi")
-    # bản đồ hỏng: highlight đúng bên vẫn vẽ, highlight bên kia bị bỏ qua
+    # broken map: a highlight on its own side is still drawn, a highlight on the other side is skipped
     (tmp / "broken-map").mkdir()
     shutil_notes = tmp / "broken-map" / "notes.json"
     shutil_notes.write_text(npath.read_text(encoding="utf-8"), encoding="utf-8")

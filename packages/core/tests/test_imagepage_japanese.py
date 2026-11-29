@@ -1,8 +1,9 @@
-"""Kiểm đường trang ảnh với nguồn tiếng Nhật: lớp chữ ẩn có font Nhật, nối dòng và từ không dấu cách, nhãn ngắn, thuật ngữ khớp chuỗi con.
+"""Test the image-page route with a Japanese source: hidden text layer with a Japanese font, joining lines and words without spaces, short
+labels, glossary terms matched as substrings.
 
   uv run pytest -q packages/core/tests/test_imagepage_japanese.py
 
-Không cần Apple Vision hay model OCR (chữ đã có sẵn trong ca kiểm).
+No Apple Vision or OCR model needed (the text is already provided in the test cases).
 """
 
 import numpy as np
@@ -110,8 +111,8 @@ def test_order_and_overlap(check):
         "dòng kề chồng khung: biết đáy dòng trên và đỉnh dòng dưới",
     )
     alpha = np.zeros((40, 30), np.float32)
-    alpha[0:5, 5:25] = 1.0  # đuôi chữ của dòng trên lấn vào
-    alpha[12:36, 3:27] = 1.0  # chữ thật
+    alpha[0:5, 5:25] = 1.0  # the tail of the glyphs of the line above reaches in
+    alpha[12:36, 3:27] = 1.0  # the real glyphs
     cleaned = layout._drop_intruders(alpha, 8, 0)
     check(cleaned[:5].sum() == 0 and cleaned[12:36].sum() == alpha[12:36].sum(), "mực lấn vào ở mép khung bị bỏ, chữ thật giữ nguyên")
     only = np.zeros((40, 30), np.float32)

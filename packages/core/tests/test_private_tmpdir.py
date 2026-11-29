@@ -1,4 +1,4 @@
-"""sweep_onnx_temp: xóa file onnxruntime của tiến trình đã chết hoặc của chính tiến trình này, giữ của tiến trình khác còn sống."""
+"""sweep_onnx_temp: deletes onnxruntime files of dead processes or of this process itself, keeps those of other live processes."""
 
 import os
 import subprocess

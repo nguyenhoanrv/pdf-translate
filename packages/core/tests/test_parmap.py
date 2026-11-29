@@ -1,13 +1,14 @@
-"""Kiểm bản đồ đoạn (`parmap.py`), bộ nhớ dịch (`memory.py`) và tra cứu của proxy (`review.ProxyState`).
+"""Test the paragraph map (`parmap.py`), the translation memory (`memory.py`) and the proxy lookup (`review.ProxyState`).
 
-  uv run pytest -q packages/core/tests/test_parmap.py                  # cả bộ
-  uv run pytest -q packages/core/tests/test_parmap.py -m "not slow"    # bỏ phần chạy pipeline thật
+  uv run pytest -q packages/core/tests/test_parmap.py                  # the whole suite
+  uv run pytest -q packages/core/tests/test_parmap.py -m "not slow"    # skip the real pipeline runs
 
-Phần 1 đến 4 chạy với IL tự dựng và LLM giả, không cần mạng: chuẩn hóa khung, nối mục dịch với đoạn IL (chữ lặp, đoạn vắt
-cột, CropBox lệch gốc), file IL cũ hoặc đổi cấu trúc, bộ nhớ dịch (ghi nguyên tử, file hỏng), tra cứu theo ghi đè, bộ nhớ, lô con,
-token của proxy. Phần 5 chạy pipeline thật trên 2 trang đầu của cuốn thử (tổng hợp, và BERT khi có samples/) qua stub LLM:
-bản đồ có đủ đoạn, mỗi đoạn nằm trong trang, chữ gốc khớp chữ của PDF trong khung, lượt lấy bản đồ không gọi LLM, không còn
-thư mục tạm, kết quả không có file `*.debug.*` hay chữ gỡ lỗi.
+Parts 1 to 4 run with self-built IL and a fake LLM, no network needed: box normalization, matching translation entries to IL paragraphs
+(repeated text, paragraphs spanning columns, CropBox offset from the origin), old or restructured IL files, the translation memory (atomic
+write, broken file), lookup by override, memory, sub-batches, proxy tokens. Part 5 runs the real pipeline on the first 2 pages of the test
+books (synthetic, and BERT when samples/ is present) through the LLM stub: the map has every paragraph, each paragraph lies inside its page,
+the source text matches the PDF's text inside the box, the map pass does not call the LLM, no temporary directory remains, the output has
+no `*.debug.*` file or debug text.
 """
 
 import json
@@ -41,7 +42,7 @@ def raises(fn, exc) -> bool:
     return False
 
 
-# ---------- IL tự dựng ----------
+# ---------- self-built IL ----------
 def box(x0, y0, x1, y1):
     return {"x": x0, "y": y0, "x2": x1, "y2": y1}
 
@@ -115,8 +116,8 @@ def test_il(check, tmp_path):
             "paragraphs": [
                 ("A1", "[VI] Xin chào", box(60, 700, 300, 780), box(60, 705, 300, 780)),
                 ("A2", "[VI] Bảng 1", box(60, 600, 300, 650), box(60, 600, 300, 650)),
-                ("A3", "[VI] Bảng 1", box(60, 500, 300, 550), box(60, 500, 300, 550)),  # cùng chữ dịch, khác nguồn
-                ("A4", "E", box(60, 400, 70, 410), box(60, 400, 70, 410)),  # nhãn không dịch
+                ("A3", "[VI] Bảng 1", box(60, 500, 300, 550), box(60, 500, 300, 550)),  # same translated text, different source
+                ("A4", "E", box(60, 400, 70, 410), box(60, 400, 70, 410)),  # untranslated label
                 (None, "chữ không có mã", box(0, 0, 1, 1), box(0, 0, 1, 1)),
             ],
         },
@@ -124,7 +125,7 @@ def test_il(check, tmp_path):
             "crop": CROP,
             "paragraphs": [
                 ("B1", "[VI] đoạn đầu vắt trang", box(60, 100, 300, 150), box(60, 100, 300, 150)),
-                ("B2", "[VI] Xin chào", box(60, 700, 300, 780), box(60, 700, 300, 780)),  # chữ dịch giống trang 1, nguồn khác
+                ("B2", "[VI] Xin chào", box(60, 700, 300, 780), box(60, 700, 300, 780)),  # same translation as on page 1, other source
             ],
         },
     ]
@@ -175,7 +176,7 @@ def test_il(check, tmp_path):
     check(("Hello", "[VI] Xin chào") in pairs and len(pairs) == 5, "tracking_pairs trả (chữ nguồn, bản dịch) của mọi mục kể cả cross_page")
     check(raises(lambda: parmap.tracking_pairs(d, time.time() + 100), parmap.ILError), "tracking_pairs từ chối file cũ")
 
-    # nhãn nhỏ: khung đoạn mỏng hơn chữ đã xếp thì khung dịch được nới theo khung ký tự
+    # small label: when the paragraph box is thinner than the laid-out text, the translation box is widened to the character boxes
     tiny = tmp / "il-tiny"
     tiny.mkdir()
     pg = [{"crop": CROP, "paragraphs": [("T1", "[VI] Nhãn", box(100, 500, 140, 502), box(100, 500, 140, 502))]}]
@@ -205,35 +206,35 @@ def test_il(check, tmp_path):
         "không có ký tự hoặc composition lạ thì giữ khung đoạn",
     )
 
-    # thiếu typsetting: dùng khung gốc cho cả hai bên
+    # no typsetting: use the original box for both sides
     d2 = tmp / "il2"
     d2.mkdir()
     write_il(d2, pages, tracking, typeset=False)
     r2 = parmap.read_il_paragraphs(d2, 0.0)
     check(len(r2) == 5 and r2[0]["dst_boxes"] == [r2[0]["src_box"]], "thiếu typsetting.json thì khung dịch bằng khung gốc")
 
-    # IL cũ hơn lần chạy này
+    # IL older than this run
     check(raises(lambda: parmap.read_il_paragraphs(d, time.time() + 100), parmap.ILError), "file IL cũ hơn mốc bắt đầu bị từ chối")
-    # thiếu file
+    # missing file
     empty = tmp / "il-empty"
     empty.mkdir()
     check(raises(lambda: parmap.read_il_paragraphs(empty, 0.0), parmap.ILError), "thiếu file IL báo ILError")
-    # JSON hỏng
+    # broken JSON
     bad = tmp / "il-bad"
     shutil.copytree(d, bad)
     (bad / "il_translated.json").write_text("{không phải json", encoding="utf-8")
     check(raises(lambda: parmap.read_il_paragraphs(bad, 0.0), parmap.ILError), "JSON hỏng báo ILError")
-    # đổi cấu trúc
+    # changed structure
     moved = tmp / "il-moved"
     shutil.copytree(d, moved)
     (moved / "il_translated.json").write_text(json.dumps({"pages": []}), encoding="utf-8")
     check(raises(lambda: parmap.read_il_paragraphs(moved, 0.0), parmap.ILError), "IL đổi cấu trúc báo ILError chứ không ném KeyError")
-    # chữ dịch không có mục theo dõi nào: đoạn bị bỏ, không vỡ
+    # translated text with no tracking entry: the paragraph is dropped, nothing breaks
     only = tmp / "il-none"
     only.mkdir()
     write_il(only, pages, {"page": [{"paragraph": []}], "cross_page": [], "cross_column": []})
     check(parmap.read_il_paragraphs(only, 0.0) == [], "không có mục theo dõi nào thì bản đồ rỗng, không lỗi")
-    # CropBox lệch gốc
+    # CropBox offset from the origin
     off = tmp / "il-off"
     off.mkdir()
     write_il(
@@ -242,7 +243,7 @@ def test_il(check, tmp_path):
         {"page": [{"paragraph": [item("a", "[VI] a", "a")]}], "cross_page": [], "cross_column": []},
     )
     check(parmap.read_il_paragraphs(off, 0.0)[0]["src_box"] == [0.05, 0.725, 0.55, 0.975], "CropBox lệch gốc được tính đúng")
-    # mục theo dõi có placeholder công thức
+    # tracking entry with a formula placeholder
     pl = tmp / "il-ph"
     pl.mkdir()
     out = "[VI] {v1}<style id='2'>Giá trị</style> {v2}"
@@ -307,7 +308,7 @@ def test_rows_and_files(check, tmp_path):
         recs[0]["src_box"] == [0.0, 0.0, 1.0, 0.0125] and recs[0]["dst_boxes"] == [recs[0]["src_box"]] and recs[0]["dst_text"] == "y",
         "khung tràn bị cắt, hai bên cùng khung, thẻ <b> bị bỏ",
     )
-    # trang xoay 90 độ: khối trang ảnh (khung hiển thị) về khung chưa xoay; hàng mục lục chỉ sửa kích thước trang
+    # page rotated 90 degrees: image-page blocks (display frame) go back to the unrotated frame; contents rows only fix the page size
     import pymupdf
 
     rot = tmp / "rot.pdf"
@@ -395,7 +396,7 @@ def test_memory(check, tmp_path):
     m2.clear()
     m2.save()
     check(json.loads(path.read_text(encoding="utf-8"))["items"] == {}, "clear rồi save ghi bộ nhớ rỗng")
-    # nhiều luồng put và save đồng thời: file cuối phải có đủ mọi mục (bản chụp cũ không được đè bản mới)
+    # many threads doing put and save at once: the final file must have every entry (an old snapshot must not overwrite a newer one)
     import threading
 
     race = TranslationMemory(tmp / "mem" / "race.json")
@@ -427,7 +428,7 @@ def test_memory(check, tmp_path):
     check(not (tmp / "mem" / "forced.json").exists(), "bộ nhớ trống chưa đổi thì save không ghi")
     forced.save(force=True)
     check((tmp / "mem" / "forced.json").is_file(), "save(force=True) ghi dù không đổi")
-    bad_dir = TranslationMemory(tmp / "mem" / "race.json" / "khong-ghi-duoc.json")  # cha là file nên ghi hỏng
+    bad_dir = TranslationMemory(tmp / "mem" / "race.json" / "khong-ghi-duoc.json")  # the parent is a file, so writing fails
     bad_dir.put("a", "s", "o")
     try:
         bad_dir.save()
@@ -455,7 +456,7 @@ def test_memory(check, tmp_path):
     check(p.read_text(encoding="utf-8") == "hai" and not list(tmp.glob("atomic.txt.*")), "atomic_write_text ghi đè và không để file tạm")
 
 
-# ---------- LLM giả và proxy ----------
+# ---------- fake LLM and proxy ----------
 class FakeLLM:
     def __init__(self, model="fake/model", fail=False, drop_ids=(), garbage=False):
         self.model, self.calls, self.fail, self.drop_ids, self.garbage = model, [], fail, set(drop_ids), garbage
@@ -526,7 +527,7 @@ def test_proxy_state(check, tmp_path):
         "replay: cả lô trả từ bộ nhớ, không gọi LLM",
     )
     check(pl["usage"]["total_tokens"] == 0 and outputs_of(pl) == {"0": "VI:alpha", "1": "VI:beta"}, "trả từ bộ nhớ có usage bằng 0")
-    # lô con: một đoạn mới giữa hai đoạn cũ, id khác thứ tự
+    # sub-batch: one new paragraph between two old ones, ids out of order
     before = len(llm.calls)
     code, pl = st.handle(batch_req({5: "alpha", 6: "gamma", 7: "beta"}))
     check(
@@ -543,7 +544,7 @@ def test_proxy_state(check, tmp_path):
         "LLM chỉ nhận đoạn còn thiếu",
     )
     check(st.memory.get(source_key("gamma")) == "VI:gamma", "đoạn mới được ghi vào bộ nhớ")
-    # ghi đè luôn thắng, kể cả khi không replay
+    # an override always wins, even without replay
     st2 = ProxyState(FakeLLM(), review=False, overrides={source_key("alpha"): "SỬA"})
     code, pl = st2.handle(batch_req({0: "alpha", 1: "beta"}))
     check(
@@ -554,7 +555,7 @@ def test_proxy_state(check, tmp_path):
     st2.memory.put(source_key("alpha"), "alpha", "TỪ BỘ NHỚ")
     code, pl = st2.handle(batch_req({0: "alpha"}))
     check(outputs_of(pl) == {"0": "SỬA"}, "ghi đè thắng bộ nhớ")
-    # chốt chặn: bản sửa mất placeholder hay đổi số bị proxy từ chối, đoạn đó đi đường bình thường
+    # guard: an edit that loses a placeholder or changes a number is rejected by the proxy, that paragraph takes the normal route
     src_ph = "{v1}Value is 3.5 <style id='2'>here</style>"
     st3 = ProxyState(FakeLLM(), review=False, overrides={source_key(src_ph): "Giá trị 3.5 đây"})
     code, pl = st3.handle(batch_req({0: src_ph}))
@@ -573,7 +574,7 @@ def test_proxy_state(check, tmp_path):
     st5 = ProxyState(FakeLLM(), review=False, overrides={source_key(src_ph): "{v1}Giá trị 4 <style id='2'>đây</style>"})
     st5.handle(batch_req({0: src_ph}))
     check(list(st5.rejected.values()) == ["số khác chữ nguồn"], "đổi chữ số bị từ chối")
-    # request đơn
+    # single request
     code, pl = st.handle({"messages": [{"role": "user", "content": f"Luật.\n{SINGLE_MARKER}\n  hello world  "}]})
     check(
         pl["choices"][0]["message"]["content"] == "VI:hello world" and st.memory.get(source_key("hello world")) == "VI:hello world",
@@ -585,17 +586,17 @@ def test_proxy_state(check, tmp_path):
     st2.replay = False
     code, pl = st2.handle({"messages": [{"role": "user", "content": f"Luật.\n{SINGLE_MARKER}\nalpha"}]})
     check(pl["choices"][0]["message"]["content"] == "SỬA", "request đơn cũng nhận ghi đè")
-    # request không phải dịch (BabelDOC thăm dò model)
+    # non-translation request (BabelDOC probing the model)
     code, pl = st.handle({"messages": [{"role": "user", "content": "hi"}]})
     check(
         code == 200 and pl["choices"][0]["message"]["content"] == "ok" and len(st.memory) == 4,
         "request không phải dịch đi thẳng và không vào bộ nhớ",
     )
-    # lỗi nhà cung cấp
+    # provider error
     bad = ProxyState(FakeLLM(fail=True), review=False)
     code, pl = bad.handle(batch_req({0: "x"}))
     check(code == 502 and bad.stats["errors"] == 1 and len(bad.memory) == 0, "lỗi nhà cung cấp trả 502, không ghi bộ nhớ")
-    # nháp không đọc được: trả nguyên, không ghi bộ nhớ, và không vỡ khi đã có đoạn trong bộ nhớ
+    # unreadable draft: return it unchanged, do not write memory, and do not break when the memory already has paragraphs
     g = ProxyState(FakeLLM(garbage=True), review=False, replay=True)
     g.memory.put(source_key("alpha"), "alpha", "VI:alpha")
     code, pl = g.handle(batch_req({0: "alpha", 1: "zeta"}))
@@ -603,7 +604,7 @@ def test_proxy_state(check, tmp_path):
         code == 200 and pl["choices"][0]["message"]["content"] == "không phải JSON" and g.memory.get(source_key("zeta")) is None,
         "nháp hỏng: trả nguyên nháp, không ghi bộ nhớ",
     )
-    # lô có mục trúng bộ nhớ mà LLM bỏ sót một id: không ghép (tránh đoạn rỗng), BabelDOC thử lại từng đoạn
+    # a batch with memory hits where the LLM omits one id: do not merge (avoids empty paragraphs), BabelDOC retries paragraph by paragraph
     gap = ProxyState(FakeLLM(drop_ids={"6"}), review=False, replay=True)
     gap.memory.put(source_key("alpha"), "alpha", "VI:alpha")
     code, pl = gap.handle(batch_req({5: "alpha", 6: "gamma", 7: "delta"}))
@@ -616,18 +617,18 @@ def test_proxy_state(check, tmp_path):
         gap.memory.get(source_key("delta")) == "VI:delta" and gap.memory.get(source_key("gamma")) is None,
         "mục LLM trả về vẫn được ghi nhớ, mục bị bỏ sót thì không",
     )
-    # LLM bỏ sót một id
+    # the LLM omits one id
     d = ProxyState(FakeLLM(drop_ids={"1"}), review=False)
     code, pl = d.handle(batch_req({0: "p", 1: "q"}))
     check(d.memory.get(source_key("p")) == "VI:p" and d.memory.get(source_key("q")) is None, "id bị LLM bỏ sót không vào bộ nhớ")
-    # mục thiếu `input`, id kiểu chuỗi, mảng không đọc được
+    # entry without `input`, string id, unreadable array
     s = ProxyState(FakeLLM(), review=False, replay=True)
     code, pl = s.handle(batch_req({"a": "one", "b": "two"}))
     check(outputs_of(pl) == {"a": "VI:one", "b": "VI:two"}, "id dạng chuỗi giữ nguyên")
     broken = {"messages": [{"role": "user", "content": BATCH_MARKER + '\n[{"id": 1, "input": "x"'}]}
     code, pl = ProxyState(FakeLLM(), review=False).handle(broken)
     check(code == 200, "mảng đầu vào hỏng đi đường cũ, không vỡ")
-    # phần sau mảng được giữ khi dựng lô con
+    # the part after the array is kept when building a sub-batch
     msgs = batch_req({0: "a", 1: "b"}, extra_tail="\n\nGhi chú sau mảng")["messages"]
     new = _with_batch_items(msgs, [{"id": 1, "input": "b", "layout_label": "text"}])
     check(
@@ -636,7 +637,7 @@ def test_proxy_state(check, tmp_path):
     )
     check(msgs[1]["content"].count('"input"') == 2, "không sửa messages gốc")
 
-    # soát bật: bản soát đổi chữ thì bộ nhớ lưu bản cuối
+    # review on: when the review changes the text, the memory stores the final version
     class Editor(FakeLLM):
         def complete(self, messages, **kw):
             text = "\n\n".join(str(m["content"]) for m in messages)
@@ -678,7 +679,7 @@ def test_proxy_token(check):
         check(http(p.base_url + "/chat/completions", batch_req({0: "x"}))[0] == 200, "không đặt token thì không kiểm")
 
 
-# ---------- pipeline thật qua stub ----------
+# ---------- real pipeline through the stub ----------
 WORK_CACHE = Path.home() / ".cache" / "babeldoc" / "working"
 
 
@@ -783,7 +784,7 @@ def test_pipeline_map(check, stub_llm, book, tmp_path, label, extra):
 
 @pytest.mark.slow
 def test_pages_from_three(check, stub_llm, book, tmp_path):
-    """Dịch từ trang 3: IL chỉ chứa trang được chọn, số trang phải là 3 chứ không phải 1."""
+    """Translate from page 3: the IL holds only the selected pages, the page number must be 3, not 1."""
     import pymupdf
 
     out = tmp_path / f"{book.stem}-vi"
@@ -819,7 +820,7 @@ def test_pages_from_three(check, stub_llm, book, tmp_path):
 
 @pytest.mark.slow
 def test_toc_map(check, stub_llm, tmp_path):
-    """Bản đồ của trang mục lục: một trang mục lục dựng lại bởi tocpage, hàng thay cho đoạn của BabelDOC."""
+    """Map of a contents page: a contents page rebuilt by tocpage, rows in place of BabelDOC's paragraphs."""
     api_base = stub_llm().url
     tmp = tmp_path
     pdf = tmp / "toc-doc.pdf"
@@ -840,7 +841,7 @@ def test_toc_map(check, stub_llm, tmp_path):
         any(r["src_text"] == "Introduction" and r["source_key"] == source_key("Introduction") for r in rows),
         "[mục lục] hàng 'Introduction': source_key theo tên mục",
     )
-    merged_doc = toc.build_source("merged")  # số mục dính trong ô tên: "1 Introduction"
+    merged_doc = toc.build_source("merged")  # section number stuck in the title cell: "1 Introduction"
     pdf2 = tmp / "toc-merged.pdf"
     merged_doc.save(str(pdf2))
     out2 = tmp / "toc-merged-vi"
@@ -863,7 +864,7 @@ def test_toc_map(check, stub_llm, tmp_path):
 @pytest.mark.samples
 @pytest.mark.slow
 def test_image_map(check, stub_llm, sample, tmp_path):
-    """Bản đồ của trang ảnh (slide); máy không có Apple Vision thì bỏ qua các kiểm trang ảnh, như script cũ."""
+    """Map of image pages (slides); skips the image-page checks on machines without Apple Vision, like the old script."""
     slides = sample("slides/opus-effort-levels.pdf")
     out = tmp_path / "slides-vi"
     proc = translate_cli(stub_llm().url, slides, out, "--ignore-cache")
@@ -889,7 +890,7 @@ def test_image_map(check, stub_llm, sample, tmp_path):
 @pytest.mark.samples
 @pytest.mark.slow
 def test_mixed_map(check, stub_llm, sample, tmp_path):
-    """Tài liệu trộn: 2 trang BERT và 1 slide."""
+    """Mixed document: 2 BERT pages and 1 slide."""
     import pymupdf
 
     slides = sample("slides/opus-effort-levels.pdf")

@@ -1,10 +1,11 @@
-"""Kiểm cách chọn nhà cung cấp OpenRouter (llm.provider_routing), không gọi LLM thật.
+"""Test how the OpenRouter provider is chosen (llm.provider_routing), without calling a real LLM.
 
   uv run pytest -q packages/core/tests/test_provider_routing.py
 
-- model OpenRouter mặc định gửi provider.sort = throughput; PDF_TRANSLATE_PROVIDER_SORT đổi được (latency, price) hoặc tắt (default, rỗng);
-- giá trị lạ báo lỗi rõ ràng; model của nhà cung cấp khác hoặc máy chủ tự chọn (api_base) không có tham số thêm;
-- tham số đi tới body của request thật (qua stub LLM với --log).
+- the default OpenRouter model sends provider.sort = throughput; PDF_TRANSLATE_PROVIDER_SORT can change it (latency, price) or turn it
+  off (default, empty);
+- an unknown value reports a clear error; models of other providers or a self-chosen server (api_base) get no extra parameter;
+- the parameter reaches the body of the real request (through the LLM stub with --log).
 """
 
 from pdf_translate.llm import LLM, PROVIDER_SORT_VAR, LLMError, provider_routing
@@ -41,7 +42,7 @@ def test_routing_reaches_request_body(check, stub_llm, monkeypatch):
     check(stub.proc.poll() is None, "stub LLM chạy")
     monkeypatch.setenv("OPENROUTER_API_KEY", "stub")
     llm = LLM("openrouter/deepseek/deepseek-chat", qps=0)
-    llm.api_base = stub.url  # gửi tới stub nhưng giữ tham số của model OpenRouter
+    llm.api_base = stub.url  # send to the stub but keep the OpenRouter model's parameters
     text, _ = llm.complete([{"role": "user", "content": "Phần đầu tài liệu: thử"}])
     bodies = stub.requests()
     check(

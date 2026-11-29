@@ -1,9 +1,11 @@
-"""Kiểm ngôn ngữ nguồn của lõi: định nghĩa chữ CJK, nhận diện, giải ngôn ngữ, kế thừa ở dựng lại và dịch thêm, khóa cache, cờ CLI.
+"""Test the core's source language: the CJK character definition, detection, language resolution, inheritance on rebuild and append, the
+cache key, the CLI flag.
 
   uv run pytest -q packages/core/tests/test_source_lang.py
 
-Phần cuối chạy một lần dịch thật qua máy chủ LLM giả (không tốn API) trên tools/golden/fixtures/ja.pdf, và trên samples/ja/jxiv-932.pdf
-khi có mẫu đúng sha256. PDF tiếng Anh là tools/golden/fixtures/text.pdf; bert.pdf chỉ còn ở ca nhận diện có marker `samples`.
+The last part runs one real translation through a fake LLM server (no API spend) on tools/golden/fixtures/ja.pdf, and on
+samples/ja/jxiv-932.pdf when the sample with the right sha256 is present. The English PDF is tools/golden/fixtures/text.pdf; bert.pdf
+remains only in the detection case with the `samples` marker.
 """
 
 import json
@@ -227,7 +229,7 @@ def ja_pdf(request, sample) -> Path:
 
 @pytest.mark.slow
 def test_end_to_end(check, stub_llm, tmp_path, ja_pdf):
-    """Một lần dịch thật qua máy chủ LLM giả (nguồn Nhật)."""
+    """One real translation through a fake LLM server (Japanese source)."""
     pdf = ja_pdf
     stub = stub_llm()
     env = {**os.environ, "OPENAI_API_KEY": "stub"}

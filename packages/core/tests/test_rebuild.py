@@ -1,20 +1,23 @@
-"""Kiểm dựng lại (`--rebuild`), chỗ người dùng sửa (overrides.json, glossary-user.csv) và bộ nhớ dịch, qua máy chủ LLM giả (đếm request).
+"""Test rebuilding (`--rebuild`), user edits (overrides.json, glossary-user.csv) and the translation memory, through a fake LLM server
+(counting requests).
 
   uv run pytest -q packages/core/tests/test_rebuild.py
 
-Trên 3 trang đầu của cuốn thử (tổng hợp, và BERT khi có samples/, xem packages/core/tests/support/books.py) và một PDF có trang mục lục:
-  - sửa tay một đoạn rồi dựng lại: không có request nào tới LLM, `proxy_stats.llm_items` bằng 0, chữ đã sửa nằm trong PDF và trong bản đồ;
-  - sửa một hàng mục lục rồi dựng lại: hàng giữ chữ đã sửa, vẫn không gọi LLM;
-  - bản sửa làm mất placeholder hoặc đổi số bị chốt chặn từ chối và có lý do trong result.json;
-  - sửa thuật ngữ: `llm_items` bằng đúng số mục của bộ nhớ có chữ nguồn chứa thuật ngữ; dựng lại lần nữa không đổi gì thì 0; đổi tiếp hay
-    xóa thuật ngữ thì lại tính;
-  - "Dịch lại" thường với --ignore-cache: chỗ sửa đoạn và thuật ngữ vẫn còn;
-  - hủy hoặc làm hỏng giữa lúc dựng lại: bản cũ còn nguyên, không còn thư mục tạm;
-  - dựng lại khi chưa có bản dịch hoặc bộ nhớ: báo lỗi rõ ràng, không đụng gì;
-  - các ca dùng chung với app (packages/contracts/fixtures/pending-changes-cases.json): quy tắc trang bị ảnh hưởng của lõi khớp
-    `pendingChanges` của app;
-  - dựng lại theo trang trên cuốn sách hai phần (trang 1–2 rồi 3–4): chỉ trang bị ảnh hưởng chạy lại, trang khác giữ nguyên file.
-Trang ảnh (slide) và tài liệu trộn cần samples/ và Apple Vision.
+On the first 3 pages of the test books (synthetic, and BERT when samples/ is present, see packages/core/tests/support/books.py) and a PDF
+with a contents page:
+  - edit one paragraph by hand then rebuild: no request reaches the LLM, `proxy_stats.llm_items` is 0, the edited text is in the PDF and in
+    the map;
+  - edit one contents row then rebuild: the row keeps the edited text, still no LLM call;
+  - an edit that loses a placeholder or changes a number is rejected by the guard, with a reason in result.json;
+  - glossary edit: `llm_items` equals exactly the number of memory entries whose source text contains the term; rebuilding again with no
+    change gives 0; changing it again or deleting the term counts again;
+  - a plain "Translate again" with --ignore-cache: paragraph and glossary edits are still there;
+  - cancel or fail during a rebuild: the old version is intact, no temporary directory remains;
+  - rebuild with no translation or memory yet: a clear error, nothing touched;
+  - the cases shared with the app (packages/contracts/fixtures/pending-changes-cases.json): the core's affected-pages rule matches the
+    app's `pendingChanges`;
+  - per-page rebuild on a two-part book (pages 1–2, then 3–4): only affected pages run again, other pages keep their files unchanged.
+Image pages (slides) and the mixed document need samples/ and Apple Vision.
 """
 
 import hashlib
@@ -35,7 +38,7 @@ from pdf_translate.book import FIRST_RUN_KEYS
 from pdf_translate.memory import TranslationMemory
 from support.paths import CORE, FIXTURES, REPO
 
-UNREACHABLE = "http://127.0.0.1:1/v1"  # không có gì nghe ở cổng 1
+UNREACHABLE = "http://127.0.0.1:1/v1"  # nothing listens on port 1
 
 
 def make_cli(api_base: str):
@@ -166,7 +169,7 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
     )
     check(stub_count(log) == n, "không có request nào tới LLM trong lúc dựng lại (kể cả lời gọi thử)")
     check(res["cost_usd"] == 0 and res.get("paragraph_map_llm_items") == 0, f"chi phí 0 USD ({res['cost_usd']})")
-    real = str(out.resolve())  # macOS: /var là liên kết tới /private/var
+    real = str(out.resolve())  # macOS: /var is a link to /private/var
     check(
         res.get("rebuild") is True
         and res["out_dir"] == real
@@ -221,7 +224,7 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
         "bản sửa hợp lệ vẫn được áp, bản bị từ chối thì không",
     )
     check(res["proxy_stats"]["llm_items"] == 0, "bản sửa bị từ chối rơi về bộ nhớ chứ không gọi LLM")
-    # đổi dấu thập phân không bị coi là đổi số
+    # changing the decimal separator does not count as changing a number
     check(
         edits.override_problem("Giá 3.5 và 1,000", "Giá 3,5 và 1.000") is None
         and edits.override_problem("a 3 b", "a 4 b") == "số khác chữ nguồn",
@@ -237,7 +240,7 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
     n = stub_count(log)
     proc = cli(pdf, out, "--rebuild")
     res = result_of(out)
-    # đoạn đã có ghi đè không đi LLM dù chứa thuật ngữ
+    # a paragraph that already has an override does not go to the LLM even if it contains the term
     overridden_hit = 1 if term in target["src_raw"].lower() else 0
     check(
         proc.returncode == 0 and res["proxy_stats"]["llm_items"] == affected - overridden_hit,
@@ -301,7 +304,7 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
         "overrides.json không bị ghi đè",
     )
 
-    # lượt thường không có bộ nhớ để kiểm trước: chốt chặn của proxy cũng từ chối bản sửa hỏng
+    # a plain pass has no memory to check beforehand: the proxy's guard also rejects the broken edit
     write_overrides(
         out,
         {
@@ -319,8 +322,8 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
     write_overrides(out, {target["id"]: {"source_key": target["source_key"], "src_text": target["src_text"], "translation": edited}})
 
     print("== có chỗ sửa thì cache BabelDOC không được che chỗ sửa")
-    # chuẩn bị: một lần dịch thường bằng model openai/stub-khac (bộ nhớ và bảng thuật ngữ của lần này mang model đó); sau đó cùng model và
-    # không --ignore-cache thì cache BabelDOC sẽ trúng nếu không bị bỏ qua
+    # setup: one plain translation with the model openai/stub-khac (this run's memory and glossary carry that model); after that, with the
+    # same model and without --ignore-cache, the BabelDOC cache would hit unless it is bypassed
     cli(pdf, out, "--pages", "1-3", "--no-toc", "--ignore-cache", "--model", "openai/stub-khac")
     n = stub_count(log)
     mem_items_before = len(json.loads((out / "translations.json").read_text(encoding="utf-8"))["items"])
@@ -357,7 +360,7 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
     before = {p.name: sha(p) for p in out.glob("*.pdf")}
     before_result = (out / "result.json").read_bytes()
     before_map = (out / "paragraphs.json").read_bytes()
-    write_user_glossary(out, [(term, "hai hướng"), (book.busy_term, "máy biến áp")])  # buộc có đoạn đi LLM để dựng lại chạy lâu hơn
+    write_user_glossary(out, [(term, "hai hướng"), (book.busy_term, "máy biến áp")])  # forces LLM paragraphs so the rebuild runs longer
     p = cli(pdf, out, "--rebuild", "--progress-json", wait=False)
     seen_translate = False
     for line in p.stdout:
@@ -377,7 +380,8 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
     )
     check(json.loads((out / "last-run.json").read_text(encoding="utf-8"))["status"] == "cancelled", "last-run.json ghi status cancelled")
     check(not leftovers(out), f"hủy xong không còn thư mục tạm ({leftovers(out)})")
-    # "Dịch" lại thường bị hủy giữa chừng: bộ nhớ dịch của bản tốt còn nguyên (không bị ghi đè dần bởi lần dịch dở)
+    # a plain "Translate" again cancelled midway: the good version's translation memory is intact (not gradually overwritten by the
+    # partial run)
     mem_before = (out / "translations.json").read_bytes()
     p = cli(pdf, out, "--pages", "1-3", "--no-toc", "--ignore-cache", "--progress-json", wait=False)
     for line in p.stdout:
@@ -395,7 +399,7 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
         "dịch thường bị hủy: PDF và result.json cũ còn nguyên",
     )
     write_user_glossary(out, [(term, "hai hướng"), (book.busy_term, "máy biến áp")])
-    proc = cli(pdf, out, "--rebuild", api_base=UNREACHABLE)  # LLM không với tới: các đoạn chứa busy_term phải gọi LLM nên dựng lại hỏng
+    proc = cli(pdf, out, "--rebuild", api_base=UNREACHABLE)  # LLM unreachable: busy_term paragraphs need the LLM, so the rebuild fails
     check(
         proc.returncode != 0 and "bị lỗi" in proc.stderr + proc.stdout,
         f"LLM không với tới thì dựng lại báo lỗi, không nuốt lỗi (mã {proc.returncode})",
@@ -411,7 +415,7 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
         "sau khi hỏng, bản cũ còn nguyên",
     )
     check(not leftovers(out), "hỏng xong không còn thư mục tạm")
-    # bản dịch tốt cũ vẫn dùng được: thuật ngữ vẫn chưa được ghi nhận là đã áp
+    # the old good translation is still usable: the glossary is still not recorded as applied
     check(
         edits.load_applied(out).get(edits.norm(book.busy_term)) is None,
         "thuật ngữ chưa dựng lại thành công thì chưa ghi vào ảnh chụp đã áp",
@@ -443,7 +447,7 @@ def test_edits_and_glossary(check, stub_llm, book, tmp_path):
 
 @pytest.mark.slow
 def test_toc_rows(check, stub_llm, tmp_path):
-    """Sửa một hàng mục lục rồi dựng lại, và sửa thuật ngữ trùng một tên mục."""
+    """Edit one contents row then rebuild, and edit a glossary term that matches an entry title."""
     stub = stub_llm(log=True)
     log, cli, tmp = stub.log, make_cli(stub.url), tmp_path
     tpdf = tmp / "toc-doc.pdf"
@@ -480,7 +484,7 @@ def test_toc_rows(check, stub_llm, tmp_path):
 @pytest.mark.samples
 @pytest.mark.slow
 def test_image_pages(check, stub_llm, sample, tmp_path):
-    """Trang ảnh (slide) và tài liệu trộn; máy không có Apple Vision thì bỏ qua, như script cũ."""
+    """Image pages (slides) and the mixed document; skipped on machines without Apple Vision, like the old script."""
     import pymupdf
 
     slides = sample("slides/opus-effort-levels.pdf")
@@ -488,12 +492,12 @@ def test_image_pages(check, stub_llm, sample, tmp_path):
     stub = stub_llm(log=True)
     log, cli, tmp = stub.log, make_cli(stub.url), tmp_path
     out = tmp / "slides-vi"
-    proc = cli(slides, out)  # lần đầu có bộ nhớ đệm trang ảnh
+    proc = cli(slides, out)  # first run has an image-page cache
     res = result_of(out) if (out / "result.json").exists() else {}
     if not res.get("image_pages"):
         pytest.skip("máy không có Apple Vision: bỏ qua trang ảnh")
     check(proc.returncode == 0, f"dịch slide xong (mã {proc.returncode})")
-    proc = cli(slides, out)  # lần hai: bộ nhớ đệm trang ảnh trúng, proxy không thấy request
+    proc = cli(slides, out)  # second run: the image-page cache hits, the proxy sees no request
     res = result_of(out)
     check(res["proxy_stats"]["llm_items"] == 0, f"lần hai trúng bộ nhớ đệm trang ảnh ({res['proxy_stats']})")
     mem = TranslationMemory(out / "translations.json")
@@ -514,7 +518,7 @@ def test_image_pages(check, stub_llm, sample, tmp_path):
     check("SLIDESUA" in pdf_text(out / "opus-effort-levels.vi.mono.pdf"), "khối slide đã sửa hiện trong PDF")
     new = {r["id"]: r for r in parmap.read_map(out)["paragraphs"]}
     check(new[block["id"]]["dst_text"].startswith("[SLIDESUA]"), "bản đồ mới có khối slide đã sửa")
-    # tài liệu trộn: 2 trang BERT + 1 slide
+    # mixed document: 2 BERT pages + 1 slide
     mixed = tmp / "mixed.pdf"
     with pymupdf.open(str(bert)) as bert_doc, pymupdf.open(str(slides)) as sl:
         merged = pymupdf.open()
@@ -540,7 +544,7 @@ def test_image_pages(check, stub_llm, sample, tmp_path):
 
 
 def test_pending_cases(check, tmp_path):
-    """Quy tắc "trang bị ảnh hưởng" của lõi trên bộ ca dùng chung với `pendingChanges` của app (apps/desktop/src/state/edits.test.ts)."""
+    """The core's "affected pages" rule on the case set shared with the app's `pendingChanges` (apps/desktop/src/state/edits.test.ts)."""
     tmp = tmp_path
     data = json.loads((REPO / "packages" / "contracts" / "fixtures" / "pending-changes-cases.json").read_text(encoding="utf-8"))
     for i, case in enumerate(data["cases"]):
@@ -574,7 +578,7 @@ def test_pending_cases(check, tmp_path):
 
 @pytest.mark.slow
 def test_rebuild_by_page(check, stub_llm, book, tmp_path):
-    """Dựng lại theo trang trên cuốn sách hai phần: stub gắn mã riêng của mỗi lần chạy vào bản dịch để thấy trang nào chạy lại."""
+    """Per-page rebuild on a two-part book: the stub attaches each run's tag to the translations to show which pages ran again."""
     tmp = tmp_path
     tagfile = tmp / "book-tag.txt"
     tag = lambda t: tagfile.write_text(t, encoding="utf-8")  # noqa: E731
@@ -618,7 +622,7 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
     hashes = {p.name: sha(p) for p in out.glob("*.pdf")}
     n = stub_count(log)
 
-    # sửa một đoạn ở trang 1: chỉ các trang chứa chữ nguồn đó chạy lại; trang 3–4 giữ nguyên
+    # edit one paragraph on page 1: only pages containing that source text run again; pages 3–4 stay unchanged
     write_overrides(out, edit(p1, "[SUATAY]"))
     tag("ZGAMMA")
     proc = run("--rebuild")
@@ -653,7 +657,7 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
     )
     check(not leftovers(out), f"không còn thư mục tạm ({leftovers(out)})")
 
-    # sửa thêm một đoạn ở trang 3: chỉ trang chứa nó chạy lại; trang 1 không chạy lại vì chỗ sửa đã áp
+    # edit one more paragraph on page 3: only the page containing it runs again; page 1 does not, because its edit is already applied
     items = json.loads((out / edits.OVERRIDES_FILE).read_text(encoding="utf-8"))["items"]
     items.update(edit(p3, "[SUATAYC]"))
     write_overrides(out, items)
@@ -667,7 +671,7 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
     t2 = texts()
     check("SUATAYC" in t2[2] and t2[0] == t1[0], "trang 1 không chạy lại, trang 3 có chữ sửa")
 
-    # khôi phục bản máy dịch cho đoạn ở trang 1: trang 1 chạy lại và sau đó không còn gì chờ
+    # restore the machine translation for the paragraph on page 1: page 1 runs again and afterwards nothing is pending
     items = json.loads((out / edits.OVERRIDES_FILE).read_text(encoding="utf-8"))["items"]
     items.pop(p1["id"])
     write_overrides(out, items)
@@ -696,7 +700,7 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
         "không có gì để dựng lại: first_run của cuốn sách giữ nguyên, cùng thứ tự khóa",
     )
 
-    # thuật ngữ chỉ có ở trang 3–4: chỉ các trang đó chạy lại
+    # a term that only occurs on pages 3–4: only those pages run again
     write_user_glossary(out, [(book.late_term, "mảnh từ")])
     tag("ZZETA")
     proc = run("--rebuild")
@@ -718,7 +722,7 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
     proc = run("--rebuild")
     check(result_of(out).get("rebuilt_pages") == "", "dựng lại lần nữa: không còn gì")
 
-    # mất bản đồ đoạn: dựng lại mọi trang đã dịch như trước đây
+    # paragraph map lost: rebuild every translated page, as before
     (out / "paragraphs.json").unlink()
     tag("ZETA2")
     proc = run("--rebuild")
@@ -733,7 +737,7 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
     )
     check(len(res["segments"]) == 2, "segments vẫn hai phần")
 
-    # dịch thêm rồi dựng lại: first_run và segments đúng
+    # append then rebuild: first_run and segments are correct
     tag("ZTHETA")
     check(run("--append", "--pages", "5-6", "--no-toc").returncode == 0, "dịch thêm trang 5–6")
     res = result_of(out)
@@ -769,8 +773,8 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
 
 
 def edits_pages_spec(pages: list[int], translated: tuple[int, ...] = (1, 2, 3, 4)) -> str:
-    """Chuỗi trang chuẩn hóa của các trang dựng lại: trang bị ảnh hưởng cộng hai trang liền kề đã dịch (chữ nguồn của đoạn vắt trang phụ
-    thuộc trang kề)."""
+    """Normalized page string of the rebuilt pages: the affected pages plus the two adjacent translated pages (the source text of a
+    paragraph that spans pages depends on the neighboring page)."""
     from pdf_translate.pages import to_spec
 
     return to_spec(sorted({q - 1 for p in pages for q in (p - 1, p, p + 1) if q in translated}))

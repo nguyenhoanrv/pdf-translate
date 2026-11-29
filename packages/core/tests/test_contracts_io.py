@@ -1,14 +1,17 @@
-"""Lõi đọc và ghi file trung gian qua kiểu sinh từ schema (`pdf_translate.contracts`, `pdf_translate.contracts_io`).
+"""The core reads and writes intermediate files through types generated from the schema (`pdf_translate.contracts`,
+`pdf_translate.contracts_io`).
 
   uv run pytest -q packages/core/tests/test_contracts_io.py
 
-Kiểm:
-  - `contracts_io.dump` giữ thứ tự khai báo, khóa vắng và null; `translations.json` và `glossary-user.applied.json` (hai file ghi
-    qua model) đọc rồi ghi lại cho đúng từng byte của corpus;
-  - mọi file trong `packages/contracts/corpus/` qua model Python mà không mất giá trị nào;
-  - các file vẫn dựng dict tay (`runs.jsonl`, `review.jsonl`, `paragraphs.json`, luồng `--progress-json`) ra đúng hình dạng của schema;
-  - bên đọc bỏ từng mục hỏng với lý do như trước: override (`override_rejected`), highlight của `annotate`, mục của bộ nhớ dịch;
-  - cách mỗi bên đọc của lõi xử lý `corpus/*/readable/` và `corpus-invalid/` được khóa đúng như hiện nay.
+Checks:
+  - `contracts_io.dump` keeps declaration order, absent keys and nulls; `translations.json` and `glossary-user.applied.json` (the two files
+    written through models) read and written back match the corpus byte for byte;
+  - every file in `packages/contracts/corpus/` goes through the Python model without losing any value;
+  - the files still built as hand-made dicts (`runs.jsonl`, `review.jsonl`, `paragraphs.json`, the `--progress-json` stream) come out in the
+    schema's shape;
+  - readers drop each broken entry with the same reason as before: override (`override_rejected`), `annotate` highlights, translation memory
+    entries;
+  - how each core reader handles `corpus/*/readable/` and `corpus-invalid/` is locked exactly as it is today.
 """
 
 import asyncio
@@ -43,8 +46,8 @@ from support.paths import FIXTURES, REPO
 CONTRACTS = REPO / "packages" / "contracts"
 CORPUS = CONTRACTS / "corpus"
 INVALID = CONTRACTS / "corpus-invalid"
-PDF = FIXTURES / "text.pdf"  # 2 trang
-MODELS = {  # thư mục corpus -> model của một file (hay một dòng với .jsonl)
+PDF = FIXTURES / "text.pdf"  # 2 pages
+MODELS = {  # corpus directory -> model of one file (or of one line for .jsonl)
     "assist-event": assist_event.AssistEvent,
     "assist-request": assist_request.AssistRequest,
     "chat": chat.ChatFile,
@@ -118,10 +121,10 @@ def test_run_result(check) -> None:
     r.cost_usd = 0
     r.status = "ok"
     r.discard("pages")
-    r.discard("figures")  # chưa có: không làm gì
+    r.discard("figures")  # not present yet: does nothing
     r.discard("foo")
     r.review_model = None
-    timing["map_s"] = 1.5  # bước ghi thêm vào timing sau khi đã gán
+    timing["map_s"] = 1.5  # a step written into timing after it was assigned
     check(
         contracts_io.dump_result(r)
         == json.dumps(
@@ -224,7 +227,7 @@ def test_core_written_bytes(check, tmp_path: Path) -> None:
             **written,
             "run_started_at": data["run_started_at"],
             "generator": data["generator"],
-        }  # hai khóa này theo lần ghi
+        }  # these two keys follow the write
         check(
             json.dumps(same, ensure_ascii=False, indent=1) == path.read_text(encoding="utf-8"),
             f"paragraphs/{path.name}: read_map rồi write_map giữ từng byte (trừ mốc chạy, phiên bản)",
@@ -294,7 +297,7 @@ def test_hand_written_writers_match_schema(check, tmp_path: Path) -> None:
         len(lines) == 3 and all(contracts_io.valid(review.ReviewLine, x) for x in lines),
         "dòng review.jsonl đúng hình dạng của schema",
     )
-    no_run = ProxyState(None, review=False, log_path=tmp_path / "proxy.jsonl")  # lệnh `proxy`: không có run_id
+    no_run = ProxyState(None, review=False, log_path=tmp_path / "proxy.jsonl")  # the `proxy` command: no run_id
     no_run.log(
         {
             "ts": time.time(),
@@ -334,24 +337,24 @@ def test_overrides_one_broken_item(check, tmp_path: Path) -> None:
             "src_text": "Alpha {v1}",
             "translation": " Anpha {v1} ",
         },
-        "p1-02-bbbbbb": {"source_key": "k2", "src_text": "Beta"},  # thiếu translation
+        "p1-02-bbbbbb": {"source_key": "k2", "src_text": "Beta"},  # missing translation
         "p1-03-cccccc": {
             "source_key": "k3",
             "translation": "Gamma",
-        },  # thiếu src_text: lõi không dùng, vẫn áp
+        },  # missing src_text: the core does not use it, still applied
         "p1-04-dddddd": "không phải đối tượng",
         "p1-05-eeeeee": {"source_key": 5, "src_text": "x", "translation": "y"},
         "p1-06-ffffff": {
             "source_key": "k6",
             "src_text": "Delta {v1}",
             "translation": "Đenta",
-        },  # mất placeholder: chốt chặn từ chối
+        },  # lost placeholder: the guard rejects it
         "p1-07-gggggg": {
             "source_key": "k7",
             "src_text": "Eta",
             "translation": "Êta",
             "extra": True,
-        },  # khóa lạ bị bỏ qua
+        },  # unknown key is ignored
     }
     (tmp_path / edits.OVERRIDES_FILE).write_text(json.dumps({"version": 1, "items": items}, ensure_ascii=False), encoding="utf-8")
     sources = {"k1": "Alpha {v1}", "k6": "Delta {v1}"}
@@ -412,7 +415,7 @@ def test_annotate_one_broken_highlight(check, tmp_path: Path) -> None:
             "text": 42,
             "note": "ghi chú",
             "rects": [[0.1, 0.1, 0.5], [0.2, 0.2, 0.6, 0.3]],
-        },  # text sai kiểu (không đọc), một hộp hỏng
+        },  # text has the wrong type (not read), one broken box
         {**good, "id": "h6", "color": None},
     ]
     notes_path = tmp_path / "notes.json"

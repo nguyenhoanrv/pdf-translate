@@ -1,15 +1,15 @@
-"""Kiểm đường vẽ lại trang ảnh (phase 4) trên 3 slide mẫu, không gọi LLM.
+"""Test the image-page redraw route (phase 4) on the 3 sample slides, without calling an LLM.
 
   uv run pytest -q packages/core/tests/test_imagepage_render.py
   IMAGEPAGE_RENDER_COMPARE=DIR uv run pytest -q packages/core/tests/test_imagepage_render.py
-      # ghi ảnh gốc | bản dịch cạnh nhau để duyệt bằng mắt
+      # writes original | translation side by side for visual review
 
-Dùng bản dịch đã lưu trong packages/core/tests/fixtures/slides-opus-effort-vi.json (khóa theo số trang và chữ nguồn). Đạt khi:
-  - không có cảnh báo vẽ nào (chữ không ra ngoài vật chứa, không đè khối khác, cỡ chữ ≥ 70% cỡ gốc);
-  - mono có đúng số trang và khổ trang như bản gốc, dual rộng gấp đôi; mono không quá 1,5 lần dung lượng bản gốc;
-  - `get_text()` của mono chứa chữ dịch;
-  - chạy Vision lên ảnh mono không còn chữ gốc tiếng Anh lòi ra ở các khối đã dịch.
-Cần samples/slides/opus-effort-levels.pdf và Apple Vision.
+Uses the translations saved in packages/core/tests/fixtures/slides-opus-effort-vi.json (keyed by page number and source text). Passes when:
+  - there is no drawing warning (text does not leave its container, does not overlap other blocks, font size ≥ 70% of the original size);
+  - mono has the same page count and page size as the original, dual is twice as wide; mono is at most 1.5 times the original's file size;
+  - `get_text()` of mono contains the translated text;
+  - running Vision on the mono image shows no original English text poking through in the translated blocks.
+Needs samples/slides/opus-effort-levels.pdf and Apple Vision.
 """
 
 import json
@@ -38,8 +38,9 @@ def outputs_for(layout, table: dict[str, str]) -> dict[int, str]:
             continue
         value = table.get(re.sub(r"</?b>", "", b.marked))
         if value is None:
-            # Apple Vision đổi cách đọc giữa các bản macOS (biểu tượng thành "00", "Pass rate" dính liền), nên khối có thể không có trong
-            # fixture. Khối đó vẫn được vẽ lại bằng chính chữ đọc được: bài này kiểm hình dựng lại, không kiểm bản dịch.
+            # Apple Vision reads differently across macOS versions (an icon becomes "00", "Pass rate" runs together), so a block may be
+            # missing from the fixture. That block is still redrawn with the very text that was read: this test checks the rebuilt image,
+            # not the translation.
             print(f"  không có bản dịch trong fixture cho {b.text!r}: vẽ lại bằng chữ gốc")
             value = re.sub(r"</?b>", "", b.marked)
         outs[b.id] = value if "<b>" in b.marked else re.sub(r"</?b>", "", value)
@@ -99,7 +100,7 @@ def test_render(check, sample, tmp_path):
             if b.id in outs and normalize(outs[b.id]) != normalize(b.text):
                 missing = next((word for word in normalize(outs[b.id]).split()[:3] if word not in mono_text[i]), None)
                 check(missing is None, f"trang {i + 1}: get_text() của mono có chữ dịch {outs[b.id][:40]!r} (thiếu {missing!r})")
-        # chữ gốc không được lòi ra: Vision đọc ảnh mono, chữ nguồn của khối đã dịch không còn
+        # the original text must not poke through: Vision reads the mono image, the source text of translated blocks is gone
         seen = normalize(" ".join(t for t, *_ in recognize(render_png(mono, i))))
         for b in layout.blocks:
             if b.id in outs and normalize(outs[b.id]) != normalize(b.text):

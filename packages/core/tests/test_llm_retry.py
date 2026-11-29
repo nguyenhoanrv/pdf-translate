@@ -1,10 +1,11 @@
-"""Kiểm cách LLM.complete thử lại khi nhà cung cấp trả 429 (tạm hết lượt), không gọi mạng.
+"""Test how LLM.complete retries when the provider returns 429 (rate limited for now), without network calls.
 
   uv run pytest -q packages/core/tests/test_llm_retry.py
 
-- 429 được thử lại tới 6 lần với thời gian chờ tăng dần (2, 4, 8, 16, 30 s), nên vài lần 429 liền nhau không làm mất bản dịch của đoạn;
-- lỗi khác vẫn thử 3 lần (chờ 2, 4 s) như trước; lỗi xác thực không thử lại; LLM tạo với retries=1 (lệnh check) không thử lại;
-- lời gọi litellm được thay bằng hàm giả ném đúng lớp lỗi của litellm, thời gian chờ đo bằng đồng hồ giả.
+- 429 is retried up to 6 times with growing waits (2, 4, 8, 16, 30 s), so a few 429s in a row do not lose a paragraph's translation;
+- other errors are still tried 3 times (waiting 2, 4 s) as before; authentication errors are not retried; an LLM created with retries=1
+  (the check command) does not retry;
+- the litellm call is replaced by a fake function that raises litellm's exact error classes, waits are measured with a fake clock.
 """
 
 import time
@@ -19,14 +20,14 @@ from pdf_translate.llm import LLM, LLMError
 
 @pytest.fixture
 def waits(monkeypatch) -> list[float]:
-    """Đồng hồ giả: ghi thời gian chờ thay vì ngủ."""
+    """Fake clock: records the waits instead of sleeping."""
     recorded: list[float] = []
     monkeypatch.setattr(llm_mod, "time", SimpleNamespace(sleep=recorded.append, monotonic=time.monotonic))
     return recorded
 
 
 def ask(waits: list[float], errors: list[Exception], retries: int = 3) -> tuple[str | None, list[float], int]:
-    """Gọi complete với các lỗi `errors` lần lượt ở các lần gọi đầu, rồi trả lời được. Trả về (chữ hoặc None, các lần chờ, số lần gọi)."""
+    """Call complete with the errors `errors` on the first calls in turn, then answer. Returns (text or None, the waits, call count)."""
     waits.clear()
     calls = {"n": 0}
 

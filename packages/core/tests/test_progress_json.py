@@ -1,21 +1,24 @@
-"""Kiểm `pdf-translate translate --progress-json` qua máy chủ LLM giả lập (không tốn API).
+"""Test `pdf-translate translate --progress-json` through a fake LLM server (no API spend).
 
-Chạy:  uv run pytest -q packages/core/tests/test_progress_json.py
+Run:  uv run pytest -q packages/core/tests/test_progress_json.py
 
-Sáu kịch bản (1 đến 4 trên 2 trang đầu của PDF có lớp chữ: cuốn tổng hợp, và BERT khi có samples/; 5 và 6 trên trang chỉ có ảnh,
-cần samples/ và macOS có Apple Vision):
-  1. chạy trọn vẹn: mọi dòng stdout là JSON, có progress của giai đoạn translate với percent không giảm,
-     kết thúc bằng `done` có `outputs` tồn tại và result.json có status ok; mọi stage và progress có `cost_usd` không giảm,
-     sự kiện cuối trước `done` bằng `result.cost_usd`, runs.jsonl có một dòng ok cùng run_id và tiền; PDF có chữ không gọi Vision;
-  2. SIGTERM giữa giai đoạn rút thuật ngữ: thoát mã 130 trong 10 giây, không còn tiến trình con, status cancelled, runs.jsonl có dòng
-     cancelled;
-  3. SIGTERM giữa giai đoạn dịch: như trên;
-  4. dịch lại vào thư mục đã có bản dịch tốt rồi hủy: result.json vẫn là bản tốt, lần hủy ghi vào last-run.json;
-  5. PDF chỉ có ảnh (slide) và tài liệu trộn (2 trang BERT + 1 slide): đường vẽ lại, đủ ba giai đoạn ocr, glossary, translate,
-     cùng số trang và khổ trang, result.json có image_pages;
-  6. SIGTERM giữa giai đoạn đọc chữ bằng Vision và giữa giai đoạn dịch trang ảnh: thoát mã 130, status cancelled.
-`test_scan_full_run` dùng bản scan mẫu (OCR bằng RapidOCR, lần đầu cần mạng để tải model) và kiểm tra thêm sự kiện giai đoạn ocr.
-Các kiểm dừng ở lỗi đầu tiên (`check.require`), như script cũ.
+Six scenarios (1 to 4 on the first 2 pages of PDFs with a text layer: the synthetic book, and BERT when samples/ is present; 5 and 6 on
+image-only pages, needing samples/ and macOS with Apple Vision):
+  1. full run: every stdout line is JSON, there is progress for the translate stage with a non-decreasing percent,
+     it ends with `done` whose `outputs` exist and result.json has status ok; every stage and progress event has a non-decreasing
+     `cost_usd`, the last event before `done` equals `result.cost_usd`, runs.jsonl has one ok line with the same run_id and cost; a PDF
+     with text does not call Vision;
+  2. SIGTERM during the glossary extraction stage: exits with code 130 within 10 seconds, no child process left, status cancelled,
+     runs.jsonl has a cancelled line;
+  3. SIGTERM during the translation stage: same as above;
+  4. translate again into a directory that already has a good translation, then cancel: result.json is still the good one, the cancelled
+     run is written to last-run.json;
+  5. image-only PDF (slides) and a mixed document (2 BERT pages + 1 slide): the redraw route, all three stages ocr, glossary, translate,
+     same page count and page size, result.json has image_pages;
+  6. SIGTERM during the Vision text reading stage and during the image-page translation stage: exits with code 130, status cancelled.
+`test_scan_full_run` uses the sample scan (OCR with RapidOCR, the first run needs network to download the model) and additionally checks
+the ocr stage events.
+The checks stop at the first error (`check.require`), like the old script.
 """
 
 import json
@@ -91,8 +94,9 @@ def full_run(check, api_base: str, pdf: Path, out: Path, scan: bool) -> None:
     kinds = [e["type"] for e in events]
     check.require(kinds[-1] == "done" and kinds.count("done") == 1, "kết thúc bằng đúng một sự kiện done")
     stages = [e["stage"] for e in events if e["type"] == "stage"]
-    # scan trên macOS: Vision đọc trước để nhận ra trang tài liệu dày chữ, rồi OCRmyPDF; mỗi bước một sự kiện `ocr`
-    # (app về 0% và đổi câu mô tả, giữ giờ bắt đầu của bước). Gộp các sự kiện liền nhau cùng giai đoạn trước khi so.
+    # scan on macOS: Vision reads first to detect dense-text document pages, then OCRmyPDF; one `ocr` event per step
+    # (the app goes back to 0% and changes the description, keeping the step's start time). Merge consecutive events of the same stage
+    # before comparing.
     order = [s for i, s in enumerate(stages) if i == 0 or s != stages[i - 1]]
     check.require(order == (["ocr"] if scan else []) + ["glossary", "translate"], f"thứ tự giai đoạn {stages}")
     translate = [e["percent"] for e in events if e["type"] == "progress" and e["stage"] == "translate"]
@@ -147,7 +151,7 @@ def cancel_run(
     sent = 0.0
     for event in read_events(proc):
         if not sent and event["type"] == "progress" and event["stage"] == stage:
-            time.sleep(delay if delay is not None else 0.5 if stage == "glossary" else 1.5)  # để tiến trình con kịp sinh ra
+            time.sleep(delay if delay is not None else 0.5 if stage == "glossary" else 1.5)  # so the child processes have time to spawn
             tree = descendants(proc.pid)
             os.kill(proc.pid, signal.SIGTERM)
             sent = time.monotonic()
@@ -169,7 +173,7 @@ def cancel_run(
 
 @pytest.mark.slow
 def test_text_runs(check, stub_llm, book, tmp_path):
-    """Kịch bản 1 đến 4, tuần tự trên cùng thư mục ra."""
+    """Scenarios 1 to 4, sequentially in the same output directory."""
     pdf = book.pdf
     api_base = stub_llm().url
     tmp_dir = tmp_path
@@ -270,4 +274,4 @@ def test_image_runs(check, stub_llm, sample, tmp_path):
     cancel_run(check, api_base, slides, tmp_dir / "cancel-vision", "ocr", ["--ignore-cache"], pages=None)
     cancel_run(
         check, api_base, slides, tmp_dir / "cancel-image", "translate", ["--ignore-cache"], pages=None, delay=0.1
-    )  # 3 trang ảnh dịch xong trong khoảng 1,5 s sau tiến độ đầu tiên: gửi sớm để tiến trình còn chạy
+    )  # 3 image pages finish within about 1.5 s after the first progress: send early so the process is still running

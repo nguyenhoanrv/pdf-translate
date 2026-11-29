@@ -1,13 +1,14 @@
-"""Kiểm đường dịch khối của trang ảnh (phase 3).
+"""Test the block translation route of image pages (phase 3).
 
   uv run pytest -q packages/core/tests/test_imagepage_translate.py
-      # ngoại tuyến, qua stub LLM: cấu trúc, đủ id, bộ nhớ đệm
+      # offline, through the LLM stub: structure, all ids present, cache
   IMAGEPAGE_TRANSLATE_LIVE=1 uv run pytest -q -s packages/core/tests/test_imagepage_translate.py -k live
-      # model thật theo file .env: in bảng nguồn → đích và chi phí (TỐN TIỀN, mặc định skip)
-      # IMAGEPAGE_TRANSLATE_GLOSSARY=CSV dùng thuật ngữ có sẵn (bỏ lượt 0), IMAGEPAGE_TRANSLATE_SAVE_TABLE=JSON ghi bảng nguồn → đích
+      # real model from the .env file: prints a source → target table and the cost (COSTS MONEY, skipped by default)
+      # IMAGEPAGE_TRANSLATE_GLOSSARY=CSV uses an existing glossary (skips pass 0),
+      # IMAGEPAGE_TRANSLATE_SAVE_TABLE=JSON writes the source → target table
 
-Chế độ live chạy lượt 0 trên lớp chữ ẩn của Vision (như pipeline) rồi dịch 3 slide mẫu; chi phí phải ≤ 0,018 USD.
-Cần samples/slides/opus-effort-levels.pdf và Apple Vision.
+Live mode runs pass 0 on Vision's hidden text layer (like the pipeline), then translates the 3 sample slides; the cost must be ≤ 0.018 USD.
+Needs samples/slides/opus-effort-levels.pdf and Apple Vision.
 """
 
 import json
@@ -34,7 +35,7 @@ LIVE_ENV = "IMAGEPAGE_TRANSLATE_LIVE"
 
 @pytest.fixture
 def stub_server(stub_module):
-    """Stub LLM chạy `Handler` trong luồng của tiến trình test; trả URL ".../v1"."""
+    """LLM stub running `Handler` in a thread of the test process; returns the URL ".../v1"."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), stub_module().Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}/v1"
@@ -56,7 +57,7 @@ def slide_pages(pdf: Path):
 
 
 def translate_and_check(check, settings: Settings, glossary: Path, indexes, scans, pages, tmp: Path, live: bool):
-    """Dịch các slide, kiểm từng trang và bộ nhớ đệm. Trả (kết quả lần đầu, nháp, soát)."""
+    """Translate the slides, check each page and the cache. Returns (first-run result, draft, review)."""
     state, draft, review = make_state(settings, tmp)
     cache = tmp / "imagepage-cache.json"
     translator = PageTranslator(state, glossary, cache_path=cache, parallel=3)
@@ -81,7 +82,7 @@ def translate_and_check(check, settings: Settings, glossary: Path, indexes, scan
                     [next(b.text for b in blocks if b.id == k) for k in r.unchanged],
                 )
 
-    # bộ nhớ đệm: dịch lại không gọi LLM; --ignore-cache bỏ qua nó
+    # cache: translating again does not call the LLM; --ignore-cache bypasses it
     again = PageTranslator(state, glossary, cache_path=cache, parallel=3)
     second = again.translate_pages(pages, len(scans))
     check(state.stats["requests"] == calls_first and all(r.cached for r in second.values()), "lần dịch lại dùng bộ nhớ đệm")
@@ -112,7 +113,7 @@ def test_translate_live(check, sample, tmp_path, monkeypatch):
         pytest.skip(f"gọi model thật, tốn tiền: đặt {LIVE_ENV}=1 để chạy")
     pdf = sample(SLIDES)
     require_vision()
-    # load_env_file ghi thẳng vào os.environ: chuyển các biến vừa nạp sang monkeypatch để chúng mất khi test xong
+    # load_env_file writes straight into os.environ: move the variables just loaded into monkeypatch so they disappear when the test ends
     for key in load_env_file(REPO / ".env"):
         monkeypatch.setenv(key, os.environ.pop(key))
     settings = Settings.from_env(None)
