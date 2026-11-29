@@ -49,7 +49,7 @@ def port_open(port: int) -> bool:
 
 
 class _Counter:
-    """File chỉ đếm số byte ghi vào, để đo cỡ nén mà không lưu file nén."""
+    """File that only counts the bytes written to it, to measure the compressed size without storing the archive."""
 
     def __init__(self) -> None:
         self.size = 0
@@ -63,7 +63,7 @@ class _Counter:
 
 
 def sizes(core: Path) -> tuple[int, int]:
-    """Cỡ thô (cộng cỡ file, không theo symlink) và cỡ của cả thư mục nén tar + gzip mức 6."""
+    """Raw size (sum of file sizes, symlinks not followed) and the size of the whole directory as tar + gzip level 6."""
     raw = sum(p.lstat().st_size for p in core.rglob("*") if p.is_file() and not p.is_symlink())
     counter = _Counter()
     with gzip.GzipFile(fileobj=counter, mode="wb", compresslevel=6) as gz, tarfile.open(fileobj=gz, mode="w|") as tar:
@@ -72,7 +72,7 @@ def sizes(core: Path) -> tuple[int, int]:
 
 
 def samples_dir(arg: str | None, work: Path) -> Path:
-    """Thư mục có text.pdf, scan.pdf, slides.pdf: `--samples` nếu đủ ba file; không thì samples/ thật nếu có, còn lại PDF tổng hợp."""
+    """Directory with text.pdf, scan.pdf, slides.pdf: `--samples` if it has all three; else the real samples/ if present, else synthetic."""
     out = Path(arg).resolve() if arg else work / "samples"
     if all((out / name).is_file() for name in REAL_SAMPLES):
         return out
@@ -99,7 +99,7 @@ def main() -> None:
     python = core / "python" / ("python.exe" if sys.platform == "win32" else "bin/python3")
     if not (core / "launch.py").is_file() or not python.is_file():
         sys.exit(f"Lỗi: không thấy {core / 'launch.py'} hoặc {python}; chạy tools/build-core/build-core.py trước.")
-    # Cổng đã có người nghe (một lần chạy khác của bài này?) thì dừng: lõi sẽ nói chuyện với stub của người khác.
+    # If the port already has a listener (another run of this test?), stop: the core would talk to someone else's stub.
     if port_open(args.port):
         sys.exit(f"Lỗi: cổng {args.port} đang bận; đặt --port <cổng trống>.")
     work = Path(tempfile.mkdtemp(prefix="bundled-core-check."))
@@ -109,7 +109,7 @@ def main() -> None:
     stub = subprocess.Popen([sys.executable, str(SUPPORT / "stub_llm.py"), "--port", str(args.port)], cwd=ROOT,
                             stdout=stub_log, stderr=subprocess.STDOUT)
     try:
-        for _ in range(450):  # máy mới (CI) nạp thư viện lần đầu chậm, có khi quá chục giây
+        for _ in range(450):  # a fresh machine (CI) loads libraries slowly the first time, sometimes over ten seconds
             if port_open(args.port) or stub.poll() is not None:
                 break
             time.sleep(0.2)
@@ -123,7 +123,7 @@ def main() -> None:
         if args.trace:
             mods.mkdir()
             cmd += ["--trace", str(mods)]
-        rc = subprocess.call(cmd)  # -B: bài kiểm không được ghi bytecode vào lõi
+        rc = subprocess.call(cmd)  # -B: the test must not write bytecode into the core
     finally:
         stub.terminate()
         stub.wait()
@@ -135,7 +135,8 @@ def main() -> None:
     print(f"  {packed // MB} MB nén gzip -6", flush=True)
     if args.trace:
         subprocess.call([str(python), "-I", "-B", "-X", "utf8", str(HERE / "bundled-unused-report.py"), str(core), str(mods)])
-    # Lõi không mang bytecode và lệnh khởi chạy ghi bytecode vào cache của người dùng: một .pyc trong lõi là bundle app bị ghi lúc chạy.
+    # The core ships no bytecode and its launcher writes bytecode to the user's cache: a .pyc inside the core means the app bundle was
+    # written at run time.
     pyc = sum(1 for _ in core.rglob("*.pyc"))
     if pyc:
         print(f"  LỖI lõi có {pyc} file .pyc (bytecode gói sẵn hoặc bị ghi lúc chạy)")

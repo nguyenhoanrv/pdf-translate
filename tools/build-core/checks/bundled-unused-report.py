@@ -1,8 +1,9 @@
-"""Liệt kê các gói cấp cao nhất trong site-packages của lõi đóng gói mà không tiến trình nào nạp, kèm kích thước.
+"""List the top-level packages in the bundled core's site-packages that no process loaded, with their sizes.
 
-  python3 tools/build-core/checks/bundled-unused-report.py <thư mục core> <thư mục mods-*.txt>
+  python3 tools/build-core/checks/bundled-unused-report.py <core directory> <directory of mods-*.txt>
 
-Đầu vào là các file do tools/build-core/checks/bundled-trace/sitecustomize.py ghi (mỗi dòng một tên module). Chỉ dùng thư viện chuẩn, chạy được bằng python của chính lõi.
+The input is the files written by tools/build-core/checks/bundled-trace/sitecustomize.py (one module name per line). Standard library only,
+runs with the core's own python.
 """
 import os
 import sys

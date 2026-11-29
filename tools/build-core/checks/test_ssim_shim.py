@@ -1,11 +1,13 @@
-"""So `structural_similarity` rút gọn của lõi đóng gói (tools/build-core/core-shims/skimage) với scikit-image thật, không cần mạng.
+"""Compare the bundled core's trimmed `structural_similarity` (tools/build-core/core-shims/skimage) with the real scikit-image, no network
+needed.
 
   uv run pytest -q tools/build-core/checks/test_ssim_shim.py
 
-Bản rút gọn được nạp từ đường dẫn file để không đụng tên `skimage` thật. Kiểm: ảnh uint8 ngẫu nhiên nhiều kích thước (cạnh lẻ,
-cạnh đúng bằng cửa sổ); cặp giống hệt ra 1.0; cặp khác hẳn; ảnh xám một trang PDF thật so với chính nó sau khi vẽ thêm chữ, như
-BabelDOC so trang trước và sau khi thay luồng nội dung; sai lệch tuyệt đối ≤ 1e-9. Ảnh nhỏ hơn cửa sổ thì cả hai cùng báo lỗi;
-tham số lạ thì bản rút gọn ném NotImplementedError. Phần trang PDF thật cần samples/bert (marker `samples`).
+The trimmed version is loaded from its file path so it does not clash with the real `skimage` name. Checks: random uint8 images of many
+sizes (odd sides, sides exactly equal to the window); identical pairs give 1.0; completely different pairs; the grayscale image of a real
+PDF page compared with itself after drawing extra text, as BabelDOC compares a page before and after replacing its content stream;
+absolute error ≤ 1e-9. Images smaller than the window make both report an error; unknown parameters make the trimmed version raise
+NotImplementedError. The real PDF page part needs samples/bert (marker `samples`).
 """
 import importlib.util
 

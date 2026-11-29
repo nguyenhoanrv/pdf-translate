@@ -1,15 +1,17 @@
-"""Chạy mọi đường lệnh của lõi đóng gói trong môi trường sạch; tools/build-core/checks/bundled-core-check.py gọi file này, không chạy riêng.
+"""Run every command route of the bundled core in a clean environment; tools/build-core/checks/bundled-core-check.py calls this file, it is
+not run on its own.
 
-  <python của lõi> -I -B tools/build-core/checks/bundled-core-paths.py <core> <thư mục làm việc> <base URL của LLM giả> --samples <thư mục>
-      [--trace <thư mục ghi module>]
+  <core python> -I -B tools/build-core/checks/bundled-core-paths.py <core> <work directory> <fake LLM base URL> --samples <directory>
+      [--trace <module log directory>]
 
-`--samples` chứa text.pdf (PDF có chữ), scan.pdf (PDF scan) và slides.pdf (slide chỉ có ảnh).
-Môi trường của lõi chỉ có PATH tối thiểu, thư mục người dùng rỗng (không cache nào), key giả và proxy trỏ vào cổng đóng: mọi kết
-nối ra ngoài ngoài LLM giả cục bộ đều hỏng, nên một đường cần tải gì đó sẽ lỗi ở đây thay vì ở máy người dùng.
-Chỉ dùng thư viện chuẩn, để chạy được bằng python của chính lõi, trên macOS và Windows.
+`--samples` holds text.pdf (a PDF with text), scan.pdf (a scanned PDF) and slides.pdf (image-only slides).
+The core's environment has only a minimal PATH, an empty user directory (no caches at all), a fake key and a proxy pointing at a closed
+port: every outbound connection other than the local fake LLM fails, so a route that needs to download something fails here instead of on
+the user's machine.
+Standard library only, so it runs with the core's own python, on macOS and Windows.
 
-Ở chế độ --trace, lõi được gọi qua bundled-trace-launch.py (cùng thư mục): nó chạy chính `launch.py` của lõi, chỉ thêm bundled-trace/
-trước PYTHONPATH, nên các biến môi trường vẫn đến từ đúng lệnh khởi chạy của lõi.
+In --trace mode the core is invoked through bundled-trace-launch.py (same directory): it runs the core's own `launch.py`, only putting
+bundled-trace/ in front of PYTHONPATH, so the environment variables still come from the core's real launcher.
 """
 from __future__ import annotations
 
@@ -29,12 +31,12 @@ WINDOWS = sys.platform == "win32"
 
 
 def core_python(core: Path) -> Path:
-    """Python di động của lõi (python-build-standalone: `bin/python3` trên macOS, `python.exe` ở gốc trên Windows)."""
+    """The core's portable Python (python-build-standalone: `bin/python3` on macOS, `python.exe` at the root on Windows)."""
     return core / "python" / ("python.exe" if WINDOWS else "bin/python3")
 
 
 def core_command(core: Path, trace: bool) -> list[str]:
-    """Lệnh chạy lõi, giống hệt cách app gọi: `python -B -s core/launch.py`; chế độ ghi module chen bundled-trace-launch.py."""
+    """Command that runs the core exactly as the app does: `python -B -s core/launch.py`; module log mode adds bundled-trace-launch.py."""
     head = [str(core_python(core)), "-B", "-s"]
     if trace:
         return [*head, str(HERE / "bundled-trace-launch.py"), str(core / "launch.py")]
@@ -42,7 +44,7 @@ def core_command(core: Path, trace: bool) -> list[str]:
 
 
 def clean_env(work: Path) -> dict:
-    """Môi trường sạch: PATH tối thiểu, thư mục người dùng và thư mục tạm rỗng trong `work`, proxy trỏ vào cổng đóng."""
+    """Clean environment: minimal PATH, empty user and temp directories inside `work`, proxy pointing at a closed port."""
     home, tmp = work / "home", work / "tmp"
     for d in (home, tmp, home / "AppData" / "Roaming", home / "AppData" / "Local"):
         d.mkdir(parents=True, exist_ok=True)
@@ -50,8 +52,8 @@ def clean_env(work: Path) -> dict:
     env = {"HOME": str(home), "OPENAI_API_KEY": "stub", "HF_HUB_OFFLINE": "1", "NO_PROXY": "127.0.0.1,localhost",
            "HTTPS_PROXY": closed, "HTTP_PROXY": closed, "ALL_PROXY": closed, "https_proxy": closed, "http_proxy": closed, "all_proxy": closed}
     if WINDOWS:
-        # Thiếu SystemRoot thì Python trên Windows không khởi tạo được socket và mã hoá ngẫu nhiên; các biến còn lại là của hệ điều hành,
-        # không trỏ vào công cụ nào của máy build.
+        # Without SystemRoot, Python on Windows cannot initialize sockets and random number generation; the other variables belong to the
+        # operating system and do not point at any tool of the build machine.
         system_root = os.environ["SystemRoot"]
         env.update({k: os.environ[k] for k in ("SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "NUMBER_OF_PROCESSORS",
                                               "PROCESSOR_ARCHITECTURE") if k in os.environ})
@@ -63,7 +65,7 @@ def clean_env(work: Path) -> dict:
 
 
 def popen_group(cmd: list[str], **kw) -> subprocess.Popen:
-    """Tiến trình trong nhóm riêng, để kill_tree giết được cả tiến trình con của nó."""
+    """Process in its own group, so kill_tree can also kill its child processes."""
     if WINDOWS:
         return subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP, **kw)
     return subprocess.Popen(cmd, start_new_session=True, **kw)
@@ -84,10 +86,11 @@ def report(ok: bool, what: str, started: float, detail: str = "") -> None:
 
 
 def run_bounded(cmd: list[str], env: dict, timeout: int, cwd: Path, log: Path | None = None, capture: bool = False) -> tuple[int, bytes]:
-    """Chạy một lệnh trong nhóm tiến trình riêng; hết giờ thì giết cả nhóm (gồm tiến trình con của pdf2zh_next và BabelDOC).
+    """Run a command in its own process group; on timeout kill the whole group (including the child processes of pdf2zh_next and BabelDOC).
 
-    Không `log`: trả về stdout, bỏ stderr. Có `log`: stdout và stderr vào log, hoặc chỉ stderr khi `capture` (stdout trả về).
-    stdout là bytes nguyên văn, để người gọi tự kiểm mã hoá. Hết giờ là mã -9 kèm lời báo, để các đường sau vẫn chạy."""
+    Without `log`: return stdout, discard stderr. With `log`: stdout and stderr go to the log, or only stderr when `capture` (stdout is
+    returned). stdout is the raw bytes, so the caller checks the encoding itself. A timeout gives code -9 with a message, so the later
+    routes still run."""
     err = open(log, "w", encoding="utf-8") if log else subprocess.DEVNULL
     out = subprocess.PIPE if capture or not log else err
     try:
@@ -104,7 +107,7 @@ def run_bounded(cmd: list[str], env: dict, timeout: int, cwd: Path, log: Path | 
 
 
 def progress_events(stdout: bytes) -> tuple[list[dict], str]:
-    """Sự kiện JSONL của `--progress-json`; mọi dòng phải là UTF-8 và JSON hợp lệ (app đọc đúng như vậy). Trả về sự kiện và lỗi."""
+    """JSONL events of `--progress-json`; every line must be UTF-8 and valid JSON (the app reads it that way). Returns events and errors."""
     try:
         return [json.loads(line) for line in stdout.decode("utf-8").splitlines() if line.strip()], ""
     except (UnicodeDecodeError, ValueError) as e:
@@ -131,12 +134,14 @@ def main() -> None:
     report(rc == 0 and b"--progress-json" in out, "translate --help nhắc --progress-json", t, f"rc={rc}")
 
     translated: dict[str, Path] = {}
-    # Mỗi file phải đi đúng đường của nó: scan qua OCR (result.json có "ocr"), slide qua đường trang ảnh (có "image_pages").
+    # Each file must take its own route: the scan through OCR (result.json has "ocr"), the slides through the image-page route (has
+    # "image_pages").
     for name, pdf, extra, path_key in [("text", text_pdf, ["--pages", "1"], None),
                                        ("scan", scan_pdf, ["--pages", "1", "--ocr", "force"], "ocr"),
                                        ("slides", slides_pdf, ["--pages", "1-2"], "image_pages")]:
         t, out = time.monotonic(), work / f"translate-{name}"
-        # Đường có chữ chạy như app gọi (--progress-json): stdout chỉ có JSONL, lời giai đoạn tiếng Việt phải nguyên vẹn qua ống.
+        # The text route runs the way the app calls it (--progress-json): stdout has only JSONL, the Vietnamese stage messages must pass
+        # through the pipe intact.
         progress = name == "text"
         rc, stdout = run_bounded([*cli, "translate", str(pdf), "--out", str(out), *llm, *extra, *(["--progress-json"] if progress else [])],
                                  env, 600, work, work / f"translate-{name}.log", capture=progress)
@@ -213,13 +218,13 @@ def main() -> None:
 
 
 def cancel_by_closing_stdin(cli: list[str], env: dict, work: Path, pdf: Path, llm: list[str]) -> tuple[bool, str]:
-    """`translate --progress-json --cancel-on-stdin-eof`: đóng stdin ngay sau sự kiện giai đoạn đầu tiên thì lõi phải tự dọn dẹp, báo
-    `error` có `cancelled` và thoát mã 130 trong 60 giây, không cần app buộc dừng."""
+    """`translate --progress-json --cancel-on-stdin-eof`: when stdin is closed right after the first stage event, the core must clean up by
+    itself, report `error` with `cancelled` and exit with code 130 within 60 seconds, without the app having to force it to stop."""
     log = open(work / "cancel.log", "w", encoding="utf-8")
     proc = popen_group([*cli, "translate", str(pdf), "--out", str(work / "translate-cancel"), *llm, "--pages", "1", "--progress-json",
                         "--cancel-on-stdin-eof"], env=env, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
     events: list[dict] = []
-    watchdog = threading.Timer(120, kill_tree, args=(proc,))  # lõi treo không được làm treo cả bài kiểm
+    watchdog = threading.Timer(120, kill_tree, args=(proc,))  # a hung core must not hang the whole test
     watchdog.start()
     try:
         for raw in proc.stdout:
@@ -229,7 +234,7 @@ def cancel_by_closing_stdin(cli: list[str], env: dict, work: Path, pdf: Path, ll
                 break
         events += [json.loads(line) for line in proc.stdout.read().splitlines() if line.strip()]
         rc = proc.wait(timeout=60)
-    except Exception as e:  # noqa: BLE001  lỗi nào cũng là đường hủy hỏng
+    except Exception as e:  # noqa: BLE001  any error means the cancel route is broken
         return False, f"{type(e).__name__}: {str(e)[:200]}"
     finally:
         watchdog.cancel()
@@ -242,7 +247,7 @@ def cancel_by_closing_stdin(cli: list[str], env: dict, work: Path, pdf: Path, ll
 
 
 def assist(cli: list[str], env: dict, base: str, out_dir: Path, paragraph: dict | None, work: Path) -> tuple[bool, str]:
-    """Một câu Explain và một câu chat qua `assist --stdio`; mỗi câu phải có delta rồi done. Đóng stdin thì tiến trình phải thoát."""
+    """One Explain and one chat question through `assist --stdio`; each must give deltas then done. Closing stdin must make it exit."""
     if paragraph is None:
         return False, "không có đoạn để hỏi"
     log = open(work / "assist.log", "w", encoding="utf-8")
@@ -276,7 +281,7 @@ def assist(cli: list[str], env: dict, base: str, out_dir: Path, paragraph: dict 
         chat = wait(lambda e: e.get("id") == "c1" and e.get("type") in ("done", "error"))
         proc.stdin.close()
         proc.wait(timeout=15)
-    except Exception as e:  # noqa: BLE001  lỗi nào cũng là đường assist hỏng, không làm dừng cả bài kiểm
+    except Exception as e:  # noqa: BLE001  any error means the assist route is broken, without stopping the whole test
         return False, f"{type(e).__name__}: {str(e)[:300]}"
     finally:
         if proc.poll() is None:
