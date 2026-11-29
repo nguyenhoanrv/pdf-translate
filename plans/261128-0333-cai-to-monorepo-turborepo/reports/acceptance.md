@@ -156,3 +156,7 @@ Lần chạy [46222255255](https://github.com/nguyenhoanrv/pdf-translate/actions
 | `desktop` | 4 phút 43 giây |
 | `core (golden)` | 3 phút 33 giây |
 | `shards` | 5 giây |
+
+## Merge
+
+Theo chỉ đạo của anh, nhánh `refactor/monorepo-turborepo` đã được merge thẳng vào `main` bằng merge commit `08d549e` (không mở PR) và đẩy lên `origin/main` (`d3d967f..08d549e`, fast-forward: `origin/main` chỉ là tổ tiên của `main` ở máy, không có commit lạ). Tag `pre-restructure` vẫn trỏ vào `70477b9`, mốc trước cải tổ. Nhánh `refactor/monorepo-turborepo` vẫn còn trên GitHub.
