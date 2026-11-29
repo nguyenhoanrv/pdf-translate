@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Build bản release của trình đọc rồi cài vào /Applications/PDF Translate.app trên máy này.
-# Không ký, không .dmg, chỉ Apple Silicon. Gói app mang theo lõi Python tự chứa (Python di động, thư viện, model OCR, font BabelDOC) do
-# `build-core.py` dựng, nên app chạy được khi không có uv, không có repo và không có mạng (trừ lời gọi LLM); repo có thể dời hay xóa sau khi cài.
-# Muốn app chạy mã repo thay cho lõi trong gói, đặt đường dẫn lõi trong Cài đặt.
+# Builds the reader's release version and installs it to /Applications/PDF Translate.app on this machine.
+# No signing, no .dmg, Apple Silicon only. The app bundle carries a self-contained Python core (portable Python, libraries, OCR models,
+# BabelDOC fonts) built by `build-core.py`, so the app runs without uv, without the repo and without network (except LLM calls); the repo
+# can be moved or deleted after installing. To make the app run the repo code instead of the bundled core, set the core path in Settings.
 #
-# Dùng: apps/desktop/scripts/install-local.sh            (dựng lõi, build rồi cài)
-#       apps/desktop/scripts/install-local.sh --no-build (chỉ chép bundle đã build)
-# Sau khi cài, bundle trong thư mục build bị xóa: Spotlight và Launchpad coi mỗi bản `.app` là một app riêng, nên để lại thì Launchpad hiện
-# nhiều biểu tượng "PDF Translate". Muốn cài lại thì build lại (không dùng --no-build).
+# Usage: apps/desktop/scripts/install-local.sh            (build the core, build, then install)
+#        apps/desktop/scripts/install-local.sh --no-build (only copy the already built bundle)
+# After installing, the bundle in the build directory is deleted: Spotlight and Launchpad treat every `.app` copy as a separate app, so
+# leaving it would make Launchpad show several "PDF Translate" icons. To reinstall, build again (do not use --no-build).
 set -euo pipefail
 
 APP_NAME="PDF Translate.app"
 DEST="/Applications/$APP_NAME"
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Đường dẫn bundle ghép ở đây; tôn trọng CARGO_TARGET_DIR nếu người dùng đặt.
+# The bundle path is assembled here; honors CARGO_TARGET_DIR if the user set it.
 BUILD_DIR="${CARGO_TARGET_DIR:-$APP_DIR/src-tauri/target}"
 BUNDLE="$BUILD_DIR/release/bundle/macos/$APP_NAME"
 
@@ -38,15 +38,15 @@ if [[ $build -eq 1 ]]; then
   command -v cargo >/dev/null || die "không thấy cargo. Cài Rust qua rustup."
   command -v uv >/dev/null || die "không thấy uv (cần ở lúc dựng lõi, không cần ở máy chạy app). Cài từ https://docs.astral.sh/uv/."
   cd "$APP_DIR"
-  [[ -d "$APP_DIR/../../node_modules" ]] || npm install  # npm workspaces: gói cài ở gốc repo
-  (cd "$APP_DIR/../.." && uv run python tools/build-core/build-core.py)  # gốc repo
+  [[ -d "$APP_DIR/../../node_modules" ]] || npm install  # npm workspaces: packages are installed at the repo root
+  (cd "$APP_DIR/../.." && uv run python tools/build-core/build-core.py)  # repo root
   echo "Đang build bản release (vài phút)..."
   npm run tauri build -- --bundles app
 fi
 
 [[ -d "$BUNDLE" ]] || die "không thấy bundle tại $BUNDLE. Chạy lại không có --no-build."
 
-# Bản cũ đang mở thì chép đè sẽ hỏng chữ ký mã ad-hoc và app đang chạy; yêu cầu thoát trước.
+# Copying over an old copy that is still open breaks the ad-hoc code signature and the running app; require quitting first.
 if pgrep -f "$DEST/Contents/MacOS/" >/dev/null; then
   die "PDF Translate đang mở từ /Applications. Thoát app (Cmd+Q) rồi chạy lại."
 fi
