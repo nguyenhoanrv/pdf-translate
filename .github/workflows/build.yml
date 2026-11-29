@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS chip Apple
+          - name: macOS Apple silicon
             os: macos-15
             bundle: dmg
             artifact: apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
@@ -65,26 +65,26 @@ jobs:
           key: core-models-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: core-models-${{ runner.os }}-
 
-      - name: Dựng lõi Python tự chứa
+      - name: Build the self-contained Python core
         run: uv run python tools/build-core/build-core.py
 
-      - name: Kiểm lõi chạy mọi lệnh trong môi trường sạch
+      - name: Check the core runs every command in a clean environment
         run: uv run python tools/build-core/checks/bundled-core-check.py --trace
 
       # Desktop packages only: no root devDependencies (turbo) or other packages' (code generators).
-      - name: Cài gói giao diện
+      - name: Install UI packages
         run: npm ci --workspace @pdf-translate/desktop
 
       # cargo test compiles the app, and the app embeds the built UI (frontendDist), so build before testing.
-      - name: Build giao diện
+      - name: Build the UI
         working-directory: apps/desktop
         run: npm run build
 
-      - name: Test giao diện và Rust
+      - name: Test the UI and Rust
         working-directory: apps/desktop
         run: npm test  # vitest, then cargo test
 
-      - name: Đóng file cài
+      - name: Package the installer
         working-directory: apps/desktop
         run: npm run tauri build -- --bundles ${{ matrix.bundle }}
 

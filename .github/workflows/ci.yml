@@ -55,7 +55,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - name: Cài môi trường Python
+      - name: Set up the Python environment
         run: uv sync --frozen
 
       # BabelDOC's fonts, layout model, cmaps and tiktoken (about 500 MB) and the RapidOCR models (31 MB). Not cached:
@@ -73,7 +73,7 @@ jobs:
 
       # Download all models when the cache is empty (does nothing when it is already there): BabelDOC's font test runs in a network-blocked directory,
       # so it would FAIL with a cold cache, and the RapidOCR test would skip without the models.
-      - name: Làm ấm model BabelDOC và RapidOCR
+      - name: Warm up BabelDOC and RapidOCR models
         run: |
           uv run python -c "from babeldoc.assets.assets import warmup; warmup()"
           uv run python -c "from pdf_translate import ocr_rapid; ocr_rapid._engine()"
@@ -84,19 +84,19 @@ jobs:
           node-version: 22
 
       # Only turbo (a root devDependency); the core has no npm packages.
-      - name: Cài turbo
+      - name: Install turbo
         run: npm ci --workspace @pdf-translate/core --include-workspace-root
 
-      - name: Cấu hình máy chạy
+      - name: Configure the runner
         run: nproc; free -m
 
       # packages/core's test:ci script calls tools/run-test-shards.py ci; after the first `--` come that script's arguments.
-      - name: Test lõi (${{ matrix.shard }})
+      - name: Test the core (${{ matrix.shard }})
         run: >-
           npx turbo run test:ci --filter=@pdf-translate/core --log-order=stream --log-prefix=none
           -- --shard "${{ matrix.shard }}" -- -v --durations=20
 
-      - name: Chặn dữ liệu cá nhân trong dữ liệu test
+      - name: Block personal data in test data
         if: matrix.shard == 'golden'
         run: uv run python tools/check-no-personal-data.py
 
@@ -112,7 +112,7 @@ jobs:
           cache-dependency-glob: uv.lock
 
       # The Rust test locate_finds_the_repo_core_via_uv runs `uv run pdf-translate --help` in the repo.
-      - name: Cài môi trường Python
+      - name: Set up the Python environment
         run: uv sync --frozen
 
       - uses: actions/setup-node@v7
@@ -122,7 +122,7 @@ jobs:
           cache-dependency-path: package-lock.json
 
       # Package list from https://v2.tauri.app/start/prerequisites/ (Debian/Ubuntu).
-      - name: Cài gói hệ thống của Tauri
+      - name: Install Tauri system packages
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
@@ -134,16 +134,16 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri
 
-      - name: Cài gói npm
+      - name: Install npm packages
         run: npm ci
 
       # ruff check, ruff format --check and pyright for packages/core (pinned in the `dev` uv group); pyright needs the job's node.
-      - name: Lint và typecheck lõi
+      - name: Lint and typecheck the core
         run: npx turbo run lint typecheck --filter=@pdf-translate/core --log-order=stream
 
       # typecheck (tsc), UI build, then tests: vitest and cargo test (cargo test needs the built UI, see turbo.json);
       # plus typecheck and tests of packages/contracts (corpus through the schemas, the zod validators agree with ajv).
-      - name: Typecheck, test giao diện, test Rust và test contracts
+      - name: Typecheck, UI tests, Rust tests and contracts tests
         run: npx turbo run typecheck test --filter=@pdf-translate/desktop --filter=@pdf-translate/contracts --log-order=stream
 
       # cargo-typify is installed by scripts/gen.mjs into packages/contracts/.tools (cargo install --locked, about 2 minutes without a cache).
@@ -155,5 +155,5 @@ jobs:
 
       # Regenerates Python, Rust and TS into a temp directory and compares with the committed files; on a difference it prints the diff and exits 1. rustfmt comes from
       # the toolchain pinned in gen.mjs (the script installs a minimal one itself), not the job's stable toolchain.
-      - name: Mã sinh từ schema khớp với file đã commit
+      - name: Code generated from the schemas matches the committed files
         run: npm run gen --workspace @pdf-translate/contracts -- --check
