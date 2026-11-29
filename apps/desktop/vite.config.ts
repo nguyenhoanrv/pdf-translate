@@ -8,7 +8,7 @@ import { fileURLToPath, URL } from "node:url";
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 const pdfjsDir = path.dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"));
-// Test so giờ hiển thị ("đọc lúc 09:00 hôm nay") theo giờ Việt Nam; máy CI chạy giờ UTC. Đặt trước khi vitest tạo worker.
+// Tests compare displayed times ("đọc lúc 09:00 hôm nay") in Vietnam time; CI machines run in UTC. Set before vitest creates its workers.
 if (process.env.VITEST) process.env.TZ = "Asia/Ho_Chi_Minh";
 
 // https://vite.dev/config/
@@ -16,10 +16,10 @@ export default defineConfig(() => ({
   plugins: [
     react(),
     tailwindcss(),
-    // CMap, font chuẩn, wasm và hồ sơ màu của pdf.js (xem src/pdf/pdfjs-assets.ts): PDF tiếng Nhật không đọc được chữ nếu thiếu CMap
+    // pdf.js CMaps, standard fonts, wasm and color profiles (see src/pdf/pdfjs-assets.ts): Japanese PDFs have unreadable text without CMaps
     viteStaticCopy({
-      // npm workspaces đưa pdfjs-dist lên node_modules ở gốc repo, nên lấy thư mục gói bằng cách resolve thay vì đường dẫn cố định.
-      // Các thư mục này phẳng (không có thư mục con), nên chép phẳng vào pdfjs/<dir>.
+      // npm workspaces hoist pdfjs-dist to node_modules at the repo root, so the package directory is resolved rather than hard-coded.
+      // These directories are flat (no subdirectories), so they are copied flat into pdfjs/<dir>.
       targets: ["cmaps", "standard_fonts", "wasm", "iccs"].map((dir) => ({ src: normalizePath(path.join(pdfjsDir, dir, "*")), dest: `pdfjs/${dir}`, rename: { stripBase: true } })),
     }),
   ],

@@ -1,11 +1,12 @@
-"""Sinh bộ ca đối chiếu cho chốt chặn bản sửa tay của app (`apps/desktop/src/state/edits.ts`, hàm `overrideProblem`).
+"""Generates the cross-check cases for the app's manual-edit guard (`apps/desktop/src/state/edits.ts`, function `overrideProblem`).
 
-Chạy chính `override_problem` của lõi (packages/core/src/pdf_translate/review.py) trên từng ca rồi ghi kết quả ra
-`packages/contracts/fixtures/override-guard-cases.json`; test của app đọc file này và đòi bản TS trả đúng như vậy.
+Runs the core's own `override_problem` (packages/core/src/pdf_translate/review.py) on each case and writes the results to
+`packages/contracts/fixtures/override-guard-cases.json`; the app's test reads this file and requires the TS version to return exactly that.
 
   uv run python apps/desktop/scripts/gen-override-guard-cases.py
 
-Ghi chú: lõi kiểm bản dịch SAU khi `strip()` (`edits.load_overrides`), nên mỗi ca được kiểm cả với chữ thô lẫn chữ đã strip.
+Note: the core checks the translation AFTER `strip()` (`edits.load_overrides`), so each case is checked with both the raw and the
+stripped text.
 """
 import json
 import sys
@@ -18,7 +19,7 @@ from pdf_translate.review import override_problem  # noqa: E402
 SRC_PH = "{v1}Value is 3.5 <style id='2'>here</style>"
 
 CASES: list[tuple[str | None, str, str]] = [
-    # (chữ nguồn, bản sửa, mô tả)
+    # (source text, edited text, description)
     (SRC_PH, "{v1}Giá trị 3,5 <style id='2'>đây</style>", "giữ placeholder, đổi dấu thập phân (packages/core/tests/test_parmap.py)"),
     (SRC_PH, "Giá trị 3,5 <style id='2'>đây</style>", "mất placeholder (packages/core/tests/test_parmap.py)"),
     (SRC_PH, "{v1}Giá trị 4 <style id='2'>đây</style>", "đổi chữ số (packages/core/tests/test_parmap.py)"),
