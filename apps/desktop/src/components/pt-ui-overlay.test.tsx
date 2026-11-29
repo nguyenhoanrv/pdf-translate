@@ -19,14 +19,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Khung PDF.js giả tối thiểu: đủ cho `Overlay` đăng ký bộ nghe. */
+/** Minimal fake PDF.js frame: just enough for `Overlay` to register its listeners. */
 function fakePane(): PdfPane {
   const container = document.createElement("div");
   document.body.append(container);
   return { container, doc: {}, viewer: { getPageView: () => undefined, pagesCount: 0, currentPageNumber: 1 }, eventBus: { on: () => undefined } } as unknown as PdfPane;
 }
 
-/** `Overlay` chỉ đọc vùng chọn (`readSelection`) sau một `pointerup` ngoài `.pt-ui`; trả về nó có đọc hay không. */
+/** `Overlay` only reads the selection (`readSelection`) after a `pointerup` outside `.pt-ui`; returns whether it read it. */
 async function pointerUpReadsSelection(target: Element): Promise<boolean> {
   const overlay = new Overlay({ src: fakePane(), dst: fakePane() }, { scrollPane: () => undefined } as unknown as SyncScroll);
   const spy = vi.spyOn(overlay, "readSelection");

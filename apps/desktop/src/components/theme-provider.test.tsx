@@ -3,7 +3,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyStoredTheme, readStoredTheme, ThemeProvider, useResolvedTheme } from "./theme-provider";
 
-/** `matchMedia` giả cho `prefers-color-scheme: dark`, đổi được giá trị và đếm bộ nghe đang gắn. */
+/** Fake `matchMedia` for `prefers-color-scheme: dark`; its value can be changed and it counts the attached listeners. */
 function fakeSystemTheme(initialDark: boolean) {
   let dark = initialDark;
   const listeners = new Set<() => void>();

@@ -4,7 +4,7 @@ import type { Settings } from "@/state/store";
 export type ThemeSetting = Settings["theme"];
 export type ResolvedTheme = "light" | "dark";
 
-/** Bản sao `theme` của settings.json trong localStorage: đọc được đồng bộ trước lần vẽ đầu, khi store Tauri chưa nạp. */
+/** Copy of settings.json's `theme` in localStorage: readable synchronously before the first paint, while the Tauri store has not loaded yet. */
 const STORAGE_KEY = "pdf-translate.theme";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
@@ -12,7 +12,7 @@ function isThemeSetting(value: unknown): value is ThemeSetting {
   return value === "system" || value === "light" || value === "dark";
 }
 
-/** Chủ đề đã lưu ở lần chạy trước; `system` khi chưa có, giá trị lạ hay localStorage không dùng được. */
+/** Theme saved by the previous run; `system` when there is none, the value is unknown, or localStorage is unusable. */
 export function readStoredTheme(): ThemeSetting {
   try {
     const value = window.localStorage.getItem(STORAGE_KEY);
@@ -26,7 +26,7 @@ function storeTheme(theme: ThemeSetting): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, theme);
   } catch {
-    // Không ghi được (bộ nhớ đầy, bị chặn): lần khởi động sau chỉ nháy chủ đề, settings.json vẫn là nguồn chính.
+    // Could not write (storage full, blocked): the next launch only flashes the theme; settings.json stays the source of truth.
   }
 }
 
@@ -42,21 +42,21 @@ function applyTheme(resolved: ResolvedTheme): void {
   document.documentElement.classList.toggle("dark", resolved === "dark");
 }
 
-/** Gọi trước `render` đầu tiên: đặt class `dark` theo bản sao đã lưu để không nháy sáng khi app mở ở chủ đề tối. */
+/** Call before the first `render`: sets the `dark` class from the saved copy so the app does not flash light when it opens in the dark theme. */
 export function applyStoredTheme(): void {
   applyTheme(resolveTheme(readStoredTheme(), systemPrefersDark()));
 }
 
 const ResolvedThemeContext = createContext<ResolvedTheme | null>(null);
 
-/** Chủ đề đang hiển thị (`light`/`dark`); ngoài `ThemeProvider` thì theo hệ thống. */
+/** Theme currently shown (`light`/`dark`); outside `ThemeProvider` it follows the system. */
 export function useResolvedTheme(): ResolvedTheme {
   return useContext(ResolvedThemeContext) ?? (systemPrefersDark() ? "dark" : "light");
 }
 
 /**
- * Đặt class `dark` trên <html> theo `theme` (lấy từ settings), chỉ nghe `prefers-color-scheme` khi là `system`,
- * và ghi bản sao vào localStorage cho lần khởi động sau.
+ * Sets the `dark` class on <html> from `theme` (taken from settings), listens to `prefers-color-scheme` only when it is `system`,
+ * and writes a copy to localStorage for the next launch.
  */
 export function ThemeProvider({ theme, children }: { theme: ThemeSetting; children: ReactNode }) {
   const [systemDark, setSystemDark] = useState(systemPrefersDark);

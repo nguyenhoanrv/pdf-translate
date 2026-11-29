@@ -1,14 +1,14 @@
-// Ngôn ngữ nguồn của tài liệu (en, ja) trong app: cùng luật với `packages/core/src/pdf_translate/source_lang.py` của lõi, cùng chạy ca kiểm
-// `fixtures/source-lang-cases.json`. App chỉ ĐOÁN từ chữ pdf.js đã đọc để hiện trong hộp thoại Dịch; lõi tự nhận lại lúc chạy và kết quả của
-// lõi (`result.source_lang`) là cuối cùng.
+// Source language of a document (en, ja) in the app: same rules as the core's `packages/core/src/pdf_translate/source_lang.py`, both run the cases in
+// `fixtures/source-lang-cases.json`. The app only GUESSES from the text pdf.js has read, to show in the Translate dialog; the core detects again when it runs and
+// the core's result (`result.source_lang`) is final.
 
 export type SourceLang = "en" | "ja";
-/** Lựa chọn của người dùng: tự nhận hay chọn tay. */
+/** The user's choice: auto-detect or pick by hand. */
 export type SourceChoice = "auto" | SourceLang;
 
 export const SOURCE_CHOICES: readonly SourceChoice[] = ["auto", "en", "ja"];
 export const SOURCE_NAMES: Record<SourceLang, string> = { en: "Tiếng Anh", ja: "Tiếng Nhật" };
-/** Nhãn ngắn của ô bản gốc. */
+/** Short label for the original-language field. */
 export const SOURCE_LABELS: Record<SourceLang, string> = { en: "EN", ja: "JA" };
 export const DEFAULT_SOURCE: SourceLang = "en";
 
@@ -18,7 +18,7 @@ export const MIN_CHARS_PER_PAGE = 50;
 const KANA_SHARE = 0.05;
 const CJK_SHARE = 0.2;
 
-/** Số chữ theo hệ chữ: kana (cả ー), kanji, Latin. */
+/** Letter counts per script: kana (including ー), kanji, Latin. */
 export interface ScriptCounts {
   kana: number;
   kanji: number;
@@ -28,7 +28,7 @@ export interface ScriptCounts {
 export const NO_COUNTS: ScriptCounts = { kana: 0, kanji: 0, latin: 0 };
 
 export interface Detection {
-  /** null: chưa đủ 200 chữ, hoặc nhiều chữ Hán mà không có kana (tiếng Trung hay ngôn ngữ khác). */
+  /** null: fewer than 200 letters yet, or many Han characters without kana (Chinese or another language). */
   lang: SourceLang | null;
   letters: number;
   ambiguousCjk: boolean;
@@ -39,7 +39,7 @@ const HAN_RE = /\p{Script=Han}/gu;
 const LATIN_RE = /\p{Script=Latin}/gu;
 const count = (text: string, re: RegExp): number => text.match(re)?.length ?? 0;
 
-/** Chưa có chữ nào để đoán. */
+/** No letters to guess from yet. */
 export const NO_DETECTION: Detection = { lang: null, letters: 0, ambiguousCjk: false };
 
 export const isSourceChoice = (value: unknown): value is SourceChoice => value === "auto" || value === "en" || value === "ja";
@@ -52,7 +52,7 @@ export const addCounts = (a: ScriptCounts, b: ScriptCounts): ScriptCounts => ({ 
 
 export const lettersOf = (c: ScriptCounts): number => c.kana + c.kanji + c.latin;
 
-/** `ja` khi kana ≥ 5% và kana + kanji ≥ 20% số chữ; `en` khi còn lại mà chữ Hán ít; dưới 200 chữ thì chưa biết. */
+/** `ja` when kana ≥ 5% and kana + kanji ≥ 20% of letters; `en` otherwise when Han characters are few; under 200 letters it is unknown. */
 export function detectCounts(c: ScriptCounts): Detection {
   const letters = lettersOf(c);
   if (letters < MIN_LETTERS) return { lang: null, letters, ambiguousCjk: false };
@@ -64,8 +64,8 @@ export function detectCounts(c: ScriptCounts): Detection {
 export const detect = (text: string): SourceLang | null => detectCounts(scriptCounts(text)).lang;
 
 /**
- * Đoán từ số chữ của từng trang theo thứ tự trang: lấy các trang có chữ (≥ 50 ký tự) cho tới khi đủ 200 chữ hay hết 10 trang, như lõi.
- * `pages` là các trang đã đếm; trang chưa đếm bị bỏ qua.
+ * Guesses from the per-page letter counts in page order: takes pages with text (≥ 50 characters) until there are 200 letters or 10 pages, like the core.
+ * `pages` are the pages counted so far; uncounted pages are skipped.
  */
 export function detectPages(pages: readonly { chars: number; script: ScriptCounts }[]): Detection {
   let sum = NO_COUNTS;
@@ -79,5 +79,5 @@ export function detectPages(pages: readonly { chars: number; script: ScriptCount
   return detectCounts(sum);
 }
 
-/** Ngôn ngữ nguồn của một bản dịch theo `result.json`; thiếu khóa (bản cũ) là tiếng Anh. */
+/** Source language of a translation per `result.json`; a missing key (old output) means English. */
 export const sourceLangOf = (result: { source_lang?: unknown } | null | undefined): SourceLang => (result?.source_lang === "ja" ? "ja" : DEFAULT_SOURCE);

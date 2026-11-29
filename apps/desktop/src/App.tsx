@@ -6,20 +6,20 @@ import { useOnboarding } from "./onboarding/use-onboarding";
 import { AppShell, type Screen } from "./shell/app-shell";
 import { useController } from "./state/controller";
 
-/** Chọn màn theo trạng thái: chưa mở tài liệu là Thư viện (hay Thống kê khi người dùng mở nó), mở rồi là Trình đọc. */
+/** Picks the screen from state: with no document open it is the Library (or Stats when the user opens it); once one is open it is the Reader. */
 function App() {
   const controller = useController();
   const { state } = controller;
-  // Trước khi settings.json nạp xong giữ chủ đề của lần chạy trước (main.tsx đã áp nó), để khỏi nháy sang `system`.
+  // Until settings.json finishes loading, keep the previous run's theme (main.tsx already applied it), so it does not flash to `system`.
   const [storedTheme] = useState(readStoredTheme);
   const theme = state.settingsLoaded ? state.settings.theme : storedTheme;
-  // Màn Thống kê mở từ Thư viện; mở một tài liệu thì rời Thống kê để đóng tài liệu là về Thư viện
+  // The Stats screen opens from the Library; opening a document leaves Stats so that closing the document goes back to the Library
   const [statsOpen, setStatsOpen] = useState(false);
   useEffect(() => {
     if (state.doc) setStatsOpen(false);
   }, [state.doc]);
   const screen: Screen = state.doc ? "reader" : statsOpen ? "stats" : "library";
-  // Màn chào: tự hiện khi thiếu file cấu hình, key hay lõi; mở lại từ Cài đặt
+  // Welcome screen: shows itself when the config file, the key or the core is missing; reopened from Settings
   const onboarding = useOnboarding(state);
   return (
     <ThemeProvider theme={theme}>

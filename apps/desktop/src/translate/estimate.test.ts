@@ -8,7 +8,7 @@ const pages = fromRanges([[1, 10]]);
 const M = "openrouter/deepseek/deepseek-chat";
 const zero = { prompt_tokens: 0, completion_tokens: 0, calls: 0, cost_usd: 0 };
 
-/** Một dòng runs.jsonl: `seconds` là thời gian thật từ started_at tới finished_at. */
+/** One runs.jsonl line: `seconds` is the real duration from started_at to finished_at. */
 const run = (over: Partial<RunRecord> & { seconds?: number } = {}): RunRecord => {
   const { seconds = 600, ...rest } = over;
   const start = Date.parse("2026-11-20T10:00:00+07:00");
@@ -50,7 +50,7 @@ describe("estimate: có lịch sử cùng model", () => {
     expect(e).toMatchObject({ pages: 10, chars: 10000, rough: false, imagePages: 0, runs: 2 });
     expect(e.usd).toBeCloseTo(10000 * (0.8 / 30000), 9);
     expect(e.seconds).toBeCloseTo(10000 * (900 / 30000), 6);
-    // số chữ gấp đôi thì tiền và thời gian gấp đôi
+    // twice the characters means twice the money and time
     const double = estimate({ pages, chars: flat(2000), history, model: M, review: true })!;
     expect(double.usd! / e.usd!).toBeCloseTo(2, 9);
   });
@@ -102,7 +102,7 @@ describe("estimate: chưa có lịch sử", () => {
       expect(e.usd).toBeCloseTo(10000 * DEFAULT_USD_PER_CHAR, 9);
       expect(e.seconds).toBeCloseTo(10000 * DEFAULT_SECONDS_PER_CHAR, 6);
     }
-    // mặc định phải ra đúng chi phí đo được của BERT: 62 710 chữ → 0,2734 USD, 5,1 phút
+    // the default must give exactly the measured BERT cost: 62,710 characters → 0.2734 USD, 5.1 minutes
     const bert = estimate({ pages: fromRanges([[1, 16]]), chars: flat(62710 / 16), history: [], model: M, review: true })!;
     expect(bert.usd).toBeCloseTo(0.2734, 3);
     expect(bert.seconds / 60).toBeCloseTo(5.1, 2);
@@ -150,7 +150,7 @@ describe("estimate theo ngôn ngữ nguồn", () => {
     const ja = estimate({ pages, chars: flat(3200), history: [], model: M, review: true, sourceLang: "ja" })!;
     expect(ja.rough).toBe(true);
     expect(ja.usd).toBeCloseTo(32000 * JA_DEFAULTS.usdPerChar, 9);
-    expect(ja.usd! / 10).toBeCloseTo(0.0154, 3); // khoảng 0,015 USD mỗi trang (đo ở phase 7)
+    expect(ja.usd! / 10).toBeCloseTo(0.0154, 3); // about 0.015 USD per page (measured in phase 7)
     expect(ja.seconds).toBeCloseTo(32000 * JA_DEFAULTS.secondsPerChar, 6);
   });
 

@@ -16,11 +16,11 @@ const buttonVariants = cva(
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
-        // Gạch chân chạy ra từ trái khi rê chuột (nền gradient 1px), không đổi nền nút.
+        // An underline slides out from the left on hover (1px gradient background); the button background does not change.
         link: "bg-linear-to-r from-current to-current bg-size-[0%_1px] bg-position-[0_calc(100%-5px)] bg-no-repeat text-primary duration-200 hover:bg-size-[100%_1px] active:opacity-80",
       },
       size: {
-        // Nút chữ nhích lên khi rê, lún khi bấm; nút icon chỉ lún.
+        // Text buttons lift on hover and sink on press; icon buttons only sink.
         default:
           "h-11 gap-2 px-5 text-[15px] hover:-translate-y-px active:not-aria-[haspopup]:translate-y-0 active:not-aria-[haspopup]:scale-[.98] has-data-[icon=inline-end]:pr-4 has-data-[icon=inline-start]:pl-4",
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs hover:-translate-y-px active:not-aria-[haspopup]:translate-y-0 active:not-aria-[haspopup]:scale-[.98] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
@@ -35,7 +35,7 @@ const buttonVariants = cva(
       },
     },
     compoundVariants: [
-      // Link là chữ trong dòng: cao theo chữ, không nhích, chỉ gạch chân chạy ra.
+      // A link is inline text: as tall as the text, no lift, only the underline slides out.
       {
         variant: "link",
         className: "h-auto min-h-8 rounded-sm px-0.5 py-1 hover:translate-y-0 active:not-aria-[haspopup]:scale-100",

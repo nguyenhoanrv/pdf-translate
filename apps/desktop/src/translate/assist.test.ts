@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ask, type AskTransport, type AssistEvent, type RawAssistEvent } from "./assist";
 import { settle } from "../test/fake-assist";
 
-/** Transport mà `assist_ask` chỉ trả về khi test gọi `release()` (như Rust chờ lõi khởi động). */
+/** Transport whose `assist_ask` only returns when the test calls `release()` (like Rust waiting for the core to start). */
 function slowTransport() {
   const subs = new Set<(e: RawAssistEvent) => void>();
   const cancels: string[] = [];
@@ -15,7 +15,7 @@ function slowTransport() {
     ask: () => new Promise<void>((r) => (release = r)),
     cancel: async (id) => {
       cancels.push(id);
-      // Như Rust: câu đang chờ khởi động được báo `cancelled` ngay.
+      // Like Rust: a question waiting for startup is reported `cancelled` immediately.
       [...subs].forEach((fn) => fn({ id, type: "cancelled" }));
     },
   };
@@ -36,7 +36,7 @@ describe("ask: dừng trong lúc trợ lý đang khởi động", () => {
     expect(t.cancels).toEqual([handle.id]);
     await done;
     expect(seen.map((e) => e.type)).toEqual(["cancelled"]);
-    // assist_ask trả về sau: không gửi lệnh dừng lần hai vì câu hỏi đã kết thúc.
+    // assist_ask returns later: no second stop command is sent because the question has already ended.
     t.release();
     await settle();
     expect(t.cancels).toEqual([handle.id]);

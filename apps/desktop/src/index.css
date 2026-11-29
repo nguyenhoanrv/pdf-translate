@@ -1,12 +1,12 @@
 /*
- * Theme của app theo bản redesign (design/styles.css, mục 7 của design/redesign-report.md).
+ * App theme following the redesign (design/styles.css, section 7 of design/redesign-report.md).
  *
- * Chuyển động: dùng tiện ích Tailwind, không khai báo biến thời lượng riêng.
- *   Trạng thái nút (nền, màu, nhích, lún)   150 ms  ease-out   duration-150 ease-out
- *   Gạch chân link chạy ra                  200 ms  ease-out   duration-200 ease-out
- *   Hộp thoại, toast, thẻ nổi vào           220 ms  ease-out   duration-200 ease-out
- *   Toast, thẻ nổi ra                       140 ms  ease-in    duration-150 ease-in
- * Chỉ animate transform và opacity; mọi chuyển động có motion-reduce: tương ứng.
+ * Motion: use Tailwind utilities, do not declare custom duration variables.
+ *   Button states (background, color, lift, sink)  150 ms  ease-out   duration-150 ease-out
+ *   Link underline sliding out                     200 ms  ease-out   duration-200 ease-out
+ *   Dialogs, toasts, floating cards entering       220 ms  ease-out   duration-200 ease-out
+ *   Toasts, floating cards leaving                 140 ms  ease-in    duration-150 ease-in
+ * Animate only transform and opacity; every motion has a matching motion-reduce: variant.
  */
 @import "tailwindcss";
 @import "tw-animate-css";
@@ -91,7 +91,7 @@
     --border: rgb(17 17 17 / 11%);
     --input: rgb(17 17 17 / 19%);
     --ring: #1a4be0;
-    /* Dải xanh mực quanh màu nhấn cho biểu đồ, không tím. */
+    /* Ink-blue range around the accent color for charts, not purple. */
     --chart-1: #1a4be0;
     --chart-2: #5b7eec;
     --chart-3: #143cb6;
@@ -106,16 +106,16 @@
     --sidebar-accent-foreground: #111111;
     --sidebar-border: rgb(17 17 17 / 11%);
     --sidebar-ring: #1a4be0;
-    /* Màu riêng của app */
+    /* App-specific colors */
     --success: #187341;
     --warning: #8f4e00;
     --hl-yellow: rgb(255 205 0 / 42%);
     --hl-blue: rgb(56 132 255 / 28%);
     --hl-red: rgb(240 68 56 / 26%);
     --hl-green: rgb(52 168 83 / 26%);
-    /* Nền đoạn tương ứng ở khung bên kia khi rê chuột. */
+    /* Background of the matching paragraph in the other pane on hover. */
     --link-pair: rgb(26 75 224 / 9%);
-    /* Nền quanh trang PDF và màu giấy của trang. */
+    /* Background around the PDF page and the paper color of the page. */
     --desk: #ececec;
     --paper: #ffffff;
     --paper-foreground: #1b1b1b;
@@ -165,7 +165,7 @@
     --paper-foreground: #1b1b1b;
 }
 
-/* pdf_viewer.css cũng khai báo color-scheme trên :root (không nằm trong layer); độ đặc hiệu cao hơn để thanh cuộn theo đúng theme. */
+/* pdf_viewer.css also declares color-scheme on :root (outside any layer); higher specificity so the scrollbars follow the theme. */
 :root:not(.dark) {
     color-scheme: light;
 }
@@ -183,15 +183,15 @@
   html {
     @apply font-sans antialiased;
     }
-  /* Cửa sổ app không bao giờ cuộn: khung ngoài cao đúng khung nhìn, chỉ các khung bên trong (trang PDF, thanh bên, danh sách)
-     cuộn. Thanh cuộn kiểu cũ của html/body chiếm bề ngang và làm cả bố cục co giật mỗi khi nó hiện ra. */
+  /* The app window never scrolls: the outer frame is exactly the viewport height, only the inner panes (PDF pages, sidebar, lists)
+     scroll. The legacy html/body scrollbar takes horizontal space and makes the whole layout jitter whenever it appears. */
   html,
   body,
   #root {
     @apply h-full overflow-hidden;
     }
-  /* WebKit vẽ thanh cuộn kiểu overlay của khung PDF đè lên hộp thoại (một thanh lạ nằm giữa hộp thoại, bất kể z-index).
-     Khi có hộp thoại mở, khung phía sau bị chắn bởi lớp phủ nên không ai cuộn được: ẩn thanh đó đi. */
+  /* WebKit draws the overlay scrollbar of the PDF pane on top of dialogs (a stray bar in the middle of the dialog, regardless of z-index).
+     While a dialog is open the pane behind it is blocked by the overlay so nobody can scroll it: hide that bar. */
   body:has([data-slot="dialog-content"]) [data-pane-scroll] {
     scrollbar-width: none;
     }

@@ -1,5 +1,5 @@
-// Hợp đồng giữa app và lõi `pdf-translate translate --progress-json` nằm ở packages/contracts/schema/ (progress-event, result,
-// recents). Kiểu ở đây là kiểu sinh ra từ đó (@pdf-translate/contracts) dưới tên cũ, hẹp lại ở những chỗ app đã dựa vào.
+// The contract between the app and the core `pdf-translate translate --progress-json` lives in packages/contracts/schema/ (progress-event, result,
+// recents). The types here are generated from it (@pdf-translate/contracts) under their old names, narrowed where the app already relies on it.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type * as progressEvent from "@pdf-translate/contracts/progress-event";
@@ -9,16 +9,16 @@ import type { SourceChoice } from "./source-lang";
 
 export type Stage = progressEvent.Stage;
 
-/** Các lượt có trong `usage` (khóa của map trong schema). */
+/** The passes present in `usage` (the map keys in the schema). */
 export type PassName = "glossary" | "draft" | "review";
 
-/** `cost_usd`: tiền (USD) do nhà cung cấp trả; null khi không biết giá. Bên ghi luôn ghi khóa này, nên ở đây nó bắt buộc. */
+/** `cost_usd`: money (USD) reported by the provider; null when the price is unknown. The writer always writes this key, so it is required here. */
 export type PassUsage = Omit<result.PassUsage, "cost_usd"> & { cost_usd: number | null };
 
-/** Bộ đếm của proxy soát trong một lần chạy (`proxy_stats` của result.json). `reviewed`, `rejected` đếm theo request (lô); `changed`, `reviewed_items`, `changed_items` theo đoạn; `resume` là số đoạn lấy lại từ phần dở dang; `override`, `memory`, `llm_items` là nguồn của đoạn (sửa tay, bộ nhớ dịch, gọi LLM). */
+/** Counters of the review proxy in one run (`proxy_stats` of result.json). `reviewed`, `rejected` count requests (batches); `changed`, `reviewed_items`, `changed_items` count paragraphs; `resume` is the number of paragraphs recovered from an unfinished run; `override`, `memory`, `llm_items` are the paragraph sources (manual edit, translation memory, LLM call). */
 export type ProxyStats = Required<result.ProxyStats>;
 
-/** Thời gian (giây) của các bước app hiển thị; null khi bước đó không chạy (`timing` là map trong schema). */
+/** Time (seconds) of the steps the app shows; null when that step did not run (`timing` is a map in the schema). */
 export interface RunTiming {
   ocr_s: number | null;
   glossary_s: number | null;
@@ -26,10 +26,10 @@ export interface RunTiming {
   map_s: number | null;
 }
 
-/** Một phần của cuốn sách dịch dần (`segments` trong result.json). USD là null khi nhà cung cấp không báo giá. */
+/** One part of a book translated in parts (`segments` in result.json). USD is null when the provider reports no price. */
 export type Segment = result.Segment;
 
-/** Khóa của `result.json` mà app khai kiểu khác schema (xem `TranslateResult`). */
+/** Keys of `result.json` that the app types differently from the schema (see `TranslateResult`). */
 type AppResultKeys =
   | "version"
   | "pages"
@@ -47,16 +47,16 @@ type AppResultKeys =
   | "proxy_stats";
 
 /**
- * `result.json` như app dùng (qua `probe_translation` và sự kiện `done`). Kiểu sinh ra trung thực với mọi bản cũ; app thì giữ
- * cách khai báo đã dựa vào từ trước: `outputs`, `run_id`, `run_ids`, `title`, `title_vi` bắt buộc, còn `version`, `pages`, `model`,
- * `review_model`, `elapsed_s` tùy chọn (dữ liệu giả của test và bản dịch dở không có). Chỉ là kiểu: không ai kiểm lúc chạy.
+ * `result.json` as the app uses it (through `probe_translation` and the `done` event). The generated type is faithful to every old version; the app keeps
+ * the declarations it already relied on: `outputs`, `run_id`, `run_ids`, `title`, `title_vi` required, while `version`, `pages`, `model`,
+ * `review_model`, `elapsed_s` are optional (test fake data and unfinished translations lack them). Types only: nothing checks this at runtime.
  */
 export type TranslateResult = Omit<result.TranslateResult, AppResultKeys> &
   Partial<Pick<result.TranslateResult, "version" | "pages" | "model" | "review_model" | "elapsed_s">> &
   Required<Pick<result.TranslateResult, "outputs" | "run_id" | "run_ids" | "title" | "title_vi">> & {
     usage?: Partial<Record<PassName, PassUsage>>;
     timing?: Partial<RunTiming>;
-    /** Lần dựng lại (`--rebuild`): thông tin lần dịch đầu. */
+    /** Rebuild (`--rebuild`): information about the first translation. */
     first_run?: Partial<Pick<TranslateResult, "model" | "usage" | "cost_usd" | "elapsed_s" | "finished_at">>;
     proxy_stats?: ProxyStats;
   };
@@ -68,13 +68,13 @@ export interface Probe {
   dual: string | null;
 }
 
-/** new: PDF đã mở hay thả vào app nhưng chưa dịch; needs_retranslate: result.json không đúng định dạng hiện tại của lõi (Rust `result_state`). */
+/** new: a PDF opened or dropped into the app but not translated yet; needs_retranslate: result.json is not in the core's current format (Rust `result_state`). */
 export type RecentStatus = recents.RecentStatus;
 
 /**
- * Một mục của `recents.json`. Schema cho phép vắng các khóa có thể null (file cũ); Rust luôn gửi và ghi đủ (null khi không có), nên ở
- * đây mọi khóa bắt buộc. `last_page`, `last_read_at`: trang đang đọc (từ 1) và lúc đổi trang cuối, chỉ `setLastPage` đặt, Rust giữ
- * giá trị cũ khi mục được ghi lại. `title`, `title_vi`: tên bài lấy từ result.json (Rust làm sạch và cắt 300 ký tự).
+ * One entry of `recents.json`. The schema allows nullable keys to be absent (old files); Rust always sends and writes all of them (null when absent), so
+ * here every key is required. `last_page`, `last_read_at`: the page being read (from 1) and the time of the last page change, set only by `setLastPage`; Rust keeps
+ * the old values when the entry is rewritten. `title`, `title_vi`: document title taken from result.json (Rust cleans it and cuts it to 300 characters).
  */
 export type RecentEntry = Required<recents.RecentEntry>;
 
@@ -87,13 +87,13 @@ export const probeTranslation = (pdfPath: string) => invoke<Probe | null>("probe
 export const listRecents = () => invoke<RecentView[]>("list_recents");
 export const addRecent = (entry: RecentEntry) => invoke<void>("add_recent", { entry });
 export const removeRecent = (pdf: string) => invoke<void>("remove_recent", { pdf });
-/** Nhớ trang đang đọc của mục `pdf` đã có trong thư viện; true nếu có mục được sửa (Rust không tạo mục mới). */
+/** Remembers the page being read for the `pdf` entry already in the library; true if an entry was updated (Rust does not create new entries). */
 export const setLastPage = (pdf: string, page: number) => invoke<boolean>("set_last_page", { pdf, page });
 
 /**
- * Một dòng của luồng `--progress-json`. `cost_usd` của `stage` và `progress`: tiền lần chạy đã tốn tới lúc đó, không giảm, sự kiện
- * cuối trước `done` bằng `result.cost_usd`; null khi nhà cung cấp không báo giá (lõi hiện nay luôn ghi khóa này). `done.result`
- * mang kiểu `TranslateResult` của app.
+ * One line of the `--progress-json` stream. `cost_usd` of `stage` and `progress`: money the run has spent so far, never decreasing; the last event
+ * before `done` equals `result.cost_usd`; null when the provider reports no price (the current core always writes this key). `done.result`
+ * carries the app's `TranslateResult` type.
  */
 export type TranslateEvent =
   | (Omit<progressEvent.StageEvent, "cost_usd"> & { cost_usd: number | null })
@@ -101,7 +101,7 @@ export type TranslateEvent =
   | (Omit<progressEvent.DoneEvent, "result"> & { result: TranslateResult })
   | progressEvent.ErrorEvent;
 
-/** Payload của ba kênh `translate://` (Rust `translate.rs`): mọi sự kiện mang `job_id` của job sinh ra nó. */
+/** Payload of the three `translate://` channels (Rust `translate.rs`): every event carries the `job_id` of the job that produced it. */
 export interface JobEventPayload {
   job_id: string;
   event: TranslateEvent;
@@ -117,40 +117,40 @@ export interface JobExitPayload {
 }
 
 export interface TranslateOptions {
-  /** File env người dùng chọn; null thì Rust truyền `--env-file /dev/null`. */
+  /** Env file chosen by the user; null makes Rust pass `--env-file /dev/null`. */
   envFile?: string | null;
-  /** Model cho cả dịch lẫn soát (`--model`); null hoặc rỗng thì lõi lấy `PDF_TRANSLATE_MODEL` trong file env. */
+  /** Model for both translation and review (`--model`); null or empty makes the core use `PDF_TRANSLATE_MODEL` from the env file. */
   model?: string | null;
   pages?: string | null;
   noReview?: boolean;
   ignoreCache?: boolean;
-  /** `--source-lang`; thiếu là `auto`. Rust không gửi cờ này khi dựng lại hay dịch thêm: lõi dùng ngôn ngữ của bản đã có. */
+  /** `--source-lang`; `auto` when missing. Rust does not send this flag for rebuild or append: the core uses the language of the existing translation. */
   sourceLang?: SourceChoice;
   out?: string | null;
   corePath?: string | null;
-  /** Dựng lại bản dịch đã có (`--rebuild`): Rust bỏ `pages` và `ignoreCache`, lõi dùng lại trang của lần trước. */
+  /** Rebuild an existing translation (`--rebuild`): Rust drops `pages` and `ignoreCache`, the core reuses the pages of the previous run. */
   rebuild?: boolean;
-  /** Dịch thêm (`--append`): `pages` là các trang cần thêm (bắt buộc, không rỗng), `out` là thư mục của bản dịch đã có; Rust bỏ `ignoreCache`. */
+  /** Append (`--append`): `pages` are the pages to add (required, non-empty), `out` is the folder of the existing translation; Rust drops `ignoreCache`. */
   append?: boolean;
 }
 
-/** custom: đường dẫn người dùng đặt; repo: `uv run` trong mã nguồn; installed: bản cài trên PATH. */
+/** custom: a path set by the user; repo: `uv run` in the source tree; installed: an install on PATH. */
 export type CoreSource = "custom" | "repo" | "installed";
 
 export interface CoreInfo {
   command: { source: CoreSource; program: string; prefix: string[]; cwd: string | null; display: string };
   version: string;
-  /** Các lõi đứng trước bị loại, kèm lý do. */
+  /** Cores earlier in the order that were rejected, with the reason. */
   skipped: string[];
 }
 
 export type EnvStatus = "ok" | "no_file" | "not_found" | "unreadable" | "missing_key" | "invalid_model";
 
-/** Kết quả kiểm file env của Rust: chỉ có hay không có key, tên biến và tên model; không bao giờ có giá trị key. */
+/** Result of Rust's env file check: only whether a key is present, the variable name and the model name; never the key value. */
 export interface EnvCheck {
   status: EnvStatus;
   message: string | null;
-  /** Model lõi sẽ dùng: model trong Cài đặt, nếu trống thì của file env, rồi mặc định của lõi. */
+  /** Model the core will use: the model in Settings, if empty the env file's, then the core's default. */
   model: string;
   fileModel: string | null;
   reviewModel: string | null;
@@ -162,7 +162,7 @@ export interface EnvCheck {
 
 export const checkEnvFile = (envFile: string | null, model: string | null) => invoke<EnvCheck>("check_env_file", { envFile, model });
 
-/** Kết quả `pdf-translate check` của lõi (đã che key): `price_known` là có giá của model. */
+/** Result of the core's `pdf-translate check` (key masked): `price_known` means the model has a price. */
 export interface ConnectionCheck {
   ok: boolean;
   model: string | null;
@@ -171,20 +171,20 @@ export interface ConnectionCheck {
   error: string | null;
 }
 
-/** Gửi một yêu cầu rẻ nhất tới model qua lõi để kiểm key và kết nối; Rust không tự gọi mạng. */
+/** Sends the cheapest request to the model through the core to check the key and connection; Rust makes no network calls itself. */
 export const checkConnection = (envFile: string | null, model: string | null, corePath: string | null) =>
   invoke<ConnectionCheck>("check_connection", { envFile, model, corePath });
 
 /**
- * Tạo file cấu hình ở `dest` (do người dùng chọn bằng hộp lưu file) bằng cách chép `.env.example` của repo, rồi mở nó trong trình
- * soạn thảo chữ. Rust từ chối ghi đè, từ chối tên `.env.example` và chỗ nằm trong repo git mà không bị ignore. Trả đường dẫn đã ghi.
+ * Creates a config file at `dest` (chosen by the user with a save dialog) by copying the repo's `.env.example`, then opens it in a
+ * text editor. Rust refuses to overwrite, refuses the name `.env.example` and locations inside a git repo that are not ignored. Returns the written path.
  */
 export const copyEnvTemplate = (dest: string) => invoke<string>("copy_env_template", { dest });
 
 export const coreInfo = (corePath?: string | null) => invoke<CoreInfo>("core_info", { corePath: corePath ?? null });
-/** Chạy một job; Rust từ chối khi đang có job khác (mỗi lúc chỉ một lõi dịch). `jobId` gắn vào mọi sự kiện của job. */
+/** Runs a job; Rust refuses while another job is running (only one translating core at a time). `jobId` is attached to every event of the job. */
 export const startTranslate = (jobId: string, input: string, options: TranslateOptions) => invoke<void>("start_translate", { jobId, input, options });
-/** Dừng đúng job `jobId`; job khác đang chạy không bị đụng tới. */
+/** Stops exactly job `jobId`; other running jobs are not touched. */
 export const cancelTranslate = (jobId: string) => invoke<void>("cancel_translate", { jobId });
 
 export interface TranslateListeners {
@@ -193,7 +193,7 @@ export interface TranslateListeners {
   onExit(jobId: string, info: { code: number | null; cancelled: boolean }): void;
 }
 
-/** Đăng ký ba kênh sự kiện của Rust; trả về hàm gỡ đăng ký. Payload thiếu `job_id` (lõi hay app cũ) bị bỏ. */
+/** Subscribes to Rust's three event channels; returns the unsubscribe function. Payloads without `job_id` (old core or app) are dropped. */
 export async function onTranslate(listeners: TranslateListeners): Promise<UnlistenFn> {
   const ok = (p: { job_id?: unknown } | null | undefined): p is { job_id: string } => typeof p?.job_id === "string" && p.job_id !== "";
   const unlisten = await Promise.all([
@@ -207,13 +207,13 @@ export async function onTranslate(listeners: TranslateListeners): Promise<Unlist
 export interface ExportReport {
   annotations: number;
   skipped: { id: string; reason: string }[];
-  /** File đã ghi. */
+  /** The written file. */
   out_path: string;
 }
 
 /**
- * Xuất highlight và ghi chú thành PDF có annotation (`pdf-translate annotate`). Rust kiểm `outDir` đã biết, `pdf` là bản
- * gốc (side src) hoặc bản mono trong `outDir` (side dst), `outPath` là file .pdf; lõi tự ghi file.
+ * Exports highlights and notes as a PDF with annotations (`pdf-translate annotate`). Rust checks that `outDir` is known, `pdf` is the
+ * original (side src) or the mono output in `outDir` (side dst), and `outPath` is a .pdf file; the core writes the file itself.
  */
 export const exportNotes = (args: { pdf: string; outDir: string; side: "src" | "dst"; outPath: string; corePath: string | null }) => invoke<ExportReport>("export_notes", args);
 
@@ -224,8 +224,8 @@ export const STAGE_LABELS: Record<Stage, string> = {
 };
 
 /**
- * Đường dẫn đến từ hệ điều hành: macOS `/Users/a/b.pdf`, Windows `C:\Users\a\b.pdf` (hộp chọn file trả về dấu `\`). Các hàm dưới
- * tách theo cả hai dấu và ghép bằng đúng dấu của đường dẫn gốc, để chuỗi khớp với đường dẫn phía Rust tạo ra (`Path::join`).
+ * Paths come from the operating system: macOS `/Users/a/b.pdf`, Windows `C:\Users\a\b.pdf` (the file picker returns `\`). The functions below
+ * split on both separators and join with the separator of the original path, so the strings match the paths Rust builds (`Path::join`).
  */
 const SEPARATORS = /[\\/]/;
 
@@ -237,14 +237,14 @@ export function baseName(path: string): string {
   return path.split(SEPARATORS).pop() ?? path;
 }
 
-/** Thư mục cha; cha của tên ở gốc ổ đĩa là `C:\`, ở gốc hay không có thư mục là `/` như trước. */
+/** Parent folder; the parent of a name at a drive root is `C:\`, at the root or with no folder it is `/` as before. */
 export function dirName(path: string): string {
   const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   const parent = i <= 0 ? "/" : path.slice(0, i);
   return /^[A-Za-z]:$/.test(parent) ? parent + "\\" : parent;
 }
 
-/** Ghép thư mục với các phần tên (`joinPath(dir, "a", "b.txt")`) bằng dấu phân cách của `dir`. */
+/** Joins a folder with name parts (`joinPath(dir, "a", "b.txt")`) using the separator of `dir`. */
 export function joinPath(dir: string, ...parts: string[]): string {
   const sep = separatorOf(dir);
   return [dir.replace(/[\\/]+$/, ""), ...parts].join(sep);
@@ -254,7 +254,7 @@ export function stem(path: string): string {
   return baseName(path).replace(/\.pdf$/i, "");
 }
 
-/** Thư mục kết quả mặc định của lõi: `<tên>-vi/` cạnh file gốc. */
+/** The core's default output folder: `<name>-vi/` next to the original file. */
 export function defaultOutDir(pdfPath: string): string {
   return joinPath(dirName(pdfPath), `${stem(pdfPath)}-vi`);
 }
@@ -266,13 +266,13 @@ export function pickOutputs(outputs: string[]): { mono: string | null; dual: str
   };
 }
 
-/** Mở bằng Preview một file `exportNotes` vừa ghi trong phiên này (Rust từ chối đường dẫn khác). */
+/** Opens in Preview a file `exportNotes` just wrote in this session (Rust rejects other paths). */
 export const openExported = (path: string) => invoke<void>("open_exported", { path });
 
 /**
- * Người dùng thoát app (Cmd+Q, đóng cửa sổ cuối): Rust giữ app lại và phát sự kiện này để giao diện ghi nốt ghi chú,
- * chat và chỗ sửa trước khi thoát. Rust tự thoát sau vài giây dù giao diện không trả lời.
+ * The user quits the app (Cmd+Q, closing the last window): Rust holds the app and emits this event so the UI can finish writing notes,
+ * chat and edits before quitting. Rust quits by itself after a few seconds even if the UI does not answer.
  */
 export const onExitRequested = (fn: () => void): Promise<UnlistenFn> => listen("app://exit-requested", () => fn());
-/** Báo Rust rằng mọi thứ đã ghi xong, thoát được. */
+/** Tells Rust everything has been written and it can quit. */
 export const exitAfterFlush = () => invoke<void>("exit_after_flush");

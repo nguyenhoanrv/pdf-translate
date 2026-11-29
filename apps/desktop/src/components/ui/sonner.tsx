@@ -8,7 +8,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme}
-      // pt-ui: bấm vào toast không đọc lại vùng chọn của trang PDF
+      // pt-ui: clicking a toast does not re-read the PDF page selection
       className="pt-ui toaster group"
       icons={{
         success: (

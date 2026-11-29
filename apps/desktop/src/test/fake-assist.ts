@@ -1,15 +1,15 @@
-// Cho test: trợ lý giả đi qua `ask()` thật với một `AskTransport` giả, để test cả cách app đọc sự kiện.
+// For tests: a fake assistant that goes through the real `ask()` with a fake `AskTransport`, so tests also cover how the app reads events.
 import { ask, type AskHandle, type AskRequest, type AssistEvent, type RawAssistEvent } from "../translate/assist";
 
 export interface FakeAssist {
   askFn: (request: AskRequest) => AskHandle;
   requests: { id: string; request: AskRequest }[];
   cancels: string[];
-  /** Gửi một sự kiện cho request thứ `index` (mặc định request mới nhất). */
+  /** Sends an event for request number `index` (default: the newest request). */
   emit(event: AssistEvent, index?: number): void;
-  /** Số người nghe `assist://event` còn mở (để kiểm không rò). */
+  /** Number of `assist://event` listeners still open (to check for leaks). */
   listeners(): number;
-  /** Làm `assist_ask` thất bại (ví dụ Rust chưa có lệnh). */
+  /** Makes `assist_ask` fail (e.g. Rust does not have the command yet). */
   failNextAsk(message: string): void;
 }
 
@@ -54,7 +54,7 @@ export function fakeAssist(opts: { ackCancel?: boolean } = {}): FakeAssist {
   };
 }
 
-/** Đợi các promise và microtask đang chờ chạy xong. */
+/** Waits for pending promises and microtasks to finish. */
 export const settle = async (rounds = 5) => {
   for (let i = 0; i < rounds; i++) await new Promise((r) => setTimeout(r, 0));
 };
