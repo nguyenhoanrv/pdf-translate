@@ -1,13 +1,15 @@
-"""Bản đồ đoạn `paragraphs.json`: với mỗi đoạn, khung trên trang gốc, khung trên trang dịch, chữ gốc và chữ dịch.
+"""Paragraph map `paragraphs.json`: for each paragraph, its box on the source page, its box on the translated page, the source
+text and the translated text.
 
-Nguồn của đoạn chữ thường là các file IL mà BabelDOC ghi ra ở chế độ debug (không import mã BabelDOC):
-  - `translate_tracking.json`: mỗi mục dịch có `input` (đúng chữ proxy nhận, nguồn của `source_key`), `output` và `pdf_unicode` (chữ gốc);
-  - `il_translated.json`: các đoạn (`pdf_paragraph`) có `box` gốc, `debug_id` và `unicode` (chữ dịch);
-  - `typsetting.json`: cùng đoạn sau khi xếp chữ dịch, `box` là khung thật trên trang dịch.
-Mục theo dõi nối với đoạn IL bằng `output == unicode` (cùng trang trước, rồi theo thứ tự); xem
+Ordinary text paragraphs come from the IL files BabelDOC writes in debug mode (no BabelDOC code is imported):
+  - `translate_tracking.json`: each translation item has `input` (exactly the text the proxy received, the source of
+    `source_key`), `output` and `pdf_unicode` (source text);
+  - `il_translated.json`: the paragraphs (`pdf_paragraph`) with the source `box`, `debug_id` and `unicode` (translated text);
+  - `typsetting.json`: the same paragraphs after the translation is typeset, `box` is the real box on the translated page.
+Tracking items are joined to IL paragraphs by `output == unicode` (same page first, then in order); see
 plans/reports/spike-261121-ban-do-doan-va-dung-lai.md.
 
-Tọa độ được chuẩn hóa về 0..1 theo CropBox của trang, gốc ở góc trên trái.
+Coordinates are normalized to 0..1 relative to the page CropBox, origin at the top left.
 """
 
 import collections
@@ -32,12 +34,13 @@ class ILError(RuntimeError):
 
 
 def paragraph_id(page: int, index: int, src_text: str) -> str:
-    """Mã đoạn: số trang, thứ tự trong trang và hash ngắn của chữ gốc (thứ tự tránh trùng khi cùng chữ lặp lại trên một trang)."""
+    """Paragraph id: page number, position within the page and a short hash of the source text (the position avoids collisions
+    when the same text repeats on one page)."""
     return f"p{page}-{index:02d}-{hashlib.sha1(src_text.encode('utf-8')).hexdigest()[:6]}"
 
 
 def normalize_box(box: dict | list, crop: dict) -> list[float]:
-    """Khung PDF (gốc dưới trái, điểm) → [x0, y0, x1, y1] trong 0..1, gốc trên trái, theo CropBox `crop`."""
+    """PDF box (bottom-left origin, points) → [x0, y0, x1, y1] in 0..1, top-left origin, relative to the CropBox `crop`."""
     if isinstance(box, dict):
         x0, y0, x1, y1 = box["x"], box["y"], box["x2"], box["y2"]
     else:
@@ -50,7 +53,7 @@ def normalize_box(box: dict | list, crop: dict) -> list[float]:
 
 
 def clean_translation(output: str, placeholders: list[dict]) -> str:
-    """Chữ dịch dễ đọc: thẻ `<style>` bỏ đi, `{vN}` thay bằng ký tự công thức gốc."""
+    """Readable translated text: `<style>` tags removed, `{vN}` replaced with the original formula characters."""
     formulas = {str(p.get("id")): p.get("formula_chars", "") for p in placeholders if p.get("type") == "formula"}
     text = STYLE_TAG_RE.sub("", output)
     text = PLACEHOLDER_RE.sub(lambda m: formulas.get(m.group(1), ""), text)
@@ -58,7 +61,8 @@ def clean_translation(output: str, placeholders: list[dict]) -> str:
 
 
 def _char_boxes(node, out: list) -> None:
-    """Khung của mọi ký tự (`char_unicode` kèm `box`) trong một đoạn đã xếp chữ, duyệt đệ quy qua dòng và nhóm cùng kiểu chữ."""
+    """Boxes of every character (`char_unicode` with `box`) in a typeset paragraph, walking recursively through lines and
+    same-style groups."""
     if isinstance(node, dict):
         if "char_unicode" in node and isinstance(node.get("box"), dict):
             out.append(node["box"])
@@ -72,8 +76,9 @@ def _char_boxes(node, out: list) -> None:
 
 
 def typeset_box(paragraph: dict) -> dict:
-    """Khung thật của chữ dịch: hợp của khung đoạn và khung từng ký tự đã xếp. Đoạn nhỏ (nhãn trong hình) có khung đoạn mỏng hơn chữ,
-    nên chỉ dùng khung đoạn thì vùng sáng và vùng bấm chỉ là một vệt hẹp."""
+    """Real box of the translated text: union of the paragraph box and the box of each typeset character. Small paragraphs
+    (labels inside figures) have a paragraph box thinner than the text, so using only the paragraph box would make the highlight
+    and the click area a narrow strip."""
     box = paragraph["box"]
     chars: list = []
     _char_boxes(paragraph.get("pdf_paragraph_composition"), chars)
@@ -100,8 +105,9 @@ def _load(work_dir: Path, name: str, started_at: float) -> dict:
 
 
 def tracking_pairs(work_dir: Path, started_at: float = 0.0) -> list[tuple[str, str]]:
-    """(chữ nguồn proxy nhận, bản dịch) của mọi mục dịch trong lượt BabelDOC. Dùng để bổ sung bộ nhớ dịch khi một phần
-    bản dịch đến từ cache của BabelDOC (cache trúng thì proxy không thấy request nên không ghi nhớ được)."""
+    """(source text the proxy received, translation) of every translation item in the BabelDOC pass. Used to fill in the
+    translation memory when part of the translation comes from BabelDOC's cache (on a cache hit the proxy never sees the request,
+    so it cannot record it)."""
     tracking = _load(work_dir, "translate_tracking.json", started_at)
     try:
         return [
@@ -115,13 +121,14 @@ def tracking_pairs(work_dir: Path, started_at: float = 0.0) -> list[tuple[str, s
 
 
 def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
-    """Các đoạn `kind: "body"` từ thư mục làm việc của một lượt BabelDOC chạy với debug. Ném ILError nếu thiếu hoặc đổi cấu trúc."""
+    """The `kind: "body"` paragraphs from the working folder of a BabelDOC pass run with debug. Raises ILError when files are
+    missing or their structure changed."""
     tracking = _load(work_dir, "translate_tracking.json", started_at)
     il = _load(work_dir, "il_translated.json", started_at)
     try:
         typeset = _load(work_dir, "typsetting.json", started_at)
     except ILError:
-        typeset = {"page": []}  # thiếu khung xếp chữ: dùng khung gốc cho cả hai bên
+        typeset = {"page": []}  # typeset boxes missing: use the source box for both sides
     try:
         items = [
             (kind, pi, p)
@@ -131,18 +138,18 @@ def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
         ]
         by_output: dict[str, list[list]] = collections.defaultdict(list)
         for kind, pi, p in items:
-            by_output[p["output"]].append([pi, p, False])  # False: chưa dùng
+            by_output[p["output"]].append([pi, p, False])  # False: not used yet
         dst_boxes = {
             (pi, p["debug_id"]): typeset_box(p) for pi, pg in enumerate(typeset["page"]) for p in pg["pdf_paragraph"] if p.get("debug_id")
         }
         records: list[dict] = []
         for pi, pg in enumerate(il["page"]):
             crop = pg["cropbox"]["box"]
-            page_no = int(pg.get("page_number", pi)) + 1  # IL chỉ chứa các trang được dịch: thứ tự trong mảng không phải số trang
+            page_no = int(pg.get("page_number", pi)) + 1  # the IL holds only translated pages: the array position is not the page number
             index = 0
             for p in pg["pdf_paragraph"]:
                 if not p.get("debug_id") or p.get("unicode") not in by_output:
-                    continue  # đoạn không được dịch (nhãn trong hình, số)
+                    continue  # untranslated paragraph (label inside a figure, number)
                 candidates = [c for c in by_output[p["unicode"]] if not c[2]]
                 if not candidates:
                     continue
@@ -152,7 +159,7 @@ def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
                 index += 1
                 src_text = strip_cjk_spaces(
                     " ".join(str(item.get("pdf_unicode", "")).split())
-                )  # chữ Nhật: dấu cách ở chỗ xuống dòng không thuộc văn bản
+                )  # Japanese: spaces at line breaks are not part of the text
                 records.append(
                     {
                         "id": paragraph_id(page_no, index, src_text),
@@ -160,7 +167,7 @@ def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
                         "kind": "body",
                         "layout_label": p.get(
                             "layout_label"
-                        ),  # nhãn bố cục của BabelDOC: "title" (tên bài, tiêu đề mục), "text", "caption"...
+                        ),  # BabelDOC layout label: "title" (paper title, section heading), "text", "caption"...
                         "src_box": normalize_box(p["box"], crop),
                         "dst_boxes": [
                             normalize_box(dst_boxes[(pi, p["debug_id"])] if (pi, p["debug_id"]) in dst_boxes else p["box"], crop)
@@ -170,8 +177,8 @@ def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
                         "source_key": source_key(str(item.get("input", ""))),
                         "src_raw": str(
                             item.get("input", "")
-                        ).strip(),  # chữ nguồn đúng như proxy nhận (có placeholder), để sửa tay và kiểm chốt chặn
-                        "dst_raw": str(p["unicode"]).strip(),  # bản dịch có placeholder: chữ mà ô sửa của app hiện ra
+                        ).strip(),  # source text exactly as the proxy received it (with placeholders), for manual edits and guard checks
+                        "dst_raw": str(p["unicode"]).strip(),  # translation with placeholders: the text the app's edit box shows
                     }
                 )
     except (KeyError, TypeError, IndexError) as e:
@@ -180,10 +187,11 @@ def read_il_paragraphs(work_dir: Path, started_at: float = 0.0) -> list[dict]:
 
 
 def fix_rotation(rows: list[dict], kind: str, pdf: Path) -> list[dict]:
-    """Đưa hàng của trang xoay (/Rotate) về khung chưa xoay như mọi đoạn khác trong bản đồ (CropBox chưa xoay).
+    """Bring rows of rotated pages (/Rotate) back to the unrotated frame like every other paragraph in the map (unrotated CropBox).
 
-    Khối trang ảnh do Apple Vision đọc từ ảnh render nên nằm trong khung hiển thị (đã xoay): khung được đổi về khung chưa xoay.
-    Hàng mục lục lấy từ chữ của PyMuPDF (đã ở khung chưa xoay) nên chỉ cần sửa kích thước trang."""
+    Image-page blocks are read by Apple Vision from the rendered image, so they are in the displayed (rotated) frame: the box is
+    converted to the unrotated frame. Contents-page rows come from PyMuPDF text (already in the unrotated frame), so only the
+    page size needs fixing."""
     import pymupdf
 
     if not rows:
@@ -206,11 +214,12 @@ def fix_rotation(rows: list[dict], kind: str, pdf: Path) -> list[dict]:
 
 
 def unrotate_box(box: list[float], degrees: float, width: float, height: float) -> list[float]:
-    """Ô chuẩn hoá (0..1, gốc trên trái) trong ảnh trang đã xoay thẳng bằng Pillow `rotate(degrees)` → hộp bao của nó trong ảnh trước khi
-    xoay.
+    """Normalized box (0..1, top-left origin) in a page image straightened with Pillow `rotate(degrees)` → its bounding box in the
+    image before rotation.
 
-    Pillow xoay ngược chiều kim đồng hồ quanh tâm ảnh, giữ nguyên kích thước; trục y hướng xuống nên điểm (x, y) tính từ tâm đi tới
-    (x cos + y sin, -x sin + y cos), và phép ngược là (x' cos - y' sin, x' sin + y' cos). `width`, `height`: cỡ trang theo điểm."""
+    Pillow rotates counter-clockwise around the image center, keeping the size; the y axis points down, so a point (x, y) measured
+    from the center goes to (x cos + y sin, -x sin + y cos), and the inverse is (x' cos - y' sin, x' sin + y' cos). `width`,
+    `height`: page size in points."""
     import math
 
     cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
@@ -224,11 +233,13 @@ def unrotate_box(box: list[float], degrees: float, width: float, height: float) 
 
 
 def unrotate_src_boxes(records: list[dict], angles: dict[int, float], pdf: Path) -> list[dict]:
-    """Đưa `src_box` của các trang scan được OCRmyPDF xoay thẳng về khung ảnh gốc, nơi app hiển thị PDF của người dùng.
+    """Bring the `src_box` of scanned pages that OCRmyPDF straightened back to the original image frame, where the app shows the
+    user's PDF.
 
-    `angles`: {số trang từ 1: góc xoay thẳng (độ)} do `ocr_pdf` ghi. `pdf` là PDF đã OCR, để lấy cỡ trang. `dst_boxes` giữ nguyên:
-    bản dịch được dựng trên ảnh đã thẳng nên khung đó mới đúng. Trang không có góc, góc 0 hay trang đặt /Rotate (ảnh render đã xoay,
-    không còn cùng khung với ô chuẩn hoá theo CropBox chưa xoay) không đổi."""
+    `angles`: {1-based page number: straightening angle (degrees)} written by `ocr_pdf`. `pdf` is the OCRed PDF, used for the page
+    size. `dst_boxes` stay as they are: the translation is built on the straightened image, so that frame is the correct one.
+    Pages without an angle, with angle 0, or with /Rotate set (the rendered image is rotated and no longer shares a frame with
+    boxes normalized to the unrotated CropBox) are unchanged."""
     import pymupdf
 
     todo = {page for page, angle in angles.items() if abs(angle) > 1e-6}
@@ -245,12 +256,13 @@ def unrotate_src_boxes(records: list[dict], angles: dict[int, float], pdf: Path)
 
 
 def records_from_rows(kind: str, rows: list[dict], after: list[dict] | None = None) -> list[dict]:
-    """Đoạn `toc` hoặc `image` từ các hàng do `tocpage` và `imagepage` cung cấp.
+    """`toc` or `image` paragraphs from the rows provided by `tocpage` and `imagepage`.
 
-    Mỗi hàng: {"page": chỉ số từ 0, "box": [x0, y0, x1, y1] theo điểm PDF gốc trên trái, "page_w", "page_h", "src", "dst", "source_key",
-    "src_raw", "dst_raw"} (`src_raw`, `dst_raw`: chữ proxy nhận và bản dịch thô của nó; thiếu thì lấy `src`, `dst`). Hai bên dùng cùng một
-    khung, vì chữ dịch được vẽ lại đúng chỗ chữ gốc. `after`: các đoạn đã có (ví dụ đoạn BabelDOC của cùng trang); thứ tự trong trang đánh
-    tiếp sau chúng để mã đoạn không trùng."""
+    Each row: {"page": 0-based index, "box": [x0, y0, x1, y1] in PDF points with top-left origin, "page_w", "page_h", "src", "dst",
+    "source_key", "src_raw", "dst_raw"} (`src_raw`, `dst_raw`: the text the proxy received and its raw translation; when missing,
+    `src` and `dst` are used). Both sides use the same box, because the translation is redrawn exactly where the source text was.
+    `after`: paragraphs that already exist (for example BabelDOC paragraphs of the same page); the in-page position continues after
+    them so paragraph ids do not collide."""
     records: list[dict] = []
     counters: collections.Counter = collections.Counter()
     for r in after or []:
@@ -283,9 +295,10 @@ def records_from_rows(kind: str, rows: list[dict], after: list[dict] | None = No
 
 
 def title_of(records: list[dict]) -> tuple[str, str] | None:
-    """(tên bài, bản dịch) từ các đoạn `layout_label: "title"` liền nhau đầu tiên trên trang 1 (tên bài hay trải hai dòng thành hai đoạn).
+    """(paper title, translation) from the first run of consecutive `layout_label: "title"` paragraphs on page 1 (a title often
+    spans two lines and becomes two paragraphs).
 
-    Không dùng dòng chữ to nhất trang 1: đó thường là dấu arXiv xoay dọc lề trái."""
+    The largest text line on page 1 is not used: it is usually the arXiv stamp rotated along the left margin."""
     first = sorted((r for r in records if r.get("page") == 1 and r.get("kind") == "body"), key=lambda r: int(str(r["id"]).split("-")[1]))
     picked: list[dict] = []
     for r in first:
@@ -293,22 +306,24 @@ def title_of(records: list[dict]) -> tuple[str, str] | None:
             picked.append(r)
         elif picked:
             break
-    src = join_cjk([str(r.get("src_text", "")) for r in picked])  # tên bài Nhật trải hai dòng: nối không dấu cách
+    src = join_cjk([str(r.get("src_text", "")) for r in picked])  # a Japanese title over two lines: join without a space
     if not src:
         return None
     return src, " ".join(" ".join(str(r.get("dst_text", "")) for r in picked).split())
 
 
 def merge_records(body: list[dict], extra: list[dict], replace_pages: set[int] | None = None) -> list[dict]:
-    """Gộp đoạn các loại. Đoạn `body` trên các trang trong `replace_pages` (số trang từ 1) bị bỏ: trang đó đã được vẽ lại bởi `tocpage`."""
+    """Merge paragraphs of all kinds. `body` paragraphs on pages in `replace_pages` (1-based page numbers) are dropped: those pages
+    were redrawn by `tocpage`."""
     skip = replace_pages or set()
     return [r for r in body if r["page"] not in skip] + extra
 
 
 def write_map(out_dir: Path, source_pdf: str, records: list[dict], run_started_at: float, book_rev: int | None = None) -> Path:
-    """Ghi `paragraphs.json` nguyên tử, các đoạn theo trang rồi theo thứ tự trong trang.
+    """Write `paragraphs.json` atomically, paragraphs sorted by page and then by position within the page.
 
-    `book_rev` (cuốn sách dịch dần): số lần commit của cuốn, cùng giá trị với `result.json`, để biết hai file thuộc cùng một lần commit."""
+    `book_rev` (book translated chapter by chapter): the book's commit count, the same value as in `result.json`, so it is known
+    that both files belong to the same commit."""
     ordered = sorted(records, key=lambda r: (r["page"], int(r["id"].split("-")[1])))
     payload = {
         "version": VERSION,
@@ -320,16 +335,16 @@ def write_map(out_dir: Path, source_pdf: str, records: list[dict], run_started_a
     if book_rev is not None:
         payload["book_rev"] = book_rev
     path = out_dir / FILE_NAME
-    # Hình dạng: packages/contracts/schema/paragraphs.schema.json. Ghi tay, không qua `contracts_io.dump`: dịch thêm gộp các đoạn của bản đồ
-    # cũ mà `read_map` không kiểm từng đoạn, nên kiểm ở đây thì một bản đồ cũ có đoạn lạ (đang được chuyển nguyên) sẽ làm hỏng lần dịch
-    # thêm.
+    # Shape: packages/contracts/schema/paragraphs.schema.json. Written by hand, not through `contracts_io.dump`: an append
+    # translation merges the paragraphs of the old map, which `read_map` does not validate one by one, so validating here would let
+    # an old map with an unexpected paragraph (being carried over unchanged) break the append translation.
     atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=1))
     return path
 
 
 def read_map(out_dir: Path) -> dict | None:
-    """Bản đồ đoạn nếu có `version` 1 và mảng `paragraphs`; các đoạn không được kiểm ở đây (như Rust): ai dùng trường nào thì kiểm trường
-    đó."""
+    """The paragraph map if it has `version` 1 and a `paragraphs` array; paragraphs are not validated here (same as in Rust):
+    whoever uses a field validates that field."""
     try:
         data = json.loads((out_dir / FILE_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):

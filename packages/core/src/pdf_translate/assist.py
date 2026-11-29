@@ -1,6 +1,6 @@
-"""Trợ lý đọc tài liệu: `pdf-translate assist --stdio`, tiến trình thường trực nhận câu hỏi và stream câu trả lời tiếng Việt.
+"""Reading assistant: `pdf-translate assist --stdio`, a long-running process that receives questions and streams Vietnamese answers.
 
-Hợp đồng JSONL (mỗi dòng một JSON):
+JSONL contract (one JSON per line):
   stdin:  {"id", "type": "ask", "mode": "explain|chat", "model", "out_dir", "selection", "paragraph_id", "side": "src|dst",
            "messages": [{"role", "content"}]}
           {"id", "type": "cancel"}
@@ -8,11 +8,12 @@ Hợp đồng JSONL (mỗi dòng một JSON):
           {"id", "type": "delta", "text"}
           {"id", "type": "done", "usage": {"prompt_tokens", "completion_tokens", "cost_usd"}}
           {"id", "type": "error", "message"}
-          {"id", "type": "cancelled"}   (xác nhận đã dừng theo `cancel`)
-Log cho người đọc đi stderr. Tiến trình thoát khi stdin đóng hoặc khi ghi stdout báo BrokenPipe, nên không mồ côi khi app chết.
+          {"id", "type": "cancelled"}   (confirms the request stopped after `cancel`)
+Human-readable logs go to stderr. The process exits when stdin closes or when writing stdout raises BrokenPipe, so it is not
+orphaned when the app dies.
 
-Chữ lấy từ tài liệu (đoạn, vùng chọn, tóm tắt, thuật ngữ) được bọc trong dấu phân cách có mã ngẫu nhiên và prompt nói rõ đó là dữ liệu,
-không phải lệnh.
+Text taken from the document (paragraph, selection, summary, terms) is wrapped in delimiters carrying a random code, and the prompt
+states clearly that it is data, not instructions.
 """
 
 import asyncio
@@ -48,8 +49,9 @@ class BadRequest(ValueError):
 
 
 def fence(text: str, nonce: str) -> str:
-    """Bọc `text` trong dấu phân cách có mã `nonce`. Chữ trong tài liệu không thể đoán mã nên không đóng được dấu phân cách."""
-    text = text.replace("<<<", "‹‹‹").replace(">>>", "›››")  # không cho chữ trong tài liệu giả dấu phân cách
+    """Wrap `text` in delimiters carrying the code `nonce`. Text in the document cannot guess the code, so it cannot close the
+    delimiter."""
+    text = text.replace("<<<", "‹‹‹").replace(">>>", "›››")  # do not let document text fake a delimiter
     return f"<<<DU_LIEU:{nonce}>>>\n{text}\n<<<HET_DU_LIEU:{nonce}>>>"
 
 
@@ -62,7 +64,7 @@ JA_NOTE = "\n\nBản gốc là tiếng Nhật: tên người viết theo romaji;
 
 
 def source_lang_of(out_dir: Path) -> str:
-    """Ngôn ngữ nguồn của bản dịch trong `out_dir` (`result.json`; thiếu file hay thiếu khóa là tiếng Anh)."""
+    """Source language of the translation in `out_dir` (`result.json`; a missing file or key means English)."""
     try:
         lang = json.loads((out_dir / "result.json").read_text(encoding="utf-8")).get("source_lang")
     except (OSError, ValueError, AttributeError):
@@ -71,14 +73,14 @@ def source_lang_of(out_dir: Path) -> str:
 
 
 def glossary_terms(out_dir: Path, text: str) -> tuple[list[tuple[str, str]], dict]:
-    """(thuật ngữ trong bảng có xuất hiện trong `text`, report của lượt 0). Thiếu file nào thì bỏ phần đó, không báo lỗi."""
+    """(glossary terms that appear in `text`, the pass-0 report). A missing file just drops that part, without an error."""
     try:
         result = json.loads((out_dir / "result.json").read_text(encoding="utf-8"))
         csv_path = Path(result["glossary"])
     except (OSError, ValueError, KeyError, TypeError):
         return [], {}
     terms: list[tuple[str, str]] = []
-    lowered = strip_cjk_spaces(text).lower()  # chữ Nhật chọn từ pdf.js có thể còn dấu cách ở chỗ xuống dòng
+    lowered = strip_cjk_spaces(text).lower()  # Japanese text selected in pdf.js may still have spaces at line breaks
     try:
         with open(csv_path, encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f):
@@ -98,7 +100,8 @@ _MAP_CACHE: dict[str, tuple[tuple[int, int], dict | None]] = {}
 
 
 def cached_map(out_dir: Path) -> dict | None:
-    """`parmap.read_map` có nhớ theo (mtime, kích thước): hỏi liên tục về cùng một tài liệu không đọc lại file lớn mỗi lần."""
+    """`parmap.read_map` memoized by (mtime, size): repeated questions about the same document do not re-read a large file every
+    time."""
     path = out_dir / parmap.FILE_NAME
     try:
         st = path.stat()
@@ -116,7 +119,8 @@ def cached_map(out_dir: Path) -> dict | None:
 
 
 def build_context(out_dir: Path, paragraph_id: str | None, selection: str, nonce: str) -> str:
-    """Khối ngữ cảnh gửi kèm câu hỏi: tên tài liệu, tóm tắt và ngành, đoạn gốc và bản dịch, thuật ngữ trong đoạn. Không gửi toàn văn."""
+    """Context block sent with the question: document name, summary and field, source paragraph and its translation, terms in the
+    paragraph. The full text is never sent."""
     data = cached_map(out_dir)
     paragraph = next((p for p in (data or {}).get("paragraphs", []) if p.get("id") == paragraph_id), None) if paragraph_id else None
     text_for_terms = " ".join(
@@ -144,10 +148,10 @@ def build_context(out_dir: Path, paragraph_id: str | None, selection: str, nonce
 
 
 def build_messages(req: dict) -> list[dict]:
-    """Dựng danh sách messages gửi LLM từ request đã kiểm. Ném BadRequest nếu request sai.
+    """Build the message list sent to the LLM from a validated request. Raises BadRequest when the request is invalid.
 
-    Kiểm từng khóa theo kiểu của `AskRequest` (không kiểm cả dòng bằng model): khóa lạ bị bỏ qua, khóa vắng có giá trị mặc định,
-    và mỗi lỗi có lời báo riêng."""
+    Each key is checked against the type in `AskRequest` (the whole line is not validated with the model): unknown keys are
+    ignored, missing keys get defaults, and every error has its own message."""
     mode = req.get("mode")
     if not field_valid(AskRequest, "mode", mode):
         raise BadRequest("mode phải là explain hoặc chat")
@@ -203,7 +207,7 @@ class Assistant:
     def llm_for(self, model: str) -> LLM:
         api_base = self.api_base or os.environ.get("PDF_TRANSLATE_API_BASE") or None
         if not api_base:
-            ensure_provider_key(model)  # thiếu key thì báo ở từng request, tiến trình vẫn sống
+            ensure_provider_key(model)  # a missing key is reported per request, the process stays alive
         if model not in self.llms:
             self.llms[model] = LLM(model, qps=float(os.environ.get("PDF_TRANSLATE_QPS", "8")), api_base=api_base)
         return self.llms[model]
@@ -211,11 +215,11 @@ class Assistant:
     async def run_ask(self, req: dict) -> None:
         rid = req["id"]
         try:
-            # model của request, rồi PDF_TRANSLATE_MODEL của file env, rồi model mặc định: cùng thứ tự với lượt dịch
+            # the request's model, then PDF_TRANSLATE_MODEL from the env file, then the default model: same order as the translation pass
             model = req.get("model") or os.environ.get("PDF_TRANSLATE_MODEL") or DEFAULT_MODEL
             if not isinstance(model, str) or not model.strip() or len(model) > 200:
                 raise BadRequest("model không hợp lệ")
-            messages = await asyncio.to_thread(build_messages, req)  # đọc bản đồ đoạn (có thể hàng chục MB) ngoài vòng lặp sự kiện
+            messages = await asyncio.to_thread(build_messages, req)  # read the paragraph map (can be tens of MB) off the event loop
             llm = self.llm_for(model.strip())
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 async for part in llm.astream(messages):
@@ -230,7 +234,7 @@ class Assistant:
             await self.emit({"id": rid, "type": "error", "message": "Hết thời gian chờ câu trả lời"})
         except (BadRequest, LLMError, RuntimeError) as e:
             await self.emit({"id": rid, "type": "error", "message": redact(str(e))})
-        except Exception as e:  # noqa: BLE001 - một request hỏng không được làm chết tiến trình
+        except Exception as e:  # noqa: BLE001 - one broken request must not kill the process
             await self.emit({"id": rid, "type": "error", "message": redact(f"{type(e).__name__}: {e}")})
         finally:
             self.tasks.pop(rid, None)
@@ -245,7 +249,7 @@ class Assistant:
             await self.emit({"type": "error", "message": "Request phải là một đối tượng JSON"})
             return
         rid = req.get("id")
-        if not field_valid(AskRequest, "id", rid) or not isinstance(rid, str):  # chuỗi 1-100 ký tự, cùng luật cho ask và cancel
+        if not field_valid(AskRequest, "id", rid) or not isinstance(rid, str):  # string of 1-100 characters, same rule for ask and cancel
             await self.emit({"type": "error", "message": "Request thiếu id"})
             return
         kind = req.get("type")
@@ -272,16 +276,16 @@ class Assistant:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-TOO_LONG = object()  # dòng request dài hơn MAX_LINE
+TOO_LONG = object()  # request line longer than MAX_LINE
 
 
 def read_stdin_lines(loop: asyncio.AbstractEventLoop, lines: asyncio.Queue) -> None:
-    """Đọc stdin từng dòng trong một luồng riêng và đẩy vào `lines`; hết stdin thì đẩy b"". Dòng dài quá MAX_LINE bị bỏ tới hết dòng
-    và báo bằng TOO_LONG.
+    """Read stdin line by line in a separate thread and push the lines into `lines`; at end of stdin push b"". A line longer than
+    MAX_LINE is discarded up to its end and reported as TOO_LONG.
 
-    Không dùng pipe của asyncio vì vòng sự kiện trên Windows không đọc được pipe ẩn danh mà app nối vào stdin. Đọc bằng os.read chứ
-    không qua sys.stdin.buffer: luồng này còn chờ đọc lúc tiến trình thoát, và nếu nó đang giữ khoá của bộ đệm stdin thì Python huỷ
-    tiến trình (SIGABRT) ở bước dọn dẹp."""
+    asyncio pipes are not used because the Windows event loop cannot read the anonymous pipe the app connects to stdin. Reading
+    uses os.read rather than sys.stdin.buffer: this thread is still blocked reading when the process exits, and if it holds the
+    stdin buffer lock then Python aborts the process (SIGABRT) during cleanup."""
     put = lambda item: loop.call_soon_threadsafe(lines.put_nowait, item)  # noqa: E731
     buf, skipping = bytearray(), False
     try:
@@ -301,7 +305,7 @@ def read_stdin_lines(loop: asyncio.AbstractEventLoop, lines: asyncio.Queue) -> N
                 skipping = True
         if buf and not skipping:
             put(bytes(buf))
-    except (OSError, ValueError):  # stdin hỏng thì coi như hết stdin: tiến trình thoát thay vì treo
+    except (OSError, ValueError):  # a broken stdin counts as end of stdin: the process exits instead of hanging
         pass
     finally:
         put(b"")
@@ -317,22 +321,22 @@ async def serve(args) -> int:
     async def emit(event: dict) -> None:
         line = redact(
             json.dumps(event, ensure_ascii=False), patterns=False
-        )  # lời lỗi đã được che đủ ở chỗ tạo; câu trả lời hợp lệ không bị biến `sk-...` thành `***`
+        )  # error messages are already fully redacted where they are created; a valid answer must not have `sk-...` turned into `***`
         async with write_lock:
             try:
                 out.write(line + "\n")
                 out.flush()
-            except (BrokenPipeError, ValueError):  # app đã chết hoặc đóng stdout: thoát, không để tiến trình mồ côi
+            except (BrokenPipeError, ValueError):  # the app died or closed stdout: exit, do not leave an orphan process
                 stop.set()
 
     loop = asyncio.get_running_loop()
-    if sys.platform != "win32":  # Windows: không có tín hiệu này cho vòng sự kiện; app dừng lõi bằng cách kết thúc cả cây tiến trình
+    if sys.platform != "win32":  # Windows: no such signals for the event loop; the app stops the core by ending the whole process tree
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
     lines: asyncio.Queue = asyncio.Queue()
     threading.Thread(target=read_stdin_lines, args=(loop, lines), daemon=True).start()
     assistant = Assistant(emit, args.env_file, args.api_base)
-    await asyncio.to_thread(__import__, "litellm")  # nạp trước (khoảng 2 giây) để câu hỏi đầu tiên không phải chờ
+    await asyncio.to_thread(__import__, "litellm")  # preload (about 2 seconds) so the first question does not wait
     await emit({"type": "ready", "version": __version__})
     try:
         while not stop.is_set():
@@ -347,7 +351,7 @@ async def serve(args) -> int:
             if raw is TOO_LONG:
                 await emit({"type": "error", "message": "Request quá lớn"})
                 continue
-            if not raw:  # EOF: app đã đóng stdin
+            if not raw:  # EOF: the app closed stdin
                 break
             line = raw.decode("utf-8", errors="replace").strip()
             if line:

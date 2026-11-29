@@ -1,8 +1,9 @@
-"""Ngôn ngữ nguồn của tài liệu: `en` hoặc `ja` (bản dịch luôn ra tiếng Việt).
+"""Source language of the document: `en` or `ja` (the translation is always Vietnamese).
 
-Lõi nhận ngôn ngữ MỘT lần ở đầu lần dịch (`resolve`, kể cả bản scan) rồi truyền đi: `--lang-in` của BabelDOC, mã OCR, prompt, bảng
-thuật ngữ, khóa cache. Nhận diện bằng tỉ lệ kana và kanji trên chữ của PDF, không thêm thư viện; app (TypeScript) tính cùng luật từ
-chữ pdf.js, ca kiểm dùng chung ở `apps/desktop/src/translate/fixtures/source-lang-cases.json`.
+The core determines the language ONCE at the start of a translation (`resolve`, scans included) and then passes it on: BabelDOC's
+`--lang-in`, the OCR code, the prompt, the glossary, the cache key. Detection uses the share of kana and kanji among the PDF's
+letters, with no extra library; the app (TypeScript) computes the same rule from pdf.js text, with shared test cases in
+`apps/desktop/src/translate/fixtures/source-lang-cases.json`.
 """
 
 from __future__ import annotations
@@ -17,34 +18,34 @@ CHOICES = ("auto", *SOURCE_LANGS)
 DEFAULT = "en"
 NAMES = {"en": "tiếng Anh", "ja": "tiếng Nhật"}
 
-# Mã OCR (OCRmyPDF/RapidOCR) và danh sách ngôn ngữ nhận diện của Apple Vision theo ngôn ngữ nguồn: một bảng duy nhất
+# OCR code (OCRmyPDF/RapidOCR) and Apple Vision recognition languages per source language: a single table
 OCR_CODES = {"en": ("eng", ("en-US",)), "ja": ("jpn", ("ja-JP", "en-US"))}
 
-MIN_LETTERS = 200  # dưới ngần này chữ thì không đủ căn cứ
+MIN_LETTERS = 200  # below this many letters there is not enough evidence
 SAMPLE_PAGES = 10
-KANA_SHARE = 0.05  # kana / chữ
-CJK_SHARE = 0.20  # (kana + kanji) / chữ
+KANA_SHARE = 0.05  # kana / letters
+CJK_SHARE = 0.20  # (kana + kanji) / letters
 LETTER_RE = regex.compile(r"\p{L}")
 LATIN_RE = regex.compile(r"\p{Script=Latin}")
 
 
 class SourceLangError(RuntimeError):
-    """Không xác định được ngôn ngữ nguồn; thông báo dành cho người dùng."""
+    """The source language could not be determined; the message is meant for the user."""
 
 
 @dataclasses.dataclass(frozen=True)
 class Detection:
-    lang: str | None  # "en", "ja"; None: chưa đủ chữ hoặc chữ CJK không phải tiếng Nhật
+    lang: str | None  # "en", "ja"; None: not enough letters, or CJK text that is not Japanese
     letters: int
-    ambiguous_cjk: bool = False  # nhiều chữ Hán nhưng gần như không có kana (tiếng Trung hay ngôn ngữ khác): không dịch được bằng đường này
+    ambiguous_cjk: bool = False  # many Han characters but almost no kana (Chinese or another language): cannot be translated by this path
 
 
 SYSTEM_PROMPTS = {"en": "system-vi.txt", "ja": "system-vi.ja.txt"}
 
 
 def system_prompt(lang: str) -> str:
-    """Prompt hệ thống cho BabelDOC, trang mục lục và trang ảnh theo ngôn ngữ nguồn; giá trị lạ là lỗi, không âm thầm dùng prompt tiếng
-    Anh."""
+    """System prompt for BabelDOC, contents pages and image pages by source language; an unknown value is an error, the English
+    prompt is not used silently."""
     from . import resource_path
 
     try:
@@ -70,7 +71,8 @@ def from_ocr_code(code: str) -> str:
 
 
 def detection(text: str) -> Detection:
-    """Đếm kana, kanji và chữ Latin của `text`. `ja` khi kana ≥ 5% và kana + kanji ≥ 20% số chữ; `en` khi còn lại mà chữ Hán ít."""
+    """Count the kana, kanji and Latin letters of `text`. `ja` when kana >= 5% and kana + kanji >= 20% of the letters; `en` otherwise
+    when Han characters are few."""
     from .cjk import HAN_RE, KANA_RE
 
     kana = len(KANA_RE.findall(text))
@@ -87,7 +89,7 @@ def detection(text: str) -> Detection:
 
 
 def detect(text: str) -> str | None:
-    """`"ja"`, `"en"` hoặc None (dưới 200 chữ, hoặc nhiều chữ Hán mà không có kana)."""
+    """`"ja"`, `"en"` or None (under 200 letters, or many Han characters without kana)."""
     return detection(text).lang
 
 
@@ -96,8 +98,8 @@ def sample_indexes(total: int, pages: list[int] | None) -> list[int]:
 
 
 def detect_pdf(pdf: Path, pages: list[int] | None = None, min_chars: int = 50) -> Detection:
-    """Nhận ngôn ngữ từ lớp chữ của các trang có chữ trong dải `pages` (chỉ số từ 0; None là cả tài liệu), tới khi đủ 200 chữ hoặc hết 10
-    trang."""
+    """Detect the language from the text layer of the pages with text in the range `pages` (0-based indexes; None is the whole
+    document), until 200 letters are collected or 10 pages are used."""
     import pypdfium2 as pdfium
 
     doc = pdfium.PdfDocument(str(pdf))
@@ -115,7 +117,8 @@ def detect_pdf(pdf: Path, pages: list[int] | None = None, min_chars: int = 50) -
 
 
 def detect_scan(pdf: Path, pages: list[int] | None = None) -> Detection:
-    """Nhận ngôn ngữ của bản scan: OCR nhanh các trang đầu (giữ chữ CJK) tới khi đủ 200 chữ hoặc hết 10 trang."""
+    """Detect the language of a scan: quick OCR of the first pages (keeping CJK text) until 200 letters are collected or 10 pages
+    are used."""
     import numpy as np
     import pypdfium2 as pdfium
 
@@ -127,7 +130,7 @@ def detect_scan(pdf: Path, pages: list[int] | None = None) -> Detection:
     for n, i in enumerate(sample_indexes(len(doc), pages)):
         if n >= SAMPLE_PAGES:
             break
-        image = np.asarray(doc[i].render(scale=150 / 72).to_pil().convert("RGB"))[:, :, ::-1].copy()  # pyright: ignore[reportArgumentType] - pypdfium2 annotates scale as int; it takes any number; BGR cho RapidOCR
+        image = np.asarray(doc[i].render(scale=150 / 72).to_pil().convert("RGB"))[:, :, ::-1].copy()  # pyright: ignore[reportArgumentType] - pypdfium2 annotates scale as int; it takes any number; BGR for RapidOCR
         chunks.append("\n".join(t for t, *_ in rapid_engine.raw_lines(image, engine, lang="ja")))
         found = detection("\n".join(chunks))
         if found.letters >= MIN_LETTERS:
@@ -136,10 +139,12 @@ def detect_scan(pdf: Path, pages: list[int] | None = None) -> Detection:
 
 
 def resolve(requested: str, pdf: Path, pages_spec: str | None = None, ocr: str = "auto", log=print) -> tuple[str, str]:
-    """Ngôn ngữ nguồn đã giải: (`en` hay `ja`, nguồn gốc "chọn tay" hay "tự nhận"). `requested` là một trong `CHOICES`.
+    """Resolved source language: (`en` or `ja`, origin "chọn tay" (chosen by hand) or "tự nhận" (auto-detected)). `requested` is
+    one of `CHOICES`.
 
-    Có lớp chữ: đọc chữ của PDF. Trang chỉ có ảnh mà chưa đủ chữ: OCR nhanh các trang đó. Không đủ căn cứ ở PDF có lớp chữ (quá ít chữ):
-    `en`, có ghi log; ở bản scan: dừng và yêu cầu chọn tay, không âm thầm đoán."""
+    With a text layer: read the PDF's text. Image-only pages when there are not enough letters yet: quick OCR of those pages. Not
+    enough evidence in a PDF with a text layer (too few letters): `en`, with a log line; in a scan: stop and ask for a manual
+    choice, never guess silently."""
     if requested in SOURCE_LANGS:
         return requested, "chọn tay"
     if requested != "auto":
