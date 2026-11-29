@@ -50,9 +50,9 @@ def build_source(kind: str) -> pymupdf.Document:
     doc = pymupdf.open()
     page = doc.new_page(width=576, height=648)
     page.insert_text((60, 100), "Contents", fontname="tiit", fontsize=20)
-    page.insert_text((60, 40), "x", fontname="tiro", fontsize=8)  # chữ đầu trang: số trang x + "contents"
+    page.insert_text((60, 40), "x", fontname="tiro", fontsize=8)  # page header: page number x + "contents"
     page.insert_text((75, 40), "contents", fontname="tiro", fontsize=8)
-    y = 435 if kind == "bottom" else 160  # bottom: mục cuối trang nằm sát lề dưới, không được tính là chữ cuối trang
+    y = 435 if kind == "bottom" else 160  # bottom: last entry sits at the bottom margin, must not count as footer text
     entries = list(CHAPTERS)
     if kind == "wrapped":
         entries.insert(3, ("1.9", "Wrapped: a very long entry title that does not fit on a single line of the contents page", "6"))
@@ -60,7 +60,7 @@ def build_source(kind: str) -> pymupdf.Document:
         sub = "." in num
         size = 9 if sub else 10
         x_num, x_title = (80 if sub else 60), (115 if sub else 78)
-        if kind == "merged" and not sub:  # số chương sát tên chương: một ô chữ "1 Introduction"
+        if kind == "merged" and not sub:  # chapter number next to the chapter title: one text span "1 Introduction"
             x_title = x_num + pymupdf.get_text_length(num, fontname="tiro", fontsize=size) + 3
         font = "tiro" if sub else "tiit"
         if not (kind == "merged" and not sub):
@@ -79,9 +79,9 @@ def build_source(kind: str) -> pymupdf.Document:
             start, stop = x_title + width + 6, 500 - pw - 6
             pitch = pymupdf.get_text_length(". ", fontname="tiro", fontsize=size)
             dots = ". " * int((stop - start) / pitch)
-            if kind == "leadersame":  # chấm dính cùng đoạn chữ với tên mục
+            if kind == "leadersame":  # dots in the same text span as the entry title
                 page.insert_text((x_title, y), title + " " + dots, fontname=font, fontsize=size)
-            elif kind == "vdots":  # chấm dẫn là nhiều chấm tròn vẽ bằng hình
+            elif kind == "vdots":  # the leader is many round dots drawn as shapes
                 shape = page.new_shape()
                 x = start + 1
                 while x < stop:
@@ -89,7 +89,7 @@ def build_source(kind: str) -> pymupdf.Document:
                     x += 3.2
                 shape.finish(fill=(0, 0, 0), color=None)
                 shape.commit()
-            elif kind == "vdash":  # chấm dẫn là một nét đứt
+            elif kind == "vdash":  # the leader is one dashed line
                 shape = page.new_shape()
                 shape.draw_line((start, y - 1.2), (stop, y - 1.2))
                 shape.finish(color=(0, 0, 0), width=1.4, dashes="[0.1 3.3] 0", lineCap=1)

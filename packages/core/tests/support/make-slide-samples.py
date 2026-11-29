@@ -1,13 +1,14 @@
-"""Dựng hai bộ slide mẫu thành PDF chỉ có ảnh để đo đường vẽ lại trang ảnh (phase 6).
+"""Build two sample slide decks as image-only PDFs to measure the image-page redraw route (phase 6).
 
   uv run python packages/core/tests/support/make-slide-samples.py [--out samples/slides]
 
-Mỗi slide là một trang HTML chụp bằng Chrome không giao diện ở 2x (2668×1500) rồi nén JPEG 90, mỗi PDF là một ảnh phủ kín mỗi trang
-(960×540 pt, giống slide xuất ảnh thật). Hai bộ cố ý khác kiểu với slide Opus (nền sáng, thẻ trắng, chữ serif):
-  - dark-deck: nền tối, chữ màu, khối mã đơn cách, số liệu lớn, bảng trên nền tối;
-  - gradient-deck: nền gradient, thẻ kính mờ, biểu đồ cột, bảng đè lên nền có vân như ảnh chụp.
-Chữ nguồn của từng slide (bản chép tay theo thứ tự đọc) ghi ra packages/core/tests/fixtures/slides-<tên>.txt, dùng cho
-kiểm độ đúng OCR của `packages/core/tests/test_imagepage_vision.py` (đặt `IMAGEPAGE_VISION_PDF` và `IMAGEPAGE_VISION_FIXTURE`).
+Each slide is an HTML page captured with headless Chrome at 2x (2668×1500) then compressed as JPEG 90; each PDF has one full-page image
+per page (960×540 pt, like slides exported as images). Both decks deliberately differ in style from the Opus slides (light background,
+white cards, serif text):
+  - dark-deck: dark background, colored text, monospace code blocks, large figures, a table on a dark background;
+  - gradient-deck: gradient background, frosted-glass cards, a bar chart, a table over a textured background like a photo.
+The source text of each slide (a hand transcript in reading order) is written to packages/core/tests/fixtures/slides-<name>.txt, used
+for the OCR accuracy check of `packages/core/tests/test_imagepage_vision.py` (set `IMAGEPAGE_VISION_PDF` and `IMAGEPAGE_VISION_FIXTURE`).
 """
 
 import argparse

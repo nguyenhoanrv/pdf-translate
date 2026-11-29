@@ -1,19 +1,21 @@
-"""Máy chủ OpenAI-compatible giả lập để chạy thử toàn pipeline mà không tốn tiền API.
+"""Fake OpenAI-compatible server for running the whole pipeline without spending money on the API.
 
-Nhận diện từng loại prompt của pdf-translate và trả về câu trả lời đúng định dạng:
-  - request dịch của BabelDOC (mảng JSON hoặc một đoạn): trả nguyên văn đoạn nguồn, thêm tiền tố "[VI] "
-  - lượt soát (bản nháp đi kèm): trả lại đúng bản nháp
-  - lượt 0 (tóm tắt / rút thuật ngữ / soát bảng): JSON rỗng hoặc tóm tắt cố định
-  - `--tag-file FILE`: mỗi request đọc lại file này; có chữ thì bản dịch là "[VI] <tag> <nguồn>" và bản dịch thuật ngữ gắn thêm "-<tag>",
-    để test biết một đoạn hay một thuật ngữ do lần chạy nào tạo ra (test ghi tag mới trước mỗi lần chạy; chỉ dùng chữ, không dùng số)
-  - `--terms a,b,c`: khi lượt 0 rút thuật ngữ từ một khối chữ, trả về mọi thuật ngữ trong danh sách có trong khối đó ("[VI] a" hoặc
+Recognizes each kind of pdf-translate prompt and returns an answer in the right format:
+  - BabelDOC translation requests (JSON array or a single paragraph): return the source paragraph verbatim, prefixed with "[VI] "
+  - review pass (draft attached): return exactly the draft
+  - pass 0 (summary / glossary extraction / glossary review): empty JSON or a fixed summary
+  - `--tag-file FILE`: every request rereads this file; if it has text, the translation is "[VI] <tag> <source>" and glossary
+    translations get "-<tag>" appended, so a test can tell which run produced a paragraph or a term (the test writes a new tag before each
+    run; letters only, no digits)
+  - `--terms a,b,c`: when pass 0 extracts terms from a text block, return every term of the list that occurs in that block ("[VI] a" or
     "a-<tag>")
-  - `--no-cost`: không ghi `cost` trong usage (nhà cung cấp không báo giá)
-  - `--delay S`: chờ S giây trước khi trả lời mỗi request (để test kịp hủy giữa chừng)
-  - `--fail401-after N`: N request đầu trả lời bình thường, từ request thứ N+1 trả 401 (lỗi giữa chừng có tốn tiền)
+  - `--no-cost`: do not write `cost` in usage (a provider that reports no price)
+  - `--delay S`: wait S seconds before answering each request (so a test has time to cancel midway)
+  - `--fail401-after N`: the first N requests are answered normally, from request N+1 on it returns 401 (a mid-run error that has cost
+    money)
 
-Dùng:  uv run python packages/core/tests/support/stub_llm.py --port 9911
-Rồi:   OPENAI_API_KEY=stub uv run pdf-translate translate <pdf> --model openai/stub --api-base http://127.0.0.1:9911/v1
+Usage:  uv run python packages/core/tests/support/stub_llm.py --port 9911
+Then:   OPENAI_API_KEY=stub uv run pdf-translate translate <pdf> --model openai/stub --api-base http://127.0.0.1:9911/v1
 `--port 0` lets the OS pick a free port; the first stdout line always carries the real URL (packages/core/tests/support/pytest_plugin.py
 reads it).
 """
@@ -45,7 +47,7 @@ def current_tag() -> str:
 def answer(text: str) -> str:
     tag = current_tag()
     mark = f"{tag} " if tag else ""
-    if ASSIST_MARKER in text:  # lệnh assist: trả lời thử nghiệm, có đánh dấu để test thấy đúng phần ngữ cảnh đã gửi
+    if ASSIST_MARKER in text:  # assist command: test answer, with a marker so the test can see the right part of the context was sent
         last = text.rsplit("\n\n", 1)[-1].strip().splitlines()[-1] if text.strip() else ""
         return "Trả lời thử nghiệm cho: " + last[:80] + ". " + " ".join(f"ý{i}" for i in range(1, 9))
     if "=== BẢN NHÁP (JSON) ===" in text or "=== BẢN NHÁP ===" in text:
@@ -57,7 +59,7 @@ def answer(text: str) -> str:
         )
     if SINGLE_MARKER in text:
         return "[VI] " + mark + source_of_single(text)
-    if TERMS and "Output ONLY a valid JSON array of objects" in text:  # lượt 0 rút thuật ngữ
+    if TERMS and "Output ONLY a valid JSON array of objects" in text:  # pass 0 glossary extraction
         chunk = text.rsplit("Text:\n```\n", 1)[-1].lower()
         return json.dumps([{"src": t, "tgt": f"{t}-{tag}" if tag else f"vi {t}"} for t in TERMS if t.lower() in chunk], ensure_ascii=False)
     if "Phần đầu tài liệu:" in text:
@@ -68,17 +70,17 @@ def answer(text: str) -> str:
     return "[]"
 
 
-FAIL401_ALL = False  # --fail401: mọi request đều báo 401 có chứa key
+FAIL401_ALL = False  # --fail401: every request reports 401 containing the key
 FAIL401_AFTER: int | None = None  # --fail401-after N
 DELAY = 0.0  # --delay S
 NO_COST = False  # --no-cost
 SERVED = 0
 SERVED_LOCK = threading.Lock()
-LOG_PATH: str | None = None  # --log: ghi mỗi request nhận được (JSON một dòng) để test xem nội dung
+LOG_PATH: str | None = None  # --log: write every request received (one JSON line) so tests can inspect its content
 
 
 def sse(handler, req: dict, text: str, content: str) -> None:
-    """Trả lời dạng stream (text/event-stream). "[SLOW]" trong request làm mỗi chunk chậm 0,3 s; "[CUT]" ngắt kết nối giữa chừng."""
+    """Streaming answer (text/event-stream). "[SLOW]" in the request makes each chunk 0.3 s slower; "[CUT]" drops the connection midway."""
     handler.send_response(200)
     handler.send_header("Content-Type", "text/event-stream")
     handler.send_header("Transfer-Encoding", "chunked")
@@ -99,7 +101,7 @@ def sse(handler, req: dict, text: str, content: str) -> None:
                 handler.wfile.flush()
                 handler.connection.shutdown(
                     socket.SHUT_RDWR
-                )  # ngắt hẳn kết nối (đóng đơn thuần không đủ vì còn tham chiếu từ rfile, wfile)
+                )  # drop the connection for real (a plain close is not enough because rfile and wfile still hold references)
                 return
             if delay:
                 time.sleep(delay)
@@ -146,7 +148,7 @@ class Handler(BaseHTTPRequestHandler):
             late = FAIL401_AFTER is not None and SERVED > FAIL401_AFTER
         if DELAY:
             time.sleep(DELAY)
-        if FAIL401_ALL or late or "[FAIL401]" in text:  # lỗi xác thực có chứa key, như nhà cung cấp thật hay làm
+        if FAIL401_ALL or late or "[FAIL401]" in text:  # authentication error containing the key, as real providers do
             key = self.headers.get("Authorization", "").replace("Bearer ", "")
             body = json.dumps(
                 {
@@ -169,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         usage = {"prompt_tokens": len(text) // 4, "completion_tokens": len(content) // 4, "total_tokens": (len(text) + len(content)) // 4}
         if not NO_COST:
-            usage["cost"] = (len(text) * 0.28 + len(content) * 0.42) / 4e6  # giá giả theo token, để test offline đi qua nhánh có tiền
+            usage["cost"] = (len(text) * 0.28 + len(content) * 0.42) / 4e6  # fake per-token price: offline tests take the cost branch
         body = json.dumps(
             {
                 "id": "chatcmpl-stub",

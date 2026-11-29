@@ -1,12 +1,15 @@
-"""Dựng ba PDF tổng hợp cho bài kiểm lõi đóng gói khi máy không có `samples/` (máy build của CI): không cần mạng hay Chrome.
+"""Build three synthetic PDFs for the bundled-core test when the machine has no `samples/` (the CI build machine): no network or
+Chrome needed.
 
-  uv run python packages/core/tests/support/make-ci-samples.py <thư mục ra>
+  uv run python packages/core/tests/support/make-ci-samples.py <output directory>
 
-Ra ba file có tên cố định, mỗi file đi một đường dịch khác của lõi:
-  - text.pdf: bài báo hai cột có tiêu đề, mục, công thức và một câu nhiều ký hiệu (đường PDF có chữ);
-  - scan.pdf: trang trên raster hoá ở 150 dpi, xám, nghiêng nhẹ, chèn làm ảnh, không còn lớp chữ (đường OCR, `--ocr force`);
-  - slides.pdf: hai slide nền tối 960×540 pt chỉ có ảnh (đường trang ảnh).
-Chữ là văn bản viết riêng cho bài này. PDF này chỉ để kiểm lõi chạy được trên một nền, không thay cho PDF thật khi đánh giá chất lượng.
+Produces three files with fixed names, each taking a different translation route of the core:
+  - text.pdf: a two-column paper with a title, sections, a formula and one sentence full of symbols (the text-PDF route);
+  - scan.pdf: the page above rasterized at 150 dpi, grayscale, slightly skewed, inserted as an image, with no text layer left (the OCR
+    route, `--ocr force`);
+  - slides.pdf: two dark 960×540 pt slides that are images only (the image-page route).
+The text is written specifically for this test. These PDFs only check that the core runs on a platform; they do not replace real PDFs
+when evaluating quality.
 """
 
 import io
@@ -102,7 +105,7 @@ def text_pdf() -> pymupdf.Document:
 
 
 def _font(page: pymupdf.Page, text: str, font: str) -> str:
-    """Phông dựng sẵn của PDF (Times) chỉ mã hoá chữ Latin; câu có Σ, ≤, ∈ dùng Droid Sans Fallback có sẵn trong MuPDF."""
+    """The PDF's built-in font (Times) only encodes Latin text; the sentence with Σ, ≤, ∈ uses Droid Sans Fallback, bundled in MuPDF."""
     if text.isascii():
         return font
     page.insert_font(fontname="sym", fontbuffer=pymupdf.Font("cjk").buffer)
@@ -110,7 +113,7 @@ def _font(page: pymupdf.Page, text: str, font: str) -> str:
 
 
 def _height(text: str, font: str, size: float, width: float) -> float:
-    """Chiều cao khối chữ khi ngắt dòng trong `width`, đo bằng chính pymupdf trên một trang nháp."""
+    """Height of a text block wrapped within `width`, measured by pymupdf itself on a scratch page."""
     for lines in range(1, 40):
         scratch = pymupdf.open()
         page = scratch.new_page()
@@ -131,7 +134,7 @@ def image_page(doc: pymupdf.Document, img: Image.Image, width: float, height: fl
 def scan_pdf(text: pymupdf.Document) -> pymupdf.Document:
     pix = text[0].get_pixmap(dpi=150, colorspace=pymupdf.csGRAY)
     img = Image.frombytes("L", (pix.width, pix.height), pix.samples)
-    img = img.rotate(0.8, resample=Image.Resampling.BICUBIC, fillcolor=255)  # giấy đặt hơi lệch trên máy scan
+    img = img.rotate(0.8, resample=Image.Resampling.BICUBIC, fillcolor=255)  # paper placed slightly crooked on the scanner
     doc = pymupdf.open()
     image_page(doc, img, 612, 792)
     return doc

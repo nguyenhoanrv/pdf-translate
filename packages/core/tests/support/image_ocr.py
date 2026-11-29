@@ -43,7 +43,7 @@ def hide_tesseract(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def tilt_scan(src: Path, tmp: Path, degrees: float) -> tuple[Path, Image.Image]:
-    """PDF scan một trang từ trang 2 của `src`, render 150 dpi, xoay bằng Pillow rồi lưu JPEG."""
+    """One-page scanned PDF from page 2 of `src`, rendered at 150 dpi, rotated with Pillow, then saved as JPEG."""
     with pymupdf.open(str(src)) as doc:
         page = doc[1]
         pix = page.get_pixmap(dpi=150)
