@@ -14,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-THRESHOLDS = (0, 80, 150, 250, 400, 10**9)  # 10**9: bỏ soát mọi đoạn không có chữ số
+THRESHOLDS = (0, 80, 150, 250, 400, 10**9)  # 10**9: skip review of every passage without digits
 
 
 def load_items(paths: list[str]) -> list[dict]:
