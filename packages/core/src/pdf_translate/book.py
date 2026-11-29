@@ -5,7 +5,7 @@ runs the existing pipeline on the new pages in a temporary directory next to `ou
 PDF (`splice.py`), merges the paragraph map, the translation memory and the glossary, then swaps the files in atomically, the same
 way `--rebuild` does. If it fails or is cancelled midway, every file of the book stays intact.
 
-The book's `result.json` gains (see README):
+The book's `result.json` gains (see docs/translation-runs.md, section "Long books translated in parts"):
   pages          normalised spec of every translated page ("1-4", never "1-2,3-4"); null means the whole book
   segments       [{pages, model, finished_at, translate_s, setup_s, glossary_usd, translate_usd}] one entry per part
   source_sha256  sha256 of the original PDF, so a later append can check it is the same book
