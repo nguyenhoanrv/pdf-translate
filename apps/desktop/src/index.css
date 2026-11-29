@@ -1,5 +1,5 @@
 /*
- * App theme following the redesign (design/styles.css, section 7 of design/redesign-report.md).
+ * App theme following the redesign (the prototype's design/styles.css, now only in git history; section 7 of plans/reports/design-261123-redesign-report.md).
  *
  * Motion: use Tailwind utilities, do not declare custom duration variables.
  *   Button states (background, color, lift, sink)  150 ms  ease-out   duration-150 ease-out

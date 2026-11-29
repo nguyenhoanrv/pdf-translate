@@ -65,10 +65,10 @@ DENSE_MIN_LINES = {
 def is_document_page(scan: "PageScan") -> bool:
     """A scanned page of a book or paper (many small text lines), as opposed to a slide or photo (few lines, large text).
 
-    Measured on 13 sample pages and the whole 200-image set (`spike/ocr-scan/measure-dense.py`): with Vision, scanned pages have a
-    median line of 1.2 to 1.5% of the page height and 46 to 53 lines, slides 2.7 to 5%. With RapidOCR scanned pages have 50 to 150
-    lines (median line up to 1.94%) while slides have at most 34 lines (one slide has a median line of 1.64%), so Vision's 20-line
-    threshold misclassifies slides; 40 lines separates both groups."""
+    Measured on 13 sample pages and the whole 200-image set (`spike/ocr-scan/measure-dense.py`, now only in git history):
+    with Vision, scanned pages have a median line of 1.2 to 1.5% of the page height and 46 to 53 lines, slides 2.7 to 5%.
+    With RapidOCR scanned pages have 50 to 150 lines (median line up to 1.94%) while slides have at most 34 lines (one slide
+    has a median line of 1.64%), so Vision's 20-line threshold misclassifies slides; 40 lines separates both groups."""
     if len(scan.lines) < DENSE_MIN_LINES.get(image_backend() or "vision", DENSE_MIN_LINES["vision"]):
         return False
     height = scan.image.shape[0]

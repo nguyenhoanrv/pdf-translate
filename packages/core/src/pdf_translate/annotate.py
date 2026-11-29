@@ -25,7 +25,7 @@ from .contracts_io import field_valid, valid
 
 MAX_RECTS = 500
 NOTES_VERSION = 2
-COLORS = {  # RGB of the tokens hl-yellow, hl-blue, hl-red, hl-green (design/styles.css)
+COLORS = {  # RGB of the tokens hl-yellow, hl-blue, hl-red, hl-green (the redesign prototype's design/styles.css, now only in git history)
     "yellow": (255, 205, 0),
     "blue": (56, 132, 255),
     "red": (240, 68, 56),

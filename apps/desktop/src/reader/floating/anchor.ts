@@ -9,7 +9,7 @@ export interface AnchorRect {
   right: number;
 }
 
-/** Below this window width the Explain and Note cards slide up from the bottom (section 8 of design/redesign-report.md). */
+/** Below this window width the Explain and Note cards slide up from the bottom (section 8 of plans/reports/design-261123-redesign-report.md). */
 export const COMPACT_QUERY = "(max-width: 559.98px)";
 
 /** Gap kept from the window edges and from the anchor (px). */

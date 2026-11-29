@@ -60,7 +60,8 @@ describe("outline", () => {
   });
 });
 
-const attention = new URL("../../../../spike/out/attention-is-all-you-need/attention-is-all-you-need.vi.mono.pdf", import.meta.url);
+// A translation of the Attention paper kept in samples/ (gitignored, dev machine only): runs there, skipped in CI and clones.
+const attention = new URL("../../../../samples/cost-runs/base-att/attention-is-all-you-need.vi.mono.pdf", import.meta.url);
 describe.skipIf(!existsSync(attention))("outline of the translated Attention paper", () => {
   it("resolves all 22 entries to pages of the same document", async () => {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");

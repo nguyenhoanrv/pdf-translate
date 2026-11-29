@@ -8,7 +8,8 @@ Commands:
 
 Prompt file: the system part, then a ---USER--- line, then the user message template with {text}. Without ---USER--- the user
 message is {text}.
-Key and endpoint come from the environment variables OPENROUTER_API_KEY, LLM_BASE_URL, LLM_MODEL (run through spike/with-env.sh).
+Key and endpoint come from the environment variables OPENROUTER_API_KEY, LLM_BASE_URL, LLM_MODEL. Export them before
+running; the old spike/with-env.sh helper that set them is only in git history.
 """
 import argparse
 import html
