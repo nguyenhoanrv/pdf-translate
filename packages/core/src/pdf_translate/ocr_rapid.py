@@ -1,17 +1,18 @@
-"""Plugin OCRmyPDF dùng RapidOCR (PP-OCRv6 small) thay Tesseract, qua API `generate_ocr` của OCRmyPDF 17.
+"""OCRmyPDF plugin that uses RapidOCR (PP-OCRv6 small) instead of Tesseract, through OCRmyPDF 17's `generate_ocr` API.
 
   ocrmypdf --plugin pdf_translate.ocr_rapid -l eng --skip-text --deskew in.pdf out.pdf
 
-OCRmyPDF lo phần còn lại như với Tesseract: render trang, xoay thẳng, dựng lớp chữ ẩn bằng fpdf2 rồi ghép vào PDF gốc.
-Vì cùng một bộ dựng lớp chữ, `pdf_translate.ocr.text_on_top` dùng được nguyên như cũ.
+OCRmyPDF handles the rest as it does with Tesseract: rendering pages, deskewing, building the invisible text layer with fpdf2 and
+merging it into the original PDF. Because it is the same text-layer builder, `pdf_translate.ocr.text_on_top` works unchanged.
 
-Cấu hình theo plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md và eval-261125-2133-duong-scan-rapidocr.md:
-tắt bộ phân loại góc, bỏ dòng chữ CJK (chỉ với `-l eng`; `-l jpn` giữ chữ Nhật và gom khung ký tự thành từ), giữ `Det.unclip_ratio` mặc định
-vì trang scan là trang tài liệu dày chữ (1,8 làm dòng kề lấn nhau), sắp thứ tự đọc bằng XY-cut vì BabelDOC dựng đoạn theo thứ tự chữ trong
-PDF. `Rec.rec_batch_num` = 1: mặc định là 6 dòng mỗi lần, mà các dòng cùng lượt bị đệm tới dòng rộng nhất; đo trên 3 trang (257 dòng, cùng
-model, cùng chữ) thì đọc đủ giảm từ 22 xuống 8,5 giây CPU.
+Configuration follows plans/reports/eval-261125-1239-ocr-linux-thay-apple-vision.md and eval-261125-2133-duong-scan-rapidocr.md:
+the angle classifier is off, CJK text lines are dropped (only with `-l eng`; `-l jpn` keeps Japanese and groups character boxes
+into words), `Det.unclip_ratio` keeps its default because scanned pages are dense document pages (1.8 makes adjacent lines
+overlap), and reading order is sorted with XY-cut because BabelDOC builds paragraphs in the order of the text in the PDF.
+`Rec.rec_batch_num` = 1: the default is 6 lines per batch, and lines in the same batch are padded to the widest one; measured on
+3 pages (257 lines, same model, same text), a full read dropped from 22 to 8.5 CPU seconds.
 
-Engine, model và cách đọc dòng chữ dùng chung nằm ở `rapid_engine.py`.
+The shared engine, model and text line reading live in `rapid_engine.py`.
 """
 
 from __future__ import annotations
@@ -36,24 +37,25 @@ _engine = rapid_engine.get_engine
 def read_lines(
     image, lang: str = "en"
 ) -> list[tuple[str, float, tuple[float, float, float, float], list[tuple[str, tuple[float, float, float, float]]]]]:
-    """(chữ, độ tin, khung dòng, [(từ, khung từ)]) theo pixel của ảnh BGR, sắp theo thứ tự đọc. `lang` "en" bỏ dòng CJK; "ja" giữ chữ Nhật
-    (xem `raw_lines`)."""
+    """(text, confidence, line box, [(word, word box)]) in pixels of the BGR image, sorted in reading order. `lang` "en" drops CJK
+    lines; "ja" keeps Japanese (see `raw_lines`)."""
     lines = [line[:4] for line in rapid_engine.raw_lines(image, _engine(), lang)]
     return [lines[i] for i in reading_order([line[2] for line in lines])]
 
 
 def reading_order(boxes: list[tuple[float, float, float, float]]) -> list[int]:
-    """Thứ tự đọc của các khung dòng bằng XY-cut đệ quy: mỗi lần cắt ở khoảng trống rộng nhất, ngang hay dọc, rồi đọc
-    phần trên trước phần dưới, phần trái trước phần phải. RapidOCR trả dòng theo y trên toàn trang, nên trang hai cột
-    ra trái-phải-trái-phải; BabelDOC dựng đoạn theo thứ tự chữ trong PDF và cắt mỗi dòng thành một đoạn.
+    """Reading order of the line boxes by recursive XY-cut: each step cuts at the widest gap, horizontal or vertical, then reads
+    the top part before the bottom part and the left part before the right part. RapidOCR returns lines by y across the whole
+    page, so a two-column page comes out left-right-left-right; BabelDOC builds paragraphs in the order of the text in the PDF
+    and would cut every line into its own paragraph.
 
-    Hai cột thẳng hàng theo dòng thì giữa các hàng cũng có khoảng trống ngang, nhưng hẹp hơn rãnh giữa hai cột, nên
-    chọn khoảng trống rộng nhất sẽ tách cột trước. Khung dò của RapidOCR rộng hơn chữ, hai dòng liền nhau hay chạm
-    nhau; thu mỗi khung 20% chiều cao theo chiều dọc khi tìm khoảng trống ngang.
+    When two columns are aligned line by line there are also horizontal gaps between the rows, but they are narrower than the
+    gutter between the columns, so picking the widest gap splits the columns first. RapidOCR's detection boxes are taller than
+    the text and adjacent lines often touch; each box is shrunk vertically by 20% of its height when looking for horizontal gaps.
     """
 
     def widest_gap(lo_hi: list[tuple[float, float]]) -> tuple[float, float]:
-        """(độ rộng, điểm giữa) của khoảng trống rộng nhất giữa các đoạn [lo, hi]; (0, 0) khi không có."""
+        """(width, midpoint) of the widest gap between the intervals [lo, hi]; (0, 0) when there is none."""
         best, end = (0.0, 0.0), None
         for lo, hi in sorted(lo_hi):
             if end is not None and lo - end > best[0]:
@@ -88,17 +90,20 @@ def _page_angle(input_file: Path) -> float:
     for poly in r.boxes:
         p = np.asarray(poly, dtype=float).reshape(-1, 2)
         dx, dy = p[1] - p[0]
-        if dx > 3 * max(1.0, np.linalg.norm(p[3] - p[0])):  # chỉ dòng dài, khung từ ngắn cho góc nhiễu
+        if dx > 3 * max(1.0, np.linalg.norm(p[3] - p[0])):  # long lines only, short word boxes give noisy angles
             angles.append(math.degrees(math.atan2(dy, dx)))
     return float(np.median(angles)) if len(angles) >= 3 else 0.0
 
 
 def _record_deskew(input_file: Path, angle: float) -> None:
-    """Ghi góc đã dùng để xoay thẳng một trang vào file do `ocr.ocr_pdf` đặt tên (biến DESKEW_LOG_ENV), mỗi trang một dòng JSON.
+    """Record the angle used to straighten a page into the file named by `ocr.ocr_pdf` (variable DESKEW_LOG_ENV), one JSON line
+    per page.
 
-    OCRmyPDF xoay ảnh trang quanh tâm bằng đúng góc này, nên khung của lớp chữ khác khung của PDF gốc; bản đồ đoạn cần góc để
-    đưa ô đoạn về khung PDF gốc mà app hiển thị. Số trang (từ 1) lấy từ tên file ảnh `000003_rasterize.png` của OCRmyPDF 17: bài kiểm
-    packages/core/tests/test_deskew_box.py báo ngay khi tên đổi. Không có biến môi trường hay tên không khớp thì không ghi gì."""
+    OCRmyPDF rotates the page image around its center by exactly this angle, so the text layer's frame differs from the original
+    PDF's frame; the paragraph map needs the angle to bring paragraph boxes back into the original PDF frame the app displays.
+    The page number (1-based) comes from OCRmyPDF 17's image file name `000003_rasterize.png`: the test
+    packages/core/tests/test_deskew_box.py fails as soon as the name changes. Without the environment variable, or when the name
+    does not match, nothing is written."""
     path = os.environ.get(DESKEW_LOG_ENV)
     match = _PAGE_PREFIX.match(Path(input_file).name)
     if not path or not match:
@@ -131,10 +136,10 @@ class RapidOcrEngine(OcrEngine):
 
     @staticmethod
     def get_deskew(input_file: Path, options) -> float:
-        """Độ nghiêng của trang (độ) cho --deskew: trung vị góc cạnh trên các khung dòng mà bộ dò của RapidOCR tìm được.
+        """Page skew (degrees) for --deskew: median angle of the top edges of the line boxes RapidOCR's detector finds.
 
-        Ảnh có trục y hướng xuống, nên dòng dốc xuống bên phải cho góc dương; OCRmyPDF xoay ảnh bằng Pillow
-        `rotate(góc)` (ngược chiều kim đồng hồ), đúng chiều để dựng thẳng lại.
+        The image's y axis points down, so a line sloping down to the right gives a positive angle; OCRmyPDF rotates the image
+        with Pillow `rotate(angle)` (counter-clockwise), which is the right direction to straighten it.
         """
         angle = _page_angle(input_file)
         _record_deskew(input_file, angle)
@@ -158,7 +163,7 @@ class RapidOcrEngine(OcrEngine):
         texts = []
         code = (
             "jpn" if "jpn" in (getattr(options, "languages", None) or []) else "eng"
-        )  # ngôn ngữ từ `-l` của OCRmyPDF (ocr.ocr_pdf đặt theo ngôn ngữ nguồn)
+        )  # language from OCRmyPDF's `-l` (ocr.ocr_pdf sets it from the source language)
         for text, conf, (x0, y0, x1, y1), words in read_lines(image, "ja" if code == "jpn" else "en"):
             line = OcrElement(ocr_class=OcrClass.LINE, bbox=BoundingBox(x0, y0, x1, y1), confidence=conf, language=code)
             for word, (a, b, c, d) in words:
@@ -178,9 +183,9 @@ class RapidOcrEngine(OcrEngine):
 
 @hookimpl
 def initialize(plugin_manager):
-    # Plugin Tesseract có sẵn luôn kiểm tra chương trình tesseract lúc khởi động (check_options), kể cả khi dùng engine
-    # khác. Không chặn được cả plugin (set_blocked): lõi OCRmyPDF 17 vẫn đọc options.tesseract do plugin đó đăng ký.
-    # Nên chỉ thay riêng hàm check_options của nó bằng hàm rỗng.
+    # The built-in Tesseract plugin always checks for the tesseract program at startup (check_options), even when another
+    # engine is used. The whole plugin cannot be blocked (set_blocked): the OCRmyPDF 17 core still reads options.tesseract,
+    # which that plugin registers. So only its check_options function is replaced with a no-op.
     pm = getattr(plugin_manager, "pluggy_manager", plugin_manager)
     for impl in pm.hook.check_options.get_hookimpls():
         if impl.plugin_name == "ocrmypdf.builtin_plugins.tesseract_ocr":

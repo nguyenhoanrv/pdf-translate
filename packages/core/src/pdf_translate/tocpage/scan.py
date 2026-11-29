@@ -1,9 +1,12 @@
-"""Trang scan: chữ gốc nằm trong ảnh nên phải đo và xóa trên điểm ảnh, không có chữ để redaction.
+"""Scanned pages: the source text lives in the image, so it must be measured and erased on pixels; there is no text to redact.
 
-- `measure`: đo từ chính ảnh những thứ lớp chữ OCR không biết hoặc đoán sai: cỡ chữ (khớp bề rộng mực), chữ nghiêng, màu mực.
-- `paint`: xóa chữ gốc bằng cách chép một mảng giấy sạch cùng hàng (giữ hạt nhiễu của giấy) hoặc inpaint, và dán lại nét mực
-  của số trang ở vị trí mới thay vì gõ lại bằng OCR (OCR hay đọc sai số). Mảng vá nén JPEG nếu ảnh gốc là JPEG.
-Mọi khung chữ ở đây là đa giác quay theo độ nghiêng của trang (`Frame`), nên scan nghiêng vẫn xóa đúng dòng, không chạm dòng bên cạnh.
+- `measure`: measure from the image itself what the OCR text layer does not know or guesses wrong: font size (matching the ink
+  width), italics, ink color.
+- `paint`: erase the source text by copying a clean patch of paper from the same row (keeping the paper grain) or by inpainting,
+  and paste the ink strokes of the page number at the new position instead of retyping them from OCR (OCR often misreads
+  digits). Patches are JPEG-compressed if the source image is JPEG.
+Every text box here is a polygon rotated by the page skew (`Frame`), so a tilted scan still erases the right line without
+touching the neighbouring ones.
 """
 
 import math
@@ -16,18 +19,18 @@ import pymupdf
 
 from .detect import Cell, Entry, Frame, TocPage
 
-INK_DIST = 40  # điểm ảnh lệch màu giấy từ mức này là mực
-ASCENT, DESCENT = 0.95, 0.40  # phần mực nhô lên và thòng xuống quanh đường cơ sở, theo cỡ chữ
-H_PAD = 0.3  # nới khung chữ sang hai bên, theo cỡ chữ
-SLANTS = (0.0, 0.08, 0.16, 0.24, 0.32)  # độ nghiêng thử khi nhận chữ nghiêng
+INK_DIST = 40  # a pixel this far from the paper color counts as ink
+ASCENT, DESCENT = 0.95, 0.40  # ink ascent and descent around the baseline, relative to font size
+H_PAD = 0.3  # widen the text box on both sides, relative to font size
+SLANTS = (0.0, 0.08, 0.16, 0.24, 0.32)  # slants tried when detecting italics
 ITALIC_SLANT = 0.15
-ITALIC_GAIN = 1.04  # nghiêng đúng làm nét đứng sắc hơn ít nhất ngần này lần so với không nghiêng
+ITALIC_GAIN = 1.04  # the right slant makes vertical strokes at least this many times sharper than no slant
 MIN_INK = 20
-SIZE_RANGE = (0.6, 1.7)  # cỡ đo từ mực lệch cỡ OCR quá mức này là OCR đọc sai chữ: bỏ
+SIZE_RANGE = (0.6, 1.7)  # an ink-measured size this far from the OCR size means OCR misread the text: discard
 
 
 def native_dpi(page) -> int:
-    """Độ phân giải thật của ảnh quét trên trang (điểm ảnh trên inch), để mảng ảnh vá không mờ hơn ảnh gốc."""
+    """Real resolution of the scanned image on the page (pixels per inch), so patches are not blurrier than the source image."""
     best = 0.0
     for img in page.get_images(full=True):
         best = max(best, img[2] / (page.rect.width / 72))
@@ -38,12 +41,12 @@ def source_is_jpeg(page) -> bool:
     images = page.get_images(full=True)
     try:
         return bool(images) and page.parent.extract_image(images[0][0]).get("ext") in ("jpeg", "jpg")
-    except Exception:  # noqa: BLE001 - không đọc được thì dùng PNG, an toàn
+    except Exception:  # noqa: BLE001 - if it cannot be read, use PNG, which is safe
         return False
 
 
 class Raster:
-    """Ảnh của trang ở độ phân giải thật, kèm các phép đổi tọa độ giữa khung thẳng (pt) và điểm ảnh."""
+    """Page image at its real resolution, with coordinate conversions between the straightened frame (pt) and pixels."""
 
     def __init__(self, page, frame: Frame):
         self.dpi = native_dpi(page)
@@ -54,17 +57,17 @@ class Raster:
         self.frame = frame
 
     def quad(self, x0: float, y0: float, x1: float, y1: float) -> np.ndarray:
-        """Bốn góc (điểm ảnh, trong ảnh của trang) của khung chữ (pt, khung thẳng)."""
+        """The four corners (pixels, in the page image) of a text box (pt, straightened frame)."""
         pts = [self.frame.to_page(x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
         return np.array([(x * self.k, y * self.k) for x, y in pts], np.float32)
 
     def cell_quad(self, c: Cell) -> np.ndarray:
-        """Khung chữ tính từ đường cơ sở và cỡ chữ (nét nhô lên, nét thòng xuống), không dùng chiều cao hộp OCR vì hộp OCR thường thấp hơn
-        mực."""
+        """Text box computed from the baseline and font size (ascenders, descenders), not from the OCR box height, because OCR
+        boxes are usually shorter than the ink."""
         return self.quad(c.x0 - H_PAD * c.size, c.base - ASCENT * c.size, c.x1 + H_PAD * c.size, c.base + DESCENT * c.size)
 
     def window(self, quad: np.ndarray) -> tuple[int, int, int, int, np.ndarray]:
-        """(x0, y0, x1, y1, mặt nạ đa giác) của hộp bao quanh `quad`, đã cắt theo ảnh."""
+        """(x0, y0, x1, y1, polygon mask) of the bounding box around `quad`, clipped to the image."""
         x0, y0 = max(0, int(quad[:, 0].min())), max(0, int(quad[:, 1].min()))
         x1, y1 = min(self.w, int(quad[:, 0].max()) + 1), min(self.h, int(quad[:, 1].max()) + 1)
         mask = np.zeros((max(0, y1 - y0), max(0, x1 - x0)), np.uint8)
@@ -73,7 +76,7 @@ class Raster:
         return x0, y0, x1, y1, mask.astype(bool)
 
     def ink(self, crop: np.ndarray, inside: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """(mặt nạ mực, màu giấy) trong `crop`, chỉ tính trong đa giác `inside`."""
+        """(ink mask, paper color) in `crop`, computed only inside the polygon `inside`."""
         gray = crop.mean(axis=2)
         pool = gray[inside] if inside.any() else gray.ravel()
         bright = crop[inside & (gray >= np.percentile(pool, 60))] if inside.any() else crop.reshape(-1, 3)
@@ -83,12 +86,12 @@ class Raster:
 
 
 def _slant_of(ink: np.ndarray) -> tuple[float, float]:
-    """(độ nghiêng tốt nhất, mức sắc nét của nét đứng so với không nghiêng) của một khối mực."""
+    """(best slant, sharpness of vertical strokes relative to no slant) of an ink block."""
     h = ink.shape[0]
     src = ink.astype(np.float32)
     scores = {}
     for s in SLANTS:
-        m = np.float32([[1, s, -s * 0.75 * h], [0, 1, 0]])  # pyright: ignore[reportArgumentType] - numpy annotates float32() for scalars, a nested list gives an array; kéo phần trên sang trái: chữ nghiêng phải thành chữ đứng
+        m = np.float32([[1, s, -s * 0.75 * h], [0, 1, 0]])  # pyright: ignore[reportArgumentType] - numpy annotates float32() for scalars, a nested list gives an array; shear the top to the left: right-leaning text becomes upright
         warped = cv2.warpAffine(src, m, (src.shape[1] + h, h))  # pyright: ignore[reportCallIssue, reportArgumentType] - cv2's MatLike does not list numpy float32 arrays
         scores[s] = float((warped.sum(axis=0) ** 2).sum())
     best = max(scores, key=scores.__getitem__)
@@ -96,8 +99,8 @@ def _slant_of(ink: np.ndarray) -> tuple[float, float]:
 
 
 def measure(page, toc: TocPage, fonts) -> None:
-    """Đo từ ảnh: cỡ chữ (khớp bề rộng mực), chữ nghiêng, màu mực. Ghi thẳng vào các ô của `toc`; số trang dùng cỡ chữ của tên mục cùng
-    cấp."""
+    """Measure from the image: font size (matching the ink width), italics, ink color. Written straight into the cells of `toc`;
+    page numbers use the font size of the entry titles at the same level."""
     raster = Raster(page, toc.frame)
 
     def look(cell: Cell) -> tuple[float | None, bool | None]:
@@ -131,7 +134,7 @@ def measure(page, toc: TocPage, fonts) -> None:
         sizes = [s for _, s, _ in looks if s]
         votes = [i for _, _, i in looks if i is not None]
         size = statistics.median(sizes) if len(sizes) >= 2 else statistics.median(c.size for e in entries for c in e.lines)
-        italic = (sum(votes) * 2 > len(votes)) if len(votes) >= 3 else None  # nhóm nhỏ: theo ước lượng của từng ô
+        italic = (sum(votes) * 2 > len(votes)) if len(votes) >= 3 else None  # small group: follow each cell's own estimate
         own = {id(c): i for c, _, i in looks}
         for e in entries:
             for c in e.lines:
@@ -140,7 +143,7 @@ def measure(page, toc: TocPage, fonts) -> None:
                 if guess is not None:
                     c.italic = guess
             e.page.size = size
-            look(e.page)  # chỉ lấy màu mực
+            look(e.page)  # only for the ink color
             e.page.size = size
     for h in toc.headings:
         size, italic = look(h.line)
@@ -151,7 +154,7 @@ def measure(page, toc: TocPage, fonts) -> None:
 
 
 def _donor(raster: Raster, ink_page: np.ndarray, box: tuple[int, int, int, int]) -> int | None:
-    """x của một mảng giấy trắng cùng hàng, gần nhất, để chép thay chỗ chữ (giữ hạt nhiễu của giấy)."""
+    """x of the nearest blank paper patch in the same row, to copy over the text (keeping the paper grain)."""
     x0, y0, x1, y1 = box
     w = x1 - x0
     for step in range(1, raster.w // 12):
@@ -165,8 +168,8 @@ def _donor(raster: Raster, ink_page: np.ndarray, box: tuple[int, int, int, int])
 
 
 def _fill(raster: Raster, ink_page: np.ndarray, box: tuple[int, int, int, int], mask: np.ndarray, inside: np.ndarray) -> np.ndarray:
-    """Mảng ảnh đã xóa chữ cho `box`. Chép giấy sạch cùng hàng (chỉnh lệch màu theo giấy quanh chỗ chữ) rồi hòa viền; không có thì
-    inpaint."""
+    """Image patch with the text erased for `box`. Copy clean paper from the same row (color-shifted to match the paper around
+    the text) and feather the edges; inpaint when there is none."""
     x0, y0, x1, y1 = box
     crop = raster.img[y0:y1, x0:x1]
     donor_x = _donor(raster, ink_page, box)
@@ -192,7 +195,8 @@ def _encode(image: np.ndarray, jpeg: bool, alpha: np.ndarray | None = None) -> b
 
 
 def paint(page, frame: Frame, erase: list[Cell], moves: list[tuple[Cell, float, float]]) -> None:
-    """Xóa chữ gốc của các ô `erase` khỏi ảnh trang, rồi dán nét mực của các ô trong `moves` sang vị trí mới (x, đường cơ sở)."""
+    """Erase the source text of the `erase` cells from the page image, then paste the ink strokes of the cells in `moves` at their
+    new position (x, baseline)."""
     raster = Raster(page, frame)
     jpeg = source_is_jpeg(page)
     gray = raster.img.mean(axis=2).astype(np.uint8)
@@ -216,7 +220,7 @@ def paint(page, frame: Frame, erase: list[Cell], moves: list[tuple[Cell, float, 
         crop = raster.img[y0:y1, x0:x1]
         ink, _ = raster.ink(crop, inside)
         alpha = cv2.GaussianBlur(cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(np.float32), (0, 0), 0.8)
-        dxs, dys = new_x - cell.x0, new_base - cell.base  # độ dời trong khung thẳng, đổi sang khung trang
+        dxs, dys = new_x - cell.x0, new_base - cell.base  # offset in the straightened frame, converted to the page frame
         c, s = math.cos(frame.angle), math.sin(frame.angle)
         dx, dy = dxs * c - dys * s, dxs * s + dys * c
         rect = pymupdf.Rect(x0 / raster.k + dx, y0 / raster.k + dy, x1 / raster.k + dx, y1 / raster.k + dy)

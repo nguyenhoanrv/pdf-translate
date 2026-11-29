@@ -1,6 +1,8 @@
-"""Dịch tên mục của một trang mục lục: một request gộp qua lớp tiếng Việt hiện có (luật, bảng thuật ngữ, lượt soát).
+"""Translate the entry titles of one contents page: one batched request through the existing Vietnamese layer (rules, glossary,
+review pass).
 
-Request dùng đúng khuôn mảng JSON của BabelDOC (BATCH_MARKER) để `ProxyState.review_batch` soát được như mọi đoạn khác.
+The request uses exactly BabelDOC's JSON array format (BATCH_MARKER) so `ProxyState.review_batch` can review it like any other
+paragraph.
 """
 
 import json
@@ -24,11 +26,12 @@ Trả về MỘT mảng JSON cùng độ dài và cùng "id", mỗi phần tử 
 MAX_GLOSSARY = 80
 PREFIX_RE = re.compile(
     r"^([\d０-９]{1,3}(?:[.．][\d０-９]{1,3})*[.．]?|[A-Z](?:\.\d{1,3})+\.?|第[\d０-９]{1,3}[章節編部])\s+(?=\S)"
-)  # "10 ", "2.1 ", "A.1 ", "１.１ ", "第3章 "; "A History" không phải số mục
+)  # "10 ", "2.1 ", "A.1 ", "１.１ ", "第3章 "; "A History" is not a section number
 
 
 def split_prefix(text: str) -> tuple[str, str]:
-    """(số mục kèm khoảng trắng, phần tên mục). Phần tên mục là chữ nguồn mà proxy và bộ nhớ dịch khóa theo."""
+    """(section number with trailing space, title part). The title part is the source text the proxy and the translation memory
+    key on."""
     m = PREFIX_RE.match(text)
     return (m.group(1) + " ", text[m.end() :]) if m else ("", text)
 
@@ -63,16 +66,17 @@ def outputs_by_id(raw: str, count: int) -> dict[int, str] | None:
 
 
 def _prepare(toc: TocPage) -> tuple[list[tuple[str, str]], dict[str, str]]:
-    """(các cặp (khóa, tên mục không có số mục), khóa -> số mục kèm khoảng trắng) của trang."""
+    """(the pairs (key, title without section number), key -> section number with trailing space) of the page."""
     keyed = toc.keyed()
-    # số mục dính trong ô tên: tách ra, dịch xong gắn lại; NFKC vì font Noto không có chữ số toàn chiều rộng (１.１ của mục lục Nhật) nên cả
-    # mục sẽ không vẽ lại được
+    # a section number stuck in the title cell: split it off and reattach it after translation; NFKC because the Noto fonts have
+    # no full-width digits (１.１ in Japanese contents pages), so the whole entry could not be redrawn
     prefixes = {key: unicodedata.normalize("NFKC", split_prefix(text)[0]) for key, text in keyed}
     return [(key, split_prefix(text)[1]) for key, text in keyed], prefixes
 
 
 def _lookup(state: ProxyState, name: str) -> str | None:
-    """Bản dịch đã có của một tên mục (chỗ người dùng sửa, bộ nhớ dịch, phần dở dang), như mọi đoạn khác; None nếu phải gọi LLM."""
+    """Existing translation of an entry title (user edits, translation memory, unfinished run), as for any other paragraph; None
+    if the LLM must be called."""
     hit = state.lookup(source_key(name), name.strip())
     if not hit:
         return None
@@ -81,7 +85,8 @@ def _lookup(state: ProxyState, name: str) -> str | None:
 
 
 def _translate_items(state: ProxyState, glossary: Path | None, system_prompt: str, names: list[str]) -> list[str] | None:
-    """Một request gộp (nháp rồi soát) cho `names`; ghi bản dịch vào bộ nhớ dịch. None nếu LLM lỗi hoặc trả về sai khuôn."""
+    """One batched request (draft, then review) for `names`; writes the translations to the translation memory. None if the LLM
+    fails or returns the wrong format."""
     request = build_request(system_prompt, glossary, [("", n) for n in names])
     state.bump("llm_items", len(names))
     try:
@@ -90,7 +95,7 @@ def _translate_items(state: ProxyState, glossary: Path | None, system_prompt: st
         if state.review and outputs_by_id(draft, len(names)):
             try:
                 final, _ = state.review_batch(request, draft)
-            except Exception:  # noqa: BLE001 - lỗi lượt soát không được làm mất bản nháp
+            except Exception:  # noqa: BLE001 - a review pass error must not lose the draft
                 final = draft
     except LLMError:
         return None
@@ -104,22 +109,25 @@ def _translate_items(state: ProxyState, glossary: Path | None, system_prompt: st
 
 
 def translate_page(toc: TocPage, state: ProxyState, glossary: Path | None, system_prompt: str) -> bool:
-    """Điền `toc.texts` (khóa -> bản dịch). False nếu LLM lỗi hoặc trả về sai khuôn: giữ nguyên bản dịch của BabelDOC.
+    """Fill `toc.texts` (key -> translation). False if the LLM fails or returns the wrong format: BabelDOC's translation is kept.
 
-    Mỗi tên mục đi qua `state.lookup` như mọi đoạn khác (chỗ người dùng sửa, bộ nhớ dịch); chỉ các tên còn thiếu mới gửi cho LLM."""
+    Each entry title goes through `state.lookup` like any other paragraph (user edits, translation memory); only the missing
+    titles are sent to the LLM."""
     return translate_pages([toc], state, glossary, system_prompt)[0]
 
 
 def translate_pages(tocs: list[TocPage], state: ProxyState, glossary: Path | None, system_prompt: str, workers: int = 1) -> list[bool]:
-    """`translate_page` cho nhiều trang, request của các trang chạy song song (tối đa `workers`). Trả về kết quả từng trang theo thứ tự.
+    """`translate_page` for several pages, with the pages' requests running in parallel (at most `workers`). Return each page's
+    result in order.
 
-    Kết quả như khi dịch lần lượt từng trang: khi bản dịch của trang trước được tra lại được ở trang sau (phần dở dang hoặc bộ nhớ dịch khi
-    phát lại), tên mục đã có ở một trang trước không được gửi lại trong request của trang sau mà chờ trang đó xong rồi tra lại (nên tên mục
-    lặp ở nhiều trang như "Exercises" vẫn dịch một kiểu và không tốn tiền hai lần). Trang trước lỗi thì các tên đó được gửi trong một
-    request riêng của trang sau."""
-    shared = state.resume is not None or state.replay  # khi tuần tự, trang sau tra thấy bản dịch trang trước vừa ghi
+    The result is the same as translating page by page: when a previous page's translation can be looked up again on a later page
+    (unfinished run, or translation memory on replay), a title already present on an earlier page is not re-sent in the later
+    page's request but waits for that page to finish and is then looked up (so a title repeated across pages such as "Exercises"
+    is still translated one way and not paid for twice). If the earlier page fails, those titles are sent in a separate request
+    of the later page."""
+    shared = state.resume is not None or state.replay  # when sequential, a later page finds the translation the earlier page just wrote
     plans = []
-    owner: dict[str, int] = {}  # source_key của tên đang chờ LLM -> trang đầu tiên gửi nó
+    owner: dict[str, int] = {}  # source_key of a title waiting for the LLM -> first page that sends it
     for p, toc in enumerate(tocs):
         items, prefixes = _prepare(toc)
         outputs: dict[int, str] = {}
@@ -155,7 +163,7 @@ def translate_pages(tocs: list[TocPage], state: ProxyState, glossary: Path | Non
 
     results = []
     for toc, plan in zip(tocs, plans):
-        if plan["ok"] and plan["waiting"]:  # tên mục của trang trước: tra lại bản dịch vừa ghi, thiếu (trang đó lỗi) thì gửi riêng
+        if plan["ok"] and plan["waiting"]:  # titles from an earlier page: look up its translation, or send them separately if it failed
             missing = []
             for i in plan["waiting"]:
                 text = _lookup(state, plan["items"][i][1])

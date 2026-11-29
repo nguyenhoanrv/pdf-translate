@@ -1,9 +1,9 @@
-"""Nhận diện trang mục lục (và danh sách hình, bảng) từ vị trí chữ trên trang gốc.
+"""Detect contents pages (and lists of figures and tables) from the text positions on the source page.
 
-BabelDOC gộp mọi dòng trong một khối "plain text" thành một đoạn, nên mục lục bị dàn lại thành văn xuôi. Ở đây ta đọc
-chính vị trí chữ: mỗi trang được chia thành các "ô" (đoạn chữ liền nhau, ngăn cách bằng khoảng trống lớn), nhóm ô thành
-dòng, rồi ghép dòng thành mục dạng [số mục] tên mục [số trang]. Một trang là mục lục khi gần như mọi dòng có dạng đó và
-số trang tăng dần từ trên xuống.
+BabelDOC merges every line of a "plain text" block into one paragraph, so a contents page gets laid out again as prose. Here we
+read the text positions themselves: each page is split into "cells" (runs of adjacent text separated by large gaps), cells are
+grouped into rows, and rows are assembled into entries of the form [section number] title [page number]. A page is a contents
+page when almost every row has that form and the page numbers increase from top to bottom.
 """
 
 import math
@@ -18,29 +18,29 @@ import regex
 from ..cjk import HAN, KANA, has_cjk, is_cjk
 
 MERGE_GAP = (
-    0.9  # hai đoạn chữ cùng dòng cách nhau dưới mức này (theo cỡ chữ) là cùng một ô; khoảng cách tên mục tới số trang thường từ 1,5 em
+    0.9  # runs on one row closer than this (relative to font size) are one cell; title-to-page-number gaps are usually 1.5 em or more
 )
-ROW_TOLERANCE = 0.5  # hai ô cùng dòng khi đường cơ sở lệch dưới mức này (theo cỡ chữ)
-HANGING_INDENT = 4.0  # mục lục tiếng Nhật: dòng tiếp của một mục có thể lệch trái tới bấy nhiêu em so với dòng đầu
-CONTINUATION_PITCH = 1.8  # dòng tiếp của một tên mục xuống dòng cách dòng trước dưới mức này (theo cỡ chữ)
+ROW_TOLERANCE = 0.5  # two cells are on one row when their baselines differ by less than this (relative to font size)
+HANGING_INDENT = 4.0  # Japanese contents: an entry's continuation line may sit up to this many em left of its first line
+CONTINUATION_PITCH = 1.8  # the continuation line of a wrapped title is less than this below the previous line (relative to font size)
 MIN_ENTRIES = 6
-COLUMN_START = 0.5  # cột phải bắt đầu ở nửa phải của trang, bằng một số mục hoặc tên mục (không phải số trang)
-MAX_HEADING_SHARE = 0.25  # dòng tiêu đề (không có số trang) tối đa bấy nhiêu so với số mục
+COLUMN_START = 0.5  # a right column starts in the right half of the page with a section number or title (not a page number)
+MAX_HEADING_SHARE = 0.25  # heading rows (without page number) may be at most this share of the entries
 MONOTONIC_SHARE = 0.9
-OCR_MONOTONIC_SHARE = 0.75  # lớp chữ OCR đọc sai vài số trang
-MARGIN_BAND = 0.1  # dòng nằm trong dải này (theo chiều cao trang) ở đầu hoặc cuối trang là chữ đầu cuối trang
-ALIGNED_SPREAD = 3.0  # số trang canh lề phải khi mép phải của chúng lệch dưới mức này (pt)
+OCR_MONOTONIC_SHARE = 0.75  # the OCR text layer misreads a few page numbers
+MARGIN_BAND = 0.1  # rows inside this band (relative to page height) at the top or bottom of the page are running heads/feet
+ALIGNED_SPREAD = 3.0  # page numbers are right-aligned when their right edges differ by less than this (pt)
 
 NUMBER_RE = re.compile(
     r"^(?:第\d{1,3}[章節編部]|(?:[A-Z]|\d{1,3})(?:[.\-–,:]\d{1,3})*[.,]?)$"
-)  # 1, 1.1, A.1, 第3章; OCR hay đọc "3.1" thành "3-1" hoặc "3,1"; so sau NFKC (số toàn chiều rộng: ４.５)
+)  # 1, 1.1, A.1, 第3章; OCR often reads "3.1" as "3-1" or "3,1"; matched after NFKC (full-width digits: ４.５)
 PAGE_RE = re.compile(r"^(?:\d{1,4}|[ivxlcdm]{1,8}|[IVXLCDM]{1,8}|[A-Z]{1,2}[-–.]?\d{1,4})$")  # 23, xv, A-1
 APPENDIX_PAGE_RE = re.compile(r"^([A-Z]{1,2})[-–.]?(\d{1,4})$")
 TITLE_RE = re.compile(
     r"\b(?:contents|table of contents|list of (?:figures|tables|algorithms|illustrations|exercises))\b|目\s*次|図\s*目次|表\s*目次", re.I
 )
-SHORT_ENTRIES = 3  # trang có tiêu đề "Contents" hay "List of Figures" chỉ cần bấy nhiêu mục
-NEIGHBOR_ENTRIES = 2  # trang sát một trang mục lục đã nhận ra (trang cuối ngắn) chỉ cần bấy nhiêu mục
+SHORT_ENTRIES = 3  # a page titled "Contents" or "List of Figures" only needs this many entries
+NEIGHBOR_ENTRIES = 2  # a page next to an already detected contents page (a short last page) only needs this many entries
 SERIF_HINTS = (
     "times",
     "garamond",
@@ -59,22 +59,23 @@ SERIF_HINTS = (
     "cmsl",
     "lmroman",
     "glyphless",
-)  # glyphless: font lớp chữ OCR, sách thường là chữ có chân
+)  # glyphless: the OCR text layer font; books are usually serif
 LOOSE_NUMBER_RE = re.compile(
     r"^(?=.*\d)[0-9A-Za-z.\-,:]{1,5}$"
-)  # số mục bị OCR đọc sai ("4.1" thành "4a"): chấp nhận khi dòng có đủ số mục, tên và số trang
+)  # a section number misread by OCR ("4.1" as "4a"): accepted when the row has a section number, a title and a page number
 LETTERS_RE = re.compile(r"[^\W\d_]{2,}")
 ALNUM_RE = regex.compile(rf"[0-9A-Za-z\u00c0-\u1ef9{HAN}{KANA}]")
-LEADER_RE = re.compile(r"^[.…‥·・\s]{3,}$")  # ô chỉ gồm chấm dẫn (… ‥ ・ là chấm dẫn của PDF Nhật)
-DOTRUN_RE = re.compile(r"[.…‥·・](?:[.…‥·・\s]*[.…‥·・])?")  # một dãy chấm, có thể cách nhau bằng khoảng trắng
+LEADER_RE = re.compile(r"^[.…‥·・\s]{3,}$")  # a cell made only of leader dots (… ‥ ・ are the leader dots of Japanese PDFs)
+DOTRUN_RE = re.compile(r"[.…‥·・](?:[.…‥·・\s]*[.…‥·・])?")  # a run of dots, possibly separated by whitespace
 DOT_WORD_RE = re.compile(r"^[.…‥·・]+$")
 ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
 
 
 @dataclass(frozen=True)
 class Frame:
-    """Khung tọa độ đã chỉnh nghiêng của một trang scan: `angle` là hướng dòng chữ (rad, trục y hướng xuống), quay quanh (cx, cy).
-    Phân tích và xếp chữ làm trong khung thẳng; chỉ khi xóa chữ và vẽ mới đổi về tọa độ trang."""
+    """Deskewed coordinate frame of a scanned page: `angle` is the text line direction (rad, y axis pointing down), rotating
+    around (cx, cy). Analysis and layout happen in the straightened frame; only erasing and drawing convert back to page
+    coordinates."""
 
     angle: float = 0.0
     cx: float = 0.0
@@ -96,17 +97,17 @@ class Cell:
     x1: float
     y0: float
     y1: float
-    base: float  # đường cơ sở của chữ
+    base: float  # text baseline
     size: float
     serif: bool
     bold: bool
     italic: bool
     color: tuple[float, float, float]
-    leader: bool = False  # ô chỉ gồm chấm dẫn giữa tên mục và số trang
-    vector: bool = False  # chấm dẫn là hình vẽ (chấm tròn, nét đứt) chứ không phải chữ
-    pitch: float = 0.0  # bước giữa hai chấm khi đo được từ hình vẽ; 0 là suy ra từ chữ
-    radius: float = 0.0  # bán kính chấm khi đo được từ hình vẽ
-    style_len: int = 0  # độ dài đoạn chữ đang quyết định kiểu chữ của ô (đoạn dài nhất thắng)
+    leader: bool = False  # a cell made only of leader dots between the title and the page number
+    vector: bool = False  # the dot leader is a drawing (round dots, a dashed line), not text
+    pitch: float = 0.0  # pitch between two dots when measured from a drawing; 0 means derived from text
+    radius: float = 0.0  # dot radius when measured from a drawing
+    style_len: int = 0  # length of the text run currently deciding the cell's style (the longest run wins)
 
     @property
     def rect(self) -> tuple[float, float, float, float]:
@@ -115,31 +116,31 @@ class Cell:
 
 @dataclass
 class Entry:
-    """Một mục: số mục (nếu có), một hay nhiều dòng tên mục, số trang."""
+    """One entry: section number (if any), one or more title lines, page number."""
 
     number: Cell | None
     lines: list[Cell]
     page: Cell
     leader: Cell | None = None
-    limit: float = 0.0  # mép phải tối đa của cột chứa mục này; 0 là mép phải của trang
-    aligned: bool = False  # số trang canh lề phải thẳng cột với các mục khác cùng cột
+    limit: float = 0.0  # maximum right edge of the column holding this entry; 0 is the page's right edge
+    aligned: bool = False  # the page number is right-aligned in a column with the other entries of that column
 
     @property
     def title(self) -> str:
-        """Các dòng ghép lại. Dòng kết thúc bằng gạch nối trong từ ghép thì nối liền, không thêm khoảng trắng."""
+        """The lines joined. A line ending with the hyphen of a compound word is joined directly, without adding a space."""
         out = self.lines[0].text.strip()
         for c in self.lines[1:]:
             t = c.text.strip()
             joiner = (
                 "" if out.endswith("-") and out[-2:-1].isalpha() and t[:1].islower() or is_cjk(out[-1:]) or is_cjk(t[:1]) else " "
-            )  # chỗ nối có chữ Nhật: không dấu cách
+            )  # a join involving Japanese text: no space
             out += joiner + t
         return out
 
 
 @dataclass
 class Heading:
-    """Dòng chỉ có tên (ví dụ "Contents"), không số trang."""
+    """A row with only a title (for example "Contents"), no page number."""
 
     line: Cell
     limit: float = 0.0
@@ -156,15 +157,15 @@ class TocPage:
     height: float
     entries: list[Entry]
     headings: list[Heading]
-    aligned: bool  # mọi cột có số trang canh lề phải thẳng cột; sai thì số trang đi liền sau tên mục (bám khoảng cách `gap`)
-    gap: float  # khoảng cách tên mục tới số trang ở trang gốc (trung vị)
-    right_limit: float  # mép phải tối đa của chữ (đối xứng với mép trái của vùng chữ)
-    texts: dict[str, str] = field(default_factory=dict)  # bản dịch theo khóa của `keyed`
-    links: list[dict] = field(default_factory=list)  # liên kết của trang gốc (get_links), để gắn lại sau khi dựng lại
-    frame: Frame = field(default_factory=Frame)  # trang scan nghiêng: tọa độ của mọi ô đã được chỉnh thẳng theo khung này
+    aligned: bool  # all columns have right-aligned page numbers; else page numbers follow the title (keeping the `gap` distance)
+    gap: float  # gap between title and page number on the source page (median)
+    right_limit: float  # maximum right edge of the text (mirroring the left edge of the text area)
+    texts: dict[str, str] = field(default_factory=dict)  # translations by `keyed` key
+    links: list[dict] = field(default_factory=list)  # the source page's links (get_links), re-added after rebuilding
+    frame: Frame = field(default_factory=Frame)  # tilted scanned page: the coordinates of every cell were straightened in this frame
 
     def keyed(self) -> list[tuple[str, str]]:
-        """Danh sách (khóa, văn bản nguồn) của mọi thứ cần dịch, theo thứ tự đọc."""
+        """List of (key, source text) of everything to translate, in reading order."""
         items = [(f"h{i}", h.title) for i, h in enumerate(self.headings)] + [(f"e{i}", e.title) for i, e in enumerate(self.entries)]
         return [(k, t) for k, t in items if LETTERS_RE.search(t)]
 
@@ -185,8 +186,8 @@ def dot_count(text: str) -> int:
 
 
 def _pieces(span: dict, words) -> list[tuple[str, float, float, bool]]:
-    """Một đoạn chữ thành các mảnh (chữ, x0, x1, là chấm dẫn). Chấm dẫn dính trong đoạn (sau tên mục, trước số trang) được tách ra bằng vị
-    trí từng từ."""
+    """Split a text span into pieces (text, x0, x1, is leader). Leader dots embedded in the span (after the title, before the
+    page number) are split off using the position of each word."""
     text = span["text"]
     x0, y0, x1, y1 = span["bbox"]
     if LEADER_RE.match(text) and dot_count(text) >= 3:
@@ -212,12 +213,12 @@ def _pieces(span: dict, words) -> list[tuple[str, float, float, bool]]:
     return out
 
 
-MAX_TILT = 0.2  # rad (khoảng 11 độ): lệch hơn mức này so với hướng chung của trang là chữ dọc hay chữ chéo, bỏ qua
-MIN_SKEW = 0.003  # rad (khoảng 0,17 độ): nhỏ hơn thì coi là thẳng
+MAX_TILT = 0.2  # rad (about 11 degrees): text deviating more than this from the page's overall direction is vertical or diagonal, skipped
+MIN_SKEW = 0.003  # rad (about 0.17 degrees): anything smaller counts as straight
 
 
 def page_frame(page) -> Frame:
-    """Khung thẳng của trang: hướng dòng chữ trung vị (scan hay bị nghiêng chừng 0,2 đến 2 độ)."""
+    """Straightened frame of the page: the median text line direction (scans are often tilted by about 0.2 to 2 degrees)."""
     angles = [
         math.atan2(line["dir"][1], line["dir"][0])
         for b in page.get_text("dict").get("blocks", [])
@@ -232,7 +233,8 @@ def page_frame(page) -> Frame:
 
 
 def read_cells(page, deskew: bool = False) -> list[Cell]:
-    """Các ô chữ của trang. `deskew`: trang scan, chỉnh thẳng theo hướng dòng chữ chung (khung `page_frame`); tọa độ ô là tọa độ thẳng."""
+    """The text cells of the page. `deskew`: scanned page, straightened along the overall text line direction (frame
+    `page_frame`); cell coordinates are straightened coordinates."""
     frame = page_frame(page) if deskew else Frame(0.0, page.rect.width / 2, page.rect.height / 2)
     tilted = frame.angle != 0.0
     spans = []
@@ -242,18 +244,18 @@ def read_cells(page, deskew: bool = False) -> list[Cell]:
         for line in block["lines"]:
             dx, dy = line.get("dir", (1, 0))
             if tilted:
-                if abs(math.atan2(dy, dx) - frame.angle) > MAX_TILT:  # chữ dọc hoặc chéo
+                if abs(math.atan2(dy, dx) - frame.angle) > MAX_TILT:  # vertical or diagonal text
                     continue
-            elif dy != 0:  # chữ dọc
+            elif dy != 0:  # vertical text
                 continue
             for s in line["spans"]:
                 if s["text"].strip() and s["size"] > 1:
                     if deskew and not ALNUM_RE.search(s["text"]) and not (LEADER_RE.match(s["text"]) and dot_count(s["text"]) >= 3):
-                        continue  # lớp chữ OCR hay chen ký tự rác ("—_", "=.") giữa tên mục và số trang
+                        continue  # the OCR text layer often inserts junk characters ("—_", "=.") between title and page number
                     spans.append(s)
 
     def geometry(s: dict) -> tuple[float, float, float, float, float]:
-        """(x0, y0, x1, y1, đường cơ sở) trong khung thẳng."""
+        """(x0, y0, x1, y1, baseline) in the straightened frame."""
         if not tilted:
             return (*s["bbox"], s["origin"][1])
         ox, oy = frame.to_straight(*s["origin"])
@@ -264,7 +266,7 @@ def read_cells(page, deskew: bool = False) -> list[Cell]:
     spans.sort(key=lambda s: (round(geo[id(s)][4] / 2), geo[id(s)][0]))
     cache: list = []
 
-    def words():  # từ và vị trí của cả trang, chỉ đọc khi có đoạn chữ cần tách chấm dẫn
+    def words():  # words and positions of the whole page, only read when a span needs its leader dots split off
         if not cache:
             cache.append(page.get_text("words"))
         return cache[0]
@@ -293,7 +295,7 @@ def read_cells(page, deskew: bool = False) -> list[Cell]:
                 )
                 last.text += joiner + text
                 last.x1, last.y0, last.y1 = max(last.x1, x1), min(last.y0, y0s), max(last.y1, y1s)
-                if len(text.strip()) > last.style_len:  # chữ nghiêng/đậm xen một vài ký tự không đổi kiểu của cả tên mục
+                if len(text.strip()) > last.style_len:  # a few italic/bold characters mixed in do not change the style of the whole title
                     last.serif, last.bold, last.italic, last.color, last.style_len = serif, bold, italic, color, len(text.strip())
                 continue
             cells.append(Cell(text, x0, x1, y0s, y1s, base, s["size"], serif, bold, italic, color, leader, style_len=len(text.strip())))
@@ -313,13 +315,13 @@ def _item_center(item) -> float | None:
 
 
 def _dot_centers(d: dict) -> tuple[list[float], float]:
-    """Tâm theo x của từng chấm trong một hình vẽ và bán kính chấm. Một đường vẽ có thể chứa cả hàng chấm."""
+    """x center of each dot in a drawing, and the dot radius. One drawn path may contain a whole row of dots."""
     r = d["rect"]
     if r.width <= 1.5 * r.height + 1e-3 and r.width <= 4:
         return [(r.x0 + r.x1) / 2], min(r.width, r.height) / 2
     xs = sorted(c for c in (_item_center(it) for it in d.get("items", [])) if c is not None)
     clusters: list[list[float]] = []
-    for x in xs:  # các nét cong của cùng một chấm tròn nằm sát nhau: gộp lại
+    for x in xs:  # the curves of one round dot lie close together: merge them
         if clusters and x - clusters[-1][-1] <= max(r.height, 0.3):
             clusters[-1].append(x)
         else:
@@ -328,7 +330,7 @@ def _dot_centers(d: dict) -> tuple[list[float], float]:
 
 
 def vector_leader(drawings: list[dict], entry: "Entry") -> Cell | None:
-    """Chấm dẫn vẽ bằng hình (nhiều chấm tròn nhỏ, hoặc một nét đứt) nằm giữa tên mục và số trang của `entry`."""
+    """A drawn dot leader (many small round dots, or one dashed line) between the title and the page number of `entry`."""
     t, p = entry.lines[-1], entry.page
     top, bottom = t.base - 0.5 * t.size, t.base + 0.3 * t.size
     found = [
@@ -395,16 +397,16 @@ def rows_of(cells: list[Cell]) -> list[list[Cell]]:
 
 
 def clean_page(text: str) -> str:
-    """Số trang không có dấu câu thừa ở cuối ("7." do OCR)."""
+    """Page number without trailing punctuation ("7." from OCR)."""
     return unicodedata.normalize("NFKC", text.strip()).rstrip(".,;:")
 
 
 def page_value(text: str) -> int | None:
-    """Giá trị để so thứ tự số trang: số La Mã (trang đầu sách) đứng trước mọi số Ả Rập."""
+    """Value used to compare page number order: Roman numerals (front matter) come before every Arabic number."""
     if text.isdigit():
         return int(text)
     m = APPENDIX_PAGE_RE.match(text)
-    if m:  # trang phụ lục (A-1, B-4) đứng sau mọi số Ả Rập, theo chữ cái rồi số
+    if m:  # appendix pages (A-1, B-4) come after every Arabic number, by letter then by number
         return 100000 * (ord(m.group(1)[0]) - 64) + int(m.group(2))
     s = text.lower()
     if not all(ch in ROMAN for ch in s):
@@ -417,8 +419,9 @@ def page_value(text: str) -> int | None:
 
 
 def _parse_row(row: list[Cell], tolerant: bool = False) -> tuple[str, Cell | None, Cell | None, Cell | None, Cell | None]:
-    """(loại, số mục, ô tên, số trang, chấm dẫn). Loại: entry | title | folio | bad.
-    `tolerant` (lớp chữ OCR): số mục là ô ngắn bất kỳ đứng trước tên khi dòng có đủ ba phần, vì OCR hay đọc "1.2" thành "Ie"."""
+    """(kind, section number, title cell, page number, dot leader). Kind: entry | title | folio | bad.
+    `tolerant` (OCR text layer): the section number is any short cell before the title when the row has all three parts, because
+    OCR often reads "1.2" as "Ie"."""
     leader = next((c for c in row if c.leader), None)
     cells = [c for c in row if not c.leader]
     if leader and len(cells) < 2:
@@ -448,8 +451,9 @@ def _parse_row(row: list[Cell], tolerant: bool = False) -> tuple[str, Cell | Non
 
 
 def _columns(cells: list[Cell], width: float) -> list[tuple[list[Cell], float]]:
-    """Các cột của trang: [(ô trong cột, mép phải tối đa)]. Hai cột khi nhiều dòng có từ hai ô trở lên nằm ở nửa phải
-    (số mục và tên, hoặc tên và số trang); mục lục một cột chỉ có số trang ở nửa phải."""
+    """The page's columns: [(cells in the column, maximum right edge)]. Two columns when many rows have two or more cells in the
+    right half (section number and title, or title and page number); a one-column contents page only has page numbers in the
+    right half."""
     left_margin = min(c.x0 for c in cells)
     mid = COLUMN_START * width
     by_row: dict[int, list[Cell]] = {}
@@ -467,18 +471,19 @@ def _columns(cells: list[Cell], width: float) -> list[tuple[list[Cell], float]]:
 
 
 def _right_limit(cells: list[Cell], width: float, left_margin: float) -> float:
-    """Mép phải tối đa của chữ: đối xứng với lề trái. Mục lục tiếng Nhật (Word) có số trang nằm ngoài lề đối xứng, nên với chữ CJK không hẹp
-    hơn chữ thật; tiếng Anh giữ mép đối xứng (chữ đầu trang canh phải không được đè số trang)."""
+    """Maximum right edge of the text: mirrors the left margin. Japanese contents pages (Word) put page numbers outside the
+    mirrored margin, so with CJK text the limit is never narrower than the actual text; English keeps the mirrored edge (a
+    right-aligned running head must not overlap page numbers)."""
     limit = width - left_margin
     return max(limit, max(c.x1 for c in cells)) if any(has_cjk(c.text) for c in cells) else limit
 
 
 def _scan(cells: list[Cell], page, limit: float, tolerant: bool = False):
-    """Duyệt các dòng của một cột: (mục, tiêu đề, chữ đầu cuối trang, số dòng không hiểu được)."""
+    """Walk the rows of a column: (entries, headings, running heads/feet, number of unparseable rows)."""
     entries: list[Entry] = []
     headings: list[Heading] = []
-    running: list[Heading] = []  # chữ đầu trang và cuối trang: dịch phần chữ, số trang đi kèm giữ nguyên
-    pending: list[tuple[Cell | None, Cell]] = []  # dòng chỉ có tên đang chờ dòng tiếp hoặc số trang
+    running: list[Heading] = []  # running heads and feet: translate the text, keep the page number next to it
+    pending: list[tuple[Cell | None, Cell]] = []  # title-only rows waiting for a continuation line or a page number
     bad = 0
 
     def flush():
@@ -488,16 +493,17 @@ def _scan(cells: list[Cell], page, limit: float, tolerant: bool = False):
 
     def near(prev: Cell, nxt: Cell) -> bool:
         if not 0 < nxt.base - prev.base <= CONTINUATION_PITCH * max(prev.size, nxt.size) or TITLE_RE.fullmatch(prev.text.strip()):
-            return False  # tiêu đề trang ("Contents", "目次") đứng riêng, không phải dòng đầu của một mục
+            return False  # the page title ("Contents", "目次") stands alone, it is not the first line of an entry
         if nxt.x0 >= prev.x0 - 1:
             return True
-        # mục lục tiếng Nhật: dòng tiếp quay về lề trái của cấp trên, nên có thể lệch trái tới vài em so với dòng đầu (thụt lề theo cấp)
+        # Japanese contents: a continuation line returns to the parent level's left margin, so it can sit a few em left of the
+        # first line (indentation by level)
         return (has_cjk(prev.text) or has_cjk(nxt.text)) and prev.x0 - nxt.x0 <= HANGING_INDENT * prev.size
 
     for row in rows_of(cells):
         kind, number, title, page_cell, leader = _parse_row(row, tolerant)
         top = row[0].base < MARGIN_BAND * page.rect.height
-        bottom = row[0].base > (1 - MARGIN_BAND) * page.rect.height and kind != "entry"  # mục cuối trang có thể nằm sát dải dưới
+        bottom = row[0].base > (1 - MARGIN_BAND) * page.rect.height and kind != "entry"  # a page's last entry may sit near the bottom band
         if top or bottom:
             flush()
             running += [Heading(c, limit) for c in row if LETTERS_RE.search(c.text) and not PAGE_RE.match(c.text.strip())]
@@ -527,8 +533,9 @@ def _scan(cells: list[Cell], page, limit: float, tolerant: bool = False):
 
 
 def parse_page(page, index: int, min_entries: int | None = None, deskew: bool = False) -> TocPage | None:
-    """TocPage nếu trang là mục lục, ngược lại None. `min_entries` hạ ngưỡng số mục (trang sát một trang mục lục đã nhận ra).
-    `deskew`: trang scan (lớp chữ OCR), chỉnh thẳng theo hướng dòng chữ chung."""
+    """TocPage if the page is a contents page, otherwise None. `min_entries` lowers the entry threshold (a page next to an
+    already detected contents page). `deskew`: scanned page (OCR text layer), straightened along the overall text line
+    direction."""
     cells = read_cells(page, deskew)
     if len(cells) < 4:
         return None
@@ -555,7 +562,7 @@ def parse_page(page, index: int, min_entries: int | None = None, deskew: bool = 
     ):
         return None
     values = [page_value(clean_page(e.page.text)) for e in entries]
-    if deskew:  # OCR đọc sai vài số trang: bỏ những số không đọc được thay vì loại cả trang
+    if deskew:  # OCR misreads a few page numbers: drop the unreadable ones instead of rejecting the whole page
         values = [v for v in values if v is not None]
     if any(v is None for v in values) or len(values) < need:
         return None

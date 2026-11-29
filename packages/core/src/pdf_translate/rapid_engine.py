@@ -1,8 +1,9 @@
-"""Engine RapidOCR (PP-OCRv6 small, ONNX) dùng chung cho đường PDF scan (`ocr_rapid.py`, plugin OCRmyPDF) và đường trang ảnh
-(`imagepage/rapid.py`, thay Apple Vision ở nơi không có): thư mục model, khoá tải lần đầu, đọc khởi động, đọc dòng chữ.
+"""RapidOCR engine (PP-OCRv6 small, ONNX) shared by the scanned-PDF path (`ocr_rapid.py`, the OCRmyPDF plugin) and the image-page
+path (`imagepage/rapid.py`, replacing Apple Vision where it is not available): model folder, first-download lock, warm-up read,
+text line reading.
 
-Model (khoảng 31 MB) tự tải ở lần dùng đầu tiên vào ~/.cache/pdf-translate/rapidocr. Lõi đóng gói trong app mang sẵn model và
-trỏ tới đó bằng biến PDF_TRANSLATE_RAPIDOCR_MODELS: thư mục đó chỉ được đọc, không cần mạng.
+The model (about 31 MB) downloads itself on first use into ~/.cache/pdf-translate/rapidocr. The core bundled in the app ships the
+model and points to it with the PDF_TRANSLATE_RAPIDOCR_MODELS variable: that folder is only read, no network needed.
 """
 
 from __future__ import annotations
@@ -13,18 +14,19 @@ import sys
 import threading
 from pathlib import Path
 
-from filelock import FileLock  # khoá giữa các tiến trình trên cả macOS và Windows
+from filelock import FileLock  # inter-process lock on both macOS and Windows
 
 CACHE_DIR = Path("~/.cache/pdf-translate/rapidocr").expanduser()
 BUNDLED_ENV = "PDF_TRANSLATE_RAPIDOCR_MODELS"
-MIN_MODEL_FILES = 2  # model dò khung và model nhận dạng
+MIN_MODEL_FILES = 2  # detection model and recognition model
 
 _LOCAL = threading.local()
 _BUILD_LOCK = threading.Lock()
 
 
 def bundled_dir() -> Path | None:
-    """Thư mục model đóng gói sẵn nếu biến môi trường trỏ tới nơi có đủ file onnx; không thì None (dùng cache, tải khi cần)."""
+    """The bundled model folder if the environment variable points to a place with enough onnx files; otherwise None (use the
+    cache, download when needed)."""
     value = os.environ.get(BUNDLED_ENV)
     if value and len(list(Path(value).glob("*.onnx"))) >= MIN_MODEL_FILES:
         return Path(value)
@@ -37,8 +39,8 @@ def model_dir() -> Path:
 
 @contextlib.contextmanager
 def _download_lock():
-    """Khoá giữa các luồng và các tiến trình làm việc của OCRmyPDF: hai bên cùng tải model lần đầu sẽ ghi đè lên nhau và
-    để lại file onnx hỏng. Model đóng gói sẵn (chỉ đọc) không cần khoá."""
+    """Lock between threads and OCRmyPDF worker processes: two parties downloading the model for the first time at once overwrite
+    each other and leave a broken onnx file. The bundled model (read-only) needs no lock."""
     if bundled_dir():
         with _BUILD_LOCK:
             yield
@@ -49,12 +51,12 @@ def _download_lock():
 
 
 def get_engine(det_only: bool = False, unclip_ratio: float | None = None, threads: int | None = 1):
-    """Engine theo từng luồng gọi, riêng cho đọc chữ và cho chỉ dò khung (get_deskew).
+    """One engine per calling thread, separate for text reading and for detection only (get_deskew).
 
-    RapidOCR nhớ cờ use_det/use_rec của lời gọi trước, nên không dùng chung một engine giữa các luồng hay giữa hai việc.
-    `threads`: số luồng ONNX; 1 cho đường scan vì OCRmyPDF đã chạy song song theo trang, None để ONNX tự chọn (đường trang ảnh
-    đọc từng trang một). `unclip_ratio`: độ nới khung dò; None giữ mặc định của model (trang tài liệu dày chữ), đường trang ảnh
-    dùng 1,8 vì khung rộng giúp đọc đúng hơn ở slide.
+    RapidOCR remembers the use_det/use_rec flags of the previous call, so one engine is never shared between threads or between
+    the two jobs. `threads`: ONNX thread count; 1 for the scan path because OCRmyPDF already runs pages in parallel, None to let
+    ONNX choose (the image-page path reads one page at a time). `unclip_ratio`: how much detection boxes are expanded; None keeps
+    the model default (dense document pages), the image-page path uses 1.8 because wider boxes read slides more accurately.
     """
     key = (det_only, unclip_ratio, threads)
     cache = getattr(_LOCAL, "engines", None)
@@ -70,7 +72,7 @@ def get_engine(det_only: bool = False, unclip_ratio: float | None = None, thread
             "Global.use_rec": not det_only,
             "Global.model_root_dir": str(root),
             "Rec.rec_batch_num": 1,
-        }  # mặc định 6 dòng mỗi lượt đệm các dòng tới dòng rộng nhất: chậm gấp 2-3 lần, cùng chữ
+        }  # the default of 6 lines per batch pads lines to the widest one: 2-3 times slower, same text
         if threads is not None:
             params["EngineConfig.onnxruntime.intra_op_num_threads"] = threads
         if unclip_ratio is not None:
@@ -91,8 +93,8 @@ def get_engine(det_only: bool = False, unclip_ratio: float | None = None, thread
 
 
 def _warm_up(engine) -> None:
-    """RapidOCR chỉ tải và nạp model nhận dạng ở lần đọc đầu tiên có chữ; chạy lần đó ngay trong khoá tải để các luồng khác
-    không thấy file model còn dở."""
+    """RapidOCR only downloads and loads the recognition model on the first read that contains text; run that read inside the
+    download lock so other threads never see a half-written model file."""
     import cv2
     import numpy as np
 
@@ -105,12 +107,13 @@ Box = tuple[float, float, float, float]
 
 
 def raw_lines(image, engine, lang: str = "en") -> list[tuple[str, float, Box, list[tuple[str, Box]], bool]]:
-    """(chữ, độ tin, khung dòng, [(từ, khung từ)], khung từ có từ model) theo pixel của ảnh BGR, theo thứ tự engine trả.
+    """(text, confidence, line box, [(word, word box)], word boxes came from the model) in pixels of the BGR image, in the order
+    the engine returns them.
 
-    `lang` "en" (mặc định) bỏ dòng có chữ Hán, kana, Hangul (`cjk.FOREIGN_SCRIPT_RE`): model đa ngôn ngữ có lúc đọc biểu tượng thành chữ
-    Hán, mà nguồn tiếng Anh không có chữ đó. `lang` "ja" giữ chúng và gom các khung một ký tự mà model trả cho dòng có kanji thành "từ" theo
-    hệ chữ (`group_words`), để lớp chữ không ra "A P I". Không có khung từ của model thì chia khung dòng theo số ký tự (cờ cuối là
-    False)."""
+    `lang` "en" (default) drops lines with Han, kana or Hangul (`cjk.FOREIGN_SCRIPT_RE`): the multilingual model sometimes reads
+    icons as Han characters, which an English source does not contain. `lang` "ja" keeps them and groups the one-character boxes
+    the model returns for lines with kanji into "words" by script (`group_words`), so the text layer does not come out as "A P I".
+    Without model word boxes, the line box is split by character count (the last flag is False)."""
     import numpy as np
 
     from .cjk import FOREIGN_SCRIPT_RE as cjk
@@ -146,7 +149,7 @@ def raw_lines(image, engine, lang: str = "en") -> list[tuple[str, float, Box, li
 
 
 def script_runs(text: str) -> list[str]:
-    """Chuỗi CJK liền nhau là một từ, chuỗi không-CJK (Latin, số) giữa hai dấu cách là một từ."""
+    """A contiguous CJK run is one word, a non-CJK run (Latin, digits) between two spaces is one word."""
     import regex
 
     from .cjk import CLASS
@@ -155,9 +158,10 @@ def script_runs(text: str) -> list[str]:
 
 
 def group_words(text: str, words: list[tuple[str, Box]]) -> list[tuple[str, Box]]:
-    """Gom các "từ" RapidOCR trả cho dòng có chữ Nhật (mỗi ký tự một khung) thành từ theo hệ chữ: chuỗi CJK liền nhau là một từ, chuỗi Latin
-    hay số liền nhau (không có dấu cách giữa chúng trong chữ của dòng) là một từ; khung từ là hợp các khung ký tự. Hai từ Latin cách nhau
-    dấu cách thật vẫn là hai từ. "APIの設計" ra "API" và "の設計"."""
+    """Group the "words" RapidOCR returns for a line with Japanese text (one box per character) into words by script: a
+    contiguous CJK run is one word, a contiguous Latin or digit run (no space between them in the line text) is one word; the word
+    box is the union of the character boxes. Two Latin words separated by a real space stay two words. "APIの設計" gives "API" and
+    "の設計"."""
     from .cjk import has_cjk
 
     out: list[tuple[str, Box, bool]] = []

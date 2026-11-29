@@ -1,7 +1,8 @@
-"""Đường riêng cho trang mục lục: BabelDOC gộp các dòng của một khối thành một đoạn rồi dàn lại như văn xuôi, làm mất cột
-số mục, tên mục và số trang. Sau khi BabelDOC dịch xong, ta tìm các trang mục lục trong PDF gốc (detect.py), dịch riêng
-từng tên mục qua lớp tiếng Việt hiện có (translate.py) và vẽ lại đúng cột của trang gốc rồi thay vào PDF mono và song
-ngữ (render.py). Chỉ áp dụng cho PDF có lớp chữ; PDF scan đi đường OCR và không qua bước này.
+"""Separate path for contents pages: BabelDOC merges the lines of a block into one paragraph and lays it out again as prose,
+losing the columns for section number, entry title and page number. After BabelDOC finishes translating, we find the contents
+pages in the source PDF (detect.py), translate each entry title separately through the existing Vietnamese layer (translate.py),
+redraw them in the exact columns of the source page and swap them into the mono and bilingual PDFs (render.py). Only applies to
+PDFs with a text layer; scanned PDFs take the OCR path and skip this step.
 """
 
 import logging
@@ -19,11 +20,11 @@ log = logging.getLogger(__name__)
 
 
 def find_toc_pages(pdf: Path, pages: list[int] | None = None, deskew: bool = False) -> list[TocPage]:
-    """Các trang mục lục của `pdf` (chỉ số trang từ 0; `pages` giới hạn phạm vi quét, None là cả tài liệu)."""
+    """The contents pages of `pdf` (0-based page indexes; `pages` limits the scanned range, None is the whole document)."""
     with pymupdf.open(str(pdf)) as doc:
         indexes = [i for i in (pages if pages is not None else range(len(doc))) if 0 <= i < len(doc)]
         found = {i: t for i in indexes if (t := parse_page(doc[i], i, deskew=deskew))}
-        for order in (indexes, indexes[::-1]):  # trang sát một trang mục lục (thường là trang cuối, ngắn) chỉ cần ít mục hơn
+        for order in (indexes, indexes[::-1]):  # a page next to a contents page (usually the short last one) needs fewer entries
             for i in order:
                 neighbor = (i - 1 if order is indexes else i + 1) in found
                 if i not in found and neighbor and (t := parse_page(doc[i], i, NEIGHBOR_ENTRIES, deskew)):
@@ -32,7 +33,7 @@ def find_toc_pages(pdf: Path, pages: list[int] | None = None, deskew: bool = Fal
 
 
 def _union(cells, toc: TocPage) -> list[float]:
-    """Khung bao các ô (tọa độ đã chỉnh thẳng của trang scan nghiêng được quay về tọa độ trang)."""
+    """Bounding box of the cells (straightened coordinates of a tilted scanned page are rotated back to page coordinates)."""
     xs, ys = [], []
     for c in cells:
         for x, y in ((c.x0, c.y0), (c.x1, c.y0), (c.x0, c.y1), (c.x1, c.y1)):
@@ -43,7 +44,8 @@ def _union(cells, toc: TocPage) -> list[float]:
 
 
 def paragraph_rows(toc: TocPage) -> list[dict]:
-    """Các hàng của trang mục lục đã dịch cho bản đồ đoạn: chữ nguồn là tên mục (không có số mục), như proxy khóa."""
+    """Rows of a translated contents page for the paragraph map: the source text is the entry title (without its section
+    number), as the proxy keys it."""
     rows = []
     for key, text in toc.keyed():
         dst = toc.texts.get(key)
@@ -82,9 +84,10 @@ def retouch_contents(  # noqa: PLR0913 - positional interface that the pipeline 
     ocr: Path | None = None,
     workers: int = 1,
 ) -> dict:
-    """Thay các trang mục lục trong `outputs` (PDF mono hoặc song ngữ của BabelDOC) bằng bản vẽ lại. Trả về báo cáo cho result.json.
-    `ocr`: PDF scan đã OCR; vị trí chữ lấy từ lớp chữ OCR, còn chữ gốc trên ảnh `source` được tô nền rồi vẽ lại.
-    `workers`: số trang mục lục được dịch cùng lúc (mỗi trang một request nháp và soát)."""
+    """Replace the contents pages in `outputs` (BabelDOC's mono or bilingual PDFs) with the redrawn version. Return the report for
+    result.json. `ocr`: the OCRed scanned PDF; text positions come from the OCR text layer, while the source text in the `source`
+    image is painted over with the background and redrawn. `workers`: number of contents pages translated at once (one draft and
+    review request per page)."""
     report: dict = {"pages": [], "skipped": [], "scanned": ocr is not None, "rows": []}
     tocs = find_toc_pages(ocr or source, pages, deskew=ocr is not None)
     translated = []
@@ -103,14 +106,14 @@ def retouch_contents(  # noqa: PLR0913 - positional interface that the pipeline 
 
 
 def _replace_pages(source: Path, outputs: list[Path], translated: list[TocPage], progress_log, ocr: Path | None) -> None:
-    """Vẽ lại các trang mục lục đã dịch rồi thay vào từng PDF trong `outputs`."""
+    """Redraw the translated contents pages and swap them into each PDF in `outputs`."""
     with pymupdf.open(str(source)) as src, pymupdf.open(str(ocr or source)) as text_doc:
         work = build_pages(src, translated, raster=ocr is not None)
         for path in outputs:
             with pymupdf.open(str(path)) as probe:
                 if len(probe) != len(src) and not (
                     ".dual." in path.name and len(probe) == 2 * len(src)
-                ):  # BabelDOC chỉ giữ một phần trang: chưa biết ánh xạ trang, không đụng tới
+                ):  # BabelDOC kept only some pages: the page mapping is unknown, leave it alone
                     progress_log(f"   {path.name}: số trang khác PDF gốc, bỏ qua bước mục lục")
                     continue
             if ".dual." in path.name:

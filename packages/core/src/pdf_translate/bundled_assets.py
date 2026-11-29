@@ -1,10 +1,11 @@
-"""Model và font của BabelDOC đi kèm lõi đóng gói trong app, để lần dịch đầu tiên không cần mạng.
+"""BabelDOC models and fonts shipped with the core bundled in the app, so the first translation needs no network.
 
-BabelDOC tìm font và model bố cục trong `~/.cache/babeldoc` (cố định theo thư mục nhà, không đổi được bằng biến môi trường) và
-tải về nếu thiếu; trước mỗi lần dịch nó kiểm đủ cả bộ font, nên thiếu một font cũng đủ làm lần dịch lỗi khi không có mạng.
-Lõi đóng gói mang sẵn bộ đó (`models/babeldoc` cạnh `launch.py`, đường dẫn đặt trong PDF_TRANSLATE_BABELDOC_ASSETS) và ở đây
-nối nó vào cache bằng liên kết: không chép (bộ này khoảng 130 MB), và không đụng thư mục thật nào người dùng đã có. macOS dùng liên
-kết mềm; Windows dùng junction, vì tạo liên kết mềm trên Windows cần quyền quản trị hoặc Developer Mode, junction thì không.
+BabelDOC looks for fonts and the layout model in `~/.cache/babeldoc` (fixed relative to the home directory, cannot be changed
+with an environment variable) and downloads them when missing; before every translation it checks the full font set, so a single
+missing font is enough to make an offline translation fail. The bundled core carries that set (`models/babeldoc` next to
+`launch.py`, path given in PDF_TRANSLATE_BABELDOC_ASSETS) and this module links it into the cache: no copying (the set is about
+130 MB), and no real directory the user already has is touched. macOS uses symlinks; Windows uses junctions, because creating a
+symlink on Windows needs admin rights or Developer Mode, a junction does not.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ def _is_link(path: Path) -> bool:
 
 def _remove_link(path: Path) -> None:
     if path.is_junction():
-        os.rmdir(path)  # xoá junction, không đụng thư mục nó trỏ tới
+        os.rmdir(path)  # removes the junction without touching the directory it points to
     else:
         path.unlink()
 
@@ -38,10 +39,11 @@ def _make_link(source: Path, target: Path) -> None:
 
 
 def link_babeldoc_assets(cache: Path | None = None) -> list[str]:
-    """Nối từng thư mục con của bộ đóng gói vào cache của BabelDOC; trả về tên các thư mục vừa nối.
+    """Link each subfolder of the bundled set into BabelDOC's cache; return the names of the folders just linked.
 
-    Thư mục con thật đã có trong cache (từ lần BabelDOC tự tải) được giữ nguyên. Liên kết cũ trỏ vào nơi không còn tồn tại (app đã
-    dời hay xoá) được nối lại; liên kết trỏ tới nơi còn tồn tại thì giữ. Không đặt biến môi trường thì không làm gì."""
+    A real subfolder already in the cache (from an earlier BabelDOC self-download) is kept as is. An old link pointing to a place
+    that no longer exists (the app was moved or deleted) is re-linked; a link pointing to an existing place is kept. Does nothing
+    when the environment variable is not set."""
     root = os.environ.get(ASSETS_ENV)
     if not root:
         return []
@@ -58,7 +60,7 @@ def link_babeldoc_assets(cache: Path | None = None) -> list[str]:
             _remove_link(target)
         elif target.exists():
             if name == "tiktoken" and not any(target.iterdir()):
-                target.rmdir()  # BabelDOC tạo thư mục rỗng này lúc nạp; rỗng thì thay bằng bộ có sẵn
+                target.rmdir()  # BabelDOC creates this empty folder on load; if empty, replace it with the bundled set
             else:
                 continue
         _make_link(source, target)

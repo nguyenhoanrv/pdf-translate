@@ -1,16 +1,18 @@
-"""OCR cho PDF scan: phát hiện PDF chỉ có ảnh, chạy OCRmyPDF, rồi đưa lớp chữ lên trên ảnh.
+"""OCR for scanned PDFs: detect image-only PDFs, run OCRmyPDF, then move the text layer above the image.
 
-Engine đọc chữ là RapidOCR (plugin pdf_translate.ocr_rapid), không phải Tesseract: bản dịch scan giữ được 97,0% chữ so với
-94,7% của Tesseract + deskew trên bộ thử 12 trang, và máy không phải cài thêm chương trình nào
-(plans/reports/eval-261125-2133-duong-scan-rapidocr.md). OCRmyPDF vẫn lo tách trang, xoay thẳng, dựng lớp chữ và ghép vào PDF.
+The text recognition engine is RapidOCR (plugin pdf_translate.ocr_rapid), not Tesseract: the scan translation keeps 97.0% of the
+text versus 94.7% for Tesseract + deskew on the 12-page test set, and the machine needs no extra program installed
+(plans/reports/eval-261125-2133-duong-scan-rapidocr.md). OCRmyPDF still handles page splitting, deskewing, building the text layer
+and merging it into the PDF.
 
-OCRmyPDF vẽ lớp chữ ẩn TRƯỚC ảnh trong content stream, nên khi BabelDOC thay lớp chữ đó bằng chữ dịch nhìn thấy
-được (chế độ OCR workaround: ô trắng + chữ đen), chữ dịch nằm dưới ảnh và không hiện ra. text_on_top() đảo thứ tự
-vẽ để lớp chữ nằm trên ảnh.
+OCRmyPDF draws the invisible text layer BEFORE the image in the content stream, so when BabelDOC replaces that layer with visible
+translated text (OCR workaround mode: white box + black text), the translation sits under the image and does not show.
+text_on_top() reverses the drawing order so the text layer sits above the image.
 
-`--deskew` xoay thẳng ảnh trang trước khi đọc. Không có nó, trang scan nghiêng dù chỉ 0,3-1 độ có lớp chữ nghiêng theo,
-và BabelDOC bỏ qua chữ nghiêng nên cả trang không được dịch (plans/reports/eval-261125-2133-duong-scan-rapidocr.md).
-Ảnh đã xoay thẳng nằm trong PDF đã OCR, nên các bước sau dựng trang từ PDF đó chứ không từ bản scan gốc.
+`--deskew` straightens the page image before recognition. Without it, a scanned page tilted by as little as 0.3-1 degrees gets a
+text layer tilted the same way, and BabelDOC skips tilted text so the whole page is left untranslated
+(plans/reports/eval-261125-2133-duong-scan-rapidocr.md). The straightened image lives in the OCRed PDF, so later steps build pages
+from that PDF rather than from the original scan.
 """
 
 import json
@@ -32,7 +34,7 @@ def chars_per_page(pdf: Path) -> list[int]:
 
 
 def is_scanned(pdf: Path) -> bool:
-    """Scan nếu ít nhất 80% số trang gần như không có lớp chữ."""
+    """Scanned if at least 80% of the pages have almost no text layer."""
     counts = chars_per_page(pdf)
     if not counts:
         return False
@@ -40,11 +42,12 @@ def is_scanned(pdf: Path) -> bool:
 
 
 def ocrmypdf_command() -> list[str]:
-    """Lệnh chạy OCRmyPDF: `python -m ocrmypdf` bằng chính Python đang chạy khi nó có OCRmyPDF (luôn đúng với repo và lõi đóng gói),
-    không thì tệp `ocrmypdf` trên PATH.
+    """Command that runs OCRmyPDF: `python -m ocrmypdf` with the running Python itself when it has OCRmyPDF (always true for the
+    repo and the bundled core), otherwise the `ocrmypdf` executable on PATH.
 
-    Ưu tiên Python đang chạy vì plugin `pdf_translate.ocr_rapid` phải nạp được trong tiến trình OCRmyPDF, và một bản OCRmyPDF khác
-    trên PATH (Homebrew, `uv tool`) chạy bằng Python khác với thư viện nhị phân không khớp `PYTHONPATH` của lõi."""
+    The running Python is preferred because the `pdf_translate.ocr_rapid` plugin must be importable inside the OCRmyPDF process,
+    and another OCRmyPDF on PATH (Homebrew, `uv tool`) runs on a different Python whose binary libraries do not match the core's
+    `PYTHONPATH`."""
     import importlib.util
 
     if importlib.util.find_spec("ocrmypdf") is not None:
@@ -56,14 +59,14 @@ def ocrmypdf_command() -> list[str]:
 
 
 def ocr_pdf(src: Path, dst: Path, lang: str = "eng", deskew: dict[int, float] | None = None) -> int:
-    """OCR src thành dst (lớp chữ nằm trên ảnh). Trả về số trang được đảo lớp chữ. `lang`: mã OCR của ngôn ngữ nguồn (`eng`, `jpn`; xem
-    `source_lang.OCR_CODES`).
+    """OCR src into dst (text layer above the image). Return the number of pages whose text layer was moved. `lang`: OCR code of
+    the source language (`eng`, `jpn`; see `source_lang.OCR_CODES`).
 
-    `deskew`, nếu truyền, được điền {số trang từ 1: góc đã xoay thẳng ảnh trang (độ, theo Pillow `rotate`)} của các trang vừa OCR;
-    trang đã có lớp chữ (bị --skip-text bỏ qua) không có mặt."""
+    `deskew`, if given, is filled with {1-based page number: angle the page image was straightened by (degrees, as in Pillow
+    `rotate`)} for the pages just OCRed; pages that already had a text layer (skipped by --skip-text) are absent."""
     from .source_lang import from_ocr_code
 
-    from_ocr_code(lang)  # ValueError nếu không phải mã của một ngôn ngữ nguồn đã hỗ trợ
+    from_ocr_code(lang)  # ValueError if this is not the code of a supported source language
     with tempfile.TemporaryDirectory(prefix="pdf-translate-ocr-") as tmp:
         raw = Path(tmp) / "ocr.pdf"
         angles = Path(tmp) / "deskew.jsonl"
@@ -73,7 +76,7 @@ def ocr_pdf(src: Path, dst: Path, lang: str = "eng", deskew: dict[int, float] | 
             check=True,
             stdout=sys.stderr,
             env=env,
-        )  # stdout để dành cho JSONL của --progress-json
+        )  # stdout is reserved for the --progress-json JSONL
         if deskew is not None and angles.is_file():
             for line in angles.read_text(encoding="utf-8").splitlines():
                 row = json.loads(line)
