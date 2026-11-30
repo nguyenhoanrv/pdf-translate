@@ -116,6 +116,8 @@ export const jobOptionsOf = (settings: Settings, choice?: TranslateChoice | null
 export interface Controller {
   state: AppState;
   dispatch: Dispatch<Action>;
+  /** Waits until every write still pending has reached the disk. */
+  flushAll(): Promise<void>;
   /** Open dialog: one file is opened, several files are only added to the Library. */
   pickPdf(): Promise<void>;
   forgetRecent(pdf: string): Promise<void>;
@@ -351,14 +353,19 @@ export function useController(): Controller {
     };
   }, [outDir]);
 
+  // Finishes every pending write (the open set, the writes of closed sets and the reading page); used before exit and before an app update.
+  const flushAll = useCallback(async () => {
+    const open = Object.values(storesRef.current ?? {});
+    const page = pageSaver.current?.flush() ?? Promise.resolve();
+    await Promise.allSettled([...flushing.current.values(), ...open.map((s) => s.flush()), page]);
+  }, []);
+
   // App exit: finish everything still pending (the open set and the writes of closed sets) before letting Rust exit.
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
     onExitRequested(() => {
-      const open = Object.values(storesRef.current ?? {});
-      const page = pageSaver.current?.flush() ?? Promise.resolve();
-      void Promise.allSettled([...flushing.current.values(), ...open.map((s) => s.flush()), page]).then(() => exitAfterFlush().catch(() => undefined));
+      void flushAll().then(() => exitAfterFlush().catch(() => undefined));
     })
       .then((fn) => (disposed ? fn() : (unlisten = fn)))
       .catch((error) => console.warn("Không nghe được yêu cầu thoát app:", error));
@@ -788,6 +795,7 @@ export function useController(): Controller {
     () => ({
       state,
       dispatch,
+      flushAll,
       pickPdf,
       forgetRecent,
       openPdf,

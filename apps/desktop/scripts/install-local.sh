@@ -41,7 +41,12 @@ if [[ $build -eq 1 ]]; then
   [[ -d "$APP_DIR/../../node_modules" ]] || npm install  # npm workspaces: packages are installed at the repo root
   (cd "$APP_DIR/../.." && uv run python tools/build-core/build-core.py)  # repo root
   echo "Đang build bản release (vài phút)..."
-  npm run tauri build -- --bundles app
+  # The updater artifacts need the private signing key (only on the release machine/CI); a local install does not.
+  if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
+    npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+  else
+    npm run tauri build -- --bundles app
+  fi
 fi
 
 [[ -d "$BUNDLE" ]] || die "không thấy bundle tại $BUNDLE. Chạy lại không có --no-build."

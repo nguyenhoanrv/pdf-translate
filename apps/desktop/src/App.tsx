@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { readStoredTheme, ThemeProvider } from "./components/theme-provider";
 import { Toaster } from "./components/ui/sonner";
 import { OnboardingScreen } from "./onboarding/onboarding-screen";
 import { useOnboarding } from "./onboarding/use-onboarding";
 import { AppShell, type Screen } from "./shell/app-shell";
 import { useController } from "./state/controller";
+import { activeJob } from "./state/queue";
+import { UpdateProvider } from "./update/update-context";
 
 /** Picks the screen from state: with no document open it is the Library (or Stats when the user opens it); once one is open it is the Reader. */
 function App() {
@@ -21,14 +24,22 @@ function App() {
   const screen: Screen = state.doc ? "reader" : statsOpen ? "stats" : "library";
   // Welcome screen: shows itself when the config file, the key or the core is missing; reopened from Settings
   const onboarding = useOnboarding(state);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   return (
     <ThemeProvider theme={theme}>
+      <UpdateProvider
+        isBusy={() => !!activeJob(stateRef.current.queue)}
+        flush={controller.flushAll}
+        onAvailable={(version, open) => toast(`Có bản mới ${version}`, { action: { label: "Xem", onClick: open } })}
+      >
       {onboarding.open ? (
         <OnboardingScreen controller={controller} onClose={onboarding.close} />
       ) : (
         <AppShell controller={controller} screen={screen} onStats={setStatsOpen} onOnboarding={onboarding.show} />
       )}
       <Toaster position="bottom-right" visibleToasts={3} />
+      </UpdateProvider>
     </ThemeProvider>
   );
 }

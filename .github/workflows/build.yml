@@ -1,6 +1,8 @@
 # Builds the app installers for Apple-silicon macOS (.dmg) and Windows x64 (NSIS .exe installer), unsigned.
 # Per platform: build the self-contained Python core, check that the core runs every command in a clean environment, run the UI and Rust tests, then package the installer.
-# Runs on pushing a v* tag or by hand (Actions > build > Run workflow): a private repo is billed per minute, macOS at 10x, Windows at 2x.
+# Pushing a v* tag also creates a DRAFT GitHub Release with the installers, the signed update packages and latest.json (read by the app's updater);
+# publishing the draft by hand is what makes the version reach users. By hand (Actions > build > Run workflow) it only uploads the installer as an artifact.
+# The Release notes are the `## [X.Y.Z]` section of CHANGELOG.md, which must exist before the tag is pushed. The repo is public, so runners are free.
 name: build
 
 on:
@@ -28,18 +30,38 @@ jobs:
           - name: macOS Apple silicon
             os: macos-15
             bundle: dmg
+            bundles: app,dmg  # the update package is the .app.tar.gz, which needs the app bundle
             artifact: apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
           - name: Windows x64
             os: windows-latest
             bundle: nsis
+            bundles: nsis
             artifact: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    permissions:
+      contents: write  # create the Release and upload to it
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+
+      # A tag must name the version the app is built with: package.json is the version the updater compares, Cargo.toml the one the binary reports.
+      - name: Check the tag matches the app version and has release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          pkg=$(node -p "require('./apps/desktop/package.json').version")
+          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/src-tauri/Cargo.toml | head -1)
+          [[ "$pkg" == "$version" && "$crate" == "$version" ]] || { echo "tag $version, package.json $pkg, Cargo.toml $crate: must all match"; exit 1; }
+          top=$(grep -m1 -E '^## \[[0-9]' CHANGELOG.md || true)
+          [[ "$top" == "## [$version]"* ]] || { echo "CHANGELOG.md: the newest section must be '## [$version]' (found: ${top:-none})"; exit 1; }
+
+      - name: Read the release notes from CHANGELOG.md
+        id: notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: ffurrer2/extract-release-notes@v3.1.0
 
       - uses: astral-sh/setup-uv@v10.4.0  # this project has no major-version tags
         with:
@@ -85,10 +107,28 @@ jobs:
         run: npm test  # vitest, then cargo test
 
       - name: Package the installer
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         working-directory: apps/desktop
-        run: npm run tauri build -- --bundles ${{ matrix.bundle }}
+        # No signing key outside a release: skip the update packages.
+        run: npm run tauri build -- --bundles ${{ matrix.bundles }} --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Package the installer and create the draft Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: tauri-apps/tauri-action@action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          args: --bundles ${{ matrix.bundles }}
+          tagName: ${{ github.ref_name }}
+          releaseName: PDF Translate ${{ github.ref_name }}
+          releaseBody: ${{ steps.notes.outputs.release_notes }}
+          releaseDraft: true
 
       - uses: actions/upload-artifact@v7
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
           name: pdf-translate-${{ matrix.bundle }}
           path: ${{ matrix.artifact }}

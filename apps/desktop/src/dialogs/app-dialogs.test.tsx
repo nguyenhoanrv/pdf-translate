@@ -20,6 +20,7 @@ function fakeController(over: Partial<AppState> = {}): Controller {
   return {
     state: { ...initialState, settingsLoaded: true, core: { status: "ok" }, envCheck: env, settings: { ...initialState.settings, envFile: "/x/a.env" }, doc: { path: "/d/book.pdf" }, ...over },
     dispatch: vi.fn(),
+    flushAll: vi.fn(async () => undefined),
     pickPdf: async(),
     forgetRecent: async(),
     openPdf: vi.fn(),

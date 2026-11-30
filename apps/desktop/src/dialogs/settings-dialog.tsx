@@ -12,6 +12,7 @@ import { ShortcutsDialog } from "../shell/shortcuts-dialog";
 import { INSTALL_COMMAND } from "../shell/use-notice-toasts";
 import { modelArg, modelError, modelSource, settingsNotices } from "../state/settings";
 import type { AppState, Settings } from "../state/store";
+import { UpdateSettingsRow } from "../update/update-settings-row";
 import { checkEnvFile, coreInfo, type CoreInfo, type CoreSource, type EnvCheck } from "../translate/client";
 
 /** Editable Settings fields; applied to the app when "Lưu cài đặt" is pressed. */
@@ -299,6 +300,12 @@ export function SettingsDialog({ open, settings, envCheck, core, services = appS
               </FieldContent>
               <Switch id="settings-review" checked={!draft.noReview} onCheckedChange={(on) => patch({ noReview: !on })} />
             </Field>
+          </Section>
+
+          <Section title="Cập nhật">
+            <div className="rounded-lg border">
+              <UpdateSettingsRow />
+            </div>
           </Section>
 
           <Section title="Giao diện">

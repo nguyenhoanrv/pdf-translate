@@ -24,6 +24,7 @@ function fakeController(): Controller {
   return {
     state: { ...initialState, settingsLoaded: true, core: { status: "ok" } },
     dispatch: vi.fn(),
+    flushAll: vi.fn(async () => undefined),
     pickPdf: async(),
     forgetRecent: async(),
     openPdf: vi.fn(),
