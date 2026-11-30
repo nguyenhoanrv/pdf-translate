@@ -71,7 +71,7 @@ def main(extra_paths: tuple[str, ...] = ()) -> None:
     env = os.environ
     cache = pycache_dir()
     code = here
-    if sys.platform.startswith("linux") and env.get("APPIMAGE") and cache:
+    if sys.platform.startswith("linux") and env.get("TWINLEX_APPIMAGE") and cache:
         code = stable_core_path(here, cache)
         env["PYTHONHOME"] = os.path.join(code, "python")  # the standard library's bytecode is keyed by the same stable path
     env["PYTHONPATH"] = os.pathsep.join([*extra_paths, os.path.join(code, "site-packages")])
