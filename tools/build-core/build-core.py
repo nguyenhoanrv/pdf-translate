@@ -111,7 +111,9 @@ class Layout:
         if WINDOWS:
             return [*common, py / "tcl", py / "include", py / "libs", py / "Scripts", *py.glob("DLLs/_tkinter*"), *py.glob("DLLs/tcl*.dll"),
                     *py.glob("DLLs/tk*.dll")]
-        return [*common, *lib.glob("lib-dynload/_tkinter*"), *(py / "lib").glob("tcl9*"), *(py / "lib").glob("tk9*"),
+        # Linux: the deprecated `crypt` module links libcrypt.so.1, which Arch and Fedora no longer install by default; nothing in the core imports it.
+        return [*common, *lib.glob("lib-dynload/_tkinter*"),
+                *(lib.glob("lib-dynload/_crypt*") if sys.platform.startswith("linux") else []), *(py / "lib").glob("tcl9*"), *(py / "lib").glob("tk9*"),
                 *(py / "lib").glob("thread*"), *(py / "lib").glob("itcl*"), *(py / "lib").glob("libtcl9*"), *(py / "lib").glob("libtk9*"),
                 py / "lib" / "pkgconfig", py / "include", py / "share",
                 *(py / "bin" / n for n in ("pip", "pip3", f"pip{PYVER}", "idle3", f"idle{PYVER}", "2to3", f"2to3-{PYVER}", "pydoc3", f"pydoc{PYVER}"))]
