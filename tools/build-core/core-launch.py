@@ -39,14 +39,44 @@ def pycache_dir() -> str | None:
     return path
 
 
+def stable_core_path(here: str, cache: str) -> str:
+    """Linux AppImage: the core's directory is a mount whose name changes on every run (`/tmp/.mount_XXXX`), and Python keys its bytecode
+    cache by the absolute path of each source file, so every launch would recompile everything into a new directory. Reach the core through
+    a symlink `<cache>/core-<id>` instead (id: modification time of this file, which an AppImage keeps from the build), re-pointed at the
+    current mount on each run, so the module paths and the cache stay the same; symlinks of other builds and their bytecode are removed.
+    Returns the path to use in place of `here`, or `here` itself if the link cannot be made."""
+    import hashlib
+    import shutil
+
+    root = os.path.join(cache, "..")
+    ident = hashlib.sha1(str(os.stat(os.path.join(here, "launch.py")).st_mtime_ns).encode()).hexdigest()[:12]
+    link = os.path.normpath(os.path.join(root, f"core-{ident}"))
+    try:
+        for name in os.listdir(root):
+            old = os.path.join(root, name)
+            if name.startswith("core-") and name != f"core-{ident}" and os.path.islink(old):
+                os.unlink(old)
+                shutil.rmtree(os.path.join(cache, os.path.abspath(old).lstrip(os.sep)), ignore_errors=True)
+        tmp = f"{link}.{os.getpid()}"
+        os.symlink(here, tmp)
+        os.replace(tmp, link)  # atomic: another run of the same build may be starting at the same time
+    except OSError:
+        return here
+    return link
+
+
 def main(extra_paths: tuple[str, ...] = ()) -> None:
     """`extra_paths` go before the core's site-packages; only used by the check (recording the modules every process loaded)."""
     here = os.path.dirname(os.path.realpath(__file__))
     env = os.environ
-    env["PYTHONPATH"] = os.pathsep.join([*extra_paths, os.path.join(here, "site-packages")])
+    cache = pycache_dir()
+    code = here
+    if sys.platform.startswith("linux") and env.get("APPIMAGE") and cache:
+        code = stable_core_path(here, cache)
+        env["PYTHONHOME"] = os.path.join(code, "python")  # the standard library's bytecode is keyed by the same stable path
+    env["PYTHONPATH"] = os.pathsep.join([*extra_paths, os.path.join(code, "site-packages")])
     env["PYTHONNOUSERSITE"] = "1"
     env["PYTHONUTF8"] = "1"
-    cache = pycache_dir()
     if cache:
         env["PYTHONPYCACHEPREFIX"] = cache
         env.pop("PYTHONDONTWRITEBYTECODE", None)
