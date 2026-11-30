@@ -2,29 +2,38 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ModelSettings, useModelForm, type ModelWrite } from "../dialogs/model-settings";
 import type { ModelServices } from "../dialogs/use-model-catalog";
+import type { ConnectionCheck } from "../translate/client";
 import { isAppMode, isLegacyEnvFile } from "../state/settings";
 import type { AppState } from "../state/store";
-import { coreMissingText } from "./step-check";
+import { INSTALL_COMMAND } from "../shell/use-notice-toasts";
+
+/** Wording of a core that cannot be found or run. */
+export function coreMissingText(error: string): { detail: string; fix: string } {
+  return { detail: `Không tìm thấy lõi dịch twinlex. ${error}`, fix: `Cài lõi bằng lệnh ${INSTALL_COMMAND} rồi bấm Thử lại, hoặc chọn đường dẫn tới lõi.` };
+}
 
 interface Props {
   state: Pick<AppState, "settings" | "modelConfig" | "core">;
   services: ModelServices;
   onWritten(write: ModelWrite): void;
   onKeyCleared(): void;
+  onChecked(result: ConnectionCheck): void;
+  /** The user picks the core's path (offered when the core is missing). */
+  onPickCore(): void;
   catalogTimeoutMs?: number;
 }
 
 /**
- * Step 1: provider, model and key typed in the app, saved by "Lưu và kiểm tra" or "Lưu và lấy danh sách". The catalog comes from the core (the
+ * Step 1 (and the only setup step): provider, model and key typed in the app, saved and tested by "Lưu và kiểm tra" or "Lưu và lấy danh sách". The catalog comes from the core (the
  * chosen core path, if any); when the core is missing the step says so with the core check's wording.
  */
-export function StepModel({ state, services, onWritten, onKeyCleared, catalogTimeoutMs }: Props) {
+export function StepModel({ state, services, onWritten, onKeyCleared, onChecked, onPickCore, catalogTimeoutMs }: Props) {
   const { settings, modelConfig, core } = state;
   // only a model saved in the app's own configuration is carried over, never the model of an older user's env file
   const saved = isAppMode(settings.envFile, modelConfig?.path);
   const form = useModelForm(
     { provider: saved ? settings.provider : null, model: saved ? settings.model : "", apiBase: saved ? settings.apiBase : null },
-    { active: true, services, managed: modelConfig, corePath: settings.corePath, timeoutMs: catalogTimeoutMs, onWritten, onKeyCleared },
+    { active: true, services, managed: modelConfig, corePath: settings.corePath, timeoutMs: catalogTimeoutMs, onWritten, onKeyCleared, onChecked },
   );
   return (
     <>
@@ -47,9 +56,16 @@ export function StepModel({ state, services, onWritten, onKeyCleared, catalogTim
                 <AlertDescription className="flex flex-col items-start gap-2">
                   <span>{text.detail}</span>
                   <span className="text-foreground">{text.fix}</span>
-                  <Button type="button" variant="outline" size="sm" onClick={retry}>
-                    Thử lại
-                  </Button>
+                  <span className="flex gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={retry}>
+                      Thử lại
+                    </Button>
+                    {core.status === "missing" && (
+                      <Button type="button" variant="outline" size="sm" onClick={onPickCore}>
+                        Chọn đường dẫn lõi…
+                      </Button>
+                    )}
+                  </span>
                 </AlertDescription>
               </Alert>
             );

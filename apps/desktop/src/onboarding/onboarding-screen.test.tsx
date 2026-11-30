@@ -55,7 +55,6 @@ function fakeServices(over: Partial<OnboardingServices> = {}): OnboardingService
     pickPdf: vi.fn(async () => "/docs/paper.pdf"),
     checkEnv: vi.fn(async () => envOk),
     checkCore: vi.fn(async () => core),
-    checkConnection: vi.fn(async () => connOk),
     probe: vi.fn(async () => null),
     countPdf: vi.fn(async () => ({ numPages: 3, chars: [3919, 4000, 4100], detected: NO_DETECTION })),
     ...over,
@@ -98,7 +97,6 @@ function setup(state: AppState = loaded(), services = fakeServices(), modelServi
 }
 
 const next = (name: string) => screen.getByRole("button", { name });
-const row = (title: string) => screen.getByRole("listitem", { name: new RegExp(`^${title}:`) });
 
 describe("Màn chào tự hiện", () => {
   const base: Parameters<typeof onboardingNeeded>[0] = { settingsLoaded: true, envCheck: envOk, core: { status: "ok" } };
@@ -145,87 +143,25 @@ describe("Màn chào tự hiện", () => {
 });
 
 describe("Màn chào: các bước", () => {
-  it("thanh bước có nhãn; Bỏ qua ở mọi bước; Quay lại; nhãn Tiếp tục theo bước", async () => {
+  it("thanh bước có nhãn; Bỏ qua ở mọi bước; Quay lại; nhãn Tiếp tục theo bước", () => {
     const { onClose } = setup();
     expect(screen.getByRole("progressbar", { name: "1. Cấu hình model" })).toBeTruthy();
-    expect(screen.getByRole("progressbar", { name: "3. Dịch thử một trang" })).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "2. Dịch thử một trang (tùy chọn)" })).toBeTruthy();
+    expect(screen.queryByRole("progressbar", { name: /Kiểm tra kết nối/ })).toBeNull();
     expect(within(screen.getByRole("list", { name: "Các bước cài đặt" })).getAllByRole("listitem")[0].getAttribute("aria-current")).toBe("step");
     expect(screen.queryByRole("button", { name: "Quay lại" })).toBeNull();
     fireEvent.click(next("Bỏ qua, cấu hình sau"));
     expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(next("Sang bước kiểm tra"));
-    await waitFor(() => expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(next("Bỏ qua, cấu hình sau"));
-    expect(onClose).toHaveBeenCalledTimes(2);
     fireEvent.click(next("Sang bước dịch thử"));
     expect(screen.getByRole("heading", { name: "Dịch thử một trang" })).toBeTruthy();
     fireEvent.click(next("Bỏ qua, cấu hình sau"));
-    expect(onClose).toHaveBeenCalledTimes(3);
-    fireEvent.click(next("Quay lại"));
-    expect(screen.getByRole("heading", { name: "Kiểm tra cấu hình và kết nối" })).toBeTruthy();
+    expect(onClose).toHaveBeenCalledTimes(2);
     fireEvent.click(next("Quay lại"));
     expect(screen.getByRole("heading", { name: "Cấu hình model" })).toBeTruthy();
   });
 
-  it("bước 2: bốn dòng đạt thì mở Tiếp tục; kết quả cập nhật trạng thái của app", async () => {
-    const services = fakeServices();
-    // step 1 needs the managed file's check; step 2 checks again and reports the core
-    const { app } = setup(loaded({ core: { status: "checking" } }), services);
-    fireEvent.click(next("Sang bước kiểm tra"));
-    expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(true);
-    await waitFor(() => expect(row("Model").getAttribute("data-state")).toBe("ok"));
-    for (const title of ["File cấu hình", "Key", "Lõi dịch"]) expect(row(title).getAttribute("data-state")).toBe("ok");
-    expect(row("Model").textContent).toContain("openai/stub phản hồi sau 1,4 giây");
-    expect(services.checkConnection).toHaveBeenCalledWith(MANAGED, "openai/stub", null);
-    expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(false);
-    expect(app.state.envCheck).toEqual(envOk);
-    expect(app.state.core.status).toBe("ok");
-  });
-
-  it("bước 2: thiếu key thì dòng Key lỗi kèm cách sửa, không gọi model, Tiếp tục khóa; Kiểm tra lại sau khi sửa thì đạt", async () => {
-    const services = fakeServices({ checkEnv: vi.fn(async () => envNoKey) });
-    setup(loaded(), services);
-    fireEvent.click(next("Sang bước kiểm tra"));
-    await waitFor(() => expect(row("Key").getAttribute("data-state")).toBe("error"));
-    expect(row("Key").textContent).toContain("Quay lại bước 1, nhập key");
-    expect(row("Model").getAttribute("data-state")).toBe("waiting");
-    expect(services.checkConnection).not.toHaveBeenCalled();
-    expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(true);
-    vi.mocked(services.checkEnv).mockResolvedValue(envOk);
-    fireEvent.click(next("Kiểm tra lại"));
-    await waitFor(() => expect(row("Model").getAttribute("data-state")).toBe("ok"));
-    expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it("bước 2: file được quản lý mất thì dòng File lỗi (chỉ về bước 1) và Key chờ", async () => {
-    setup(loaded(), fakeServices({ checkEnv: vi.fn(async () => ({ ...envNoFile, status: "not_found" as const })) }));
-    fireEvent.click(next("Sang bước kiểm tra"));
-    await waitFor(() => expect(row("File cấu hình").getAttribute("data-state")).toBe("error"));
-    expect(row("File cấu hình").textContent).toContain("Quay lại bước 1");
-    expect(row("Key").getAttribute("data-state")).toBe("waiting");
-  });
-
-  it("bước 2: thiếu lõi thì có nút chọn đường dẫn lõi; chọn xong thì kiểm lại với lõi mới", async () => {
-    const services = fakeServices({ checkCore: vi.fn(async () => Promise.reject("Không tìm thấy lõi.")), pickFile: vi.fn(async () => "/opt/bin/twinlex") });
-    const { changeSettings, app } = setup(loaded(), services);
-    fireEvent.click(next("Sang bước kiểm tra"));
-    await waitFor(() => expect(row("Lõi dịch").getAttribute("data-state")).toBe("error"));
-    expect(app.state.core.status).toBe("missing");
-    expect(row("Lõi dịch").textContent).toContain("uv tool install");
-    expect(services.checkConnection).not.toHaveBeenCalled();
-    vi.mocked(services.checkCore).mockResolvedValue(core);
-    fireEvent.click(within(row("Lõi dịch")).getByRole("button", { name: "Chọn đường dẫn lõi…" }));
-    await waitFor(() => expect(changeSettings).toHaveBeenCalledWith({ corePath: "/opt/bin/twinlex" }));
-    await waitFor(() => expect(row("Model").getAttribute("data-state")).toBe("ok"));
-    expect(services.checkCore).toHaveBeenLastCalledWith("/opt/bin/twinlex");
-  });
-
-  it("bước 2: model không phản hồi thì lỗi (đã che key) và Tiếp tục khóa", async () => {
-    const services = fakeServices({ checkConnection: vi.fn(async () => ({ ok: false, model: "openai/stub", latency_s: null, price_known: null, error: "AuthenticationError: key sk-…**** bị từ chối" })) });
-    setup(loaded(), services);
-    fireEvent.click(next("Sang bước kiểm tra"));
-    await waitFor(() => expect(row("Model").getAttribute("data-state")).toBe("error"));
-    expect(row("Model").textContent).toContain("bị từ chối");
+  it("bước 1 chưa đủ cấu hình (thiếu key) thì khóa Sang bước dịch thử", () => {
+    setup(loaded({ envCheck: envNoKey }));
     expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(true);
   });
 });
@@ -243,9 +179,8 @@ const doneResult: TranslateResult = {
   title_vi: null,
 };
 
-async function toTrial(services: OnboardingServices, state = loaded()) {
-  const s = setup(state, services);
-  fireEvent.click(next("Sang bước kiểm tra"));
+async function toTrial(services: OnboardingServices, state = loaded(), modelServices = fakeModelServices()) {
+  const s = setup(state, services, modelServices);
   await waitFor(() => expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(next("Sang bước dịch thử"));
   return s;
@@ -263,8 +198,20 @@ describe("Màn chào: dịch thử", () => {
     expect(services.countPdf).toHaveBeenCalledWith("/docs/paper.pdf");
   });
 
-  it("lõi báo không biết giá model thì ghi rõ", async () => {
-    await toTrial(fakeServices({ checkConnection: vi.fn(async () => ({ ...connOk, price_known: false })) }));
+  it("lõi báo không biết giá model ở lần Lưu và kiểm tra thì ghi rõ", async () => {
+    const modelServices = fakeModelServices({ checkConnection: vi.fn(async () => ({ ...connOk, price_known: false })) });
+    setup(loaded({ envCheck: envNoFile, modelConfig: { path: MANAGED, exists: false } }, { envFile: null, provider: null, model: "" }), fakeServices(), modelServices);
+    fireEvent.click(await screen.findByRole("combobox", { name: "Nhà cung cấp" }));
+    const option = await screen.findByRole("option", { name: "Anthropic" });
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.pointerUp(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    fireEvent.change(screen.getByLabelText("Key"), { target: { value: "sk-ant-0123456789" } });
+    fireEvent.click(next("Lưu và kiểm tra"));
+    await waitFor(() => expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(modelServices.checkConnection).toHaveBeenCalled());
+    fireEvent.click(next("Sang bước dịch thử"));
     fireEvent.click(next("Chọn PDF…"));
     expect((await screen.findByTestId("trial-cost")).textContent).toBe("không biết giá model này");
   });
@@ -341,47 +288,46 @@ describe("Màn chào: cấu hình model trong ứng dụng", () => {
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
   }
 
-  it("người mới đi hết bước ở chế độ ứng dụng: lưu cấu hình, kiểm kết nối bằng file được quản lý", async () => {
-    const { app, services, modelServices, changeSettings } = setupApp(newUser(), fakeModelServices());
+  it("người mới: lưu cấu hình và kiểm kết nối ngay ở bước 1 bằng file được quản lý", async () => {
+    const { app, modelServices, changeSettings } = setupApp(newUser(), fakeModelServices());
     expect(screen.getByRole("progressbar", { name: "1. Cấu hình model" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Cấu hình model" })).toBeTruthy();
-    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
+    expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(true);
     await chooseAnthropic();
     fireEvent.change(screen.getByLabelText("Key"), { target: { value: "sk-ant-0123456789" } });
     fireEvent.click(next("Lưu và kiểm tra"));
-    await waitFor(() => expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(false));
     expect(modelServices.save).toHaveBeenCalledWith({ keyVar: "ANTHROPIC_API_KEY", key: "sk-ant-0123456789" });
     expect(changeSettings).toHaveBeenCalledWith({ envFile: MANAGED, provider: "anthropic", model: "anthropic/claude-haiku-4-5", apiBase: null });
     expect(app.state.modelConfig).toEqual({ path: MANAGED, exists: true });
     expect(app.state.envCheck).toEqual(envSaved);
     expect(JSON.stringify(app.state)).not.toContain("sk-ant-0123456789");
-    fireEvent.click(next("Sang bước kiểm tra"));
-    await waitFor(() => expect(row("Model").getAttribute("data-state")).toBe("ok"));
-    expect(services.checkConnection).toHaveBeenCalledWith(MANAGED, "anthropic/claude-haiku-4-5", null);
-    expect(services.checkEnv).toHaveBeenCalledWith(MANAGED, "anthropic/claude-haiku-4-5");
+    expect(modelServices.checkConnection).toHaveBeenCalledWith(MANAGED, "anthropic/claude-haiku-4-5", null);
+    expect(screen.queryByRole("heading", { name: /Kiểm tra cấu hình và kết nối/ })).toBeNull();
   });
 
-  it("bước 2 ở chế độ ứng dụng: thiếu key thì chỉ cách sửa ở bước 1, không bảo sửa file", async () => {
-    const services = fakeServices({ checkEnv: vi.fn(async () => ({ ...envNoKey, model: "anthropic/x", missing: [{ model: "anthropic/x", keyVar: "ANTHROPIC_API_KEY" }] })) });
-    const state = loaded({ envCheck: envSaved, modelConfig: { path: MANAGED, exists: true } }, { envFile: MANAGED, provider: "anthropic", model: "anthropic/x" });
-    setupApp(state, fakeModelServices(), services);
-    await waitFor(() => expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(next("Sang bước kiểm tra"));
-    await waitFor(() => expect(row("Key").getAttribute("data-state")).toBe("error"));
-    expect(row("Key").textContent).toContain("Quay lại bước 1, nhập key");
-    expect(row("Key").textContent).not.toContain("vào file");
+  it("lõi thiếu: có nút chọn đường dẫn lõi; chọn xong thì cập nhật lõi và tải lại danh mục", async () => {
+    const modelServices = fakeModelServices({ fetchCatalog: vi.fn(async () => Promise.reject("không có trên PATH")) });
+    const services = fakeServices({ pickFile: vi.fn(async () => "/opt/bin/twinlex") });
+    const { changeSettings, app } = setupApp(newUser({ core: { status: "missing", error: "không có trên PATH" } }), modelServices, services);
+    vi.mocked(modelServices.fetchCatalog).mockImplementation(catalog);
+    fireEvent.click(await screen.findByRole("button", { name: "Chọn đường dẫn lõi…" }));
+    await waitFor(() => expect(changeSettings).toHaveBeenCalledWith({ corePath: "/opt/bin/twinlex" }));
+    await waitFor(() => expect(app.state.core.status).toBe("ok"));
+    expect(services.checkCore).toHaveBeenCalledWith("/opt/bin/twinlex");
+    expect(await screen.findByRole("combobox", { name: "Nhà cung cấp" })).toBeTruthy();
   });
 
-  it("lõi thiếu: lỗi của lõi (cùng chữ bước kiểm lõi), Tiếp tục khóa; Thử lại hoạt động", async () => {
+  it("lõi thiếu: lỗi của lõi Tiếp tục khóa; Thử lại hoạt động", async () => {
     const modelServices = fakeModelServices({ fetchCatalog: vi.fn(async () => Promise.reject("không có trên PATH")) });
     setupApp(newUser({ core: { status: "missing", error: "không có trên PATH" } }), modelServices);
     expect(await screen.findByText("Không tìm thấy lõi dịch twinlex. không có trên PATH")).toBeTruthy();
     expect(screen.getByText(/uv tool install/)).toBeTruthy();
-    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
+    expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(true);
     vi.mocked(modelServices.fetchCatalog).mockImplementation(catalog);
     fireEvent.click(next("Thử lại"));
     expect(await screen.findByRole("combobox", { name: "Nhà cung cấp" })).toBeTruthy();
-    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
+    expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("catalog quá thời gian: báo lỗi, Tiếp tục khóa, Thử lại hoạt động; dùng đường lõi đã chọn", async () => {
@@ -389,7 +335,7 @@ describe("Màn chào: cấu hình model trong ứng dụng", () => {
     setupApp(loaded({ envCheck: envNoFile, modelConfig: { path: MANAGED, exists: false } }, { envFile: null, corePath: "/opt/twinlex" }), modelServices, fakeServices(), 30);
     expect(await screen.findByText(/sau thời gian chờ/)).toBeTruthy();
     expect(modelServices.fetchCatalog).toHaveBeenCalledWith({ corePath: "/opt/twinlex" });
-    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
+    expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(true);
     vi.mocked(modelServices.fetchCatalog).mockImplementation(catalog);
     fireEvent.click(next("Thử lại"));
     expect(await screen.findByRole("combobox", { name: "Nhà cung cấp" })).toBeTruthy();
@@ -403,12 +349,12 @@ describe("Màn chào: cấu hình model trong ứng dụng", () => {
     setupApp(state, modelServices, services);
     expect(screen.getByRole("heading", { name: "Cấu hình model" })).toBeTruthy();
     expect(await screen.findByText(/không dùng file .env bạn chọn trước đây nữa/)).toBeTruthy();
-    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
+    expect((next("Sang bước dịch thử") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByRole("button", { name: /Chọn file .env|Tạo từ file mẫu/ })).toBeNull();
     expect(translateBlocker(state.settings, envOk, { managedPath: MANAGED })).toContain("không dùng file .env bạn chọn trước đây nữa");
     await act(async () => undefined);
-    const calls = JSON.stringify([vi.mocked(modelServices.checkEnv).mock.calls, vi.mocked(services.checkEnv).mock.calls, vi.mocked(services.checkConnection).mock.calls]);
+    const calls = JSON.stringify([vi.mocked(modelServices.checkEnv).mock.calls, vi.mocked(services.checkEnv).mock.calls, vi.mocked(modelServices.checkConnection).mock.calls]);
     expect(calls).not.toContain(legacy);
   });
 });

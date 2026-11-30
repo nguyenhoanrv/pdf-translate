@@ -82,6 +82,8 @@ interface FormOptions {
   onWritten?(write: ModelWrite): void;
   /** After a key was removed from the managed file. */
   onKeyCleared?(): void;
+  /** After "Lưu và kiểm tra" got an answer from the model through the core. */
+  onChecked?(result: ConnectionCheck): void;
 }
 
 export interface ModelForm {
@@ -267,6 +269,7 @@ export function useModelForm(initial: ModelValues, options: FormOptions): ModelF
       try {
         const result = await withTimeout(services.checkConnection(written.patch.envFile, written.patch.model, corePath), timeoutMs, "Lõi dịch không trả lời sau thời gian chờ.");
         setConnection({ status: "ready", value: result });
+        callbacks.current.onChecked?.(result);
       } catch (error) {
         setConnection({ status: "failed", error: errorMessage(error) });
       } finally {
