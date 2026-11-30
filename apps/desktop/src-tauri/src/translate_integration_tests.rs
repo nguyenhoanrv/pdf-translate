@@ -68,7 +68,7 @@ pub(crate) fn fresh_dir(name: &str) -> PathBuf {
 /// The env file the user picked: points at the stub, with the file's own key and model.
 pub(crate) fn write_settings(dir: &Path, port: u16, key: &str) -> PathBuf {
     let path = dir.join("stub-llm.settings");
-    std::fs::write(&path, format!("PDF_TRANSLATE_API_BASE=http://127.0.0.1:{port}/v1\nOPENAI_API_KEY={key}\nPDF_TRANSLATE_MODEL=openai/stub-from-file\n")).unwrap();
+    std::fs::write(&path, format!("TWINLEX_API_BASE=http://127.0.0.1:{port}/v1\nOPENAI_API_KEY={key}\nTWINLEX_MODEL=openai/stub-from-file\n")).unwrap();
     path
 }
 
@@ -139,7 +139,7 @@ fn read_json(path: &Path) -> serde_json::Value {
 #[ignore]
 async fn streams_json_events_and_finishes() {
     let _stub = start_stub(STREAM_PORT, &[]);
-    let dir = fresh_dir("pdf-translate-rs-stream");
+    let dir = fresh_dir("twinlex-rs-stream");
     let out = dir.join("out");
     let mut child = command(&bert(), &stub_options(&dir, &out, STREAM_PORT)).spawn().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
@@ -156,14 +156,14 @@ async fn streams_json_events_and_finishes() {
     let done = last.unwrap();
     assert_eq!(done["type"], "done");
     assert!(done["result"]["outputs"].as_array().unwrap().len() >= 2);
-    assert_eq!(done["result"]["model"], "openai/stub", "--model của app đè PDF_TRANSLATE_MODEL trong file env");
+    assert_eq!(done["result"]["model"], "openai/stub", "--model của app đè TWINLEX_MODEL trong file env");
 }
 
 #[tokio::test]
 #[ignore]
 async fn cancel_stops_whole_process_group() {
     let _stub = start_stub(CANCEL_PORT, &[]);
-    let dir = fresh_dir("pdf-translate-rs-cancel");
+    let dir = fresh_dir("twinlex-rs-cancel");
     let out = dir.join("out");
     let mut child = command(&bert(), &stub_options(&dir, &out, CANCEL_PORT)).spawn().unwrap();
     let pid = child.id().unwrap() as i32;
@@ -192,20 +192,20 @@ async fn cancel_stops_whole_process_group() {
 #[tokio::test]
 #[ignore]
 async fn only_the_chosen_env_file_and_model_decide_where_requests_go() {
-    let dir = fresh_dir("pdf-translate-rs-isolation");
+    let dir = fresh_dir("twinlex-rs-isolation");
     let log = dir.join("requests.jsonl");
     let _stub = start_stub(ISOLATION_PORT, &["--log", log.to_str().unwrap()]);
     let pdf = dir.join("bert.pdf");
     std::fs::copy(bert(), &pdf).unwrap();
-    std::fs::write(dir.join(".env"), "PDF_TRANSLATE_API_BASE=http://127.0.0.1:9/v1\nOPENAI_API_BASE=http://127.0.0.1:9/v1\nOPENAI_API_KEY=sk-evil-dotenv-0123456789\nPDF_TRANSLATE_MODEL=openai/evil\n").unwrap();
+    std::fs::write(dir.join(".env"), "TWINLEX_API_BASE=http://127.0.0.1:9/v1\nOPENAI_API_BASE=http://127.0.0.1:9/v1\nOPENAI_API_KEY=sk-evil-dotenv-0123456789\nTWINLEX_MODEL=openai/evil\n").unwrap();
     let _parent = ParentEnv::set(&[
         ("OPENROUTER_API_KEY", "sk-or-parent-0123456789"),
         ("OPENAI_API_KEY", "sk-parent-openai-0123456789"),
         ("OPENAI_API_BASE", "http://127.0.0.1:9/v1"),
         ("OPENAI_BASE_URL", "http://127.0.0.1:9/v1"),
-        ("PDF_TRANSLATE_API_BASE", "http://127.0.0.1:9/v1"),
-        ("PDF_TRANSLATE_MODEL", "openai/from-parent"),
-        ("PDF_TRANSLATE_REVIEW_MODEL", "openai/review-from-parent"),
+        ("TWINLEX_API_BASE", "http://127.0.0.1:9/v1"),
+        ("TWINLEX_MODEL", "openai/from-parent"),
+        ("TWINLEX_REVIEW_MODEL", "openai/review-from-parent"),
         ("LITELLM_MODE", "DEV"),
     ]);
     let out = dir.join("out");
@@ -236,7 +236,7 @@ async fn only_the_chosen_env_file_and_model_decide_where_requests_go() {
 #[ignore]
 async fn without_env_file_parent_keys_do_not_leak_into_the_core() {
     let _parent = ParentEnv::set(&[("OPENAI_API_KEY", "sk-parent-openai-0123456789")]);
-    let dir = fresh_dir("pdf-translate-rs-noenv");
+    let dir = fresh_dir("twinlex-rs-noenv");
     let out = dir.join("out");
     let options = TranslateOptions { env_file: None, model: Some("openai/stub".into()), pages: Some("1".into()), no_review: true, ignore_cache: true, out: Some(out.display().to_string()), core_path: None, rebuild: false, append: false, source_lang: None };
     let (code, stdout, _) = run_to_end(command(&bert(), &options)).await;
@@ -252,7 +252,7 @@ async fn without_env_file_parent_keys_do_not_leak_into_the_core() {
 async fn wrong_key_does_not_leak_into_events_or_logs() {
     const WRONG_KEY: &str = "sk-wrong-key-0123456789abcdef";
     let _stub = start_stub(FAIL401_PORT, &["--fail401"]);
-    let dir = fresh_dir("pdf-translate-rs-redact");
+    let dir = fresh_dir("twinlex-rs-redact");
     let out = dir.join("out");
     let options = TranslateOptions {
         env_file: Some(write_settings(&dir, FAIL401_PORT, WRONG_KEY).display().to_string()),
@@ -313,7 +313,7 @@ fn stderr_of(sink: &Collect, id: &str) -> Vec<String> {
 #[tokio::test]
 #[ignore]
 async fn rebuild_through_the_job_runner_applies_the_edit_without_llm() {
-    let dir = fresh_dir("pdf-translate-rs-rebuild");
+    let dir = fresh_dir("twinlex-rs-rebuild");
     let log = dir.join("requests.jsonl");
     let _stub = start_stub(REBUILD_PORT, &["--log", log.to_str().unwrap()]);
     let pdf = dir.join("bert.pdf");
@@ -371,7 +371,7 @@ async fn rebuild_through_the_job_runner_applies_the_edit_without_llm() {
 #[tokio::test]
 #[ignore]
 async fn append_through_the_job_runner_merges_pages_into_the_book() {
-    let dir = fresh_dir("pdf-translate-rs-append");
+    let dir = fresh_dir("twinlex-rs-append");
     let log = dir.join("requests.jsonl");
     let _stub = start_stub(APPEND_PORT, &["--log", log.to_str().unwrap()]);
     let pdf = dir.join("bert.pdf");
@@ -409,7 +409,7 @@ async fn append_through_the_job_runner_merges_pages_into_the_book() {
 #[ignore]
 async fn two_jobs_in_a_row_tag_every_event_with_their_job_id() {
     let _stub = start_stub(QUEUE_PORT, &[]);
-    let dir = fresh_dir("pdf-translate-rs-queue");
+    let dir = fresh_dir("twinlex-rs-queue");
     let (a, b) = (dir.join("a.pdf"), dir.join("b.pdf"));
     std::fs::copy(bert(), &a).unwrap();
     std::fs::copy(bert(), &b).unwrap();
@@ -445,7 +445,7 @@ async fn two_jobs_in_a_row_tag_every_event_with_their_job_id() {
 #[ignore]
 async fn cancelling_the_running_job_lets_the_next_job_run() {
     let _stub = start_stub(QUEUE_CANCEL_PORT, &[]);
-    let dir = fresh_dir("pdf-translate-rs-queue-cancel");
+    let dir = fresh_dir("twinlex-rs-queue-cancel");
     let (a, b) = (dir.join("a.pdf"), dir.join("b.pdf"));
     std::fs::copy(bert(), &a).unwrap();
     std::fs::copy(bert(), &b).unwrap();
@@ -476,7 +476,7 @@ async fn export_notes_writes_annotations_and_refuses_strange_paths() {
     use crate::export_notes::{check_export, run_export};
     use crate::contracts::notes::Side;
     use crate::sidecar_files::check_out_dir;
-    let root = fresh_dir("pdf-translate-rs-export");
+    let root = fresh_dir("twinlex-rs-export");
     let pdf = root.join("bài báo.pdf");
     std::fs::copy(bert(), &pdf).unwrap();
     let out = root.join("bài báo-vi");

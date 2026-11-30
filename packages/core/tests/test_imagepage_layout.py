@@ -17,10 +17,10 @@ from pathlib import Path
 
 import pytest
 
-from pdf_translate.imagepage.layout import analyze
-from pdf_translate.imagepage.vision import image_only_pages, read_page
 from support.image_ocr import SLIDES, require_vision
 from support.paths import TEST_FIXTURES
+from twinlex.imagepage.layout import analyze
+from twinlex.imagepage.vision import image_only_pages, read_page
 
 OCR_VARIANT_RATIO = 0.75
 MIN_STYLE_RATIO = 0.9

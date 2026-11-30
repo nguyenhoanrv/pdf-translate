@@ -25,11 +25,11 @@ from pathlib import Path
 
 import pytest
 
-from pdf_translate import memory, parmap
-from pdf_translate.memory import TranslationMemory, source_key
-from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, Proxy, ProxyState, _with_batch_items, sources_of_batch, split_batch
 from support import toc
 from support.paths import CORE, FIXTURES
+from twinlex import memory, parmap
+from twinlex.memory import TranslationMemory, source_key
+from twinlex.review import BATCH_MARKER, SINGLE_MARKER, Proxy, ProxyState, _with_batch_items, sources_of_batch, split_batch
 
 
 def raises(fn, exc) -> bool:
@@ -462,7 +462,7 @@ class FakeLLM:
         self.model, self.calls, self.fail, self.drop_ids, self.garbage = model, [], fail, set(drop_ids), garbage
 
     def complete(self, messages, **_):
-        from pdf_translate.llm import LLMError
+        from twinlex.llm import LLMError
 
         text = "\n\n".join(str(m["content"]) for m in messages)
         self.calls.append(text)
@@ -693,7 +693,7 @@ def translate_cli(api_base: str, pdf: Path, out: Path, *extra: str) -> subproces
         [
             sys.executable,
             "-m",
-            "pdf_translate.cli",
+            "twinlex.cli",
             "translate",
             str(pdf),
             "--out",

@@ -17,10 +17,10 @@ from pathlib import Path
 
 import pytest
 
-from pdf_translate import cjk, pipeline, source_lang
-from pdf_translate.glossary import fingerprint
-from pdf_translate.memory import TranslationMemory
 from support.paths import CORE, FIXTURES, REPO
+from twinlex import cjk, pipeline, source_lang
+from twinlex.glossary import fingerprint
+from twinlex.memory import TranslationMemory
 
 FIXTURE = REPO / "apps" / "desktop" / "src" / "translate" / "fixtures" / "source-lang-cases.json"
 EN_PDF = FIXTURES / "text.pdf"
@@ -178,7 +178,7 @@ def test_cache_keys(check, tmp_path):
         "dấu vân tay thuật ngữ en không đổi so với trước",
     )
     check(fingerprint(EN_PDF, None, None, "m", True, source_lang="ja") != en_fp, "dấu vân tay thuật ngữ ja khác en")
-    from pdf_translate.config import Settings
+    from twinlex.config import Settings
 
     settings = Settings(model="m")
     out = tmp / "fp"
@@ -186,7 +186,7 @@ def test_cache_keys(check, tmp_path):
     en_resume = pipeline._resume_fingerprint(EN_PDF, out, settings, pipeline.TranslateOptions(source_lang="en"), 10)
     ja_resume = pipeline._resume_fingerprint(EN_PDF, out, settings, pipeline.TranslateOptions(source_lang="ja"), 10)
     check("source_lang" not in en_resume and ja_resume.get("source_lang") == "ja", "dấu vân tay phần dở dang: en không có khóa, ja có")
-    from pdf_translate.imagepage.translate import PageTranslator
+    from twinlex.imagepage.translate import PageTranslator
 
     state = types.SimpleNamespace(llm=types.SimpleNamespace(model="m"), review_llm=types.SimpleNamespace(model="m"), review=True)
     blocks = [types.SimpleNamespace(id=1, label="text", marked="x")]
@@ -195,7 +195,7 @@ def test_cache_keys(check, tmp_path):
 
 
 def test_cli(check):
-    from pdf_translate import cli
+    from twinlex import cli
 
     parser = cli.build_parser()
     args = parser.parse_args(["translate", "x.pdf", "--ocr-lang", "jpn"])
@@ -211,11 +211,11 @@ def test_cli(check):
     except SystemExit as e:
         check("khác" in str(e), "hai cờ khác nhau bị từ chối")
     run = subprocess.run(
-        [sys.executable, "-m", "pdf_translate.cli", "translate", str(EN_PDF), "--source-lang", "fr"], capture_output=True, text=True
+        [sys.executable, "-m", "twinlex.cli", "translate", str(EN_PDF), "--source-lang", "fr"], capture_output=True, text=True
     )
     check(run.returncode == 2 and "auto" in run.stderr, "--source-lang ngoài danh sách bị từ chối")
     run = subprocess.run(
-        [sys.executable, "-m", "pdf_translate.cli", "translate", str(EN_PDF), "--ocr-lang", "vie"], capture_output=True, text=True
+        [sys.executable, "-m", "twinlex.cli", "translate", str(EN_PDF), "--ocr-lang", "vie"], capture_output=True, text=True
     )
     check(run.returncode == 2 and "chỉ hỗ trợ eng hoặc jpn" in run.stderr, "--ocr-lang ngoài eng/jpn bị từ chối")
 
@@ -240,7 +240,7 @@ def test_end_to_end(check, stub_llm, tmp_path, ja_pdf):
             [
                 sys.executable,
                 "-m",
-                "pdf_translate.cli",
+                "twinlex.cli",
                 "translate",
                 str(pdf),
                 "--out",

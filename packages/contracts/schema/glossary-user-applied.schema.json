@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/glossary-user-applied.schema.json",
+  "$id": "https://twinlex.invalid/contracts/glossary-user-applied.schema.json",
   "title": "AppliedGlossaryFile",
   "description": "`<out>/glossary-user.applied.json`: snapshot of `glossary-user.csv` at the last successful run (`edits.save_applied`, indent 1), so that the next rebuild knows which terms changed. Read by the core (`edits.load_applied`: items without both keys dropped) and by Rust (`load_rebuild_baseline`, read only, same rule).",
   "type": "object",

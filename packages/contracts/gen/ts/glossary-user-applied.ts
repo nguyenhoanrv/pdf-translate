@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of glossary-user-applied.schema.json, and `AppliedGlossaryFileSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
@@ -24,7 +24,7 @@ export interface AppliedTerm {
 /** glossary-user-applied.schema.json, with references to other schema files inlined. */
 export const AppliedGlossaryFileJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/glossary-user-applied.schema.json",
+  "$id": "https://twinlex.invalid/contracts/glossary-user-applied.schema.json",
   "title": "AppliedGlossaryFile",
   "description": "`<out>/glossary-user.applied.json`: snapshot of `glossary-user.csv` at the last successful run (`edits.save_applied`, indent 1), so that the next rebuild knows which terms changed. Read by the core (`edits.load_applied`: items without both keys dropped) and by Rust (`load_rebuild_baseline`, read only, same rule).",
   "type": "object",

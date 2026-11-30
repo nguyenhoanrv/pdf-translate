@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of recents.schema.json, and `RecentsFileSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
@@ -64,7 +64,7 @@ export interface RecentEntry {
 /** recents.schema.json, with references to other schema files inlined. */
 export const RecentsFileJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/recents.schema.json",
+  "$id": "https://twinlex.invalid/contracts/recents.schema.json",
   "title": "RecentsFile",
   "description": "`recents.json` in the app's data directory: the library. Written and read only by Rust (`recents.rs`); the web UI gets `RecentView` items over IPC. Each item is read on its own: an item this version cannot read is kept verbatim and written back, so items may carry unknown keys.",
   "type": "array",

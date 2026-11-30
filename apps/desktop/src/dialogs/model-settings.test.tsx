@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The app's own model configuration in Settings, with fake Rust commands: provider list from the catalog, free model names, the "Khác"
 // endpoint, the writes (one save per action, the key cleared after it), and the key never leaving the save request.
-import type { ModelInfo, ProviderInfo } from "@pdf-translate/contracts/model-catalog";
+import type { ModelInfo, ProviderInfo } from "@twinlex/contracts/model-catalog";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppState, Settings } from "../state/store";
@@ -15,7 +15,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const PATH = "/Users/a/Library/Application Support/vn.pdf-translate/secrets/model.env";
+const PATH = "/Users/a/Library/Application Support/vn.twinlex/secrets/model.env";
 const SECRET = "sk-ant-canary-0123456789abcdef";
 const config: ModelConfigPath = { path: PATH, exists: true };
 
@@ -32,7 +32,7 @@ const provider = (over: Partial<ProviderInfo> & Pick<ProviderInfo, "id" | "label
 const PROVIDERS: ProviderInfo[] = [
   provider({ id: "openrouter", label: "OpenRouter", default_model: "openrouter/deepseek/deepseek-chat", live_only: true }),
   provider({ id: "anthropic", label: "Anthropic", default_model: "anthropic/claude-haiku-4-5" }),
-  provider({ id: "other", label: "Khác (tương thích OpenAI)", prefix: "openai", key_var: "PDF_TRANSLATE_CUSTOM_API_KEY", requires_key: false, needs_base_url: true }),
+  provider({ id: "other", label: "Khác (tương thích OpenAI)", prefix: "openai", key_var: "TWINLEX_CUSTOM_API_KEY", requires_key: false, needs_base_url: true }),
 ];
 const model = (id: string, price_in: number | null = null, price_out: number | null = null): ModelInfo => ({ id, price_in, price_out, max_input_tokens: null, chat: true });
 const REGISTRY: Record<string, ModelInfo[]> = {
@@ -43,7 +43,7 @@ const REGISTRY: Record<string, ModelInfo[]> = {
 const LIVE: ModelInfo[] = [model("anthropic/claude-opus-9"), model("anthropic/claude-haiku-4-5")];
 
 const envOk: EnvCheck = { status: "ok", message: null, model: "x", fileModel: null, reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], keyVarsPresent: [], unverified: [] };
-const core: CoreInfo = { command: { source: "installed", program: "pdf-translate", prefix: [], cwd: null, display: "pdf-translate" }, version: "0.9.0", skipped: [] };
+const core: CoreInfo = { command: { source: "installed", program: "twinlex", prefix: [], cwd: null, display: "twinlex" }, version: "0.9.0", skipped: [] };
 const connOk: ConnectionCheck = { ok: true, model: "anthropic/claude-haiku-4-5", latency_s: 0.8, price_known: true, error: null };
 
 function fakeModelServices(over: Partial<ModelServices> = {}, providers = PROVIDERS): ModelServices {
@@ -244,7 +244,7 @@ describe("Cấu hình model trong ứng dụng", () => {
     fireEvent.change(keyInput(), { target: { value: "lm-studio-key-123" } });
     fireEvent.click(screen.getByRole("button", { name: "Lưu và lấy danh sách" }));
     await waitFor(() => expect(modelServices.fetchCatalog).toHaveBeenLastCalledWith({ provider: "other", live: true, corePath: undefined, baseUrl: "http://localhost:1234/v1" }));
-    expect(modelServices.save).toHaveBeenCalledWith({ apiBase: "http://localhost:1234/v1", keyVar: "PDF_TRANSLATE_CUSTOM_API_KEY", key: "lm-studio-key-123" });
+    expect(modelServices.save).toHaveBeenCalledWith({ apiBase: "http://localhost:1234/v1", keyVar: "TWINLEX_CUSTOM_API_KEY", key: "lm-studio-key-123" });
   });
 
   it("thêm nhà cung cấp mới vào danh mục của lõi thì giao diện hiện nó, không cần sửa mã", async () => {
@@ -261,7 +261,7 @@ describe("Cấu hình model trong ứng dụng", () => {
   it("lõi thiếu hoặc fetch_catalog bị từ chối: báo lỗi, không treo; Thử lại tải lại", async () => {
     const services = fakeModelServices();
     const ok = services.fetchCatalog;
-    services.fetchCatalog = vi.fn(async () => Promise.reject("Không tìm thấy lõi pdf-translate trên PATH."));
+    services.fetchCatalog = vi.fn(async () => Promise.reject("Không tìm thấy lõi twinlex trên PATH."));
     setup({ modelServices: services });
     expect(await screen.findByText(/Không tải được danh sách nhà cung cấp từ lõi dịch: Không tìm thấy lõi/)).toBeTruthy();
     vi.mocked(services.fetchCatalog).mockImplementation(ok);

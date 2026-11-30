@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/assist-event.schema.json",
+  "$id": "https://twinlex.invalid/contracts/assist-event.schema.json",
   "title": "AssistEvent",
-  "description": "One stdout line of `pdf-translate assist --stdio` (`assist.serve`); logs go to stderr. Rust (`assist.rs`) parses each line as a `serde_json::Value`, uses only `type` and `id`, and forwards it on `assist://event` (it may replace a `cancelled` nobody asked for by an `error`).",
+  "description": "One stdout line of `twinlex assist --stdio` (`assist.serve`); logs go to stderr. Rust (`assist.rs`) parses each line as a `serde_json::Value`, uses only `type` and `id`, and forwards it on `assist://event` (it may replace a `cancelled` nobody asked for by an `error`).",
   "type": "object",
   "discriminator": { "propertyName": "type" },
   "oneOf": [

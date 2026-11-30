@@ -158,7 +158,7 @@ export function SettingsDialog({
     );
   };
   const pickCore = async () => {
-    const path = await services.pickFile("Chọn chương trình pdf-translate").catch(() => null);
+    const path = await services.pickFile("Chọn chương trình twinlex").catch(() => null);
     if (!path) return;
     patch({ corePath: path });
     recheckCore(path);

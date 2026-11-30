@@ -8,11 +8,11 @@ each passage it creates:
               "không"→dropped)
   - omission: the last sentence dropped
   - hedge:    one "có thể" dropped, or "cho thấy" changed to "chứng minh" (making the claim stronger than the source)
-Each case runs pdf_translate.review's REVIEW_PROMPT in single-passage mode, then checks whether the error was fixed.
+Each case runs twinlex.review's REVIEW_PROMPT in single-passage mode, then checks whether the error was fixed.
 
 Usage: uv run python tools/eval/review-seeded.py [--system vi-layer-v1] [--prompt vi-rules] [--workers 4]
   --prompt NAME: take the rules from the system part of tools/eval/prompts/NAME.txt instead of
-  packages/core/src/pdf_translate/prompts/system-vi.txt   (key and model from .env)
+  packages/core/src/twinlex/prompts/system-vi.txt   (key and model from .env)
 """
 import argparse
 import json
@@ -20,10 +20,10 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from pdf_translate import resource_path
-from pdf_translate.config import Settings
-from pdf_translate.llm import LLM
-from pdf_translate.review import REVIEW_PROMPT, acceptable
+from twinlex import resource_path
+from twinlex.config import Settings
+from twinlex.llm import LLM
+from twinlex.review import REVIEW_PROMPT, acceptable
 
 ROOT = Path(__file__).resolve().parents[2]  # repository root (tools/eval/ -> root)
 

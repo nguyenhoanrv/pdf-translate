@@ -18,7 +18,7 @@ describe("đường dẫn macOS và Windows", () => {
     expect(dirName("C:\\b.pdf")).toBe("C:\\");
     expect(defaultOutDir("C:\\Users\\a\\b.pdf")).toBe("C:\\Users\\a\\b-vi");
     expect(defaultOutDir("D:\\b.pdf")).toBe("D:\\b-vi");
-    expect(joinPath("C:\\Users\\a", ".config", "pdf-translate", "cau-hinh")).toBe("C:\\Users\\a\\.config\\pdf-translate\\cau-hinh");
+    expect(joinPath("C:\\Users\\a", ".config", "twinlex", "cau-hinh")).toBe("C:\\Users\\a\\.config\\twinlex\\cau-hinh");
     expect(joinPath("\\\\server\\share\\dir", "x")).toBe("\\\\server\\share\\dir\\x");
   });
 });

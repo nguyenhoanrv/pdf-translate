@@ -17,7 +17,7 @@ import time
 
 import pytest
 
-from pdf_translate import events
+from twinlex import events
 
 
 @pytest.fixture(autouse=True)
@@ -74,7 +74,7 @@ def test_thread_cancel_outside_block(check):
 # block. That limit of `cancel_deferred` in a multi-threaded process is reported separately, not fixed here.
 SIGTERM_SCENARIO = """
 import json, os, signal, time
-from pdf_translate import events
+from twinlex import events
 
 def on_term(signum, frame):
     raise KeyboardInterrupt

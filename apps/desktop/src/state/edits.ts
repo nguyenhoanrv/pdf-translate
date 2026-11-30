@@ -1,7 +1,7 @@
 // The user's edits to a translation: per-paragraph manual edits (`overrides.json`) and glossary terms (`glossary-user.csv`), plus
 // pure functions to validate an edit before saving and to count "changes not yet rebuilt".
 //
-// The app only writes these two files (through typed Rust commands); the core reads them on EVERY run (packages/core/src/pdf_translate/edits.py).
+// The app only writes these two files (through typed Rust commands); the core reads them on EVERY run (packages/core/src/twinlex/edits.py).
 // The guard here must match the core exactly (`review.override_problem`): an edit the core rejects silently falls back to the machine
 // translation for that paragraph, so the app blocks it at save time. Case set cross-checked against Python: apps/desktop/scripts/gen-override-guard-cases.py (writes packages/contracts/fixtures/override-guard-cases.json).
 import { z } from "zod";

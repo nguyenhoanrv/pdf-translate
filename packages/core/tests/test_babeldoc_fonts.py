@@ -1,4 +1,4 @@
-"""Test that BabelDOC's font table keeps only the retained fonts (packages/core/src/pdf_translate/babeldoc_fonts.py), that symbols still
+"""Test that BabelDOC's font table keeps only the retained fonts (packages/core/src/twinlex/babeldoc_fonts.py), that symbols still
 make it into the PDF, and that a translation runs with only those fonts present.
 
   uv run pytest -q packages/core/tests/test_babeldoc_fonts.py
@@ -22,14 +22,14 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-import pdf_translate  # noqa: F401  installs the finder that trims the font table before BabelDOC loads
+import twinlex  # noqa: F401  installs the finder that trims the font table before BabelDOC loads
 
 # isort: split
 from babeldoc.assets import assets
 from babeldoc.assets.embedding_assets_metadata import ALL_FONT_FAMILY, EMBEDDING_FONT_METADATA, get_font_family
 
-from pdf_translate.babeldoc_fonts import KEEP_FONTS, SYMBOL_FONT
 from support.paths import CORE
+from twinlex.babeldoc_fonts import KEEP_FONTS, SYMBOL_FONT
 
 # Symbols common in technical papers and slides; ✔ ✗ ✘ ► are in no Source Han font, so they were already missing before the trimming.
 SYMBOLS = "→←↑↓↔⇒⇐⇔≤≥≠≈≡∈∉⊂⊆∪∩∑∏√∞±×÷∀∃∂∇∫✓●○■□▲△▶★☆①②③④⑤•…‰°℃™©®"
@@ -169,7 +169,7 @@ def test_translate_with_kept_fonts_only(check, stub_llm, tmp_path: Path) -> None
         "HTTPS_PROXY": closed,
         "HTTP_PROXY": closed,
         "ALL_PROXY": closed,
-        "PDF_TRANSLATE_BABELDOC_ASSETS": str(bundle),
+        "TWINLEX_BABELDOC_ASSETS": str(bundle),
     }
     out = tmp / "out"
     tag.write_text(INJECTED, encoding="utf-8")
@@ -177,7 +177,7 @@ def test_translate_with_kept_fonts_only(check, stub_llm, tmp_path: Path) -> None
         [
             sys.executable,
             "-m",
-            "pdf_translate.cli",
+            "twinlex.cli",
             "translate",
             str(pdf),
             "--out",

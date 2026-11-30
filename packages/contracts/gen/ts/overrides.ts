@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of overrides.schema.json, and `OverridesFileSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
@@ -41,7 +41,7 @@ export interface OverrideItem {
 /** overrides.schema.json, with references to other schema files inlined. */
 export const OverridesFileJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/overrides.schema.json",
+  "$id": "https://twinlex.invalid/contracts/overrides.schema.json",
   "title": "OverridesFile",
   "description": "`<out>/overrides.json`: the user's translation of single paragraphs, applied by the core on every run. Written by the app (Rust `save_overrides`, keys sorted, compact JSON plus a newline); read by Rust (strict), the web UI (`sanitizeOverrides`, item by item) and the core (`edits.load_overrides`, item by item: a malformed item is reported in `override_rejected`).",
   "type": "object",

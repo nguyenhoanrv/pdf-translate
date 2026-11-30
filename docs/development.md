@@ -30,10 +30,10 @@ shell (CI sets it), or run `npx turbo telemetry disable` once for the machine. R
 
 ```bash
 npx turbo run lint typecheck test                                  # every package: tsc, ruff, pyright, vitest, cargo test, then pytest (parallel shards)
-npx turbo run lint typecheck --filter=@pdf-translate/core          # core only: ruff check, ruff format --check, pyright
-npx turbo run typecheck test --filter=@pdf-translate/desktop       # app only (builds the UI before cargo test)
-npx turbo run test --filter=@pdf-translate/core --only             # core only, like uv run python tools/run-test-shards.py
-npm run test:full --workspace @pdf-translate/core                  # core, uv run pytest sequentially at the repository root
+npx turbo run lint typecheck --filter=@twinlex/core          # core only: ruff check, ruff format --check, pyright
+npx turbo run typecheck test --filter=@twinlex/desktop       # app only (builds the UI before cargo test)
+npx turbo run test --filter=@twinlex/core --only             # core only, like uv run python tools/run-test-shards.py
+npm run test:full --workspace @twinlex/core                  # core, uv run pytest sequentially at the repository root
 ```
 
 `turbo.json` makes the desktop tests run before the core tests. This is an ordering, not a real dependency: the core's
@@ -81,7 +81,7 @@ the total number of checks per file over all shards. Shards are balanced on meas
 stays under 15 minutes; the resulting layout is in `packages/core/tests/shards.toml`.
 
 On macOS, the CLI processes the tests spawn run the layout model with onnxruntime's CPU provider, like Linux (about 7
-seconds faster per call); `PDF_TRANSLATE_TEST_COREML=1` keeps CoreML. The switch is in
+seconds faster per call); `TWINLEX_TEST_COREML=1` keeps CoreML. The switch is in
 `packages/core/tests/support/pytest_plugin.py` and `support/cpu-provider/`.
 
 ### Where the tests are
@@ -136,7 +136,7 @@ uv run python tools/golden/golden.py record    # overwrite the baseline (only fo
 cd apps/desktop && npm test       # vitest for the UI logic, then cargo test for the Rust side
 ```
 
-`cargo test` needs the UI built first (`npm run build`), or use `npx turbo run test --filter=@pdf-translate/desktop`
+`cargo test` needs the UI built first (`npm run build`), or use `npx turbo run test --filter=@twinlex/desktop`
 at the root, which builds it.
 
 Integration with the real core through the fake LLM server is ignored by default:
@@ -154,7 +154,7 @@ repository's core through `uv run`.
 
 Ruff and pyright of the core are pinned in the uv `dev` group and configured in `packages/core/pyproject.toml` (rules E,
 F, W, I, PLR0913, PLR0915, line length 140; pyright basic for `src/`, `tests/` only fails on unresolved imports; the
-generated `pdf_translate/contracts/` is excluded). Fix formatting with:
+generated `twinlex/contracts/` is excluded). Fix formatting with:
 
 ```bash
 cd packages/core && uv run ruff format . && uv run ruff check --fix .
@@ -169,8 +169,8 @@ typecheck with `tsc` (`npm run typecheck`).
 committed; CI checks it is current.
 
 ```bash
-npm run gen --workspace @pdf-translate/contracts             # regenerate (commit the result)
-npm run gen --workspace @pdf-translate/contracts -- --check  # what CI runs: exit 1 with a diff when stale
+npm run gen --workspace @twinlex/contracts             # regenerate (commit the result)
+npm run gen --workspace @twinlex/contracts -- --check  # what CI runs: exit 1 with a diff when stale
 ```
 
 Prerequisites, outputs and schema conventions are in [packages/contracts/README.md](../packages/contracts/README.md).
@@ -185,14 +185,14 @@ npm install && cd apps/desktop && npm run tauri:dev   # install at the repositor
 ```
 
 `tauri:dev` merges `src-tauri/tauri.dev.conf.json`: the dev app is "Twinlex PDF Dev" with its own identifier
-(`com.pdftranslate.reader.dev`) and an orange DEV icon (`src-tauri/icons-dev/`). Tauri keeps the app's data under the
+(`com.twinlex.pdf.dev`) and an orange DEV icon (`src-tauri/icons-dev/`). Tauri keeps the app's data under the
 identifier, so the library, settings and model config of a dev run are separate from the installed release, and a dev run
 never checks for updates. Both can be open at the same time. The icons are generated from `src-tauri/icon-src/icon.png` and `icon-dev.png` with
 `npm run tauri icon <png> [-- -o <dir>]`; delete the generated `android/`, `ios/` and `64x64.png`. `icon.png` is the
 AI-generated mark (`logo-b-original.png`) with transparent corners and a margin; `icon-dev.png` adds the orange DEV band.
 
-From source, the app runs the repository's core with `uv run --package pdf-translate pdf-translate`, or a core
-installed with `uv tool install --from /path/to/pdf-translate/packages/core pdf-translate`. It refuses a core too old to
+From source, the app runs the repository's core with `uv run --package twinlex twinlex`, or a core
+installed with `uv tool install --from /path/to/twinlex/packages/core twinlex`. It refuses a core too old to
 have `--progress-json`. Other app commands (shadcn components, the override-guard cases, Rust tests) are in
 [apps/desktop/README.md](../apps/desktop/README.md#commands).
 
@@ -208,7 +208,7 @@ build`, deletes the old version in /Applications, then copies the new one. After
 directory is deleted so Launchpad does not show several icons; to reinstall, build again.
 
 The app carries that core in `Contents/Resources/core` (about 670 MB, about 290 MB compressed: portable Python,
-libraries, OCR models, BabelDOC fonts and models) and uses it before the repository's `uv run pdf-translate` and an
+libraries, OCR models, BabelDOC fonts and models) and uses it before the repository's `uv run twinlex` and an
 install on PATH, so the repository can be moved or deleted after installing. To make the app run the repository's code,
 set the core path in Settings. The core must have `--progress-json` and the `assist` and `annotate` commands; older
 ones are skipped.
@@ -225,7 +225,7 @@ uv run python tools/build-core/checks/bundled-core-check.py --trace  # every com
   `tools/build-core/core-launch.py`. It needs the network while building and prints the size of each part. Its only
   argument is the output directory, so do not pass `--help`. A core runs only on the platform that built it.
 - The bundled core carries no Python bytecode: the first translation is about 3 seconds slower while it compiles into
-  `~/Library/Caches/pdf-translate/pycache` (Windows: `%LOCALAPPDATA%\pdf-translate\pycache`; about 60 MB); later runs
+  `~/Library/Caches/twinlex/pycache` (Windows: `%LOCALAPPDATA%\twinlex\pycache`; about 60 MB); later runs
   are normal.
 - The fonts are trimmed (see [architecture.md](architecture.md#pipeline)), and the core has no `boto3` (Bedrock models
   do not work in the app).
@@ -238,7 +238,7 @@ uv run python tools/build-core/checks/bundled-core-check.py --trace  # every com
 `.github/workflows/build.yml` builds the `.dmg` on `macos-15` and the NSIS installer on `windows-latest` when a `v*` tag
 is pushed or Run workflow is clicked in the Actions tab. On each platform it builds the core with
 `tools/build-core/build-core.py`, runs `bundled-core-check.py --trace`, installs only the desktop package
-(`npm ci --workspace @pdf-translate/desktop`, without turbo), runs `npm run build` and `npm test` (vitest and
+(`npm ci --workspace @twinlex/desktop`, without turbo), runs `npm run build` and `npm test` (vitest and
 `cargo test`). Each installer must be built on its own platform, because the core runs only where it was built.
 
 A manual run then packages the installer as an artifact (kept 7 days). A tag run uses `tauri-action` to create a draft
@@ -279,8 +279,8 @@ python3 tools/check-doc-links.py   # every relative link and anchor in README.md
 
 - Code comments, docstrings, READMEs and `docs/` are in English.
 - In Vietnamese, on purpose: app UI strings (JSX, toasts, labels), CLI messages, logs and errors users see, the
-  argparse help and the docstring of `packages/core/src/pdf_translate/cli.py` (it is the head of
-  `pdf-translate --help`), LLM prompts in `packages/core/src/pdf_translate/prompts/` (their hashes are locked by a
+  argparse help and the docstring of `packages/core/src/twinlex/cli.py` (it is the head of
+  `twinlex --help`), LLM prompts in `packages/core/src/twinlex/prompts/` (their hashes are locked by a
   test), and the data tables `data/*.csv`.
 - Working notes kept outside git (plans, reports, journals) may be in any language.
 - Directives in comments (`# noqa`, `# type: ignore`, `// eslint-disable…`, `// @ts-…`, `#[allow]`) keep their

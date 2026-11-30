@@ -26,15 +26,15 @@ from pathlib import Path
 
 import pymupdf
 
-from pdf_translate import parmap
-from pdf_translate.book import BookError, check_not_overwriting, open_book, result_ok
-from pdf_translate.events import Progress
-from pdf_translate.glossary import extract_glossary
-from pdf_translate.memory import TranslationMemory, source_key
-from pdf_translate.pipeline import document_title, previous_ok, prune_review_log
-from pdf_translate.resume import ResumeStore
-from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, ProxyState
-from pdf_translate.runs import LEDGER_FILE, Run
+from twinlex import parmap
+from twinlex.book import BookError, check_not_overwriting, open_book, result_ok
+from twinlex.events import Progress
+from twinlex.glossary import extract_glossary
+from twinlex.memory import TranslationMemory, source_key
+from twinlex.pipeline import document_title, previous_ok, prune_review_log
+from twinlex.resume import ResumeStore
+from twinlex.review import BATCH_MARKER, SINGLE_MARKER, ProxyState
+from twinlex.runs import LEDGER_FILE, Run
 
 REFERENCE = (
     "Jacob Devlin, Ming-Wei Chang, and Kenton Lee. 2019. BERT: Pre-training of "

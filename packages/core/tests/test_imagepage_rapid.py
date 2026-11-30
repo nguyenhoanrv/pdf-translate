@@ -2,7 +2,7 @@
 
   uv run pytest -q packages/core/tests/test_imagepage_rapid.py
 
-No model needed: engine choice by platform and by PDF_TRANSLATE_IMAGE_OCR (an unknown value is an error; a forced engine that cannot run
+No model needed: engine choice by platform and by TWINLEX_IMAGE_OCR (an unknown value is an error; a forced engine that cannot run
 does not silently switch engines), filtering of Han/kana/Hangul lines, word boxes split by character count when the model has no word boxes,
 the dense-text-page threshold of each engine.
 Needs the RapidOCR model (about 31 MB downloaded the first time; skipped with a reason if it cannot be downloaded): a slide image built with
@@ -16,8 +16,8 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from pdf_translate import rapid_engine
-from pdf_translate.imagepage import rapid, vision
+from twinlex import rapid_engine
+from twinlex.imagepage import rapid, vision
 
 ENV = vision.IMAGE_OCR_ENV
 

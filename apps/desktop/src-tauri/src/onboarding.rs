@@ -1,6 +1,6 @@
 //! Welcome screen: checks the connection through the core.
 //!
-//! `check_connection` runs the core's `pdf-translate check` and returns the JSON line the core prints verbatim (the core already masks
+//! `check_connection` runs the core's `twinlex check` and returns the JSON line the core prints verbatim (the core already masks
 //! the key). Rust makes no network calls of its own.
 
 use crate::core_locator::{self, CoreInfo};
@@ -58,7 +58,7 @@ pub async fn run_check(core: &CoreInfo, env_file: Option<&str>, model: Option<&s
     })
 }
 
-/// Checks the config file and the connection to the model with `pdf-translate check`. `core_path` is the core the user picked in Settings.
+/// Checks the config file and the connection to the model with `twinlex check`. `core_path` is the core the user picked in Settings.
 #[tauri::command]
 pub async fn check_connection(env_file: Option<String>, model: Option<String>, core_path: Option<String>) -> Result<serde_json::Value, String> {
     validate_env_file(env_file.as_deref())?;
@@ -78,7 +78,7 @@ mod tests {
 
     #[cfg(unix)]
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pdf-translate-onboarding-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-onboarding-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dunce::canonicalize(dir).unwrap()
@@ -89,7 +89,7 @@ mod tests {
     }
 
     fn core() -> CoreInfo {
-        core_at("/bin/pdf-translate".into(), vec!["--x".into()])
+        core_at("/bin/twinlex".into(), vec!["--x".into()])
     }
 
     /// Fake core: prints `stdout`, then exits with code `code`.

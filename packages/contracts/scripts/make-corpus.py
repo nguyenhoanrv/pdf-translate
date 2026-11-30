@@ -107,7 +107,7 @@ def first_override(change):
     return patched(OVERRIDES, lambda o: change(o["items"]["p1-02-3f9a1c"]))
 
 
-# ---------- model-catalog (stdout of `pdf-translate catalog`) ----------
+# ---------- model-catalog (stdout of `twinlex catalog`) ----------
 PROVIDER_INFO = {
     "id": "anthropic",
     "label": "Anthropic",
@@ -123,7 +123,7 @@ PROVIDER_OTHER = {
     "id": "other",
     "label": "Khác (tương thích OpenAI)",
     "prefix": "openai",
-    "key_var": "PDF_TRANSLATE_CUSTOM_API_KEY",
+    "key_var": "TWINLEX_CUSTOM_API_KEY",
     "requires_key": False,
     "needs_base_url": True,
     "default_model": None,
@@ -261,7 +261,7 @@ def record(page: int, index: int, kind: str, **extra) -> dict:
 
 
 PARAGRAPHS = {
-    "version": 1, "source_pdf": "sparse-routing.pdf", "run_started_at": "2026-11-20T09:00:10+07:00", "generator": "pdf-translate 0.1.0",
+    "version": 1, "source_pdf": "sparse-routing.pdf", "run_started_at": "2026-11-20T09:00:10+07:00", "generator": "twinlex 0.1.0",
     "paragraphs": [record(1, 1, "body"), record(1, 2, "body", layout_label=None), record(2, 1, "toc", dst_boxes=[[0.1, 0.2, 0.9, 0.25]]), record(3, 1, "image", dst_boxes=[])],
     "book_rev": 2,
 }

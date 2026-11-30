@@ -1,4 +1,4 @@
-// Source language of a document (en, ja) in the app: same rules as the core's `packages/core/src/pdf_translate/source_lang.py`, both run the cases in
+// Source language of a document (en, ja) in the app: same rules as the core's `packages/core/src/twinlex/source_lang.py`, both run the cases in
 // `fixtures/source-lang-cases.json`. The app only GUESSES from the text pdf.js has read, to show in the Translate dialog; the core detects again when it runs and
 // the core's result (`result.source_lang`) is final.
 

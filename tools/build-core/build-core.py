@@ -12,11 +12,11 @@ environment, prints sizes).
 
 Output (macOS about 670 MB, about 290 MB gzipped):
   launch.py              launcher (tools/build-core/core-launch.py): `python -B -s launch.py <command>` sets PYTHONPATH, the paths to
-                         models and the bytecode directory relative to its own location, then runs `python -m pdf_translate.cli`
-  bin/pdf-translate      (macOS) or bin/pdf-translate.cmd (Windows): calls launch.py, for command-line users; the app does not use it
+                         models and the bytecode directory relative to its own location, then runs `python -m twinlex.cli`
+  bin/twinlex      (macOS) or bin/twinlex.cmd (Windows): calls launch.py, for command-line users; the app does not use it
   python/                uv's portable CPython (python-build-standalone), without pip, Tk, idle; Windows adds the Visual C++
                          runtime DLLs
-  site-packages/         the libraries of uv.lock (no dev) and pdf_translate, unused packages pruned, plus core-shims/ (a trimmed
+  site-packages/         the libraries of uv.lock (no dev) and twinlex, unused packages pruned, plus core-shims/ (a trimmed
                          skimage); no bytecode (compiled into the user's cache on first run); on macOS the binary libraries
                          are stripped and ad-hoc signed
   models/rapidocr/       RapidOCR's two onnx files
@@ -119,7 +119,7 @@ class Layout:
 def install_packages(layout: Layout, sp: Path) -> None:
     step("Cài thư viện theo uv.lock")
     req = CACHE / "requirements.txt"
-    run(["uv", "export", "--frozen", "--package", "pdf-translate", "--no-dev", "--no-editable", "--no-emit-project", "--no-hashes", "-o", req], cwd=ROOT,
+    run(["uv", "export", "--frozen", "--package", "twinlex", "--no-dev", "--no-editable", "--no-emit-project", "--no-hashes", "-o", req], cwd=ROOT,
         stdout=subprocess.DEVNULL)
     # --link-mode copy: the strip and signing steps below modify files in place, which must not leak into uv's cache if the
     # builder set UV_LINK_MODE=hardlink
@@ -150,19 +150,19 @@ def fetch_models(layout: Layout, out: Path, sp: Path) -> None:
     step(f"Model OCR và font BabelDOC (tải một lần vào {stage})")
     stage.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "HOME": str(stage), "USERPROFILE": str(stage), "PYTHONPATH": str(sp)}
-    run([layout.exe, "-c", "from pdf_translate import rapid_engine\n"
+    run([layout.exe, "-c", "from twinlex import rapid_engine\n"
                            "from babeldoc.assets.assets import warmup\n"
-                           "rapid_engine.get_engine()  # hai model onnx vào ~/.cache/pdf-translate/rapidocr\n"
+                           "rapid_engine.get_engine()  # hai model onnx vào ~/.cache/twinlex/rapidocr\n"
                            "warmup()  # font, model bố cục, cmap, tiktoken vào ~/.cache/babeldoc\n"], env=env)
     rapid = out / "models" / "rapidocr"
     rapid.mkdir(parents=True)
-    for onnx in (stage / ".cache" / "pdf-translate" / "rapidocr").glob("*.onnx"):
+    for onnx in (stage / ".cache" / "twinlex" / "rapidocr").glob("*.onnx"):
         shutil.copy2(onnx, rapid)
     babeldoc = out / "models" / "babeldoc"
     shutil.copytree(stage / ".cache" / "babeldoc", babeldoc, ignore=shutil.ignore_patterns("working", "cache.v1.db*"))
-    # Only the fonts in KEEP_FONTS: English families and one symbol font (pdf_translate/babeldoc_fonts.py explains why); the cache of
+    # Only the fonts in KEEP_FONTS: English families and one symbol font (twinlex/babeldoc_fonts.py explains why); the cache of
     # older builds may still hold the whole CJK font set.
-    keep = subprocess.run([str(layout.exe), "-c", "from pdf_translate.babeldoc_fonts import KEEP_FONTS; print('\\n'.join(KEEP_FONTS))"],
+    keep = subprocess.run([str(layout.exe), "-c", "from twinlex.babeldoc_fonts import KEEP_FONTS; print('\\n'.join(KEEP_FONTS))"],
                           env=env, check=True, capture_output=True, text=True).stdout.split()
     for font in (babeldoc / "fonts").iterdir():
         if font.name not in keep:
@@ -176,11 +176,11 @@ def write_launchers(out: Path) -> None:
     shutil.copy2(HERE / "core-launch.py", out / "launch.py")
     (out / "bin").mkdir()
     if WINDOWS:
-        (out / "bin" / "pdf-translate.cmd").write_text(
+        (out / "bin" / "twinlex.cmd").write_text(
             '@echo off\r\nrem Lệnh khởi chạy lõi cho người dùng dòng lệnh; mọi thiết lập nằm trong launch.py.\r\n'
             '"%~dp0..\\python\\python.exe" -B -s "%~dp0..\\launch.py" %*\r\n', encoding="utf-8")
     else:
-        sh = out / "bin" / "pdf-translate"
+        sh = out / "bin" / "twinlex"
         sh.write_text('#!/bin/sh\n# Lệnh khởi chạy lõi cho người dùng dòng lệnh; mọi thiết lập nằm trong launch.py.\n'
                       'here=$(cd "$(dirname "$0")/.." && pwd -P)\n'
                       'exec "$here/python/bin/python3" -B -s "$here/launch.py" "$@"\n', encoding="utf-8")

@@ -4,7 +4,7 @@
 //! as a typed struct (Tauri has already rejected malformed JSON before the function is entered), serializes it itself and writes atomically.
 //! Format contract: the schemas in `packages/contracts/schema/` (`notes`, `chat`, `overrides`, `paragraphs`, `result`,
 //! `review`, `runs`, `translations`, `glossary-user-applied`); the Rust types generated from them live in `crate::contracts`.
-//! `glossary-user.csv` is CSV with no schema: its format follows `packages/core/src/pdf_translate/edits.py`.
+//! `glossary-user.csv` is CSV with no schema: its format follows `packages/core/src/twinlex/edits.py`.
 //!
 //! `out_dir` is accepted only when it is a KNOWN translation directory (`check_out_dir`):
 //!   - an absolute path that exists and is a directory (compared after `canonicalize`, so symlinks and `..` cannot get around it);
@@ -52,7 +52,7 @@ pub const MEMORY_FILE: &str = "translations.json";
 pub(crate) const RESULT_FILE: &str = "result.json";
 /// The core's review-pass log (append-only; appending and rebuilding append to the old log).
 pub const REVIEW_FILE: &str = "review.jsonl";
-/// The core's run ledger (`packages/core/src/pdf_translate/runs.py`).
+/// The core's run ledger (`packages/core/src/twinlex/runs.py`).
 pub const RUNS_FILE: &str = "runs.jsonl";
 /// The two logs above grow with the number of runs: the same wide limit as the paragraph map.
 const MAX_LOG_BYTES: u64 = MAX_MAP_BYTES;
@@ -797,7 +797,7 @@ pub struct PassUsage {
     pub cost_usd: Option<f64>,
 }
 
-/// One line of `runs.jsonl` (schema `packages/contracts/schema/runs.schema.json`, written in `packages/core/src/pdf_translate/runs.py`).
+/// One line of `runs.jsonl` (schema `packages/contracts/schema/runs.schema.json`, written in `packages/core/src/twinlex/runs.py`).
 ///
 /// Kept hand-written instead of `contracts::runs::RunRecord`: the generated `source_lang` is an `en`/`ja` enum (this
 /// reader keeps any string and forwards it), and generated optional fields are left out when `None` where the web UI
@@ -1001,7 +1001,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pdf-translate-sidecar-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-sidecar-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dunce::canonicalize(dir).unwrap()

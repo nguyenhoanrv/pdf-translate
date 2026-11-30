@@ -1,4 +1,4 @@
-"""Test the RapidOCR engine of the scanned-PDF route (packages/core/src/pdf_translate/ocr_rapid.py), no Tesseract needed.
+"""Test the RapidOCR engine of the scanned-PDF route (packages/core/src/twinlex/ocr_rapid.py), no Tesseract needed.
 
   uv run pytest -q packages/core/tests/test_ocr_rapid.py
 
@@ -29,10 +29,10 @@ import pymupdf
 import pytest
 from PIL import Image
 
-from pdf_translate import ocr_rapid, rapid_engine
-from pdf_translate.ocr import ocr_pdf
 from support.image_ocr import BERT, hide_tesseract, require_rapid_model, tilt_scan
 from support.paths import CORE, FIXTURES
+from twinlex import ocr_rapid, rapid_engine
+from twinlex.ocr import ocr_pdf
 
 JA_GUIDEBOOK = "ja/digital-guidebook.pdf"
 JA_SHA = "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2"
@@ -160,7 +160,7 @@ def test_language(check):
     except ValueError as exc:
         check("eng, jpn" in str(exc), "ocr_pdf từ chối mã ngôn ngữ ngoài eng, jpn")
     run = subprocess.run(
-        [sys.executable, "-m", "pdf_translate.cli", "translate", str(pdf), "--ocr-lang", "vie"], capture_output=True, text=True, cwd=CORE
+        [sys.executable, "-m", "twinlex.cli", "translate", str(pdf), "--ocr-lang", "vie"], capture_output=True, text=True, cwd=CORE
     )
     check(run.returncode == 2 and "chỉ hỗ trợ eng hoặc jpn" in run.stderr, "CLI báo lỗi rõ ràng với --ocr-lang ngoài eng, jpn")
 
@@ -241,7 +241,7 @@ def raster_pdf(src: Path, pages: list[int], dpi: int, dst: Path) -> Path:
 @pytest.mark.samples
 def test_japanese_scan(check, sample, scan_env, tmp_path):
     """The Japanese scan (guidebook of the Digital Agency)."""
-    from pdf_translate.tocpage import find_toc_pages
+    from twinlex.tocpage import find_toc_pages
 
     guidebook, tmp = sample(JA_GUIDEBOOK, sha256=JA_SHA), tmp_path
 

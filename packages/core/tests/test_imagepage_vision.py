@@ -22,10 +22,10 @@ from pathlib import Path
 import pypdfium2 as pdfium
 import pytest
 
-from pdf_translate.glossary import page_texts
-from pdf_translate.imagepage.vision import image_only_pages, read_page, write_text_layer_pdf
 from support.image_ocr import SLIDES, require_vision
 from support.paths import REPO, TEST_FIXTURES
+from twinlex.glossary import page_texts
+from twinlex.imagepage.vision import image_only_pages, read_page, write_text_layer_pdf
 
 DEFAULT_MIN_RATIO = 0.98
 MAX_LAYER_MISSING = 0.05  # the hidden text layer misses at most 5% of the words Vision read

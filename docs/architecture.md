@@ -5,7 +5,7 @@ the code there is the authority for behaviour, this page only says where things 
 
 | Block | Directory | Language | Role |
 |---|---|---|---|
-| Core | `packages/core` | Python (uv) | The `pdf-translate` command: the translation pipeline on top of pdf2zh_next/BabelDOC, OCR, the review proxy, the reading assistant, annotation export |
+| Core | `packages/core` | Python (uv) | The `twinlex` command: the translation pipeline on top of pdf2zh_next/BabelDOC, OCR, the review proxy, the reading assistant, annotation export |
 | Desktop | `apps/desktop` | TypeScript (React, PDF.js) + Rust (Tauri 2) | The side-by-side reader. Runs the core as a child process; never translates by itself |
 | Contracts | `packages/contracts` | JSON Schema, generators | One schema per file or stream shared by the core, the Rust shell and the web UI; Python, Rust and TS types are generated from it |
 | Tools | `tools/` | Python | Maintainer tools: golden check, test shard runner, building and checking the bundled core, evaluation scripts, data and comment gates |
@@ -33,9 +33,9 @@ the code there is the authority for behaviour, this page only says where things 
  PDF ─────────►│ web UI (React, PDF.js)                │
                │   │ invoke / events (typed)           │
                │ Rust shell (Tauri)                    │
-               │   ├─ translate.rs ── spawns ──────────┼──► pdf-translate translate --progress-json
-               │   ├─ assist.rs ───── spawns ──────────┼──► pdf-translate assist --stdio
-               │   ├─ export_notes.rs ─ spawns ────────┼──► pdf-translate annotate
+               │   ├─ translate.rs ── spawns ──────────┼──► twinlex translate --progress-json
+               │   ├─ assist.rs ───── spawns ──────────┼──► twinlex assist --stdio
+               │   ├─ export_notes.rs ─ spawns ────────┼──► twinlex annotate
                │   ├─ sidecar_files.rs ─ reads/writes ─┼──► app files in <out>/ (notes, chat, overrides, glossary-user.csv)
                │   └─ recents.rs ─ reads/writes ───────┼──► recents.json (app data directory)
                └───────────────────────────────────────┘
@@ -56,7 +56,7 @@ the code there is the authority for behaviour, this page only says where things 
 
 ## Core layout
 
-Entry: `packages/core/src/pdf_translate/cli.py`. The translate command goes through `pipeline/entry.py` (one call is one
+Entry: `packages/core/src/twinlex/cli.py`. The translate command goes through `pipeline/entry.py` (one call is one
 line in `runs.jsonl` and one `done` event) → `pipeline/orchestrator.py` (one run) → the steps in `pipeline/steps/`, which
 share a `RunContext` (`pipeline/context.py`); `pipeline/rebuild.py` is the rebuild path and `book.py` with `splice.py`
 the append path. `contracts_io.py` is the only place joining the generated types with the core's handling of bad data.
@@ -107,7 +107,7 @@ The bundled BabelDOC fonts are trimmed: only the English font families (Noto San
 translation, plus `SourceHanSansJP-Regular` and `-Bold` (11.5 MB more) for Japanese text left in the translation
 (names, quotations, references) in Japanese glyph shapes, instead of the 34 Chinese, Japanese and Korean fonts before.
 Those symbols and Chinese characters are always drawn with Source Han Sans, even inside serif paragraphs. This also
-applies when running from the repository; details in `packages/core/src/pdf_translate/babeldoc_fonts.py`.
+applies when running from the repository; details in `packages/core/src/twinlex/babeldoc_fonts.py`.
 
 ## Desktop layout
 

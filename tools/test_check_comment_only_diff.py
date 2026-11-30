@@ -16,7 +16,7 @@ import pytest
 TOOL = Path(__file__).resolve().parent / "check-comment-only-diff.py"
 
 ORIGINAL = {
-    "pkg/cli.py": '"""Dịch PDF.\n\nCách dùng: pdf-translate in.pdf"""\nimport argparse\n\n'
+    "pkg/cli.py": '"""Dịch PDF.\n\nCách dùng: twinlex in.pdf"""\nimport argparse\n\n'
     "def main():\n    # phân tích tham số\n    argparse.ArgumentParser(description=__doc__)\n",
     "pkg/lib.py": '"""Thư viện."""\n\n\ndef f(x):\n    """Trả về x."""\n    return "giá trị" + x  # cộng chuỗi\n',
     "web/a.ts": '// chú thích\n/**\n * khối\n */\nexport const label: string = "Xin chào"; // đuôi\n',

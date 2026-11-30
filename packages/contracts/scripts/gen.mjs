@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Generates the Python, Rust and TS types of every schema in packages/contracts/schema/.
 //
-//   npm run gen --workspace @pdf-translate/contracts             write the generated files
-//   npm run gen --workspace @pdf-translate/contracts -- --check  generate into a temporary directory and compare with
+//   npm run gen --workspace @twinlex/contracts             write the generated files
+//   npm run gen --workspace @twinlex/contracts -- --check  generate into a temporary directory and compare with
 //                                                                 the committed files; exit 1 with a diff when they differ
 //
 // Outputs (committed, each file starts with a "generated — do not edit" header, no timestamps):
-//   packages/core/src/pdf_translate/contracts/   pydantic v2 models (datamodel-code-generator, uv group `codegen`, ruff format)
+//   packages/core/src/twinlex/contracts/   pydantic v2 models (datamodel-code-generator, uv group `codegen`, ruff format)
 //   apps/desktop/src-tauri/src/contracts/        serde types (cargo-typify, maps as BTreeMap, rustfmt of a pinned toolchain)
 //   packages/contracts/gen/ts/                    TS types (json-schema-to-typescript) and zod validators (`z.fromJSONSchema`)
 //
@@ -34,12 +34,12 @@ export const RUSTFMT_TOOLCHAIN = "1.100.0";
 
 /** Output directory of each language, relative to the repository root. */
 export const OUTPUTS = {
-  python: "packages/core/src/pdf_translate/contracts",
+  python: "packages/core/src/twinlex/contracts",
   rust: "apps/desktop/src-tauri/src/contracts",
   ts: "packages/contracts/gen/ts",
 };
 
-const HEADER = "generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.";
+const HEADER = "generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.";
 
 class GenError extends Error {}
 
@@ -301,7 +301,7 @@ async function main(argv) {
       console.log("generated code matches the schemas");
       return 0;
     }
-    console.error("generated code differs from the schemas: run `npm run gen --workspace @pdf-translate/contracts` and commit the result");
+    console.error("generated code differs from the schemas: run `npm run gen --workspace @twinlex/contracts` and commit the result");
     return 1;
   } finally {
     rmSync(tmpRoot, { recursive: true, force: true });

@@ -1,7 +1,7 @@
 # Reader app
 
 The macOS and Windows app in `apps/desktop/` (Tauri 2 + PDF.js + React) opens an English or Japanese PDF, translates
-it with the `pdf-translate` core with a progress bar, then shows the original and translated pages side by side with
+it with the `twinlex` core with a progress bar, then shows the original and translated pages side by side with
 synchronised scrolling, contents, search, the glossary, and reopening of earlier translations. The app has no backend
 and no account: the model is chosen in Settings and the key either goes into a file the app manages for you or stays
 in a configuration file you keep yourself (the same `.env` format as the [command line](cli.md#configuration)).
@@ -27,7 +27,7 @@ on the title bar, or Cmd+,), and changes apply only when you click Save:
 
   The core's only source of configuration is the file passed as `--env-file` (the managed file below, or `/dev/null`,
   `NUL` on Windows, when none exists yet); the app removes from the core's environment every `*_API_KEY`, `*_API_BASE`,
-  `*_BASE_URL`, `PDF_TRANSLATE_*`, `LITELLM_*` and `UV_ENV_FILE` variable, so a `.env` file next to the PDF or at the
+  `*_BASE_URL`, `TWINLEX_*`, `LITELLM_*` and `UV_ENV_FILE` variable, so a `.env` file next to the PDF or at the
   repository root cannot change where the key or the model is sent.
 - **Model**: used for both the translation pass and the review pass, passed through `--model`. It is required and kept,
   with the provider and the base URL, in `settings.json` (never a key). The review and glossary models cannot be set
@@ -42,7 +42,7 @@ the file; every other change waits for Save, and closing Settings without Save d
 ### Where the key is kept
 
 The keys are in one file the app writes, `secrets/model.env`, in the app's config
-directory (`~/Library/Application Support/com.pdftranslate.reader/` on macOS, `~/.config/` equivalent on Linux) or, on
+directory (`~/Library/Application Support/com.twinlex.pdf/` on macOS, `~/.config/` equivalent on Linux) or, on
 Windows, its local (not roaming) data directory. The file is an ordinary env file, rebuilt in full on every save: the
 keys of every provider you have used (so switching back does not mean typing again) and, for "Other", the base URL and
 its own key variable. It is created `0600` inside a `0700` directory on macOS and Linux, and each save writes a new
@@ -64,19 +64,19 @@ button is disabled and Settings says what is missing. The Rust side checks only 
 `#` lines and the placeholder value `DIEN-KEY`).
 
 When the model, the key or the core is missing, the three-step welcome screen appears at start-up: choose a provider and
-model and enter the key, test the connection with `pdf-translate check`, translate page 1 as a trial with an estimate.
+model and enter the key, test the connection with `twinlex check`, translate page 1 as a trial with an estimate.
 It can be reopened from Settings.
 
 ## Command lines the app runs
 
 ```text
-pdf-translate translate <pdf> --progress-json --env-file <file or /dev/null> [--model M] [--pages P] [--no-review] [--ignore-cache]
-pdf-translate translate <pdf> --progress-json --env-file <file or /dev/null> [--model M] [--no-review] --rebuild --out <translation dir>   # Rebuild
-pdf-translate translate <pdf> --progress-json --env-file <file or /dev/null> [--model M] [--no-review] --append --pages <pages> --out <translation dir>   # Translate more
-pdf-translate annotate <pdf> --notes <translation dir>/notes.json --side src|dst --out <file.pdf>                              # Export notes
+twinlex translate <pdf> --progress-json --env-file <file or /dev/null> [--model M] [--pages P] [--no-review] [--ignore-cache]
+twinlex translate <pdf> --progress-json --env-file <file or /dev/null> [--model M] [--no-review] --rebuild --out <translation dir>   # Rebuild
+twinlex translate <pdf> --progress-json --env-file <file or /dev/null> [--model M] [--no-review] --append --pages <pages> --out <translation dir>   # Translate more
+twinlex annotate <pdf> --notes <translation dir>/notes.json --side src|dst --out <file.pdf>                              # Export notes
 ```
 
-The reading assistant runs `pdf-translate assist --stdio`; see [cli.md](cli.md#assist).
+The reading assistant runs `twinlex assist --stdio`; see [cli.md](cli.md#assist).
 
 ## Library and translating
 

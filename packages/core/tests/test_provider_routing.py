@@ -2,13 +2,13 @@
 
   uv run pytest -q packages/core/tests/test_provider_routing.py
 
-- the default OpenRouter model sends provider.sort = throughput; PDF_TRANSLATE_PROVIDER_SORT can change it (latency, price) or turn it
+- the default OpenRouter model sends provider.sort = throughput; TWINLEX_PROVIDER_SORT can change it (latency, price) or turn it
   off (default, empty);
 - an unknown value reports a clear error; models of other providers or a self-chosen server (api_base) get no extra parameter;
 - the parameter reaches the body of the real request (through the LLM stub with --log).
 """
 
-from pdf_translate.llm import LLM, PROVIDER_SORT_VAR, LLMError, provider_routing
+from twinlex.llm import LLM, PROVIDER_SORT_VAR, LLMError, provider_routing
 
 
 def test_routing_choice(check, monkeypatch):

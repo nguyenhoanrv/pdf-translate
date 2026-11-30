@@ -5,7 +5,7 @@ export type ThemeSetting = Settings["theme"];
 export type ResolvedTheme = "light" | "dark";
 
 /** Copy of settings.json's `theme` in localStorage: readable synchronously before the first paint, while the Tauri store has not loaded yet. */
-const STORAGE_KEY = "pdf-translate.theme";
+const STORAGE_KEY = "twinlex.theme";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 function isThemeSetting(value: unknown): value is ThemeSetting {

@@ -1,4 +1,4 @@
-//! Runs the core's `pdf-translate translate --progress-json` as a child process and forwards its events to the UI.
+//! Runs the core's `twinlex translate --progress-json` as a child process and forwards its events to the UI.
 //!
 //! Contract (see docs/cli.md, section `--progress-json`): every stdout line is one JSON value; stderr is a human-readable log.
 //! Every translation (or rebuild) is a job with a `job_id` set by the UI (the app's queue lives in the webview). Every Tauri
@@ -140,7 +140,7 @@ pub fn validate_job_id(job_id: &str) -> Result<(), String> {
 #[serde(rename_all = "camelCase")]
 pub struct TranslateOptions {
     pub env_file: Option<String>,
-    /// LiteLLM model used for both translation and review; empty means the core takes `PDF_TRANSLATE_MODEL` from the env file.
+    /// LiteLLM model used for both translation and review; empty means the core takes `TWINLEX_MODEL` from the env file.
     #[serde(default)]
     pub model: Option<String>,
     pub pages: Option<String>,
@@ -173,7 +173,7 @@ pub const NO_ENV_FILE: &str = "/dev/null";
 #[cfg(windows)]
 pub const NO_ENV_FILE: &str = "NUL";
 
-/// Environment variables that must not pass from the app to the core: keys, provider base URLs, pdf-translate's own config
+/// Environment variables that must not pass from the app to the core: keys, provider base URLs, twinlex's own config
 /// and LiteLLM's. `*_BASE_URL` (OpenAI, Anthropic SDK) and `UV_ENV_FILE` (makes `uv run` load another env file) can also change
 /// where requests go, so they are removed for the same reason.
 pub fn is_scrubbed_var(name: &OsStr) -> bool {
@@ -184,7 +184,7 @@ pub fn is_scrubbed_var(name: &OsStr) -> bool {
     upper.ends_with("_API_KEY")
         || upper.ends_with("_API_BASE")
         || upper.ends_with("_BASE_URL")
-        || upper.starts_with("PDF_TRANSLATE_")
+        || upper.starts_with("TWINLEX_")
         || upper.starts_with("LITELLM_")
         || upper == "UV_ENV_FILE"
 }
@@ -599,10 +599,10 @@ mod tests {
 
     #[test]
     fn scrubbed_var_patterns() {
-        for name in ["OPENROUTER_API_KEY", "openai_api_key", "PDF2ZH_OPENAI_COMPATIBLE_API_KEY", "OPENAI_API_BASE", "OPENROUTER_API_BASE", "OPENAI_BASE_URL", "ANTHROPIC_BASE_URL", "PDF_TRANSLATE_MODEL", "PDF_TRANSLATE_API_BASE", "LITELLM_MODE", "LITELLM_LOG", "UV_ENV_FILE"] {
+        for name in ["OPENROUTER_API_KEY", "openai_api_key", "PDF2ZH_OPENAI_COMPATIBLE_API_KEY", "OPENAI_API_BASE", "OPENROUTER_API_BASE", "OPENAI_BASE_URL", "ANTHROPIC_BASE_URL", "TWINLEX_MODEL", "TWINLEX_API_BASE", "LITELLM_MODE", "LITELLM_LOG", "UV_ENV_FILE"] {
             assert!(is_scrubbed_var(OsStr::new(name)), "{name} phải bị xóa");
         }
-        for name in ["PATH", "HOME", "LANG", "TMPDIR", "UV_CACHE_DIR", "PYTHONPATH", "API_KEY_HINT", "MY_PDF_TRANSLATE"] {
+        for name in ["PATH", "HOME", "LANG", "TMPDIR", "UV_CACHE_DIR", "PYTHONPATH", "API_KEY_HINT", "MY_TWINLEX"] {
             assert!(!is_scrubbed_var(OsStr::new(name)), "{name} phải được giữ");
         }
     }
@@ -771,7 +771,7 @@ mod tests {
 
     #[test]
     fn append_needs_a_known_finished_translation_dir() {
-        let root = std::env::temp_dir().join(format!("pdf-translate-append-check-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("twinlex-append-check-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let out = root.join("sách-vi");
         std::fs::create_dir_all(&out).unwrap();
@@ -809,7 +809,7 @@ mod tests {
 
     #[test]
     fn rebuild_needs_a_known_finished_translation_dir() {
-        let root = std::env::temp_dir().join(format!("pdf-translate-rebuild-check-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("twinlex-rebuild-check-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let out = root.join("bài-vi");
         std::fs::create_dir_all(&out).unwrap();
@@ -852,7 +852,7 @@ mod tests {
     #[tokio::test]
     #[cfg(unix)]
     async fn every_event_carries_the_job_id_and_one_job_runs_at_a_time() {
-        let dir = std::env::temp_dir().join(format!("pdf-translate-jobid-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-jobid-{}", std::process::id()));
         let jobs = JobState::default();
         let sink = test_sink::Collect::default();
         let core = script_core(&dir, 1);
@@ -890,7 +890,7 @@ mod tests {
     #[tokio::test]
     #[cfg(unix)]
     async fn cancel_stops_only_its_job_and_the_next_job_can_start() {
-        let dir = std::env::temp_dir().join(format!("pdf-translate-jobcancel-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-jobcancel-{}", std::process::id()));
         let jobs = JobState::default();
         let sink = test_sink::Collect::default();
         let slow = script_core(&dir, 30);
@@ -911,7 +911,7 @@ mod tests {
         let j = jobs2.clone();
         let err = run_job(jobs2.clone(), sink.clone(), "early".into(), "/x.pdf".into(), TranslateOptions::default(), move || {
             j.cancel("early");
-            Ok(script_core(&std::env::temp_dir().join("pdf-translate-jobcancel-early"), 0))
+            Ok(script_core(&std::env::temp_dir().join("twinlex-jobcancel-early"), 0))
         })
         .await
         .unwrap_err();
@@ -934,7 +934,7 @@ mod tests {
 
     #[test]
     fn out_dir_becomes_known_only_after_an_ok_finish() {
-        let dir = std::env::temp_dir().join(format!("pdf-translate-remember-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-remember-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let seen = Arc::new(Mutex::new(Vec::<PathBuf>::new()));

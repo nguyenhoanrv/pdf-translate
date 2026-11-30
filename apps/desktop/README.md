@@ -1,6 +1,6 @@
 # Twinlex PDF: side-by-side reader
 
-The macOS and Windows app (Tauri 2, PDF.js, React, TypeScript, shadcn/ui on Base UI, Tailwind v4) for `pdf-translate`.
+The macOS and Windows app (Tauri 2, PDF.js, React, TypeScript, shadcn/ui on Base UI, Tailwind v4) for `twinlex`.
 What the app does for a reader is in [docs/reader-app.md](../../docs/reader-app.md); running it from source, installing
 a local build and building installers are in [docs/development.md](../../docs/development.md#desktop-app). License
 AGPL-3.0-or-later, like the rest of the repository.
@@ -19,7 +19,7 @@ AGPL-3.0-or-later, like the rest of the repository.
 | `src/dialogs/` | The Translate and batch Translate dialogs (estimate, chapters, page field), Settings, Edit translation (`token-editor.tsx` is CodeMirror), the Rebuild preview, the list of review-pass changes; `app-dialogs.tsx` is the only place that queues translation commands (except the queue's Retry) |
 | `src/stats/` | The Statistics screen: cost per month, per pass, model comparison, table of figures (shadcn `chart` on Recharts), data from `list_run_stats` |
 | `src/onboarding/` | The three-step welcome screen: configuration file, connection check (`check_connection`), trial translation of page 1 |
-| `src-tauri/src/` | `core_locator.rs` finds the core (a path set by hand, then the core bundled in the app's `Resources/core`, then the repository's `uv run`, then an install on PATH; it must have `--progress-json`, `assist` and `annotate`); `translate.rs` runs the core as a child process in its own process tree (`proc_tree.rs`: a process group on macOS, a Job Object on Windows, so stopping stops the whole tree), cleans the environment and always passes `--env-file`; `env_check.rs` checks whether the configuration file has a key for the model (returns only yes or no, never the key's value); `recents.rs` finds existing translations and the library (`recents.json`, the page being read through `set_last_page`, no limit on the number of items; an item whose `out_dir` is neither the directory derived from the PDF nor a directory known in the session is hidden from the library, not deleted from the file); `export_notes.rs` exports notes through `pdf-translate annotate`; `assist.rs` keeps the `assist --stdio` assistant process (typed requests, a table of pending ids, restart with back-off); `sidecar_files.rs` is the only way to write files next to the translation, and reads `review.jsonl` (`load_review`) and the `runs.jsonl` of the documents in the Library (`list_run_stats`); `onboarding.rs` copies the sample configuration file where the user chooses (`copy_env_template`, mode `0600` on macOS) and runs `pdf-translate check` (`check_connection`); `lib.rs` wires the commands and, when the app quits (Cmd+Q or closing the window), holds it for up to 4 seconds so the UI can finish writing notes, chat and edits; `contracts/` is generated from `packages/contracts` |
+| `src-tauri/src/` | `core_locator.rs` finds the core (a path set by hand, then the core bundled in the app's `Resources/core`, then the repository's `uv run`, then an install on PATH; it must have `--progress-json`, `assist` and `annotate`); `translate.rs` runs the core as a child process in its own process tree (`proc_tree.rs`: a process group on macOS, a Job Object on Windows, so stopping stops the whole tree), cleans the environment and always passes `--env-file`; `env_check.rs` checks whether the configuration file has a key for the model (returns only yes or no, never the key's value); `recents.rs` finds existing translations and the library (`recents.json`, the page being read through `set_last_page`, no limit on the number of items; an item whose `out_dir` is neither the directory derived from the PDF nor a directory known in the session is hidden from the library, not deleted from the file); `export_notes.rs` exports notes through `twinlex annotate`; `assist.rs` keeps the `assist --stdio` assistant process (typed requests, a table of pending ids, restart with back-off); `sidecar_files.rs` is the only way to write files next to the translation, and reads `review.jsonl` (`load_review`) and the `runs.jsonl` of the documents in the Library (`list_run_stats`); `onboarding.rs` copies the sample configuration file where the user chooses (`copy_env_template`, mode `0600` on macOS) and runs `twinlex check` (`check_connection`); `lib.rs` wires the commands and, when the app quits (Cmd+Q or closing the window), holds it for up to 4 seconds so the UI can finish writing notes, chat and edits; `contracts/` is generated from `packages/contracts` |
 | `scripts/` | `install-local.sh`: build the core, build the release and install it to `/Applications/Twinlex PDF.app`. The self-contained Python core is built by `tools/build-core/build-core.py` (at the repository root) into `src-tauri/resources/core` on Apple-silicon macOS or Windows x64 (uv's portable Python, libraries from `uv.lock`, RapidOCR models, BabelDOC fonts and models, the launcher `launch.py` copied from `tools/build-core/core-launch.py`; not committed). `gen-override-guard-cases.py` writes the cases shared by the TS and core guards |
 
 ## UI
@@ -94,7 +94,7 @@ panes.
 
 ## Contract with the core
 
-The app runs `pdf-translate translate <pdf> --progress-json --env-file <F or /dev/null> [--model M] [--pages P]
+The app runs `twinlex translate <pdf> --progress-json --env-file <F or /dev/null> [--model M] [--pages P]
 [--no-review] [--ignore-cache]`:
 
 - Rebuild: `--rebuild --out <translation dir>`, without `--pages` or `--ignore-cache`; the core rebuilds only the
@@ -102,7 +102,7 @@ The app runs `pdf-translate translate <pdf> --progress-json --env-file <F or /de
 - Append: `--append --pages <new pages> --out <translation dir>`, without `--ignore-cache`. Rust refuses `append`
   together with `rebuild`, empty or malformed `pages`, and an `out` that is not a known, finished translation
   directory.
-- The environment has the variables `*_API_KEY`, `*_API_BASE`, `*_BASE_URL`, `PDF_TRANSLATE_*`, `LITELLM_*`,
+- The environment has the variables `*_API_KEY`, `*_API_BASE`, `*_BASE_URL`, `TWINLEX_*`, `LITELLM_*`,
   `UV_ENV_FILE` removed.
 - The app reads one JSON per line on stdout: `stage`, `progress`, `done`, `error`. The events are described in
   [docs/cli.md](../../docs/cli.md#--progress-json); the shape is `packages/contracts/schema/progress-event.schema.json`.
@@ -122,13 +122,13 @@ Rust forwards events to the UI over three channels; every payload carries the `j
   estimate (`translate/estimate.ts`); `result.book_rev` is compared with the `book_rev` of `paragraphs.json` to report
   that the two files come from different commits.
 
-Exporting notes: `export_notes({pdf, outDir, side, outPath, corePath})` runs `pdf-translate annotate <pdf> --notes
+Exporting notes: `export_notes({pdf, outDir, side, outPath, corePath})` runs `twinlex annotate <pdf> --notes
 <outDir>/notes.json --side src|dst --out <outPath>`; the core writes the file itself and prints
 `{annotations, skipped}`. `open_exported(path)` opens it in Preview, only for a file exported in this session. The
 baseline for counting changes not rebuilt yet: `load_rebuild_baseline(outDir)` reads (read only)
 `glossary-user.applied.json` and `translations.json`.
 
-The reading assistant runs `pdf-translate assist --stdio --env-file <F or /dev/null>` with the same cleaned
+The reading assistant runs `twinlex assist --stdio --env-file <F or /dev/null>` with the same cleaned
 environment, on the first question. Commands `assist_ask(id, request)`, `assist_cancel(id)`,
 `assist_configure({envFile, corePath})`; the core's events go through `assist://event`, the process state (`starting`,
 `ready`, `restarting`, `failed`, `stopped`) through `assist://state`. The typed contract is in `src/translate/assist.ts`.

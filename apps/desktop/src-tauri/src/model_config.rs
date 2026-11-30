@@ -3,7 +3,7 @@
 //! Two places, two roles:
 //!   - `settings.json` (the web UI's plugin store) holds what is not secret: `model`, `provider`, `apiBase`.
 //!   - the managed file `secrets/model.env` holds only keys, plus the variables the core needs to treat a self-chosen endpoint
-//!     strictly: `PDF_TRANSLATE_API_BASE` and `PDF_TRANSLATE_CUSTOM_API_KEY` (present, even empty, whenever the base URL is).
+//!     strictly: `TWINLEX_API_BASE` and `TWINLEX_CUSTOM_API_KEY` (present, even empty, whenever the base URL is).
 //!
 //! The managed file is an ordinary env file that every core spawn gets through `--env-file` (the key reaches the core only that way;
 //! argv carries just the path). It is derived state: each save rebuilds the whole file from the keys it already holds plus the
@@ -34,8 +34,8 @@ pub const SECRETS_DIR: &str = "secrets";
 /// The managed file.
 pub const MODEL_FILE: &str = "model.env";
 /// Key variable of the self-chosen endpoint ("Khác"); `config.CUSTOM_KEY_VAR` in the core.
-pub const CUSTOM_KEY_VAR: &str = "PDF_TRANSLATE_CUSTOM_API_KEY";
-pub const API_BASE_VAR: &str = "PDF_TRANSLATE_API_BASE";
+pub const CUSTOM_KEY_VAR: &str = "TWINLEX_CUSTOM_API_KEY";
+pub const API_BASE_VAR: &str = "TWINLEX_API_BASE";
 const MAX_KEY_LEN: usize = 4096;
 const MAX_API_BASE_LEN: usize = 2048;
 const MAX_MANAGED_BYTES: u64 = 1 << 20;
@@ -75,7 +75,7 @@ pub struct ConfigPath {
 
 // ---------- Validation ----------
 
-/// `OPENROUTER_API_KEY`, `PDF_TRANSLATE_CUSTOM_API_KEY`...
+/// `OPENROUTER_API_KEY`, `TWINLEX_CUSTOM_API_KEY`...
 pub fn valid_key_var(name: &str) -> bool {
     let mut chars = name.chars();
     name.len() <= 100
@@ -336,7 +336,7 @@ pub async fn run_catalog(core: &CoreInfo, request: &CatalogRequest, env_file: Op
     parse_catalog(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// Providers, or one provider's models, from the core (`pdf-translate catalog`), JSON forwarded as is. `live` asks the provider itself
+/// Providers, or one provider's models, from the core (`twinlex catalog`), JSON forwarded as is. `live` asks the provider itself
 /// with the keys of the managed file.
 #[tauri::command]
 pub async fn fetch_catalog(app: AppHandle, request: CatalogRequest) -> Result<serde_json::Value, String> {
@@ -360,7 +360,7 @@ mod tests {
     const CANARY: &str = "sk-canary-0123456789abcdef";
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pdf-translate-modelconfig-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-modelconfig-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dunce::canonicalize(dir).unwrap()
@@ -383,7 +383,7 @@ mod tests {
         // Same bytes as `MANAGED_ENV_FILE` in packages/core/tests/test_redact.py: sorted names, a key may contain `=`, the custom key is present but empty.
         assert_eq!(
             text(&dir),
-            "ANTHROPIC_API_KEY=sk-ant-test=abc==def\nOPENAI_API_KEY=sk-openai-0123456789\nPDF_TRANSLATE_API_BASE=http://localhost:11434/v1\nPDF_TRANSLATE_CUSTOM_API_KEY=\n"
+            "ANTHROPIC_API_KEY=sk-ant-test=abc==def\nOPENAI_API_KEY=sk-openai-0123456789\nTWINLEX_API_BASE=http://localhost:11434/v1\nTWINLEX_CUSTOM_API_KEY=\n"
         );
     }
 
@@ -478,7 +478,7 @@ mod tests {
         let dir = scratch("bad").join(SECRETS_DIR);
         let base = |b: &str| SaveRequest { api_base: Some(b.into()), ..Default::default() };
         for bad in [
-            "http://host/v1\nPDF_TRANSLATE_X=1",
+            "http://host/v1\nTWINLEX_X=1",
             "http://host/v1\r",
             "http://host/v1\t",
             "http://host /v1",
@@ -512,7 +512,7 @@ mod tests {
     fn base_url_is_written_in_its_parsed_form() {
         let dir = scratch("parsed").join(SECRETS_DIR);
         save_in(&dir, &SaveRequest { api_base: Some("HTTP://LocalHost:11434/v1".into()), ..Default::default() }).unwrap();
-        assert!(text(&dir).contains("PDF_TRANSLATE_API_BASE=http://localhost:11434/v1\n"), "{}", text(&dir));
+        assert!(text(&dir).contains("TWINLEX_API_BASE=http://localhost:11434/v1\n"), "{}", text(&dir));
     }
 
     #[test]
@@ -520,7 +520,7 @@ mod tests {
         let dir = scratch("switch").join(SECRETS_DIR);
         save_in(&dir, &key("OPENROUTER_API_KEY", CANARY)).unwrap();
         save_in(&dir, &SaveRequest { api_base: Some("http://localhost:11434/v1".into()), key_var: Some(CUSTOM_KEY_VAR.into()), key: Some("custom-key-0123456789".into()) }).unwrap();
-        assert!(text(&dir).contains("PDF_TRANSLATE_CUSTOM_API_KEY=custom-key-0123456789"));
+        assert!(text(&dir).contains("TWINLEX_CUSTOM_API_KEY=custom-key-0123456789"));
         // Back to a normal provider: no base URL in the request.
         save_in(&dir, &SaveRequest { key_var: Some("OPENROUTER_API_KEY".into()), ..Default::default() }).unwrap();
         let t = text(&dir);
@@ -546,12 +546,12 @@ mod tests {
         let dir = scratch("clear-custom").join(SECRETS_DIR);
         save_in(&dir, &SaveRequest { api_base: Some("http://localhost:11434/v1".into()), key_var: Some(CUSTOM_KEY_VAR.into()), key: Some("custom-key-0123456789".into()) }).unwrap();
         clear_in(&dir, CUSTOM_KEY_VAR).unwrap();
-        assert!(text(&dir).contains("PDF_TRANSLATE_CUSTOM_API_KEY=\n"), "{}", text(&dir));
+        assert!(text(&dir).contains("TWINLEX_CUSTOM_API_KEY=\n"), "{}", text(&dir));
     }
 
     #[test]
     fn a_hand_edited_file_keeps_only_keys_and_the_endpoint() {
-        let kept = kept("# ghi chú\nOPENROUTER_API_KEY=abc-0123456789\nPDF_TRANSLATE_MODEL=openai/x\nHOME=/x\nANTHROPIC_API_KEY=\n");
+        let kept = kept("# ghi chú\nOPENROUTER_API_KEY=abc-0123456789\nTWINLEX_MODEL=openai/x\nHOME=/x\nANTHROPIC_API_KEY=\n");
         assert_eq!(kept.keys().collect::<Vec<_>>(), ["OPENROUTER_API_KEY"], "{kept:?}");
     }
 

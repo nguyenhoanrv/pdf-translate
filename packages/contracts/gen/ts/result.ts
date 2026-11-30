@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of result.schema.json, and `TranslateResultSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
@@ -391,7 +391,7 @@ export interface FirstRun {
 /** result.schema.json, with references to other schema files inlined. */
 export const TranslateResultJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/result.schema.json",
+  "$id": "https://twinlex.invalid/contracts/result.schema.json",
   "title": "TranslateResult",
   "description": "`<out>/result.json`, written by the core after every run (also failed and cancelled ones, which go to `last-run.json` when a good translation already exists) and the payload of the `done` progress event. Indent 2. Readers: Rust takes single keys out of a `serde_json::Value` (`status`, `finished_at`, `paragraph_map_error`, `run_ids`, `input`, titles); the web UI casts it; the core reads it as a dict. Every reader must tolerate older files, so only keys written since `status` exists (2026-11-20) are required; each key's description says whether it is always written (maybe null) or may be absent. Key order depends on the path the run took (image pages, rebuild, append, the no-op rebuild each insert some keys at another point), so the order of `properties` is the order of a plain text run, with the keys of the other paths where they most often appear. Keys typed by a definition may be absent: `timing` (failed early), `glossary_usage` (glossary reused or given), `proxy_stats` (failed before the proxy started), `toc` (contents step off or not reached), `figures` (figure-label step off, not reached or no OCR engine), `usage` (no LLM created yet; then also no `cost_usd`), `first_run` (written by append and rebuild: the first translation's figures).",
   "type": "object",

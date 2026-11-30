@@ -13,11 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from pdf_translate import assist, edits, glossary as G, parmap, resource_path, review as R, source_lang
-from pdf_translate.cjk import has_cjk
-from pdf_translate.imagepage.translate import relevant_terms
-from pdf_translate.memory import TranslationMemory, source_key
 from support.paths import TEST_FIXTURES
+from twinlex import assist, edits, glossary as G, parmap, resource_path, review as R, source_lang
+from twinlex.cjk import has_cjk
+from twinlex.imagepage.translate import relevant_terms
+from twinlex.memory import TranslationMemory, source_key
 
 FIX = TEST_FIXTURES / "ja"
 SHA256 = {
@@ -369,7 +369,7 @@ def test_proxy(check, tmp_path: Path) -> None:
 
 def test_polish(check) -> None:
     print("sửa lỗi lặp lại của bản dịch")
-    from pdf_translate.polish import repair_ja_output
+    from twinlex.polish import repair_ja_output
 
     out, why = repair_ja_output("StableDiffusion 2.1 [19] と同等", "tương đương StableDiffusion 2.0 với")
     check(out == "tương đương StableDiffusion 2.1 với" and len(why) == 1, "số thập phân bị đổi (2.1 thành 2.0) được sửa theo nguồn")

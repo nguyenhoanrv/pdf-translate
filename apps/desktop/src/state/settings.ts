@@ -1,5 +1,5 @@
 import { load, type Store } from "@tauri-apps/plugin-store";
-import type { ProviderInfo } from "@pdf-translate/contracts/model-catalog";
+import type { ProviderInfo } from "@twinlex/contracts/model-catalog";
 import { z } from "zod";
 import type { EnvCheck } from "../translate/client";
 import type { Settings } from "./store";

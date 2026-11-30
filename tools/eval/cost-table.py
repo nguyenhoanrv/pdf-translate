@@ -1,4 +1,4 @@
-"""Print a Markdown table of minutes and USD per pass from one or more pdf-translate result.json files.
+"""Print a Markdown table of minutes and USD per pass from one or more twinlex result.json files.
 
 Usage:  uv run python tools/eval/cost-table.py /tmp/cost/base-bert/result.json /tmp/cost/base-att/result.json
 Minute columns: OCR, pass 0 (glossary), translation (draft and review run interleaved, so they share one time), total.

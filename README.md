@@ -1,7 +1,5 @@
 # Twinlex PDF
 
-(The repository and the command line tool are still called `pdf-translate`.)
-
 Translates English and Japanese PDFs into Vietnamese while keeping the layout (two columns, formulas, figures,
 tables). It runs on your machine with your own LLM API key (bring your own key): there is no backend and no account.
 
@@ -14,7 +12,7 @@ The translation and layout engine is [pdf2zh_next](https://github.com/PDFMathTra
   Vision on macOS) and the translation is redrawn with the background colour, text colour, font and size taken from the
   image itself.
 
-There are two ways to use it: the `pdf-translate` command line (the core) and a side-by-side reader app for macOS and
+There are two ways to use it: the `twinlex` command line (the core) and a side-by-side reader app for macOS and
 Windows (`apps/desktop/`).
 
 ## Install
@@ -40,18 +38,18 @@ Needs Python 3.12 or 3.13 and [uv](https://docs.astral.sh/uv/). Runs on macOS an
 reader app has macOS and Windows builds).
 
 ```bash
-uv tool install --from /path/to/pdf-translate/packages/core pdf-translate
+uv tool install --from /path/to/twinlex/packages/core twinlex
 ```
 
-Or run it inside the source tree with `uv run pdf-translate ...`.
+Or run it inside the source tree with `uv run twinlex ...`.
 
 OCR needs nothing extra to install:
 
 - Image-only pages use Apple Vision on macOS (built in) and RapidOCR elsewhere.
 - Scanned PDFs are always OCRed with RapidOCR (no Tesseract or any other program).
-- The first RapidOCR use downloads about 31 MB of OCR models into `~/.cache/pdf-translate/rapidocr`, so it needs the
+- The first RapidOCR use downloads about 31 MB of OCR models into `~/.cache/twinlex/rapidocr`, so it needs the
   network once.
-- `PDF_TRANSLATE_IMAGE_OCR=vision|rapid` forces the engine that reads image pages (to try RapidOCR on a Mac).
+- `TWINLEX_IMAGE_OCR=vision|rapid` forces the engine that reads image pages (to try RapidOCR on a Mac).
 
 ## Configure
 
@@ -66,7 +64,7 @@ not load any other `.env`. Every `*_API_KEY` value is redacted from `run.log`, s
 ## Quick usage
 
 ```bash
-pdf-translate translate paper.pdf
+twinlex translate paper.pdf
 ```
 
 The result goes to `paper-vi/`: `paper.vi.mono.pdf` (Vietnamese only), `paper.vi.dual.pdf` (bilingual, original page
@@ -74,9 +72,9 @@ next to the translated page), the glossary used and why, the review log, the run
 Every file of that directory is described in [docs/file-formats.md](docs/file-formats.md).
 
 ```bash
-pdf-translate translate book.pdf --out book-vi --pages 21-42            # chapter 1
-pdf-translate translate book.pdf --out book-vi --pages 43-62 --append   # add chapter 2 to the same translation
-pdf-translate check --env-file .env                                      # test the configuration and the connection
+twinlex translate book.pdf --out book-vi --pages 21-42            # chapter 1
+twinlex translate book.pdf --out book-vi --pages 43-62 --append   # add chapter 2 to the same translation
+twinlex check --env-file .env                                      # test the configuration and the connection
 ```
 
 Typical time and cost (measured on 2026-11-20 with the default model `openrouter/deepseek/deepseek-chat`, QPS 8): the

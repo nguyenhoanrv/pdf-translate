@@ -1,4 +1,4 @@
-"""Test `pdf-translate translate --progress-json` through a fake LLM server (no API spend).
+"""Test `twinlex translate --progress-json` through a fake LLM server (no API spend).
 
 Run:  uv run pytest -q packages/core/tests/test_progress_json.py
 
@@ -33,7 +33,7 @@ import pytest
 
 from support.paths import CORE
 
-CLI = [sys.executable, "-m", "pdf_translate.cli", "translate"]
+CLI = [sys.executable, "-m", "twinlex.cli", "translate"]
 
 
 def descendants(pid: int) -> set[int]:

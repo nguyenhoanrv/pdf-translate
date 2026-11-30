@@ -95,7 +95,7 @@ describe("ChatStore", () => {
     ]);
   });
 
-  it("model trống vẫn gửi đi để lõi tự lấy PDF_TRANSLATE_MODEL của file env", async () => {
+  it("model trống vẫn gửi đi để lõi tự lấy TWINLEX_MODEL của file env", async () => {
     const { store, a } = await ready();
     expect(store.send("hỏi", null, "  ")).toBeNull();
     await settle();

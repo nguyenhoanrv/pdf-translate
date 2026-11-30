@@ -1,4 +1,4 @@
-# @pdf-translate/contracts
+# @twinlex/contracts
 
 JSON Schema (draft-07) of every file and stream shared by the core (Python), the desktop shell (Rust) and the web UI
 (TS), and the types generated from it. The schemas describe shapes only: each reader keeps its own handling of bad data
@@ -19,7 +19,7 @@ file means for a user (when it is written, how it is used) is in [docs/file-form
 | `progress-event.schema.json` | one stdout line of `translate --progress-json` | core → Rust → UI |
 | `assist-request.schema.json` | one stdin line of `assist --stdio` | Rust → core |
 | `assist-event.schema.json` | one stdout line of `assist --stdio` | core → Rust → UI |
-| `model-catalog.schema.json` | the stdout line of `pdf-translate catalog` | core → Rust → UI |
+| `model-catalog.schema.json` | the stdout line of `twinlex catalog` | core → Rust → UI |
 | `recents.schema.json` | `recents.json` (the library, app data directory) | Rust → Rust |
 
 ## Conventions
@@ -40,15 +40,15 @@ file means for a user (when it is written, how it is used) is in [docs/file-form
 ## Commands
 
 ```bash
-npm run gen --workspace @pdf-translate/contracts             # regenerate Python, Rust and TS types (commit the result)
-npm run gen --workspace @pdf-translate/contracts -- --check  # what CI runs: exit 1 with a diff when they are stale
-npm run make-corpus --workspace @pdf-translate/contracts     # rewrite corpus/ and corpus-invalid/ (see corpus/README.md)
-npm test --workspace @pdf-translate/contracts                # corpus against the schemas, zod against ajv, golden keys, fixtures
+npm run gen --workspace @twinlex/contracts             # regenerate Python, Rust and TS types (commit the result)
+npm run gen --workspace @twinlex/contracts -- --check  # what CI runs: exit 1 with a diff when they are stale
+npm run make-corpus --workspace @twinlex/contracts     # rewrite corpus/ and corpus-invalid/ (see corpus/README.md)
+npm test --workspace @twinlex/contracts                # corpus against the schemas, zod against ajv, golden keys, fixtures
 ```
 
 `gen` needs node, uv (group `codegen` of the root `pyproject.toml`) and rustup/cargo: it installs the pinned
 cargo-typify into `.tools/` and the pinned rustfmt toolchain on first use. Outputs:
-`packages/core/src/pdf_translate/contracts/`, `apps/desktop/src-tauri/src/contracts/`, `gen/ts/`.
+`packages/core/src/twinlex/contracts/`, `apps/desktop/src-tauri/src/contracts/`, `gen/ts/`.
 
 `fixtures/` holds the cases shared by the app's vitest and the core's pytest (`pending-changes-cases.json`, and
 `override-guard-cases.json` written by `apps/desktop/scripts/gen-override-guard-cases.py`).

@@ -1,4 +1,4 @@
-"""Test the dedicated route for contents pages (packages/core/src/pdf_translate/tocpage) with self-built PDFs, without calling a real LLM.
+"""Test the dedicated route for contents pages (packages/core/src/twinlex/tocpage) with self-built PDFs, without calling a real LLM.
 
   uv run pytest -q packages/core/tests/test_toc_page.py
   TOC_CHECK_PDF=book.pdf TOC_CHECK_PAGES=7 uv run pytest -q packages/core/tests/test_toc_page.py -k real_pdf -s   # a real PDF
@@ -22,13 +22,13 @@ from types import SimpleNamespace
 import pymupdf
 import pytest
 
-from pdf_translate.review import ProxyState
-from pdf_translate.tocpage import find_toc_pages
-from pdf_translate.tocpage.detect import parse_page
-from pdf_translate.tocpage.render import apply_to_dual, apply_to_mono, build_pages
-from pdf_translate.tocpage.translate import translate_page
 from support.paths import TEST_FIXTURES
 from support.toc import CHAPTERS, LEADER_KINDS, VI, build_source
+from twinlex.review import ProxyState
+from twinlex.tocpage import find_toc_pages
+from twinlex.tocpage.detect import parse_page
+from twinlex.tocpage.render import apply_to_dual, apply_to_mono, build_pages
+from twinlex.tocpage.translate import translate_page
 
 KINDS = ("ragged", "aligned", "wrapped", "merged", "bottom", "leaders", "leadersame", "vdots", "vdash")
 
@@ -226,7 +226,7 @@ def vi_state(mapping):
 
 
 def test_edge_cases(check, tmp_path: Path) -> None:
-    from pdf_translate.tocpage.detect import Cell, Entry, _style  # noqa: E402
+    from twinlex.tocpage.detect import Cell, Entry, _style  # noqa: E402
 
     rows = [
         (str(i + 1), name, str(3 + 4 * i))
@@ -400,7 +400,7 @@ def test_edge_cases(check, tmp_path: Path) -> None:
 
 def test_scan(check) -> None:
     print("PDF scan (chữ gốc nằm trong ảnh, vị trí chữ lấy từ lớp OCR)")
-    from pdf_translate.tocpage import retouch_contents
+    from twinlex.tocpage import retouch_contents
 
     text_pdf = build_source("ragged")
     toc0 = parse_page(text_pdf[0], 0)
@@ -472,8 +472,8 @@ def test_scan_measure_and_tilt(check) -> None:
     print("PDF scan: đo từ ảnh, nghiêng")
     import numpy as np
 
-    from pdf_translate.tocpage import scan as scan_mod
-    from pdf_translate.tocpage.render import Fonts
+    from twinlex.tocpage import scan as scan_mod
+    from twinlex.tocpage.render import Fonts
 
     text_pdf = build_source("ragged")
     toc = parse_page(text_pdf[0], 0)
@@ -498,8 +498,8 @@ def test_scan_measure_and_tilt(check) -> None:
     )
     import cv2
 
-    from pdf_translate.ocr import ocr_pdf
-    from pdf_translate.tocpage import retouch_contents
+    from twinlex.ocr import ocr_pdf
+    from twinlex.tocpage import retouch_contents
 
     pix = text_pdf[0].get_pixmap(dpi=300)
     img = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, 3)
@@ -575,9 +575,9 @@ def test_parallel_pages(check) -> None:
     import threading
     import time
 
-    from pdf_translate.llm import LLMError
-    from pdf_translate.resume import ResumeStore
-    from pdf_translate.tocpage.translate import translate_pages
+    from twinlex.llm import LLMError
+    from twinlex.resume import ResumeStore
+    from twinlex.tocpage.translate import translate_pages
 
     print("nhiều trang mục lục song song")
     page_names = [
@@ -722,8 +722,8 @@ def test_japanese(check) -> None:
         [h.title for h in toc.headings] == ["目次"], f"tiêu đề 目次 là heading, không dính vào mục đầu ({[h.title for h in toc.headings]})"
     )
     check(all(e.title != "目次目次" for e in toc.entries), "dòng 目次 không bị ghép đôi")
-    from pdf_translate.tocpage.render import Fonts, plan_entry
-    from pdf_translate.tocpage.translate import _prepare, split_prefix
+    from twinlex.tocpage.render import Fonts, plan_entry
+    from twinlex.tocpage.translate import _prepare, split_prefix
 
     _, prefixes = _prepare(toc)
     check(
@@ -744,7 +744,7 @@ def test_japanese(check) -> None:
         and split_prefix("2.1 Intro") == ("2.1 ", "Intro"),
         "split_prefix nhận số mục toàn chiều rộng và 第N章",
     )
-    from pdf_translate.tocpage.detect import NUMBER_RE, PAGE_RE, TITLE_RE, clean_page
+    from twinlex.tocpage.detect import NUMBER_RE, PAGE_RE, TITLE_RE, clean_page
 
     check(
         all(TITLE_RE.search(t) for t in ("目次", "図目次", "表目次", "目 次", "Contents", "List of Figures")),

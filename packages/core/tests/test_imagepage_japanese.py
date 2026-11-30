@@ -10,10 +10,10 @@ import numpy as np
 import pymupdf
 import pypdfium2 as pdfium
 
-from pdf_translate import source_lang
-from pdf_translate.imagepage import layout
-from pdf_translate.imagepage.translate import build_request, relevant_terms
-from pdf_translate.imagepage.vision import Line, Word, layer_font, reading_order, write_text_layer_pdf
+from twinlex import source_lang
+from twinlex.imagepage import layout
+from twinlex.imagepage.translate import build_request, relevant_terms
+from twinlex.imagepage.vision import Line, Word, layer_font, reading_order, write_text_layer_pdf
 
 
 def line(text: str, x0: float = 50, y0: float = 100, width: float | None = None) -> Line:

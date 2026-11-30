@@ -97,8 +97,8 @@ def load_prompt(name: str):
 
 
 def cmd_translate(args):
-    from pdf_translate.config import Settings
-    from pdf_translate.llm import LLM
+    from twinlex.config import Settings
+    from twinlex.llm import LLM
 
     s = Settings.from_env(Path(".env"), model=args.model)
     model = s.model

@@ -4,13 +4,13 @@
   <core>\\python\\python.exe -B -s <core>\\launch.py <command> ...      (Windows)
 
 Every path is computed from this file's own location, so the whole core directory runs wherever it is moved. This file only sets
-environment variables, then runs a fresh Python `python -s -m pdf_translate.cli <command> ...` (macOS: `execv`, same PID; Windows
+environment variables, then runs a fresh Python `python -s -m twinlex.cli <command> ...` (macOS: `execv`, same PID; Windows
 has no real exec, so it runs a child process and returns its exit code). It goes through a fresh Python because:
 - `-B` on this step keeps the app bundle read-only: Python writes bytecode for the modules loaded at startup before this file gets
   to set the bytecode directory. The second Python reads PYTHONPYCACHEPREFIX from the start and has no `-B`, so it and its child
   processes (pdf2zh_next's multiprocessing spawn takes the parent's flags) still write bytecode into the user's cache.
 - The core's child processes (spawn, `python -m ocrmypdf`) only inherit environment variables; spawn re-imports the main module by
-  the name `pdf_translate.cli`, exactly as when run with `-m`.
+  the name `twinlex.cli`, exactly as when run with `-m`.
 - PYTHONUTF8=1: on Windows, Python's piped stdout defaults to the machine's code page, which would garble the Vietnamese JSONL of
   `--progress-json`; UTF-8 mode also changes the default encoding of `open()`, for both the core and its child processes.
 
@@ -31,7 +31,7 @@ def pycache_dir() -> str | None:
         base = None
     if not base:
         return None
-    path = os.path.join(base, "pdf-translate", "pycache")
+    path = os.path.join(base, "twinlex", "pycache")
     try:
         os.makedirs(path, exist_ok=True)
     except OSError:
@@ -52,9 +52,9 @@ def main(extra_paths: tuple[str, ...] = ()) -> None:
         env.pop("PYTHONDONTWRITEBYTECODE", None)
     else:
         env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["PDF_TRANSLATE_RAPIDOCR_MODELS"] = os.path.join(here, "models", "rapidocr")
-    env["PDF_TRANSLATE_BABELDOC_ASSETS"] = os.path.join(here, "models", "babeldoc")
-    cmd = [sys.executable, "-s", "-m", "pdf_translate.cli", *sys.argv[1:]]
+    env["TWINLEX_RAPIDOCR_MODELS"] = os.path.join(here, "models", "rapidocr")
+    env["TWINLEX_BABELDOC_ASSETS"] = os.path.join(here, "models", "babeldoc")
+    cmd = [sys.executable, "-s", "-m", "twinlex.cli", *sys.argv[1:]]
     if sys.platform == "win32":
         import subprocess
 

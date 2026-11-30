@@ -14,7 +14,7 @@ describe("schemas", () => {
   for (const { file, stem, schema } of schemas) {
     it(`${file} is a titled draft-07 schema with its own $id`, () => {
       assert.equal(schema.$schema, "http://json-schema.org/draft-07/schema#");
-      assert.equal(schema.$id, `https://pdf-translate.invalid/contracts/${file}`);
+      assert.equal(schema.$id, `https://twinlex.invalid/contracts/${file}`);
       assert.ok(schema.title, "title names the generated root type");
       assert.ok(validatorOf(schema), `ajv compiles ${file}`);
     });

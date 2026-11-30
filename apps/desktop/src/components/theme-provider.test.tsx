@@ -91,7 +91,7 @@ describe("ThemeProvider", () => {
 describe("bản sao chủ đề trong localStorage", () => {
   it("giá trị lạ hoặc chưa có thì về system", () => {
     expect(readStoredTheme()).toBe("system");
-    window.localStorage.setItem("pdf-translate.theme", "blue");
+    window.localStorage.setItem("twinlex.theme", "blue");
     expect(readStoredTheme()).toBe("system");
   });
 

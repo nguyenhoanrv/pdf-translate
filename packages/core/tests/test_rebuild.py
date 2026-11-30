@@ -33,10 +33,10 @@ from pathlib import Path
 
 import pytest
 
-from pdf_translate import edits, parmap
-from pdf_translate.book import FIRST_RUN_KEYS
-from pdf_translate.memory import TranslationMemory
 from support.paths import CORE, FIXTURES, REPO
+from twinlex import edits, parmap
+from twinlex.book import FIRST_RUN_KEYS
+from twinlex.memory import TranslationMemory
 
 UNREACHABLE = "http://127.0.0.1:1/v1"  # nothing listens on port 1
 
@@ -47,7 +47,7 @@ def make_cli(api_base: str):
         cmd = [
             sys.executable,
             "-m",
-            "pdf_translate.cli",
+            "twinlex.cli",
             "translate",
             str(pdf),
             "--out",
@@ -775,7 +775,7 @@ def test_rebuild_by_page(check, stub_llm, book, tmp_path):
 def edits_pages_spec(pages: list[int], translated: tuple[int, ...] = (1, 2, 3, 4)) -> str:
     """Normalized page string of the rebuilt pages: the affected pages plus the two adjacent translated pages (the source text of a
     paragraph that spans pages depends on the neighboring page)."""
-    from pdf_translate.pages import to_spec
+    from twinlex.pages import to_spec
 
     return to_spec(sorted({q - 1 for p in pages for q in (p - 1, p, p + 1) if q in translated}))
 

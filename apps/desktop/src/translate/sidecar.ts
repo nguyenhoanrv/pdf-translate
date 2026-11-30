@@ -1,14 +1,14 @@
 // Files next to a translation that the app writes (`<name>-vi/`). The webview has no write permission: every write goes through typed Rust commands
 // (apps/desktop/src-tauri/src/sidecar_files.rs) with fixed file names, a known `out_dir`, and atomic writes.
 // The format contracts live in packages/contracts/schema/ (notes, chat, overrides, paragraphs, review, runs). The types here are generated
-// from it (@pdf-translate/contracts) under their old names; handling of corrupt data is still hand-written in state/{notes,chat,edits}.ts and pdf/parmap.ts.
+// from it (@twinlex/contracts) under their old names; handling of corrupt data is still hand-written in state/{notes,chat,edits}.ts and pdf/parmap.ts.
 import { invoke } from "@tauri-apps/api/core";
-import type * as chat from "@pdf-translate/contracts/chat";
-import type * as notes from "@pdf-translate/contracts/notes";
-import type * as overrides from "@pdf-translate/contracts/overrides";
-import type * as paragraphs from "@pdf-translate/contracts/paragraphs";
-import type * as review from "@pdf-translate/contracts/review";
-import type * as runs from "@pdf-translate/contracts/runs";
+import type * as chat from "@twinlex/contracts/chat";
+import type * as notes from "@twinlex/contracts/notes";
+import type * as overrides from "@twinlex/contracts/overrides";
+import type * as paragraphs from "@twinlex/contracts/paragraphs";
+import type * as review from "@twinlex/contracts/review";
+import type * as runs from "@twinlex/contracts/runs";
 import type { PassName, PassUsage, RunTiming } from "./client";
 
 /** Rectangle normalized to 0..1 against the page viewport (origin top left): [x0, y0, x1, y1]. */

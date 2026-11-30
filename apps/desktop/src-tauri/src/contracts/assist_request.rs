@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 #![allow(clippy::redundant_closure_call)]
 #![allow(clippy::needless_lifetimes)]
 #![allow(clippy::match_single_binding)]
@@ -158,7 +158,7 @@ impl ::std::convert::TryFrom<::std::string::String> for AskRequestSide {
         value.parse()
     }
 }
-#[doc = "One stdin line of `pdf-translate assist --stdio`. Written only by Rust (`assist.rs` `prepare_ask`, `cancel_line`) after its own checks, never by the web UI; read by the core (`assist.Assistant.handle_line`, key by key: unknown keys are ignored, a bad request gets an `error` event and the session goes on). Lines are under 4 MB."]
+#[doc = "One stdin line of `twinlex assist --stdio`. Written only by Rust (`assist.rs` `prepare_ask`, `cancel_line`) after its own checks, never by the web UI; read by the core (`assist.Assistant.handle_line`, key by key: unknown keys are ignored, a bad request gets an `error` event and the session goes on). Lines are under 4 MB."]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type")]
 pub enum AssistRequest {
@@ -170,7 +170,7 @@ pub enum AssistRequest {
         #[doc = "Always written by Rust (empty for explain). Chat: history, the last one from the user."]
         messages: ::std::vec::Vec<ChatMessage>,
         mode: AskRequestMode,
-        #[doc = "May be absent: then `PDF_TRANSLATE_MODEL` of the env file, then the default model."]
+        #[doc = "May be absent: then `TWINLEX_MODEL` of the env file, then the default model."]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         model: ::std::option::Option<::std::string::String>,
         #[doc = "Canonical path of a known translation directory."]

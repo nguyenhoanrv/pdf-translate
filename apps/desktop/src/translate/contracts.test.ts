@@ -3,7 +3,7 @@
 // pinned to today's behavior; changing a rescue rule so that any one file differs turns this test red.
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { NotesFileJsonSchema } from "@pdf-translate/contracts/notes";
+import { NotesFileJsonSchema } from "@twinlex/contracts/notes";
 import { parseParagraphMap } from "../pdf/parmap";
 import { sanitizeChat } from "../state/chat";
 import { overridesFile, sanitizeOverrides, type OverrideEntry } from "../state/edits";

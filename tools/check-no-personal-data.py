@@ -30,7 +30,7 @@ DEFAULT_PATHS = (
     "packages/contracts/corpus-invalid",
     "packages/contracts/fixtures",
     "packages/contracts/gen",
-    "packages/core/src/pdf_translate/contracts",
+    "packages/core/src/twinlex/contracts",
     "apps/desktop/src-tauri/src/contracts",
 )
 PATH_PATTERN = re.compile(rb"/Users/|/home/|/private/|C:[\\/]+Users", re.IGNORECASE)

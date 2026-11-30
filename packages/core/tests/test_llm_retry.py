@@ -14,8 +14,8 @@ from types import SimpleNamespace
 import litellm
 import pytest
 
-import pdf_translate.llm as llm_mod
-from pdf_translate.llm import LLM, LLMError
+import twinlex.llm as llm_mod
+from twinlex.llm import LLM, LLMError
 
 
 @pytest.fixture

@@ -372,7 +372,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pdf-translate-recents-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-recents-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

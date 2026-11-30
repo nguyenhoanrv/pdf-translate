@@ -7,8 +7,8 @@ The cases use prebuilt strings; the BERT and Attention sample papers (directory 
 
 import pytest
 
-from pdf_translate.glossary import PAGE_SEP, REFERENCES_HEADING, chunks_of, flatten, page_texts, raw_page_texts, trim_references
-from pdf_translate.pages import parse_pages
+from twinlex.glossary import PAGE_SEP, REFERENCES_HEADING, chunks_of, flatten, page_texts, raw_page_texts, trim_references
+from twinlex.pages import parse_pages
 
 
 def test_parse_pages(check):

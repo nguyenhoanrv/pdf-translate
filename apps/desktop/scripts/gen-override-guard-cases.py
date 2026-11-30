@@ -1,6 +1,6 @@
 """Generates the cross-check cases for the app's manual-edit guard (`apps/desktop/src/state/edits.ts`, function `overrideProblem`).
 
-Runs the core's own `override_problem` (packages/core/src/pdf_translate/review.py) on each case and writes the results to
+Runs the core's own `override_problem` (packages/core/src/twinlex/review.py) on each case and writes the results to
 `packages/contracts/fixtures/override-guard-cases.json`; the app's test reads this file and requires the TS version to return exactly that.
 
   uv run python apps/desktop/scripts/gen-override-guard-cases.py
@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]  # apps/desktop/scripts/ -> repository root
 sys.path.insert(0, str(ROOT / "packages" / "core" / "src"))
-from pdf_translate.review import override_problem  # noqa: E402
+from twinlex.review import override_problem  # noqa: E402
 
 SRC_PH = "{v1}Value is 3.5 <style id='2'>here</style>"
 

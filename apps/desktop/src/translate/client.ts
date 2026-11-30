@@ -1,11 +1,11 @@
-// The contract between the app and the core `pdf-translate translate --progress-json` lives in packages/contracts/schema/ (progress-event, result,
-// recents). The types here are generated from it (@pdf-translate/contracts) under their old names, narrowed where the app already relies on it.
+// The contract between the app and the core `twinlex translate --progress-json` lives in packages/contracts/schema/ (progress-event, result,
+// recents). The types here are generated from it (@twinlex/contracts) under their old names, narrowed where the app already relies on it.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type * as progressEvent from "@pdf-translate/contracts/progress-event";
-import type * as recents from "@pdf-translate/contracts/recents";
-import type * as result from "@pdf-translate/contracts/result";
-import { ModelCatalogSchema, type ModelCatalog } from "@pdf-translate/contracts/model-catalog";
+import type * as progressEvent from "@twinlex/contracts/progress-event";
+import type * as recents from "@twinlex/contracts/recents";
+import type * as result from "@twinlex/contracts/result";
+import { ModelCatalogSchema, type ModelCatalog } from "@twinlex/contracts/model-catalog";
 import type { SourceChoice } from "./source-lang";
 
 export type Stage = progressEvent.Stage;
@@ -202,7 +202,7 @@ export async function fetchCatalog(request: CatalogRequest): Promise<ModelCatalo
   return parsed.data;
 }
 
-/** Result of the core's `pdf-translate check` (key masked): `price_known` means the model has a price. */
+/** Result of the core's `twinlex check` (key masked): `price_known` means the model has a price. */
 export interface ConnectionCheck {
   ok: boolean;
   model: string | null;
@@ -247,7 +247,7 @@ export interface ExportReport {
 }
 
 /**
- * Exports highlights and notes as a PDF with annotations (`pdf-translate annotate`). Rust checks that `outDir` is known, `pdf` is the
+ * Exports highlights and notes as a PDF with annotations (`twinlex annotate`). Rust checks that `outDir` is known, `pdf` is the
  * original (side src) or the mono output in `outDir` (side dst), and `outPath` is a .pdf file; the core writes the file itself.
  */
 export const exportNotes = (args: { pdf: string; outDir: string; side: "src" | "dst"; outPath: string; corePath: string | null }) => invoke<ExportReport>("export_notes", args);

@@ -1,10 +1,10 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 #![allow(clippy::redundant_closure_call)]
 #![allow(clippy::needless_lifetimes)]
 #![allow(clippy::match_single_binding)]
 #![allow(clippy::clone_on_copy)]
 
-#[doc = "The one stdout line of `pdf-translate catalog`: the provider table, plus the models of one provider when `--provider` is given (from LiteLLM's price table, or from the provider itself with `--live`). Rust forwards it unchanged to the web UI."]
+#[doc = "The one stdout line of `twinlex catalog`: the provider table, plus the models of one provider when `--provider` is given (from LiteLLM's price table, or from the provider itself with `--live`). Rust forwards it unchanged to the web UI."]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ModelCatalog {
@@ -98,7 +98,7 @@ pub struct ProviderInfo {
     pub default_model: ::std::option::Option<::std::string::String>,
     #[doc = "Stable id used by `--provider` and the app's settings (`other` is the self-chosen endpoint)."]
     pub id: ::std::string::String,
-    #[doc = "Environment variable holding the key (`PDF_TRANSLATE_CUSTOM_API_KEY` for `other`, never `OPENAI_API_KEY`)."]
+    #[doc = "Environment variable holding the key (`TWINLEX_CUSTOM_API_KEY` for `other`, never `OPENAI_API_KEY`)."]
     pub key_var: ::std::string::String,
     pub label: ::std::string::String,
     #[doc = "True when the price table lacks most of this provider's models: the app should offer the live list."]

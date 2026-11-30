@@ -1,12 +1,12 @@
-//! Finds the `pdf-translate` translation core to spawn.
+//! Finds the `twinlex` translation core to spawn.
 //!
 //! An app opened from Finder does not get the shell's PATH, so it cannot see `~/.local/bin` or `/opt/homebrew/bin`; this module builds an
 //! extended PATH itself and passes it to child processes so `uv` and `ocrmypdf` are found too. (The `fix-path-env` crate
 //! is only on GitHub, not on crates.io, so no git dependency is pulled in for this.)
 //!
 //! Search order: the path the user set; then the core bundled in the app (`Resources/core`, self-contained Python, libraries and models, no
-//! uv or network needed; built by `tools/build-core/build-core.py`; run as `<core's python> -B -s core/launch.py`); then, debug builds only, `uv run --package pdf-translate pdf-translate` with the repo root as working directory (recognized by
-//! `packages/core/pyproject.toml` having `name = "pdf-translate"`, three levels above `apps/desktop/src-tauri`, a path baked in at compile time; release builds
+//! uv or network needed; built by `tools/build-core/build-core.py`; run as `<core's python> -B -s core/launch.py`); then, debug builds only, `uv run --package twinlex twinlex` with the repo root as working directory (recognized by
+//! `packages/core/pyproject.toml` having `name = "twinlex"`, three levels above `apps/desktop/src-tauri`, a path baked in at compile time; release builds
 //! do not use it, see `repo_root`); finally an installed copy in `~/.local/bin`, `/opt/homebrew/bin`,
 //! `/usr/local/bin`, PATH. The bundled core comes before the repo because it is what this app ships with; developers who want to run the repo code
 //! set the core path in Settings. The repo comes before installed copies because those are usually older than the sources. Every candidate must pass the check
@@ -29,7 +29,7 @@ pub enum CoreSource {
     Custom,
     /// Self-contained core inside the app bundle (`Resources/core`).
     Bundled,
-    /// `uv run --package pdf-translate pdf-translate` in the source repo.
+    /// `uv run --package twinlex twinlex` in the source repo.
     Repo,
     /// An installed copy on PATH (for example `uv tool install`).
     Installed,
@@ -39,7 +39,7 @@ pub enum CoreSource {
 pub struct CoreCommand {
     pub source: CoreSource,
     pub program: PathBuf,
-    /// Arguments placed before `translate` (for example `run pdf-translate` when called through `uv`).
+    /// Arguments placed before `translate` (for example `run twinlex` when called through `uv`).
     pub prefix: Vec<String>,
     /// Working directory; dev mode uses the repo root (the uv workspace root) so `uv` sees `pyproject.toml` and `uv.lock`.
     pub cwd: Option<PathBuf>,
@@ -121,7 +121,7 @@ fn path_dirs() -> Vec<PathBuf> {
 }
 
 /// The repo root if the app is a debug build running from this repo's own sources. Release builds always return `None`: `CARGO_MANIFEST_DIR` is
-/// a compile-time path, so a release built on a CI machine carries that machine's path (for example `D:\a\pdf-translate\...` on
+/// a compile-time path, so a release built on a CI machine carries that machine's path (for example `D:\a\twinlex\...` on
 /// Windows), and a user who creates that exact directory with a fake `pyproject.toml` and `.env.example` would make the app use a fake config template
 /// and run `uv run` in the fake directory. Release builds already ship `.env.example` in the bundled core, so they need no repo.
 pub fn repo_root() -> Option<PathBuf> {
@@ -133,13 +133,13 @@ pub fn repo_root() -> Option<PathBuf> {
 }
 
 /// Root of the repo containing the crate at `manifest_dir` (`apps/desktop/src-tauri` is three levels below the root; the Python core is `packages/core`), recognized by
-/// `packages/core/pyproject.toml` having `name = "pdf-translate"`.
+/// `packages/core/pyproject.toml` having `name = "twinlex"`.
 fn repo_root_at(manifest_dir: &Path) -> Option<PathBuf> {
     let root = manifest_dir.parent()?.parent()?.parent()?.to_path_buf();
     let pyproject = std::fs::read_to_string(root.join("packages/core/pyproject.toml")).ok()?;
     pyproject
         .lines()
-        .any(|l| l.replace(' ', "") == "name=\"pdf-translate\"")
+        .any(|l| l.replace(' ', "") == "name=\"twinlex\"")
         .then_some(root)
 }
 
@@ -225,19 +225,19 @@ fn candidates_from(custom: Option<&Path>, dirs: &[PathBuf], repo: Option<PathBuf
     if let (Some(root), Some(uv)) = (repo, find_in_dirs("uv", dirs)) {
         list.push(CoreCommand {
             source: CoreSource::Repo,
-            display: format!("uv run --package pdf-translate pdf-translate (repo {})", root.display()),
+            display: format!("uv run --package twinlex twinlex (repo {})", root.display()),
             program: uv,
-            prefix: vec!["run".into(), "--package".into(), "pdf-translate".into(), "pdf-translate".into()],
+            prefix: vec!["run".into(), "--package".into(), "twinlex".into(), "twinlex".into()],
             cwd: Some(root),
         });
     }
-    if let Some(p) = find_in_dirs("pdf-translate", dirs) {
+    if let Some(p) = find_in_dirs("twinlex", dirs) {
         list.push(direct(CoreSource::Installed, p));
     }
     list
 }
 
-pub const INSTALL_HINT: &str = "Không tìm thấy lõi dịch pdf-translate (bản app có sẵn lõi trong gói; bản chạy từ mã nguồn thì cài bằng lệnh: uv tool install --from /đường/dẫn/pdf-translate pdf-translate (cần cài uv trước: brew install uv), hoặc mở ứng dụng này từ chính thư mục mã nguồn pdf-translate để dùng `uv run`).";
+pub const INSTALL_HINT: &str = "Không tìm thấy lõi dịch twinlex (bản app có sẵn lõi trong gói; bản chạy từ mã nguồn thì cài bằng lệnh: uv tool install --from /đường/dẫn/twinlex twinlex (cần cài uv trước: brew install uv), hoặc mở ứng dụng này từ chính thư mục mã nguồn twinlex để dùng `uv run`).";
 
 /// Picks the first usable candidate. The error lists every candidate tried and why it was rejected.
 fn pick(list: Vec<CoreCommand>) -> Result<CoreInfo, String> {
@@ -298,7 +298,7 @@ mod tests {
         let assist_exit = if with_assist { 0 } else { 2 };
         let annotate_exit = if with_annotate { 0 } else { 2 };
         let script = format!(
-            "#!/bin/sh\n{prelude}case \"$1 $2\" in\n  \"translate --help\") echo 'usage: --progress-json'; exit 0;;\n  \"assist --help\") echo 'usage: --stdio'; exit {assist_exit};;\n  \"annotate --help\") echo 'usage: --notes'; exit {annotate_exit};;\n  \"catalog --help\") echo 'usage: --provider'; exit 0;;\n  \"--version \") echo 'pdf-translate 0.0-{name}'; exit 0;;\nesac\nexit 2\n"
+            "#!/bin/sh\n{prelude}case \"$1 $2\" in\n  \"translate --help\") echo 'usage: --progress-json'; exit 0;;\n  \"assist --help\") echo 'usage: --stdio'; exit {assist_exit};;\n  \"annotate --help\") echo 'usage: --notes'; exit {annotate_exit};;\n  \"catalog --help\") echo 'usage: --provider'; exit 0;;\n  \"--version \") echo 'twinlex 0.0-{name}'; exit 0;;\nesac\nexit 2\n"
         );
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -306,7 +306,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pdf-translate-core-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-core-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -318,7 +318,7 @@ mod tests {
         let old = direct(CoreSource::Installed, fake_core(&dir, "old", false));
         let new = direct(CoreSource::Custom, fake_core(&dir, "new", true));
         let info = pick(vec![old, new]).expect("lõi có assist phải được chọn");
-        assert_eq!(info.version, "pdf-translate 0.0-new");
+        assert_eq!(info.version, "twinlex 0.0-new");
         assert_eq!(info.command.source, CoreSource::Custom);
         assert_eq!(info.skipped.len(), 1);
         assert!(info.skipped[0].contains("thiếu lệnh assist"), "{:?}", info.skipped);
@@ -332,7 +332,7 @@ mod tests {
         let old = direct(CoreSource::Installed, fake_core_with(&dir, "old", true, false));
         let new = direct(CoreSource::Custom, fake_core_with(&dir, "new", true, true));
         let info = pick(vec![old.clone(), new]).expect("lõi có annotate phải được chọn");
-        assert_eq!(info.version, "pdf-translate 0.0-new");
+        assert_eq!(info.version, "twinlex 0.0-new");
         assert!(info.skipped[0].contains("thiếu lệnh annotate"), "{:?}", info.skipped);
         assert!(pick(vec![old]).unwrap_err().contains("thiếu lệnh annotate"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn missing_program_is_rejected_not_panicking() {
-        let ghost = direct(CoreSource::Custom, PathBuf::from("/khong/co/pdf-translate"));
+        let ghost = direct(CoreSource::Custom, PathBuf::from("/khong/co/twinlex"));
         assert!(pick(vec![ghost]).unwrap_err().contains("không chạy được"));
         assert_eq!(pick(vec![]).unwrap_err(), INSTALL_HINT);
     }
@@ -361,7 +361,7 @@ mod tests {
     fn repo_core_comes_before_installed_core() {
         let dir = scratch("order");
         let bin = dir.join("bin");
-        let installed = fake_core(&bin, "pdf-translate", true);
+        let installed = fake_core(&bin, "twinlex", true);
         fake_core(&bin, "uv", true);
         let custom = fake_core(&dir, "custom", true);
         let repo = dir.join("repo");
@@ -381,7 +381,7 @@ mod tests {
     fn bundled_core_comes_after_custom_and_before_repo_and_installed() {
         let dir = scratch("bundled-order");
         let bin = dir.join("bin");
-        fake_core(&bin, "pdf-translate", true);
+        fake_core(&bin, "twinlex", true);
         fake_core(&bin, "uv", true);
         let custom = fake_core(&dir, "custom", true);
         let resources = dir.join("Resources");
@@ -415,7 +415,7 @@ mod tests {
         let path = fake_bundled(&resources);
         std::fs::write(&path, "#!/bin/sh\nexit 1\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let installed = fake_core(&dir.join("bin"), "pdf-translate", true);
+        let installed = fake_core(&dir.join("bin"), "twinlex", true);
         let list = candidates_from(None, &[dir.join("bin")], None, Some(&resources));
         let info = pick(list).expect("lõi kế tiếp phải được chọn");
         assert_eq!(info.command.source, CoreSource::Installed);
@@ -437,7 +437,7 @@ mod tests {
         let list = candidates_from(None, &[], None, Some(&resources));
         let info = pick(list).expect("lõi đóng gói phải qua check_core");
         assert_eq!(info.command.source, CoreSource::Bundled);
-        assert!(info.version.contains("pdf-translate"), "{}", info.version);
+        assert!(info.version.contains("twinlex"), "{}", info.version);
         let mut cmd = Command::new(&info.command.program);
         cmd.args(&info.command.prefix).args(["translate", "--help"]).env_clear();
         match std::env::var_os("SystemRoot") {
@@ -460,8 +460,8 @@ mod tests {
     }
 
     #[test]
-    fn repo_root_at_recognizes_only_the_pdf_translate_repo() {
-        let root = repo_root_at(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("crate nằm trong repo pdf-translate");
+    fn repo_root_at_recognizes_only_the_twinlex_repo() {
+        let root = repo_root_at(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("crate nằm trong repo twinlex");
         assert!(root.join("packages/core/pyproject.toml").is_file());
         let dir = scratch("repo-root");
         let manifest = dir.join("apps/desktop/src-tauri");
@@ -470,7 +470,7 @@ mod tests {
         assert!(repo_root_at(&manifest).is_none(), "không có pyproject.toml thì không phải repo");
         std::fs::write(dir.join("packages/core/pyproject.toml"), "[project]\nname = \"khac\"\n").unwrap();
         assert!(repo_root_at(&manifest).is_none(), "pyproject.toml của dự án khác thì không phải repo");
-        std::fs::write(dir.join("packages/core/pyproject.toml"), "[project]\nname = \"pdf-translate\"\n").unwrap();
+        std::fs::write(dir.join("packages/core/pyproject.toml"), "[project]\nname = \"twinlex\"\n").unwrap();
         assert_eq!(repo_root_at(&manifest).as_deref(), Some(dir.as_path()));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -486,7 +486,7 @@ mod tests {
     #[cfg(debug_assertions)]
     #[test]
     fn repo_root_found_when_built_from_this_repo() {
-        let root = repo_root().expect("app nằm trong repo pdf-translate");
+        let root = repo_root().expect("app nằm trong repo twinlex");
         assert!(root.join("packages/core/pyproject.toml").is_file());
         assert!(root.join("uv.lock").is_file(), "gốc repo là gốc workspace uv");
     }
@@ -495,7 +495,7 @@ mod tests {
     #[test]
     fn locate_finds_the_repo_core_via_uv() {
         let info = locate(None).expect("lõi trong repo phải dùng được qua uv run");
-        assert!(info.version.contains("pdf-translate"));
+        assert!(info.version.contains("twinlex"));
         assert_eq!(info.command.source, CoreSource::Repo, "repo phải được ưu tiên hơn bản cài trên PATH");
     }
 }
