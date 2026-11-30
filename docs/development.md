@@ -239,8 +239,29 @@ uv run python tools/build-core/checks/bundled-core-check.py --trace  # every com
 is pushed or Run workflow is clicked in the Actions tab. On each platform it builds the core with
 `tools/build-core/build-core.py`, runs `bundled-core-check.py --trace`, installs only the desktop package
 (`npm ci --workspace @pdf-translate/desktop`, without turbo), runs `npm run build` and `npm test` (vitest and
-`cargo test`), then `npm run tauri build -- --bundles dmg|nsis`. The installer is an artifact of the run (kept 7 days).
-Each installer must be built on its own platform, because the core runs only where it was built.
+`cargo test`). Each installer must be built on its own platform, because the core runs only where it was built.
+
+A manual run then packages the installer as an artifact (kept 7 days). A tag run uses `tauri-action` to create a draft
+GitHub Release with the installers, the signed update packages (`.app.tar.gz`, `.sig`) and `latest.json`, which the
+app's updater reads. Publishing the draft is what makes the version reach users.
+
+## Git workflow and releases
+
+`main` is protected by the `protect-main` ruleset: no direct push, no force push, no delete, linear history, and a pull
+request with the `ci` checks green is required (squash merge only; the branch is deleted after the merge). The repository
+owner may bypass it only when merging a pull request.
+
+- Work on a short branch (`feat/…`, `fix/…`, `docs/…`, `chore/…`), push it, open a pull request. The pull request title is
+  the commit message: a conventional-commit prefix and Vietnamese text (see Conventions). Squash merge.
+- Keep a branch to one change and merge it soon; do not keep long-lived branches.
+- To release: in a pull request set the same version in `apps/desktop/package.json` and `apps/desktop/src-tauri/Cargo.toml`
+  and add a `## [X.Y.Z]` section to `CHANGELOG.md`, written for users. After it is merged, tag the merge commit
+  `vX.Y.Z` and push the tag. CI checks that the tag, both versions and the changelog agree, builds the draft Release,
+  and takes its notes from the changelog section. Review the draft, then publish it.
+- The update signing key is in the repository secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`);
+  its public half is in `tauri.conf.json`. Losing the key means installed apps can never update again.
+- The repository was renamed from `pdf-translate` to `twinlex-pdf`. GitHub redirects the old address, which installed
+  versions still use for updates, so never create another repository named `pdf-translate` under the same account.
 
 ## Evaluation
 
