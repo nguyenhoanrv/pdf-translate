@@ -4,7 +4,7 @@ The environment has a minimal PATH, an empty user directory, and a network block
 that the core is self-contained: no uv, no repo, nothing downloaded at run time. Runs on macOS and Windows.
 
   uv run python tools/build-core/checks/bundled-core-check.py
-  uv run python tools/build-core/checks/bundled-core-check.py --core ".../PDF Translate.app/Contents/Resources/core"   # core inside the app
+  uv run python tools/build-core/checks/bundled-core-check.py --core ".../Twinlex PDF.app/Contents/Resources/core"   # core inside the app
   uv run python tools/build-core/checks/bundled-core-check.py --trace     # also: log modules every process loaded, list unused packages
   uv run python tools/build-core/checks/bundled-core-check.py --samples <directory>   # other sample PDFs (text.pdf, scan.pdf, slides.pdf)
 

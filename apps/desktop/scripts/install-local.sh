@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the reader's release version and installs it to /Applications/PDF Translate.app on this machine.
+# Builds the reader's release version and installs it to /Applications/Twinlex PDF.app on this machine.
 # No signing, no .dmg, Apple Silicon only. The app bundle carries a self-contained Python core (portable Python, libraries, OCR models,
 # BabelDOC fonts) built by `build-core.py`, so the app runs without uv, without the repo and without network (except LLM calls); the repo
 # can be moved or deleted after installing. To make the app run the repo code instead of the bundled core, set the core path in Settings.
@@ -7,10 +7,10 @@
 # Usage: apps/desktop/scripts/install-local.sh            (build the core, build, then install)
 #        apps/desktop/scripts/install-local.sh --no-build (only copy the already built bundle)
 # After installing, the bundle in the build directory is deleted: Spotlight and Launchpad treat every `.app` copy as a separate app, so
-# leaving it would make Launchpad show several "PDF Translate" icons. To reinstall, build again (do not use --no-build).
+# leaving it would make Launchpad show several "Twinlex PDF" icons. To reinstall, build again (do not use --no-build).
 set -euo pipefail
 
-APP_NAME="PDF Translate.app"
+APP_NAME="Twinlex PDF.app"
 DEST="/Applications/$APP_NAME"
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # The bundle path is assembled here; honors CARGO_TARGET_DIR if the user set it.
@@ -53,11 +53,18 @@ fi
 
 # Copying over an old copy that is still open breaks the ad-hoc code signature and the running app; require quitting first.
 if pgrep -f "$DEST/Contents/MacOS/" >/dev/null; then
-  die "PDF Translate đang mở từ /Applications. Thoát app (Cmd+Q) rồi chạy lại."
+  die "Twinlex PDF đang mở từ /Applications. Thoát app (Cmd+Q) rồi chạy lại."
+fi
+
+# The app used to be called "PDF Translate": remove the copy this script installed under that name, or Launchpad would show both.
+LEGACY="/Applications/PDF Translate.app"
+if [[ -d "$LEGACY" ]]; then
+  pgrep -f "$LEGACY/Contents/MacOS/" >/dev/null && die "PDF Translate (bản cũ) đang mở. Thoát app (Cmd+Q) rồi chạy lại."
+  rm -rf "$LEGACY"
 fi
 
 echo "Cài vào $DEST"
 rm -rf "$DEST"
 ditto "$BUNDLE" "$DEST"
 rm -rf "$BUNDLE"
-echo "Xong. Mở PDF Translate từ Launchpad hoặc Finder > Applications."
+echo "Xong. Mở Twinlex PDF từ Launchpad hoặc Finder > Applications."

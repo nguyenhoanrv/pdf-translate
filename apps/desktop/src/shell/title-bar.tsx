@@ -53,7 +53,7 @@ export function LibraryTitleBar({ onOpen, onStats, onSettings }: { onOpen?(): vo
         <span className="flex size-7 items-center justify-center rounded-md bg-primary font-mono text-xs text-primary-foreground" aria-hidden>
           VI
         </span>
-        PDF Translate
+        Twinlex PDF
       </div>
       {onOpen && (
         <Button onClick={onOpen} title={`Mở PDF (${keyHint(["⌘", "O"])})`} aria-label="Mở PDF">

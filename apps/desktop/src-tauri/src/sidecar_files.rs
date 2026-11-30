@@ -482,7 +482,7 @@ fn parse_json<T: SidecarJson>(bytes: &[u8]) -> Result<T, String> {
     // Older files are upgraded in memory one version at a time; newer ones are refused (never downgraded or overwritten).
     if let Some(mut version) = json.get("version").and_then(|v| v.as_u64()) {
         if version > u64::from(T::VERSION) {
-            return Err(format!("{}: file được tạo bởi bản PDF Translate mới hơn (version {version}), hãy cập nhật app.", T::FILE));
+            return Err(format!("{}: file được tạo bởi bản Twinlex PDF mới hơn (version {version}), hãy cập nhật app.", T::FILE));
         }
         while version >= 1 && version < u64::from(T::VERSION) {
             T::upgrade(version as u32, &mut json)?;
@@ -648,7 +648,7 @@ pub fn load_map_file(dir: &Path) -> Result<Option<serde_json::Value>, String> {
     let value: serde_json::Value =
         serde_json::from_slice(strip_bom(&bytes)).map_err(|e| format!("File {} hỏng ({e}).", path.display()))?;
     if value.get("version").and_then(|v| v.as_u64()).is_some_and(|v| v > 1) {
-        return Err(format!("File {} được tạo bởi bản PDF Translate mới hơn, hãy cập nhật app.", path.display()));
+        return Err(format!("File {} được tạo bởi bản Twinlex PDF mới hơn, hãy cập nhật app.", path.display()));
     }
     let ok = value.get("version").and_then(|v| v.as_u64()) == Some(1) && value.get("paragraphs").is_some_and(|p| p.is_array());
     if !ok {

@@ -144,7 +144,7 @@ An app update replaces the program but never touches the files next to a transla
 
 - Each versioned file (`notes.json`, `chat.json`, `overrides.json`, `paragraphs.json`, `translations.json`, `result.json`) carries a `version`.
 - **Older file:** the app upgrades it in memory on read, one step at a time (`SidecarJson::upgrade` in `apps/desktop/src-tauri/src/sidecar_files.rs`). Reading never writes; the file is rewritten at the current version only when the user saves.
-- **Newer file** (written by a newer app): refused with "created by a newer PDF Translate, please update", and never overwritten.
+- **Newer file** (written by a newer app): refused with "created by a newer Twinlex PDF, please update", and never overwritten.
 - Raise a version only for a change that breaks reading the old shape (rename, retype, new required field with no sensible default). A new field with a default needs no new version.
 - Released versions so far: `notes.json` 1 → 2 (adds `color`, upgraded as `yellow`); every other file is still at 1.
 

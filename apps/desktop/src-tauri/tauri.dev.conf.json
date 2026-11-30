@@ -1,5 +1,5 @@
 {
-  "productName": "PDF Translate Dev",
+  "productName": "Twinlex PDF Dev",
   "identifier": "com.pdftranslate.reader.dev",
   "bundle": {
     "icon": [
@@ -13,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "PDF Translate Dev",
+        "title": "Twinlex PDF Dev",
         "width": 1400,
         "height": 900,
         "minWidth": 420,

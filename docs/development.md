@@ -184,7 +184,7 @@ Run from source:
 npm install && cd apps/desktop && npm run tauri:dev   # install at the repository root (npm workspaces)
 ```
 
-`tauri:dev` merges `src-tauri/tauri.dev.conf.json`: the dev app is "PDF Translate Dev" with its own identifier
+`tauri:dev` merges `src-tauri/tauri.dev.conf.json`: the dev app is "Twinlex PDF Dev" with its own identifier
 (`com.pdftranslate.reader.dev`) and an orange DEV icon (`src-tauri/icons-dev/`). Tauri keeps the app's data under the
 identifier, so the library, settings and model config of a dev run are separate from the installed release, and a dev run
 never checks for updates. Both can be open at the same time. The icons are generated from `src-tauri/icon-src/icon.png` and `icon-dev.png` with
@@ -199,7 +199,7 @@ have `--progress-json`. Other app commands (shadcn components, the override-guar
 ### Installing a local build
 
 ```bash
-apps/desktop/scripts/install-local.sh              # build the core, build the release, install to /Applications/PDF Translate.app
+apps/desktop/scripts/install-local.sh              # build the core, build the release, install to /Applications/Twinlex PDF.app
 apps/desktop/scripts/install-local.sh --no-build   # only copy the bundle already built
 ```
 

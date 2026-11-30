@@ -123,7 +123,7 @@ jobs:
           projectPath: apps/desktop
           args: --bundles ${{ matrix.bundles }}
           tagName: ${{ github.ref_name }}
-          releaseName: PDF Translate ${{ github.ref_name }}
+          releaseName: Twinlex PDF ${{ github.ref_name }}
           releaseBody: ${{ steps.notes.outputs.release_notes }}
           releaseDraft: true
 

@@ -96,7 +96,7 @@ export function OnboardingScreen({ controller, services = appOnboardingServices,
           <span className="mb-2 grid size-10 place-items-center rounded-[11px] bg-primary text-sm font-bold text-primary-foreground" aria-hidden>
             VI
           </span>
-          <h1 className="text-2xl leading-tight font-bold tracking-tight">Chào mừng tới PDF Translate</h1>
+          <h1 className="text-2xl leading-tight font-bold tracking-tight">Chào mừng tới Twinlex PDF</h1>
           <p className="max-w-[60ch] text-base leading-relaxed text-muted-foreground">
             Ba bước ngắn để dịch bài báo đầu tiên. Key của bạn chỉ nằm trên máy này, trong file cấu hình riêng của ứng dụng, và không được gửi đi đâu khác ngoài nhà cung
             cấp model.

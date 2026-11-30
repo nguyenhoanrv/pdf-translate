@@ -1,4 +1,6 @@
-# pdf-translate
+# Twinlex PDF
+
+(The repository and the command line tool are still called `pdf-translate`.)
 
 Translates English and Japanese PDFs into Vietnamese while keeping the layout (two columns, formulas, figures,
 tables). It runs on your machine with your own LLM API key (bring your own key): there is no backend and no account.
@@ -22,9 +24,9 @@ Windows (`apps/desktop/`).
 The installer carries the translation core, so the receiving machine needs no Python, uv or network (apart from the
 calls to the LLM provider). The installers are not signed, so the operating system blocks the first launch:
 
-- **macOS on Apple silicon (M1 or later), macOS 15 or later**: open the `.dmg`, drag PDF Translate into Applications,
+- **macOS on Apple silicon (M1 or later), macOS 15 or later**: open the `.dmg`, drag Twinlex PDF into Applications,
   then open the app. If macOS says it cannot be opened, go to System Settings > Privacy & Security, scroll down, click
-  Open Anyway next to the PDF Translate notice, then confirm Open. This is needed once.
+  Open Anyway next to the Twinlex PDF notice, then confirm Open. This is needed once.
 - **Windows 10 or 11, 64-bit**: run the `…_x64-setup.exe` file. When the SmartScreen box "Windows protected your PC"
   appears, click More info, then Run anyway. The installer installs the app for the current account only and needs no
   administrator rights.
