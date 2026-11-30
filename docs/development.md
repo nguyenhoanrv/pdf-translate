@@ -150,6 +150,26 @@ cargo test assist_integration -- --ignored --nocapture --test-threads=1      # t
 One thread is mandatory because one test sets an environment variable; the ports must be free. These tests run the
 repository's core through `uv run`.
 
+### Linux GUI checks
+
+`tools/gui-e2e/` drives the packaged Linux AppImage (the release file, with its real core and the fake LLM server) through
+`tauri-driver` and WebdriverIO under Xvfb. It is not an npm workspace on purpose, so the desktop job's `npm ci` never installs
+WebdriverIO. In CI it is the `gui` job of `build.yml`, run on the AppImage the `Linux x64` build job just made.
+
+On an Ubuntu machine (a VM works) with `xvfb webkit2gtk-driver imagemagick dbus-x11` and `cargo install tauri-driver --locked`:
+
+```bash
+cd tools/gui-e2e && npm ci
+TWINLEX_APPIMAGE_FILE=/path/to/Twinlex.AppImage \
+TWINLEX_E2E_SAMPLES=/path/to/samples \            # make-ci-samples.py output (text.pdf ...)
+TWINLEX_E2E_STUB="env PYTHONPATH=<core>/site-packages <core>/python/bin/python3 -s packages/core/tests/support/stub_llm.py" \
+E2E_OUT=./out \                                    # a screenshot of the display at the end of every test
+xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- npx wdio run wdio.conf.mjs
+```
+
+Each spec file gets its own `HOME` and XDG directories. The native file dialog and a real drag-and-drop cannot be driven by
+WebDriver: a drop is simulated by emitting Tauri's `tauri://drag-drop` event, and those two paths are checked by hand on a real machine.
+
 ## Lint and typecheck
 
 Ruff and pyright of the core are pinned in the uv `dev` group and configured in `packages/core/pyproject.toml` (rules E,
