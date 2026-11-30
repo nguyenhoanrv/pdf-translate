@@ -16,10 +16,10 @@ import sys
 
 import pytest
 
+from support.paths import CORE
 from twinlex.catalog import NOT_CHAT_RE
 from twinlex.config import CUSTOM_KEY_VAR, DEFAULT_MODEL
 from twinlex.contracts.model_catalog import ModelCatalog
-from support.paths import CORE
 
 PRICED = ("openai", "anthropic", "gemini", "deepseek", "groq", "mistral")
 

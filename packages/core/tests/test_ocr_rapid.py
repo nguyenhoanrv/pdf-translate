@@ -29,10 +29,10 @@ import pymupdf
 import pytest
 from PIL import Image
 
-from twinlex import ocr_rapid, rapid_engine
-from twinlex.ocr import ocr_pdf
 from support.image_ocr import BERT, hide_tesseract, require_rapid_model, tilt_scan
 from support.paths import CORE, FIXTURES
+from twinlex import ocr_rapid, rapid_engine
+from twinlex.ocr import ocr_pdf
 
 JA_GUIDEBOOK = "ja/digital-guidebook.pdf"
 JA_SHA = "4e374786cb30ac3b25cf0c476b2e5c81b21fba3c062fbdf9661a7bb2bd19a8a2"

@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
+from support.paths import CORE, FIXTURES
 from twinlex import config
 from twinlex.events import Progress
-from support.paths import CORE, FIXTURES
 
 SECRET = "sk-or-v1-redactcheck9876543210zyxwvu"
 PDF = FIXTURES / "text.pdf"
@@ -85,9 +85,7 @@ def test_managed_env_file_format(check, monkeypatch, tmp_path):
     path.write_text(MANAGED_ENV_FILE, encoding="utf-8")
     config.load_env_file(path)
     check(os.environ["ANTHROPIC_API_KEY"] == "sk-ant-test=abc==def", "key chứa dấu = được đọc nguyên vẹn")
-    check(
-        "TWINLEX_CUSTOM_API_KEY" in os.environ and os.environ["TWINLEX_CUSTOM_API_KEY"] == "", "biến key riêng có mặt dù rỗng"
-    )
+    check("TWINLEX_CUSTOM_API_KEY" in os.environ and os.environ["TWINLEX_CUSTOM_API_KEY"] == "", "biến key riêng có mặt dù rỗng")
     check(os.environ["TWINLEX_API_BASE"] == "http://localhost:11434/v1", "base URL đọc đúng")
     check(
         config.redact("401 sk-ant-test=abc==def và sk-openai-0123456789") == "401 *** và ***",

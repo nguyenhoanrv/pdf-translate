@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pymupdf
 
-from twinlex.annotate import AnnotateError, annotate
 from support.paths import CORE
+from twinlex.annotate import AnnotateError, annotate
 
 
 def make_pdf(path: Path, rotate: int = 0) -> None:

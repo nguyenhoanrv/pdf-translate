@@ -22,6 +22,7 @@ import numpy as np
 import pymupdf
 import pytest
 
+from support.paths import CORE
 from twinlex.cli import build_parser
 from twinlex.config import Settings
 from twinlex.imagepage import ocr_available
@@ -35,7 +36,6 @@ from twinlex.imagepage.translate import PageTranslator
 from twinlex.llm import LLM
 from twinlex.pipeline import TranslateOptions
 from twinlex.review import ProxyState
-from support.paths import CORE
 
 DIAGRAM = pymupdf.Rect(150, 300, 450, 560)
 NOISE = pymupdf.Rect(150, 580, 300, 700)

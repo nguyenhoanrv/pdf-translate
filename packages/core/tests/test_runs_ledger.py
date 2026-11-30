@@ -27,8 +27,8 @@ from pathlib import Path
 
 import pytest
 
-from twinlex import edits, parmap
 from support.paths import CORE
+from twinlex import edits, parmap
 
 EXTRACT_MARKER = "Output ONLY a valid JSON array of objects"
 

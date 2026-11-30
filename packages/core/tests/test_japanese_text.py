@@ -13,11 +13,11 @@ from pathlib import Path
 
 import pytest
 
+from support.paths import TEST_FIXTURES
 from twinlex import assist, edits, glossary as G, parmap, resource_path, review as R, source_lang
 from twinlex.cjk import has_cjk
 from twinlex.imagepage.translate import relevant_terms
 from twinlex.memory import TranslationMemory, source_key
-from support.paths import TEST_FIXTURES
 
 FIX = TEST_FIXTURES / "ja"
 SHA256 = {

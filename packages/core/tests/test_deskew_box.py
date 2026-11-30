@@ -27,9 +27,9 @@ import pymupdf
 import pytest
 from PIL import Image, ImageDraw
 
+from support.image_ocr import BERT, hide_tesseract, require_rapid_model, tilt_scan
 from twinlex import parmap
 from twinlex.ocr import ocr_pdf
-from support.image_ocr import BERT, hide_tesseract, require_rapid_model, tilt_scan
 
 
 @pytest.fixture

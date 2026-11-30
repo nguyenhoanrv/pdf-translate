@@ -22,13 +22,13 @@ from types import SimpleNamespace
 import pymupdf
 import pytest
 
+from support.paths import TEST_FIXTURES
+from support.toc import CHAPTERS, LEADER_KINDS, VI, build_source
 from twinlex.review import ProxyState
 from twinlex.tocpage import find_toc_pages
 from twinlex.tocpage.detect import parse_page
 from twinlex.tocpage.render import apply_to_dual, apply_to_mono, build_pages
 from twinlex.tocpage.translate import translate_page
-from support.paths import TEST_FIXTURES
-from support.toc import CHAPTERS, LEADER_KINDS, VI, build_source
 
 KINDS = ("ragged", "aligned", "wrapped", "merged", "bottom", "leaders", "leadersame", "vdots", "vdash")
 

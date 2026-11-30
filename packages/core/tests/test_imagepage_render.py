@@ -22,11 +22,11 @@ import numpy as np
 import pymupdf
 import pytest
 
+from support.image_ocr import SLIDES, require_vision
+from support.paths import TEST_FIXTURES
 from twinlex.imagepage.layout import analyze
 from twinlex.imagepage.render import normalize, write_pdfs
 from twinlex.imagepage.vision import image_only_pages, read_page, recognize
-from support.image_ocr import SLIDES, require_vision
-from support.paths import TEST_FIXTURES
 
 MAX_MONO_RATIO = 1.5
 

@@ -28,8 +28,8 @@ import twinlex  # noqa: F401  installs the finder that trims the font table befo
 from babeldoc.assets import assets
 from babeldoc.assets.embedding_assets_metadata import ALL_FONT_FAMILY, EMBEDDING_FONT_METADATA, get_font_family
 
-from twinlex.babeldoc_fonts import KEEP_FONTS, SYMBOL_FONT
 from support.paths import CORE
+from twinlex.babeldoc_fonts import KEEP_FONTS, SYMBOL_FONT
 
 # Symbols common in technical papers and slides; ✔ ✗ ✘ ► are in no Source Han font, so they were already missing before the trimming.
 SYMBOLS = "→←↑↓↔⇒⇐⇔≤≥≠≈≡∈∉⊂⊆∪∩∑∏√∞±×÷∀∃∂∇∫✓●○■□▲△▶★☆①②③④⑤•…‰°℃™©®"

@@ -25,11 +25,11 @@ from pathlib import Path
 
 import pytest
 
+from support import toc
+from support.paths import CORE, FIXTURES
 from twinlex import memory, parmap
 from twinlex.memory import TranslationMemory, source_key
 from twinlex.review import BATCH_MARKER, SINGLE_MARKER, Proxy, ProxyState, _with_batch_items, sources_of_batch, split_batch
-from support import toc
-from support.paths import CORE, FIXTURES
 
 
 def raises(fn, exc) -> bool:

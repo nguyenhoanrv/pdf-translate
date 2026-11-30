@@ -17,10 +17,10 @@ from pathlib import Path
 
 import pytest
 
+from support.paths import CORE, FIXTURES, REPO
 from twinlex import cjk, pipeline, source_lang
 from twinlex.glossary import fingerprint
 from twinlex.memory import TranslationMemory
-from support.paths import CORE, FIXTURES, REPO
 
 FIXTURE = REPO / "apps" / "desktop" / "src" / "translate" / "fixtures" / "source-lang-cases.json"
 EN_PDF = FIXTURES / "text.pdf"

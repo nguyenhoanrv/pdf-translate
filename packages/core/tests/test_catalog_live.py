@@ -17,8 +17,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from twinlex.contracts.model_catalog import ModelCatalog
 from support.paths import CORE
+from twinlex.contracts.model_catalog import ModelCatalog
 
 CUSTOM = "custom-key-LIVETEST-0123456789"
 OPENAI = "sk-openai-CANARY-0123456789abcdef"

@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 from typing import get_args
 
+from support.paths import FIXTURES, REPO
 from twinlex import annotate, assist, contracts_io, edits, parmap
 from twinlex.contracts import (
     assist_event,
@@ -42,7 +43,6 @@ from twinlex.events import Progress
 from twinlex.memory import TranslationMemory
 from twinlex.review import ProxyState, override_problem
 from twinlex.runs import Run
-from support.paths import FIXTURES, REPO
 
 CONTRACTS = REPO / "packages" / "contracts"
 CORPUS = CONTRACTS / "corpus"

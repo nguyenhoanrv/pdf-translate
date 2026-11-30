@@ -33,10 +33,10 @@ from pathlib import Path
 
 import pytest
 
+from support.paths import CORE, FIXTURES, REPO
 from twinlex import edits, parmap
 from twinlex.book import FIRST_RUN_KEYS
 from twinlex.memory import TranslationMemory
-from support.paths import CORE, FIXTURES, REPO
 
 UNREACHABLE = "http://127.0.0.1:1/v1"  # nothing listens on port 1
 

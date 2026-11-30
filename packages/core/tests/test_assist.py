@@ -42,9 +42,7 @@ class Client:
     def __init__(self, base: str | None, env_extra: dict | None = None, clear_keys: bool = False):
         env = {k: v for k, v in os.environ.items() if not (clear_keys and (k.endswith("_API_KEY") or k.startswith("TWINLEX_")))}
         env.update(env_extra or {})
-        cmd = [sys.executable, "-m", "twinlex.cli", "assist", "--stdio", "--env-file", os.devnull] + (
-            ["--api-base", base] if base else []
-        )
+        cmd = [sys.executable, "-m", "twinlex.cli", "assist", "--stdio", "--env-file", os.devnull] + (["--api-base", base] if base else [])
         self.proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=CORE, bufsize=1
         )

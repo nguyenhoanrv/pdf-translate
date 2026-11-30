@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from support.image_ocr import SLIDES, require_vision
+from support.paths import CORE, REPO
 from twinlex import resource_path
 from twinlex.config import Settings, load_env_file
 from twinlex.imagepage.layout import analyze
@@ -26,8 +28,6 @@ from twinlex.imagepage.translate import PageTranslator
 from twinlex.imagepage.vision import image_only_pages, read_page, write_text_layer_pdf
 from twinlex.llm import LLM
 from twinlex.review import ProxyState
-from support.image_ocr import SLIDES, require_vision
-from support.paths import CORE, REPO
 
 COST_LIMIT_USD = 0.018
 LIVE_ENV = "IMAGEPAGE_TRANSLATE_LIVE"
