@@ -1,6 +1,6 @@
 """Builds the self-contained Python core for the app: portable Python + locked libraries + OCR models + BabelDOC fonts/models,
 so the app runs on a machine without uv, without the repo and without network access (except LLM calls). Runs on Apple-silicon
-macOS and Windows x64; the built core only runs on the same platform as the build machine (the binary libraries are that
+macOS, Windows x64 and Linux x86_64/arm64 (gnu; build it on the oldest system the release supports, Ubuntu 22.04); the built core only runs on the same platform as the build machine (the binary libraries are that
 platform's builds).
 
   uv run python tools/build-core/build-core.py [output dir]      (default apps/desktop/src-tauri/resources/core)
@@ -80,12 +80,13 @@ def rm(*paths: Path) -> None:
 
 def portable_python() -> Path:
     """uv's CPython directory (not the python of the repo's .venv, which `uv python find` may return)."""
-    target = {("Darwin", "arm64"): "macos-aarch64", ("Windows", "AMD64"): "windows-x86_64"}.get((platform.system(), platform.machine()))
+    target = {("Darwin", "arm64"): "macos-aarch64-none", ("Windows", "AMD64"): "windows-x86_64-none",
+              ("Linux", "x86_64"): "linux-x86_64-gnu", ("Linux", "aarch64"): "linux-aarch64-gnu"}.get((platform.system(), platform.machine()))
     if target is None:
-        die(f"chưa hỗ trợ dựng lõi trên {platform.system()} {platform.machine()} (chỉ macOS chip Apple và Windows x64).")
+        die(f"chưa hỗ trợ dựng lõi trên {platform.system()} {platform.machine()} (chỉ macOS chip Apple, Windows x64 và Linux x86_64/arm64).")
     run(["uv", "python", "install", PYVER], stdout=subprocess.DEVNULL)
     base = Path(subprocess.run(["uv", "python", "dir"], check=True, capture_output=True, text=True).stdout.strip())
-    pattern = re.compile(rf"cpython-{re.escape(PYVER)}\.(\d+)-{target}-none$")
+    pattern = re.compile(rf"cpython-{re.escape(PYVER)}\.(\d+)-{target}$")
     found = sorted((int(m.group(1)), p) for p in base.iterdir() if (m := pattern.match(p.name)))
     if not found:
         die(f"không thấy CPython {PYVER} của uv ({target}) trong {base}.")
@@ -110,7 +111,9 @@ class Layout:
         if WINDOWS:
             return [*common, py / "tcl", py / "include", py / "libs", py / "Scripts", *py.glob("DLLs/_tkinter*"), *py.glob("DLLs/tcl*.dll"),
                     *py.glob("DLLs/tk*.dll")]
-        return [*common, *lib.glob("lib-dynload/_tkinter*"), *(py / "lib").glob("tcl9*"), *(py / "lib").glob("tk9*"),
+        # Linux: the deprecated `crypt` module links libcrypt.so.1, which Arch and Fedora no longer install by default; nothing in the core imports it.
+        return [*common, *lib.glob("lib-dynload/_tkinter*"),
+                *(lib.glob("lib-dynload/_crypt*") if sys.platform.startswith("linux") else []), *(py / "lib").glob("tcl9*"), *(py / "lib").glob("tk9*"),
                 *(py / "lib").glob("thread*"), *(py / "lib").glob("itcl*"), *(py / "lib").glob("libtcl9*"), *(py / "lib").glob("libtk9*"),
                 py / "lib" / "pkgconfig", py / "include", py / "share",
                 *(py / "bin" / n for n in ("pip", "pip3", f"pip{PYVER}", "idle3", f"idle{PYVER}", "2to3", f"2to3-{PYVER}", "pydoc3", f"pydoc{PYVER}"))]
@@ -203,6 +206,16 @@ def strip_and_sign(out: Path, layout: Layout) -> None:
             die(f"chữ ký hỏng sau khi ký: {lib}.")
 
 
+def strip_linux(out: Path) -> None:
+    """Linux: drop local symbols of the binary libraries (`strip --strip-unneeded`); the python executable and libpython are left alone, and a file
+    strip cannot handle is kept as it is."""
+    step("Strip thư viện nhị phân")
+    before = tree_mb(out)
+    for lib in (f for f in (out / "site-packages").rglob("*.so*") if f.is_file() and not f.is_symlink()):
+        subprocess.run(["strip", "--strip-unneeded", lib], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"  {before} MB -> {tree_mb(out)} MB")
+
+
 def bundle_vc_runtime(layout: Layout) -> None:
     """Windows: onnxruntime and opencv need the Visual C++ C++ libraries (msvcp140.dll...), which the wheels do not ship and a
     clean machine may not have installed. Copy the runtime DLL set from Visual Studio's Redist directory on the build machine next
@@ -252,6 +265,8 @@ def main() -> None:
     write_launchers(out)
     if sys.platform == "darwin":
         strip_and_sign(out, layout)
+    if sys.platform.startswith("linux"):
+        strip_linux(out)
     if WINDOWS:
         bundle_vc_runtime(layout)
 

@@ -189,13 +189,37 @@ pub fn is_scrubbed_var(name: &OsStr) -> bool {
         || upper == "UV_ENV_FILE"
 }
 
-/// Removes from the child process's environment every `is_scrubbed_var` variable present in the app's environment.
-/// Shared by every core spawn (translate, assistant).
+/// Variables an AppImage's `AppRun` and the GTK/WebKit stack set for the app itself; the core must not inherit them: `LD_LIBRARY_PATH`
+/// would point its binary libraries at the app's bundled ones (and leak into every grandchild such as ocrmypdf), `PYTHONHOME` and
+/// `PYTHONPATH` would make the core's own Python load the standard library of the AppDir (it dies at start-up), the others only
+/// describe the app's own mount.
+pub fn is_appimage_leak_var(name: &OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    ["LD_LIBRARY_PATH", "APPDIR", "APPIMAGE", "ARGV0", "OWD", "PYTHONHOME", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE"].contains(&name)
+        || ["GTK_", "GIO_", "GDK_", "GSETTINGS_", "WEBKIT_", "GST_"].iter().any(|p| name.starts_with(p))
+}
+
+/// Set for the core when the app runs from an AppImage (the removed `APPIMAGE` can no longer tell it): the mount path changes on every
+/// start, so the core keeps its bytecode cache under a stable path (`core-launch.py`).
+pub const APPIMAGE_MARKER: (&str, &str) = ("TWINLEX_APPIMAGE", "1");
+
+/// The variables of the app's own environment the core must not inherit: every `is_scrubbed_var` one, and, when the app runs from an
+/// AppImage (`APPIMAGE` is set), the variables of `is_appimage_leak_var`.
+pub fn core_env_removals() -> Vec<std::ffi::OsString> {
+    let appimage = std::env::var_os("APPIMAGE").is_some();
+    std::env::vars_os().map(|(name, _)| name).filter(|name| is_scrubbed_var(name) || (appimage && is_appimage_leak_var(name))).collect()
+}
+
+/// Cleans the child process's environment (see `core_env_removals`) and, from an AppImage, marks it with `APPIMAGE_MARKER`.
+/// Shared by every core spawn (translate, assistant); the probes of `core_locator` do the same on a `std` command.
 pub fn scrub_core_env(cmd: &mut Command) {
-    for (name, _) in std::env::vars_os() {
-        if is_scrubbed_var(&name) {
-            cmd.env_remove(&name);
-        }
+    for name in core_env_removals() {
+        cmd.env_remove(name);
+    }
+    if std::env::var_os("APPIMAGE").is_some() {
+        cmd.env(APPIMAGE_MARKER.0, APPIMAGE_MARKER.1);
     }
 }
 
@@ -608,11 +632,24 @@ mod tests {
     }
 
     #[test]
+    fn appimage_variables_do_not_reach_the_core() {
+        for name in ["LD_LIBRARY_PATH", "APPDIR", "APPIMAGE", "ARGV0", "OWD", "GTK_PATH", "GTK_EXE_PREFIX", "GIO_MODULE_DIR", "GDK_BACKEND",
+                     "GDK_PIXBUF_MODULE_FILE", "GSETTINGS_SCHEMA_DIR", "WEBKIT_DISABLE_DMABUF_RENDERER", "GST_PLUGIN_PATH", "PYTHONHOME", "PYTHONPATH",
+                     "PYTHONDONTWRITEBYTECODE"] {
+            assert!(is_appimage_leak_var(OsStr::new(name)), "{name} phải bị bỏ khi chạy từ AppImage");
+        }
+        for name in ["PATH", "HOME", "LANG", "DISPLAY", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "TMPDIR", "SSL_CERT_FILE"] {
+            assert!(!is_appimage_leak_var(OsStr::new(name)), "{name} phải được giữ");
+        }
+    }
+
+    #[test]
     fn every_scrubbed_parent_var_is_removed_from_child_env() {
         let cmd = build_command(&fake_core(), "/tmp/a b/tài liệu.pdf", &TranslateOptions::default());
         let removed: Vec<OsString> = cmd.as_std().get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_os_string()).collect();
         for (name, _) in std::env::vars_os() {
-            assert_eq!(removed.contains(&name), is_scrubbed_var(&name), "{name:?}");
+            let expected = is_scrubbed_var(&name) || (std::env::var_os("APPIMAGE").is_some() && is_appimage_leak_var(&name));
+            assert_eq!(removed.contains(&name), expected, "{name:?}");
         }
         // PATH is still set (extended), not removed.
         assert!(cmd.as_std().get_envs().any(|(k, v)| k == "PATH" && v.is_some()));

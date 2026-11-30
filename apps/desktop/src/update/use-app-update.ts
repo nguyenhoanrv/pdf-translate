@@ -4,6 +4,7 @@
 // idle → checking → available | upToDate | error; available → downloading → installing → (relaunch).
 // A translation running blocks the install (the install replaces the app and would kill the core process); the write queues are flushed first.
 import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent } from "@tauri-apps/plugin-updater";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,16 +20,32 @@ export interface UpdateHandle {
 
 export interface UpdateServices {
   check(): Promise<UpdateHandle | null>;
+  /** This install can update itself in place (Rust `updates_supported`: false for a `.deb` or a directory extracted from an AppImage). Omitted: yes. */
+  supported?(): Promise<boolean>;
   relaunch(): Promise<void>;
   currentVersion(): Promise<string>;
 }
 
-export const appUpdateServices: UpdateServices = { check: () => check(), relaunch, currentVersion: getVersion };
+export const appUpdateServices: UpdateServices = {
+  check: () => check(),
+  supported: () => invoke<boolean>("updates_supported"),
+  relaunch,
+  currentVersion: getVersion,
+};
+
+export const UNSUPPORTED_MESSAGE = "Bản cài này không tự cập nhật. Hãy tải bản mới ở trang Releases rồi cài lại.";
+
+/** The plugin finds no manifest entry for this package type (a build with no updater artifact): say so plainly instead of showing the raw error. */
+function friendly(error: unknown): string {
+  const text = String(error);
+  return /TargetsNotFound|target.*not found|None of the fallback platforms/i.test(text) ? UNSUPPORTED_MESSAGE : text;
+}
 
 export type UpdateState =
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "upToDate" }
+  | { kind: "unsupported" }
   | { kind: "error"; message: string }
   | { kind: "available"; version: string; date?: string; notes?: string; warning?: string }
   | { kind: "downloading"; version: string; downloaded: number; total: number | null }
@@ -86,6 +103,11 @@ export function useAppUpdate({ isBusy, flush, onAvailable, services = appUpdateS
     busyNow.current = true;
     setState({ kind: "checking" });
     try {
+      if ((await latest.current.services.supported?.()) === false) {
+        handle.current = null;
+        setState(silent ? { kind: "idle" } : { kind: "unsupported" });
+        return;
+      }
       const found = await latest.current.services.check();
       if (!found) {
         handle.current = null;
@@ -102,7 +124,7 @@ export function useAppUpdate({ isBusy, flush, onAvailable, services = appUpdateS
         console.warn("Không kiểm tra được cập nhật:", error);
         setState({ kind: "idle" });
       } else {
-        setState({ kind: "error", message: `Không kiểm tra được cập nhật: ${String(error)}` });
+        setState({ kind: "error", message: friendly(error) === UNSUPPORTED_MESSAGE ? UNSUPPORTED_MESSAGE : `Không kiểm tra được cập nhật: ${String(error)}` });
       }
     } finally {
       busyNow.current = false;
@@ -143,7 +165,7 @@ export function useAppUpdate({ isBusy, flush, onAvailable, services = appUpdateS
       await latest.current.services.relaunch();
     } catch (error) {
       downloaded.current = false;
-      setState({ kind: "error", message: `Không cập nhật được: ${String(error)}` });
+      setState({ kind: "error", message: friendly(error) === UNSUPPORTED_MESSAGE ? UNSUPPORTED_MESSAGE : `Không cập nhật được: ${String(error)}` });
     } finally {
       busyNow.current = false;
     }

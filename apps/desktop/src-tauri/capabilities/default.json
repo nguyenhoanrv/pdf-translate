@@ -23,6 +23,15 @@
         },
         {
           "path": "/Volumes/**"
+        },
+        {
+          "path": "/media/*/**"
+        },
+        {
+          "path": "/run/media/*/**"
+        },
+        {
+          "path": "/mnt/**"
         }
       ],
       "deny": [

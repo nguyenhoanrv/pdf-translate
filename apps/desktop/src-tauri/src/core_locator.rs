@@ -145,7 +145,14 @@ fn repo_root_at(manifest_dir: &Path) -> Option<PathBuf> {
 
 fn command_of(c: &CoreCommand) -> Command {
     let mut cmd = Command::new(&c.program);
-    cmd.args(&c.prefix).env("PATH", extended_path());
+    cmd.args(&c.prefix);
+    for name in crate::translate::core_env_removals() {
+        cmd.env_remove(name); // from an AppImage the app's PYTHONHOME would make the core's own Python die at start-up
+    }
+    if std::env::var_os("APPIMAGE").is_some() {
+        cmd.env(crate::translate::APPIMAGE_MARKER.0, crate::translate::APPIMAGE_MARKER.1);
+    }
+    cmd.env("PATH", extended_path());
     crate::proc_tree::no_window(&mut cmd); // the core probe does not pop up a console window on Windows
     if let Some(cwd) = &c.cwd {
         cmd.current_dir(cwd);

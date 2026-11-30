@@ -19,6 +19,7 @@ mod sidecar_files;
 mod translate;
 #[cfg(all(test, unix))]
 mod translate_integration_tests;
+mod updates;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -126,6 +127,7 @@ pub fn run() {
             export_notes::export_notes,
             export_notes::open_exported,
             exit_after_flush,
+            updates::updates_supported,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

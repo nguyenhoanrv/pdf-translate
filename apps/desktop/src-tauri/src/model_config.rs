@@ -627,6 +627,11 @@ mod tests {
         assert!(denied.contains(&"$APPCONFIG/secrets/**") && denied.contains(&"$APPLOCALDATA/secrets/**"), "{denied:?}");
         let allowed: Vec<&str> = scope["allow"].as_array().unwrap().iter().filter_map(|d| d["path"].as_str()).collect();
         assert!(allowed.contains(&"$HOME/**"), "deny phải thắng allow này");
+        // External disks: macOS /Volumes, Linux /media/<user>, /run/media/<user>, /mnt. Narrow patterns only, never a bare /media/** or /**.
+        for path in ["/Volumes/**", "/media/*/**", "/run/media/*/**", "/mnt/**"] {
+            assert!(allowed.contains(&path), "thiếu {path}");
+        }
+        assert!(allowed.iter().all(|p| !["/**", "/media/**", "/run/**", "/etc/**", "/usr/**", "/var/**", "/proc/**"].contains(p)), "{allowed:?}");
     }
 
     #[test]
