@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useReducer } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProviderInfo } from "@pdf-translate/contracts/model-catalog";
+import type { ProviderInfo } from "@twinlex/contracts/model-catalog";
 import type { ModelServices } from "../dialogs/use-model-catalog";
 import { onboardingNeeded } from "../state/controller";
 import { translateBlocker } from "../state/settings";
@@ -21,9 +21,9 @@ afterEach(cleanup);
 const envOk: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: "openai/stub", reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], keyVarsPresent: [], unverified: [] };
 const envNoKey: EnvCheck = { ...envOk, status: "missing_key", message: "File cấu hình không có OPENAI_API_KEY cho model openai/stub.", missing: [{ model: "openai/stub", keyVar: "OPENAI_API_KEY" }] };
 const envNoFile: EnvCheck = { ...envOk, status: "no_file", message: "Chưa chọn file cấu hình." };
-const core: CoreInfo = { command: { source: "installed", program: "pdf-translate", prefix: [], cwd: null, display: "pdf-translate" }, version: "0.9.0", skipped: [] };
+const core: CoreInfo = { command: { source: "installed", program: "twinlex", prefix: [], cwd: null, display: "twinlex" }, version: "0.9.0", skipped: [] };
 const connOk: ConnectionCheck = { ok: true, model: "openai/stub", latency_s: 1.4, price_known: true, error: null };
-const MANAGED = "/home/u/.config/vn.pdf-translate/secrets/model.env";
+const MANAGED = "/home/u/.config/vn.twinlex/secrets/model.env";
 const anthropic: ProviderInfo = {
   id: "anthropic",
   label: "Anthropic",
@@ -51,7 +51,7 @@ function fakeModelServices(over: Partial<ModelServices> = {}): ModelServices {
 
 function fakeServices(over: Partial<OnboardingServices> = {}): OnboardingServices {
   return {
-    pickFile: vi.fn(async () => "/opt/bin/pdf-translate"),
+    pickFile: vi.fn(async () => "/opt/bin/twinlex"),
     pickPdf: vi.fn(async () => "/docs/paper.pdf"),
     checkEnv: vi.fn(async () => envOk),
     checkCore: vi.fn(async () => core),
@@ -206,7 +206,7 @@ describe("Màn chào: các bước", () => {
   });
 
   it("bước 2: thiếu lõi thì có nút chọn đường dẫn lõi; chọn xong thì kiểm lại với lõi mới", async () => {
-    const services = fakeServices({ checkCore: vi.fn(async () => Promise.reject("Không tìm thấy lõi.")), pickFile: vi.fn(async () => "/opt/bin/pdf-translate") });
+    const services = fakeServices({ checkCore: vi.fn(async () => Promise.reject("Không tìm thấy lõi.")), pickFile: vi.fn(async () => "/opt/bin/twinlex") });
     const { changeSettings, app } = setup(loaded(), services);
     fireEvent.click(next("Sang bước kiểm tra"));
     await waitFor(() => expect(row("Lõi dịch").getAttribute("data-state")).toBe("error"));
@@ -215,9 +215,9 @@ describe("Màn chào: các bước", () => {
     expect(services.checkConnection).not.toHaveBeenCalled();
     vi.mocked(services.checkCore).mockResolvedValue(core);
     fireEvent.click(within(row("Lõi dịch")).getByRole("button", { name: "Chọn đường dẫn lõi…" }));
-    await waitFor(() => expect(changeSettings).toHaveBeenCalledWith({ corePath: "/opt/bin/pdf-translate" }));
+    await waitFor(() => expect(changeSettings).toHaveBeenCalledWith({ corePath: "/opt/bin/twinlex" }));
     await waitFor(() => expect(row("Model").getAttribute("data-state")).toBe("ok"));
-    expect(services.checkCore).toHaveBeenLastCalledWith("/opt/bin/pdf-translate");
+    expect(services.checkCore).toHaveBeenLastCalledWith("/opt/bin/twinlex");
   });
 
   it("bước 2: model không phản hồi thì lỗi (đã che key) và Tiếp tục khóa", async () => {
@@ -375,7 +375,7 @@ describe("Màn chào: cấu hình model trong ứng dụng", () => {
   it("lõi thiếu: lỗi của lõi (cùng chữ bước kiểm lõi), Tiếp tục khóa; Thử lại hoạt động", async () => {
     const modelServices = fakeModelServices({ fetchCatalog: vi.fn(async () => Promise.reject("không có trên PATH")) });
     setupApp(newUser({ core: { status: "missing", error: "không có trên PATH" } }), modelServices);
-    expect(await screen.findByText("Không tìm thấy lõi dịch pdf-translate. không có trên PATH")).toBeTruthy();
+    expect(await screen.findByText("Không tìm thấy lõi dịch twinlex. không có trên PATH")).toBeTruthy();
     expect(screen.getByText(/uv tool install/)).toBeTruthy();
     expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
     vi.mocked(modelServices.fetchCatalog).mockImplementation(catalog);
@@ -386,9 +386,9 @@ describe("Màn chào: cấu hình model trong ứng dụng", () => {
 
   it("catalog quá thời gian: báo lỗi, Tiếp tục khóa, Thử lại hoạt động; dùng đường lõi đã chọn", async () => {
     const modelServices = fakeModelServices({ fetchCatalog: vi.fn(() => new Promise<never>(() => undefined)) });
-    setupApp(loaded({ envCheck: envNoFile, modelConfig: { path: MANAGED, exists: false } }, { envFile: null, corePath: "/opt/pdf-translate" }), modelServices, fakeServices(), 30);
+    setupApp(loaded({ envCheck: envNoFile, modelConfig: { path: MANAGED, exists: false } }, { envFile: null, corePath: "/opt/twinlex" }), modelServices, fakeServices(), 30);
     expect(await screen.findByText(/sau thời gian chờ/)).toBeTruthy();
-    expect(modelServices.fetchCatalog).toHaveBeenCalledWith({ corePath: "/opt/pdf-translate" });
+    expect(modelServices.fetchCatalog).toHaveBeenCalledWith({ corePath: "/opt/twinlex" });
     expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
     vi.mocked(modelServices.fetchCatalog).mockImplementation(catalog);
     fireEvent.click(next("Thử lại"));
@@ -396,7 +396,7 @@ describe("Màn chào: cấu hình model trong ứng dụng", () => {
   });
 
   it("người dùng có file .env cũ: coi như chưa cấu hình, báo nhập key một lần; file cũ không bao giờ được kiểm hay đưa cho lõi", async () => {
-    const legacy = "/home/u/.config/pdf-translate/keys.env";
+    const legacy = "/home/u/.config/twinlex/keys.env";
     const services = fakeServices();
     const modelServices = fakeModelServices();
     const state = loaded({ envCheck: envNoFile }, { envFile: legacy, provider: "openai", model: "openrouter/old/model" });

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/chat.schema.json",
+  "$id": "https://twinlex.invalid/contracts/chat.schema.json",
   "title": "ChatFile",
   "description": "`<out>/chat.json`: the \"Ask AI\" conversation of one translation. Written by the app (Rust `save_chat`, compact JSON plus a newline); read by Rust (strict) and the web UI (`sanitizeChat`, field by field). The core never reads it.",
   "type": "object",

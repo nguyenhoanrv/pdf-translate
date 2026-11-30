@@ -2,7 +2,7 @@
 // Pure logic, no DOM; reader.ts handles drawing and events.
 //
 // Two coordinate frames, both normalized 0..1 with the origin at the top left:
-// - map frame: the UNROTATED CropBox (as the core writes it, see packages/core/src/pdf_translate/parmap.py `normalize_box`);
+// - map frame: the UNROTATED CropBox (as the core writes it, see packages/core/src/twinlex/parmap.py `normalize_box`);
 // - display frame: the page as PDF.js draws it, with /Rotate applied. Click points, selections and highlight rectangles
 //   (notes.json, matching `annotate.py` `_to_page`) are all in this frame.
 // `rotateBox`/`unrotateBox` convert between the two frames.

@@ -95,7 +95,7 @@ jobs:
 
       # Desktop packages only: no root devDependencies (turbo) or other packages' (code generators).
       - name: Install UI packages
-        run: npm ci --workspace @pdf-translate/desktop
+        run: npm ci --workspace @twinlex/desktop
 
       # cargo test compiles the app, and the app embeds the built UI (frontendDist), so build before testing.
       - name: Build the UI
@@ -130,7 +130,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
-          name: pdf-translate-${{ matrix.bundle }}
+          name: twinlex-${{ matrix.bundle }}
           path: ${{ matrix.artifact }}
           retention-days: 7
           if-no-files-found: error

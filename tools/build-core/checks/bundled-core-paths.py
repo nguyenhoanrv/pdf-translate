@@ -202,7 +202,7 @@ def main() -> None:
 
     t = time.monotonic()
     env_file = work / "check.env"
-    env_file.write_text(f"OPENAI_API_KEY=stub\nPDF_TRANSLATE_MODEL=openai/stub\nPDF_TRANSLATE_API_BASE={base}\n", encoding="utf-8")
+    env_file.write_text(f"OPENAI_API_KEY=stub\nTWINLEX_MODEL=openai/stub\nTWINLEX_API_BASE={base}\n", encoding="utf-8")
     rc, raw = run_bounded([*cli, "check", "--env-file", str(env_file)], env, 120, work)
     out = raw.decode("utf-8", errors="replace")
     try:

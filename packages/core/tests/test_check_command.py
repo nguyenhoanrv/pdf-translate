@@ -1,4 +1,4 @@
-"""Test the `pdf-translate check` command against three fake LLM servers (reports price, no price, always 401 with the key), no API spend.
+"""Test the `twinlex check` command against three fake LLM servers (reports price, no price, always 401 with the key), no API spend.
 
 uv run pytest -q packages/core/tests/test_check_command.py
 
@@ -28,9 +28,9 @@ def env_file(tmp: Path, name: str, lines: list[str]) -> Path:
 
 
 def run_check(env: Path, *extra: str) -> tuple[int, list[str], str]:
-    clean = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and not k.startswith(("PDF_TRANSLATE_", "LITELLM_"))}
+    clean = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and not k.startswith(("TWINLEX_", "LITELLM_"))}
     proc = subprocess.run(
-        [sys.executable, "-m", "pdf_translate.cli", "check", "--env-file", str(env), *extra],
+        [sys.executable, "-m", "twinlex.cli", "check", "--env-file", str(env), *extra],
         capture_output=True,
         text=True,
         env=clean,
@@ -43,10 +43,10 @@ def run_check(env: Path, *extra: str) -> tuple[int, list[str], str]:
 def test_check_command(check, stub_llm, tmp_path):
     priced, no_cost, failing = stub_llm(), stub_llm(no_cost=True), stub_llm(fail401=True)
     tmp = tmp_path
-    base = [f"OPENAI_API_KEY={KEY}", "PDF_TRANSLATE_MODEL=openai/stub"]
+    base = [f"OPENAI_API_KEY={KEY}", "TWINLEX_MODEL=openai/stub"]
 
     print("== cấu hình đúng")
-    good = env_file(tmp, "good.env", [*base, f"PDF_TRANSLATE_API_BASE={priced.url}"])
+    good = env_file(tmp, "good.env", [*base, f"TWINLEX_API_BASE={priced.url}"])
     code, out, err = run_check(good)
     report = json.loads(out[0]) if len(out) == 1 else {}
     check(len(out) == 1 and set(report) == KEYS, f"stdout đúng một dòng JSON có đủ trường ({out[:2]})")
@@ -63,13 +63,13 @@ def test_check_command(check, stub_llm, tmp_path):
     check(code == 0 and json.loads(out[0])["model"] == "openai/stub-khac", "--model thay model của file")
 
     print("== không biết giá")
-    nocost = env_file(tmp, "nocost.env", [*base, f"PDF_TRANSLATE_API_BASE={no_cost.url}"])
+    nocost = env_file(tmp, "nocost.env", [*base, f"TWINLEX_API_BASE={no_cost.url}"])
     code, out, _ = run_check(nocost)
     report = json.loads(out[0])
     check(code == 0 and report["ok"] is True and report["price_known"] is False, f"price_known false khi không có giá ({report})")
 
     print("== lỗi")
-    bad = env_file(tmp, "bad.env", [*base, f"PDF_TRANSLATE_API_BASE={failing.url}"])
+    bad = env_file(tmp, "bad.env", [*base, f"TWINLEX_API_BASE={failing.url}"])
     code, out, err = run_check(bad)
     report = json.loads(out[0]) if len(out) == 1 else {}
     check(
@@ -80,14 +80,14 @@ def test_check_command(check, stub_llm, tmp_path):
     code, out, _ = run_check(tmp / "khong-co.env")
     report = json.loads(out[0])
     check(code == 1 and report["ok"] is False and "khong-co.env" in report["error"], f"thiếu file cấu hình: báo rõ ({report['error']})")
-    nokey = env_file(tmp, "nokey.env", ["PDF_TRANSLATE_MODEL=openrouter/deepseek/deepseek-chat", "OPENROUTER_API_KEY=DIEN-KEY"])
+    nokey = env_file(tmp, "nokey.env", ["TWINLEX_MODEL=openrouter/deepseek/deepseek-chat", "OPENROUTER_API_KEY=DIEN-KEY"])
     code, out, _ = run_check(nokey)
     report = json.loads(out[0])
     check(
         code == 1 and report["ok"] is False and "thiếu key" in report["error"] and report["model"] == "openrouter/deepseek/deepseek-chat",
         f"thiếu key: báo rõ ({report})",
     )
-    closed = env_file(tmp, "closed.env", [*base, "PDF_TRANSLATE_API_BASE=http://127.0.0.1:1/v1"])
+    closed = env_file(tmp, "closed.env", [*base, "TWINLEX_API_BASE=http://127.0.0.1:1/v1"])
     started = time.monotonic()
     code, out, _ = run_check(closed)
     report = json.loads(out[0])

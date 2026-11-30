@@ -4,7 +4,7 @@ route (Apple Vision, redrawn).
   uv run python tools/eval/blind-image-pages.py prepare --runs DIR --out DIR [--seed 7]
   uv run python tools/eval/blind-image-pages.py score --out DIR
 
-`--runs` holds pairs of `<set>-new` and `<set>-old` directories created by `pdf-translate translate`. `prepare` builds, for every
+`--runs` holds pairs of `<set>-new` and `<set>-old` directories created by `twinlex translate`. `prepare` builds, for every
 page, the original image, image A and image B (in random order) into `--out/blind/`, and writes the key to `--out/key.json` (the
 graders must not look at this file).
 The graders write `--out/answers.json`: {"<page id>": {"winner": "A"|"B"|"tie", "A": {...scores}, "B": {...}, "note": "..."}}.

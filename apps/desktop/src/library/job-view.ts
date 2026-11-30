@@ -124,7 +124,7 @@ const ERROR_TABLE: readonly { test: RegExp; explain: ErrorExplanation }[] = [
   { test: /\b402\b|BudgetExceeded|insufficient.*(credit|quota|fund)|payment required/i, explain: { title: "Tài khoản hết hạn mức", hint: "Nạp thêm tiền hoặc đổi key ở nhà cung cấp rồi bấm Thử lại. Phần đã dịch được giữ lại.", fix: "settings" } },
   { test: /\b429\b|RateLimit|rate.?limit|too many requests/i, explain: { title: "Nhà cung cấp đang giới hạn số lần gọi", hint: "Đợi vài phút rồi bấm Thử lại. Phần đã dịch được giữ lại.", fix: "retry" } },
   { test: /APIConnectionError|ConnectionError|connection (refused|reset|error)|timed? ?out|Timeout|network|getaddrinfo|name resolution|ENOTFOUND|ECONNREFUSED/i, explain: { title: "Mất kết nối tới nhà cung cấp", hint: "Kiểm tra mạng rồi bấm Thử lại. Phần đã dịch được giữ lại.", fix: "retry" } },
-  { test: /không tìm thấy lõi|lõi dịch đã thoát bất ngờ|không chạy được lõi|No such file or directory|failed to spawn/i, explain: { title: "Lõi dịch không chạy được", hint: "Kiểm tra lõi pdf-translate trong Cài đặt rồi bấm Thử lại.", fix: "core" } },
+  { test: /không tìm thấy lõi|lõi dịch đã thoát bất ngờ|không chạy được lõi|No such file or directory|failed to spawn/i, explain: { title: "Lõi dịch không chạy được", hint: "Kiểm tra lõi twinlex trong Cài đặt rồi bấm Thử lại.", fix: "core" } },
 ];
 
 const CANCELLED: ErrorExplanation = { title: "Đã dừng", hint: "Bấm Thử lại để dịch tiếp; phần đã dịch được giữ lại nên không phải trả tiền lại.", fix: "retry" };

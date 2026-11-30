@@ -1,4 +1,4 @@
-"""Test the step that translates text inside image figures of pages that have text (packages/core/src/pdf_translate/imagepage/figures.py),
+"""Test the step that translates text inside image figures of pages that have text (packages/core/src/twinlex/imagepage/figures.py),
 without calling a real LLM.
 
   uv run pytest -q packages/core/tests/test_figure_labels.py
@@ -22,19 +22,19 @@ import numpy as np
 import pymupdf
 import pytest
 
-from pdf_translate.cli import build_parser
-from pdf_translate.config import Settings
-from pdf_translate.imagepage import ocr_available
-from pdf_translate.imagepage.figures import (
+from twinlex.cli import build_parser
+from twinlex.config import Settings
+from twinlex.imagepage import ocr_available
+from twinlex.imagepage.figures import (
     ascii_punctuation,
     find_figures,
     has_labels,
     translate_figures,
 )
-from pdf_translate.imagepage.translate import PageTranslator
-from pdf_translate.llm import LLM
-from pdf_translate.pipeline import TranslateOptions
-from pdf_translate.review import ProxyState
+from twinlex.imagepage.translate import PageTranslator
+from twinlex.llm import LLM
+from twinlex.pipeline import TranslateOptions
+from twinlex.review import ProxyState
 from support.paths import CORE
 
 DIAGRAM = pymupdf.Rect(150, 300, 450, 560)
@@ -139,7 +139,7 @@ def test_figure_labels(check, tmp_path, settings, monkeypatch):
         review=True,
         log_path=tmp / "review.jsonl",
     )
-    glossary = CORE / "src/pdf_translate/data/ai-vi.csv"
+    glossary = CORE / "src/twinlex/data/ai-vi.csv"
     quiet = lambda *_: None  # noqa: E731
     mono = tmp / "doc.vi.mono.pdf"
     shutil.copyfile(src, mono)
@@ -194,8 +194,8 @@ def test_figure_labels(check, tmp_path, settings, monkeypatch):
 
     from types import SimpleNamespace
 
-    import pdf_translate.imagepage.figures as figures_module
-    from pdf_translate.pipeline import _figure_step
+    import twinlex.imagepage.figures as figures_module
+    from twinlex.pipeline import _figure_step
 
     def broken(*_a, **_k):
         raise RuntimeError("lỗi giả lập")

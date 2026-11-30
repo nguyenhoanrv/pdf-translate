@@ -1,4 +1,4 @@
-"""Test the `pdf-translate catalog` command without network: provider table, model suggestions from LiteLLM's price table.
+"""Test the `twinlex catalog` command without network: provider table, model suggestions from LiteLLM's price table.
 
 uv run pytest -q packages/core/tests/test_catalog.py
 
@@ -16,16 +16,16 @@ import sys
 
 import pytest
 
-from pdf_translate.catalog import NOT_CHAT_RE
-from pdf_translate.config import CUSTOM_KEY_VAR, DEFAULT_MODEL
-from pdf_translate.contracts.model_catalog import ModelCatalog
+from twinlex.catalog import NOT_CHAT_RE
+from twinlex.config import CUSTOM_KEY_VAR, DEFAULT_MODEL
+from twinlex.contracts.model_catalog import ModelCatalog
 from support.paths import CORE
 
 PRICED = ("openai", "anthropic", "gemini", "deepseek", "groq", "mistral")
 
 
 def run_catalog(*args: str, offline: bool = True) -> subprocess.CompletedProcess:
-    env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and not k.startswith(("PDF_TRANSLATE_", "LITELLM_"))}
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and not k.startswith(("TWINLEX_", "LITELLM_"))}
     if offline:  # nothing may be fetched: a dead proxy makes any connection attempt fail at once
         env.update(
             HTTP_PROXY="http://127.0.0.1:1",
@@ -34,7 +34,7 @@ def run_catalog(*args: str, offline: bool = True) -> subprocess.CompletedProcess
             https_proxy="http://127.0.0.1:1",
         )
     return subprocess.run(
-        [sys.executable, "-m", "pdf_translate.cli", "catalog", *args], capture_output=True, text=True, env=env, cwd=CORE, timeout=180
+        [sys.executable, "-m", "twinlex.cli", "catalog", *args], capture_output=True, text=True, env=env, cwd=CORE, timeout=180
     )
 
 

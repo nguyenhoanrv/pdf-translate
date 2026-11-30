@@ -33,7 +33,7 @@ export type Screen = "library" | "reader" | "stats";
  */
 const NARROW_QUERY = "(max-width: 759.98px)";
 /** The swipe hint in single-pane mode is only shown the first time (persisted across app launches). */
-const SWIPE_HINT_KEY = "pdf-translate.swipe-hint-shown";
+const SWIPE_HINT_KEY = "twinlex.swipe-hint-shown";
 
 function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(

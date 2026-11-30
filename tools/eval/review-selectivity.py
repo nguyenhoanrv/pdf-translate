@@ -33,7 +33,7 @@ def main(paths: list[str]) -> int:
         return 2
     items = load_items(paths)
     if not items:
-        print("review.jsonl không có dòng status=items (chạy bằng bản pdf-translate có ghi log từng đoạn).")
+        print("review.jsonl không có dòng status=items (chạy bằng bản twinlex có ghi log từng đoạn).")
         return 1
     total_chars = sum(i["src_chars"] for i in items) or 1
     useful = sum(i["changed"] for i in items)

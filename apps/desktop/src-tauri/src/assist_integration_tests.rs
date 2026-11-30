@@ -1,4 +1,4 @@
-//! Integration tests of `assist.rs` with the real core (`uv run pdf-translate assist --stdio`) and a mock LLM server.
+//! Integration tests of `assist.rs` with the real core (`uv run twinlex assist --stdio`) and a mock LLM server.
 //! Run: `cargo test assist_integration -- --ignored --nocapture --test-threads=1` (needs `uv`, about 2 minutes).
 //! `--test-threads=1` is required: one test sets environment variables of the test process itself, and every test counts child processes.
 //! Ports 9921-9927 (plus `ASSIST_TEST_PORT_OFFSET` if set), one port per test, apart from the ports of the manual stub and of the translate tests.
@@ -176,7 +176,7 @@ fn group_members(pgid: i32) -> usize {
 #[ignore]
 async fn ask_streams_runs_in_parallel_and_cancels() {
     let _stub = start_stub(port(STREAM_PORT), &[]);
-    let dir = fresh_dir("pdf-translate-rs-assist-stream");
+    let dir = fresh_dir("twinlex-rs-assist-stream");
     let out = make_doc(&dir);
     let (host, mut inbox) = host();
     host.configure(config(&write_settings(&dir, port(STREAM_PORT), CHOSEN_KEY))).await.unwrap();
@@ -222,7 +222,7 @@ async fn ask_streams_runs_in_parallel_and_cancels() {
 #[ignore]
 async fn killed_assistant_errors_every_pending_id_and_restarts() {
     let _stub = start_stub(port(KILL_PORT), &[]);
-    let dir = fresh_dir("pdf-translate-rs-assist-kill");
+    let dir = fresh_dir("twinlex-rs-assist-kill");
     let out = make_doc(&dir);
     let (host, mut inbox) = host();
     host.configure(config(&write_settings(&dir, port(KILL_PORT), CHOSEN_KEY))).await.unwrap();
@@ -257,7 +257,7 @@ async fn killed_assistant_errors_every_pending_id_and_restarts() {
 #[ignore]
 async fn four_crashes_in_a_minute_fail_until_configure() {
     let _stub = start_stub(port(FAIL_PORT), &[]);
-    let dir = fresh_dir("pdf-translate-rs-assist-fail");
+    let dir = fresh_dir("twinlex-rs-assist-fail");
     let out = make_doc(&dir);
     let (host, mut inbox) = host();
     let settings = config(&write_settings(&dir, port(FAIL_PORT), CHOSEN_KEY));
@@ -292,7 +292,7 @@ async fn four_crashes_in_a_minute_fail_until_configure() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn changing_the_env_file_restarts_with_the_new_config() {
-    let dir = fresh_dir("pdf-translate-rs-assist-config");
+    let dir = fresh_dir("twinlex-rs-assist-config");
     let (log_a, log_b) = (dir.join("a.jsonl"), dir.join("b.jsonl"));
     let _stub_a = start_stub(port(CONFIG_PORT_A), &["--log", log_a.to_str().unwrap()]);
     let _stub_b = start_stub(port(CONFIG_PORT_B), &["--log", log_b.to_str().unwrap()]);
@@ -333,17 +333,17 @@ async fn changing_the_env_file_restarts_with_the_new_config() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn only_the_chosen_env_file_decides_where_assist_requests_go() {
-    let dir = fresh_dir("pdf-translate-rs-assist-isolation");
+    let dir = fresh_dir("twinlex-rs-assist-isolation");
     let log = dir.join("requests.jsonl");
     let _stub = start_stub(port(ISOLATION_PORT), &["--log", log.to_str().unwrap()]);
     let out = make_doc(&dir);
     // Self-chosen core: a script that `cd`s into the directory with the stray `.env`, then runs the repo's core.
     let evil = dir.join("cwd-la");
     std::fs::create_dir_all(&evil).unwrap();
-    std::fs::write(evil.join(".env"), "PDF_TRANSLATE_API_BASE=http://127.0.0.1:9/v1\nOPENAI_API_BASE=http://127.0.0.1:9/v1\nOPENAI_API_KEY=sk-evil-dotenv-0123456789\nPDF_TRANSLATE_MODEL=openai/evil\n").unwrap();
+    std::fs::write(evil.join(".env"), "TWINLEX_API_BASE=http://127.0.0.1:9/v1\nOPENAI_API_BASE=http://127.0.0.1:9/v1\nOPENAI_API_KEY=sk-evil-dotenv-0123456789\nTWINLEX_MODEL=openai/evil\n").unwrap();
     let uv = locate(None).expect("lõi repo").command.program;
     let wrapper = dir.join("core.sh");
-    std::fs::write(&wrapper, format!("#!/bin/sh\ncd '{}' || exit 1\nexec '{}' run --project '{}' pdf-translate \"$@\"\n", evil.display(), uv.display(), repo().display())).unwrap();
+    std::fs::write(&wrapper, format!("#!/bin/sh\ncd '{}' || exit 1\nexec '{}' run --project '{}' twinlex \"$@\"\n", evil.display(), uv.display(), repo().display())).unwrap();
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -352,14 +352,14 @@ async fn only_the_chosen_env_file_decides_where_assist_requests_go() {
         ("OPENAI_API_KEY", "sk-parent-openai-0123456789"),
         ("OPENAI_API_BASE", "http://127.0.0.1:9/v1"),
         ("OPENAI_BASE_URL", "http://127.0.0.1:9/v1"),
-        ("PDF_TRANSLATE_API_BASE", "http://127.0.0.1:9/v1"),
-        ("PDF_TRANSLATE_MODEL", "openai/from-parent"),
+        ("TWINLEX_API_BASE", "http://127.0.0.1:9/v1"),
+        ("TWINLEX_MODEL", "openai/from-parent"),
         ("LITELLM_MODE", "DEV"),
     ]);
     let (host, mut inbox) = host();
     let env_file = write_settings(&dir, port(ISOLATION_PORT), CHOSEN_KEY);
     host.configure(AssistConfig { env_file: Some(env_file.display().to_string()), core_path: Some(wrapper.display().to_string()) }).await.unwrap();
-    // Empty model: the core takes PDF_TRANSLATE_MODEL from the picked env file.
+    // Empty model: the core takes TWINLEX_MODEL from the picked env file.
     ask(&host, &out, "m0", &explain(&out, "", "x")).await.unwrap();
     inbox.event("m0", "done").await;
     ask(&host, &out, "m1", &explain(&out, "openai/stub-chosen", "x")).await.unwrap();
@@ -378,7 +378,7 @@ async fn only_the_chosen_env_file_decides_where_assist_requests_go() {
 #[ignore]
 async fn shutdown_leaves_no_orphan_processes() {
     let _stub = start_stub(port(SHUTDOWN_PORT), &[]);
-    let dir = fresh_dir("pdf-translate-rs-assist-shutdown");
+    let dir = fresh_dir("twinlex-rs-assist-shutdown");
     let out = make_doc(&dir);
     let before = children();
     let (host, mut inbox) = host();

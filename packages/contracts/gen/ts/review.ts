@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of review.schema.json, and `ReviewLineSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
@@ -71,7 +71,7 @@ export interface ReviewItemOutcome {
 /** review.schema.json, with references to other schema files inlined. */
 export const ReviewLineJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/review.schema.json",
+  "$id": "https://twinlex.invalid/contracts/review.schema.json",
   "title": "ReviewLine",
   "description": "One line of `<out>/review.jsonl`, the review-pass log (`review.ProxyState.log`): only appended to (append and rebuild add to the old log; a new plain translation keeps only the lines of its `run_ids`). Two kinds of line: an edit kept or rejected (`changed`, `rejected`) and the per-batch outcome (`items`). Rust (`parse_review`) reads only the first kind, line by line, and skips every other line (broken, `items`, or without `run_id`).",
   "anyOf": [

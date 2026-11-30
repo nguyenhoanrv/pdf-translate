@@ -1,6 +1,6 @@
 """Fake OpenAI-compatible server for running the whole pipeline without spending money on the API.
 
-Recognizes each kind of pdf-translate prompt and returns an answer in the right format:
+Recognizes each kind of twinlex prompt and returns an answer in the right format:
   - BabelDOC translation requests (JSON array or a single paragraph): return the source paragraph verbatim, prefixed with "[VI] "
   - review pass (draft attached): return exactly the draft
   - pass 0 (summary / glossary extraction / glossary review): empty JSON or a fixed summary
@@ -17,7 +17,7 @@ Recognizes each kind of pdf-translate prompt and returns an answer in the right 
     money)
 
 Usage:  uv run python packages/core/tests/support/stub_llm.py --port 9911
-Then:   OPENAI_API_KEY=stub uv run pdf-translate translate <pdf> --model openai/stub --api-base http://127.0.0.1:9911/v1
+Then:   OPENAI_API_KEY=stub uv run twinlex translate <pdf> --model openai/stub --api-base http://127.0.0.1:9911/v1
 `--port 0` lets the OS pick a free port; the first stdout line always carries the real URL (packages/core/tests/support/pytest_plugin.py
 reads it).
 """
@@ -30,7 +30,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from pdf_translate.review import BATCH_MARKER, SINGLE_MARKER, parse_json_array, source_of_single, sources_of_batch
+from twinlex.review import BATCH_MARKER, SINGLE_MARKER, parse_json_array, source_of_single, sources_of_batch
 
 ASSIST_MARKER = "TRỢ LÝ ĐỌC TÀI LIỆU"
 

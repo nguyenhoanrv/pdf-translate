@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of runs.schema.json, and `RunRecordSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
@@ -81,7 +81,7 @@ export interface PassUsage {
 /** runs.schema.json, with references to other schema files inlined. */
 export const RunRecordJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/runs.schema.json",
+  "$id": "https://twinlex.invalid/contracts/runs.schema.json",
   "title": "RunRecord",
   "description": "One line of `<out>/runs.jsonl`, the run ledger (`runs.py`): one line per translate, append or rebuild run, including failed and cancelled ones; only appended to. Read by Rust (`parse_runs`, line by line: a broken line is skipped) for the Statistics screen and the estimates. Keys in the order `Run.record` writes them. Fields Rust reads as optional are not required even when always written.",
   "type": "object",

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptySet } from "../pdf/page-set";
 import type { Controller } from "../state/controller";
 import { initialState, type AppState } from "../state/store";
-import type { ProviderInfo } from "@pdf-translate/contracts/model-catalog";
+import type { ProviderInfo } from "@twinlex/contracts/model-catalog";
 import type { CatalogRequest, EnvCheck, RecentView } from "../translate/client";
 import { useAppDialogs, type AppDialogs } from "./app-dialogs";
 import type { CountPdf } from "./pdf-chars";

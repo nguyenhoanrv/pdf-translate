@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { ProviderInfo } from "@pdf-translate/contracts/model-catalog";
+import type { ProviderInfo } from "@twinlex/contracts/model-catalog";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { INSTALL_COMMAND } from "../shell/use-notice-toasts";
@@ -10,7 +10,7 @@ import type { ModelServices } from "./use-model-catalog";
 
 afterEach(cleanup);
 
-const MANAGED = "/Users/a/Library/Application Support/vn.pdf-translate/secrets/model.env";
+const MANAGED = "/Users/a/Library/Application Support/vn.twinlex/secrets/model.env";
 const config: ModelConfigPath = { path: MANAGED, exists: true };
 const anthropic: ProviderInfo = {
   id: "anthropic",
@@ -26,7 +26,7 @@ const anthropic: ProviderInfo = {
 /** Configured in the app: the env file is the managed file. */
 const settings: Settings = { envFile: MANAGED, model: "anthropic/claude-haiku-4-5", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system", provider: "anthropic", apiBase: null };
 const ok: EnvCheck = { status: "ok", message: null, model: "anthropic/claude-haiku-4-5", fileModel: null, reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], keyVarsPresent: ["ANTHROPIC_API_KEY"], unverified: [] };
-const info: CoreInfo = { command: { source: "installed", program: "pdf-translate", prefix: [], cwd: null, display: "pdf-translate" }, version: "0.9.0", skipped: [] };
+const info: CoreInfo = { command: { source: "installed", program: "twinlex", prefix: [], cwd: null, display: "twinlex" }, version: "0.9.0", skipped: [] };
 
 function fakeServices(over: Partial<SettingsServices> = {}): SettingsServices {
   return { pickFile: vi.fn(async () => null), checkCore: vi.fn(async () => info), copyText: vi.fn(async () => undefined), ...over };
@@ -64,7 +64,7 @@ describe("Cài đặt", () => {
     for (const name of ["Kết nối", "Model", "Giao diện"]) expect(screen.getByRole("region", { name })).toBeTruthy();
     expect(screen.getByRole("group", { name: "Cấu hình model" })).toBeTruthy();
     expect(screen.queryByRole("radio")).toBeNull();
-    expect(screen.queryByText(/Dùng file \.env|File cấu hình|PDF_TRANSLATE_REVIEW_MODEL/)).toBeNull();
+    expect(screen.queryByText(/Dùng file \.env|File cấu hình|TWINLEX_REVIEW_MODEL/)).toBeNull();
     expect(await screen.findByText("Đã lưu key")).toBeTruthy();
     expect(screen.getByText("Sẵn sàng")).toBeTruthy();
     expect(screen.getByText(/bản cài trên máy · 0\.9\.0/)).toBeTruthy();
@@ -119,7 +119,7 @@ describe("Cài đặt", () => {
   });
 
   it("thiếu lõi: lệnh cài kèm Sao chép lệnh; Kiểm tra lại tìm thấy lõi; Chọn… và Về tự tìm đổi đường dẫn khi Lưu", async () => {
-    const services = fakeServices({ pickFile: vi.fn(async () => "/opt/pdf-translate") });
+    const services = fakeServices({ pickFile: vi.fn(async () => "/opt/twinlex") });
     const { onSave } = setup({ core: { status: "missing", error: "không có trên PATH" }, services });
     expect(screen.getByText("Chưa tìm thấy")).toBeTruthy();
     expect(screen.getByText(INSTALL_COMMAND)).toBeTruthy();
@@ -130,7 +130,7 @@ describe("Cài đặt", () => {
     expect(await screen.findByText("Sẵn sàng")).toBeTruthy();
     expect(services.checkCore).toHaveBeenLastCalledWith(null);
     fireEvent.click(screen.getByRole("button", { name: "Chọn…" }));
-    await waitFor(() => expect(services.checkCore).toHaveBeenLastCalledWith("/opt/pdf-translate"));
+    await waitFor(() => expect(services.checkCore).toHaveBeenLastCalledWith("/opt/twinlex"));
     fireEvent.click(screen.getByRole("button", { name: "Về tự tìm" }));
     expect(services.checkCore).toHaveBeenLastCalledWith(null);
     fireEvent.click(save());

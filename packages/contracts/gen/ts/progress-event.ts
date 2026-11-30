@@ -1,11 +1,11 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of progress-event.schema.json, and `TranslateEventSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
 import * as z from "zod";
 
 /**
- * One stdout line of `pdf-translate translate --progress-json` (`events.Progress`), flushed at once; logs for people go to stderr. Rust (`translate.rs`) parses each line as a `serde_json::Value` and forwards it on `translate://event`; the web UI casts it. New keys may be added, existing ones never change meaning.
+ * One stdout line of `twinlex translate --progress-json` (`events.Progress`), flushed at once; logs for people go to stderr. Rust (`translate.rs`) parses each line as a `serde_json::Value` and forwards it on `translate://event`; the web UI casts it. New keys may be added, existing ones never change meaning.
  */
 export type TranslateEvent = StageEvent | ProgressEvent | DoneEvent | ErrorEvent;
 export type Stage = "ocr" | "glossary" | "translate";
@@ -401,9 +401,9 @@ export interface ErrorEvent {
 /** progress-event.schema.json, with references to other schema files inlined. */
 export const TranslateEventJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/progress-event.schema.json",
+  "$id": "https://twinlex.invalid/contracts/progress-event.schema.json",
   "title": "TranslateEvent",
-  "description": "One stdout line of `pdf-translate translate --progress-json` (`events.Progress`), flushed at once; logs for people go to stderr. Rust (`translate.rs`) parses each line as a `serde_json::Value` and forwards it on `translate://event`; the web UI casts it. New keys may be added, existing ones never change meaning.",
+  "description": "One stdout line of `twinlex translate --progress-json` (`events.Progress`), flushed at once; logs for people go to stderr. Rust (`translate.rs`) parses each line as a `serde_json::Value` and forwards it on `translate://event`; the web UI casts it. New keys may be added, existing ones never change meaning.",
   "type": "object",
   "discriminator": {
     "propertyName": "type"

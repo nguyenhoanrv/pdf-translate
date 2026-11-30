@@ -19,13 +19,13 @@ from pathlib import Path
 
 import pytest
 
-from pdf_translate import resource_path
-from pdf_translate.config import Settings, load_env_file
-from pdf_translate.imagepage.layout import analyze
-from pdf_translate.imagepage.translate import PageTranslator
-from pdf_translate.imagepage.vision import image_only_pages, read_page, write_text_layer_pdf
-from pdf_translate.llm import LLM
-from pdf_translate.review import ProxyState
+from twinlex import resource_path
+from twinlex.config import Settings, load_env_file
+from twinlex.imagepage.layout import analyze
+from twinlex.imagepage.translate import PageTranslator
+from twinlex.imagepage.vision import image_only_pages, read_page, write_text_layer_pdf
+from twinlex.llm import LLM
+from twinlex.review import ProxyState
 from support.image_ocr import SLIDES, require_vision
 from support.paths import CORE, REPO
 
@@ -103,7 +103,7 @@ def test_translate_offline(check, sample, stub_server, tmp_path, monkeypatch):
     indexes, scans, pages = slide_pages(pdf)
     monkeypatch.setenv("OPENAI_API_KEY", "stub")
     settings = Settings.from_env(None, model="openai/stub", api_base=stub_server)
-    translate_and_check(check, settings, CORE / "src/pdf_translate/data/ai-vi.csv", indexes, scans, pages, tmp_path, live=False)
+    translate_and_check(check, settings, CORE / "src/twinlex/data/ai-vi.csv", indexes, scans, pages, tmp_path, live=False)
 
 
 @pytest.mark.samples
@@ -120,7 +120,7 @@ def test_translate_live(check, sample, tmp_path, monkeypatch):
     indexes, scans, pages = slide_pages(pdf)
     glossary = Path(os.environ["IMAGEPAGE_TRANSLATE_GLOSSARY"]) if os.environ.get("IMAGEPAGE_TRANSLATE_GLOSSARY") else None
     if glossary is None:
-        from pdf_translate.glossary import extract_glossary
+        from twinlex.glossary import extract_glossary
 
         layer = tmp_path / "layer.pdf"
         write_text_layer_pdf(pdf, {i: sc.lines for i, sc in scans.items()}, layer)

@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 #![allow(clippy::redundant_closure_call)]
 #![allow(clippy::needless_lifetimes)]
 #![allow(clippy::match_single_binding)]
@@ -255,7 +255,7 @@ pub struct TocReport {
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub skipped: ::std::vec::Vec<::std::num::NonZeroU64>,
 }
-#[doc = "One stdout line of `pdf-translate translate --progress-json` (`events.Progress`), flushed at once; logs for people go to stderr. Rust (`translate.rs`) parses each line as a `serde_json::Value` and forwards it on `translate://event`; the web UI casts it. New keys may be added, existing ones never change meaning."]
+#[doc = "One stdout line of `twinlex translate --progress-json` (`events.Progress`), flushed at once; logs for people go to stderr. Rust (`translate.rs`) parses each line as a `serde_json::Value` and forwards it on `translate://event`; the web UI casts it. New keys may be added, existing ones never change meaning."]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type")]
 pub enum TranslateEvent {

@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of paragraphs.schema.json, and `ParagraphMapFileSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
@@ -32,7 +32,7 @@ export interface ParagraphMapFile {
    */
   run_started_at: string;
   /**
-   * `pdf-translate <version>`.
+   * `twinlex <version>`.
    */
   generator: string;
   /**
@@ -83,7 +83,7 @@ export interface ParagraphRecord {
 /** paragraphs.schema.json, with references to other schema files inlined. */
 export const ParagraphMapFileJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/paragraphs.schema.json",
+  "$id": "https://twinlex.invalid/contracts/paragraphs.schema.json",
   "title": "ParagraphMapFile",
   "description": "`<out>/paragraphs.json`, the paragraph map (`parmap.write_map`): for each paragraph, its boxes on the original and on the translation and both texts. Written by the core (indent 1); read by Rust (`load_paragraph_map`: only checks `version` 1 and a `paragraphs` array, then passes the JSON through), the web UI (`parseParagraphMap`, record by record) and the core. Up to 64 MB.",
   "type": "object",
@@ -109,7 +109,7 @@ export const ParagraphMapFileJsonSchema: z.core.JSONSchema.JSONSchema = {
       "type": "string"
     },
     "generator": {
-      "description": "`pdf-translate <version>`.",
+      "description": "`twinlex <version>`.",
       "type": "string"
     },
     "paragraphs": {

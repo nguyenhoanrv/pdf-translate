@@ -622,7 +622,7 @@ export function useController(): Controller {
   }, [openOrAdd]);
 
   const pickCore = useCallback(async () => {
-    const path = await open({ multiple: false, title: "Chọn chương trình pdf-translate" });
+    const path = await open({ multiple: false, title: "Chọn chương trình twinlex" });
     if (typeof path === "string") changeSettings({ corePath: path });
   }, [changeSettings]);
 

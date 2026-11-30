@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from pdf_translate import config
-from pdf_translate.events import Progress
+from twinlex import config
+from twinlex.events import Progress
 from support.paths import CORE, FIXTURES
 
 SECRET = "sk-or-v1-redactcheck9876543210zyxwvu"
@@ -73,41 +73,41 @@ def test_redact_unit(check, monkeypatch, capsys):
 MANAGED_ENV_FILE = (
     "ANTHROPIC_API_KEY=sk-ant-test=abc==def\n"
     "OPENAI_API_KEY=sk-openai-0123456789\n"
-    "PDF_TRANSLATE_API_BASE=http://localhost:11434/v1\n"
-    "PDF_TRANSLATE_CUSTOM_API_KEY=\n"
+    "TWINLEX_API_BASE=http://localhost:11434/v1\n"
+    "TWINLEX_CUSTOM_API_KEY=\n"
 )
 
 
 def test_managed_env_file_format(check, monkeypatch, tmp_path):
-    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PDF_TRANSLATE_API_BASE", "PDF_TRANSLATE_CUSTOM_API_KEY"):
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TWINLEX_API_BASE", "TWINLEX_CUSTOM_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     path = tmp_path / "model-config.txt"
     path.write_text(MANAGED_ENV_FILE, encoding="utf-8")
     config.load_env_file(path)
     check(os.environ["ANTHROPIC_API_KEY"] == "sk-ant-test=abc==def", "key chứa dấu = được đọc nguyên vẹn")
     check(
-        "PDF_TRANSLATE_CUSTOM_API_KEY" in os.environ and os.environ["PDF_TRANSLATE_CUSTOM_API_KEY"] == "", "biến key riêng có mặt dù rỗng"
+        "TWINLEX_CUSTOM_API_KEY" in os.environ and os.environ["TWINLEX_CUSTOM_API_KEY"] == "", "biến key riêng có mặt dù rỗng"
     )
-    check(os.environ["PDF_TRANSLATE_API_BASE"] == "http://localhost:11434/v1", "base URL đọc đúng")
+    check(os.environ["TWINLEX_API_BASE"] == "http://localhost:11434/v1", "base URL đọc đúng")
     check(
         config.redact("401 sk-ant-test=abc==def và sk-openai-0123456789") == "401 *** và ***",
         "mọi key của file đều bị che, kể cả key chứa =",
     )
     check(
-        config.custom_endpoint_key(os.environ["PDF_TRANSLATE_API_BASE"]) == config.NO_KEY_PLACEHOLDER,
+        config.custom_endpoint_key(os.environ["TWINLEX_API_BASE"]) == config.NO_KEY_PLACEHOLDER,
         "key riêng rỗng: dùng giá trị giữ chỗ",
     )
     check(config.custom_endpoint_key(None) is None, "không có api_base: không áp quy tắc nghiêm ngặt")
 
 
 def run_translate(tmp: Path, cwd: Path, extra_env: dict, *args: str) -> subprocess.CompletedProcess:
-    env = {k: v for k, v in os.environ.items() if not (k.endswith("_API_KEY") or k.startswith(("PDF_TRANSLATE_", "LITELLM_")))}
+    env = {k: v for k, v in os.environ.items() if not (k.endswith("_API_KEY") or k.startswith(("TWINLEX_", "LITELLM_")))}
     env.update(extra_env)
     return subprocess.run(
         [
             sys.executable,
             "-m",
-            "pdf_translate.cli",
+            "twinlex.cli",
             "translate",
             str(PDF),
             "--pages",
@@ -143,11 +143,11 @@ def test_key_never_leaks_from_real_runs(check, stub_llm, tmp_path):
     work.mkdir()
     dotenv = work / ("." + "env")
     dotenv.write_text(
-        "OPENAI_API_KEY=sk-from-working-dir-0000000\nPDF_TRANSLATE_API_BASE=http://127.0.0.1:9/v1\nPDF_TRANSLATE_MODEL=openai/doi-model\n",
+        "OPENAI_API_KEY=sk-from-working-dir-0000000\nTWINLEX_API_BASE=http://127.0.0.1:9/v1\nTWINLEX_MODEL=openai/doi-model\n",
         encoding="utf-8",
     )
     envfile = tmp / "chon.settings"
-    envfile.write_text(f"OPENAI_API_KEY={SECRET}\nPDF_TRANSLATE_API_BASE={stub.url}\nPDF_TRANSLATE_MODEL=openai/stub\n", encoding="utf-8")
+    envfile.write_text(f"OPENAI_API_KEY={SECRET}\nTWINLEX_API_BASE={stub.url}\nTWINLEX_MODEL=openai/stub\n", encoding="utf-8")
     proc = run_translate(tmp, work, {}, "--env-file", str(envfile))
     result = json.loads((tmp / "out" / "result.json").read_text(encoding="utf-8"))
     check(result.get("model") == "openai/stub", f"model lấy từ --env-file, không phải file ở thư mục làm việc ({result.get('model')})")

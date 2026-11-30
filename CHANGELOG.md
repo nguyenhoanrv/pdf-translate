@@ -5,7 +5,7 @@ Thêm mục này trước khi gắn tag `vX.Y.Z`: CI lấy nó làm ghi chú c�
 
 ## [Chưa phát hành]
 
-- App đổi tên thành **Twinlex PDF** và có biểu tượng mới. Dữ liệu cũ (thư viện, ghi chú, cấu hình) vẫn dùng được. Trên Windows, bản mới cài vào thư mục mới, bạn có thể gỡ bản "PDF Translate" cũ.
+- App đổi tên thành **Twinlex PDF** và có biểu tượng mới. Các bản dịch và ghi chú nằm cạnh file PDF vẫn đọc được. Danh sách thư viện và cài đặt của app (model, khóa) không chuyển sang, bạn thêm lại sau khi cập nhật. Trên Windows, bản mới cài vào thư mục mới, bạn có thể gỡ bản "PDF Translate" cũ.
 
 ## [0.1.0] - 2026-11-30
 

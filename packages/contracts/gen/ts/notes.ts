@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of notes.schema.json, and `NotesFileSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
@@ -87,7 +87,7 @@ export interface Highlight {
 /** notes.schema.json, with references to other schema files inlined. */
 export const NotesFileJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/notes.schema.json",
+  "$id": "https://twinlex.invalid/contracts/notes.schema.json",
   "title": "NotesFile",
   "description": "`<out>/notes.json`: highlights and notes of one translation. Written by the app (Rust `save_notes`, compact JSON plus a newline); read by Rust (strict: unknown keys and other versions are rejected), the web UI (`sanitizeNotes`, field by field) and the core (`annotate.py`, item by item).",
   "type": "object",

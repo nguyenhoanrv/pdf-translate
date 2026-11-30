@@ -130,7 +130,7 @@ export function RunSwitches({ choice, onChange, freshDisabled = null }: { choice
 
 /** Why translation cannot start (core missing, config file or key missing, invalid model syntax), or null. `context` names the managed model file. */
 export function startBlocker(settings: NoticeSettings, envCheck: EnvCheck | null, core: AppState["core"], context: ModelContext): string | null {
-  if (core.status === "missing") return "Chưa tìm thấy lõi dịch pdf-translate. Cài lõi hoặc chọn đường dẫn tới lõi trong Cài đặt.";
+  if (core.status === "missing") return "Chưa tìm thấy lõi dịch twinlex. Cài lõi hoặc chọn đường dẫn tới lõi trong Cài đặt.";
   return settingsNotices(settings, envCheck, context).find((n) => n.level === "error")?.text ?? null;
 }
 

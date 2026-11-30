@@ -4,5 +4,5 @@ packages/contracts/corpus/** text eol=lf
 packages/contracts/corpus-invalid/** text eol=lf
 packages/contracts/fixtures/** text eol=lf
 packages/contracts/gen/** text eol=lf
-packages/core/src/pdf_translate/contracts/** text eol=lf
+packages/core/src/twinlex/contracts/** text eol=lf
 apps/desktop/src-tauri/src/contracts/** text eol=lf

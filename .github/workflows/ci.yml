@@ -67,7 +67,7 @@ jobs:
             ~/.cache/babeldoc/fonts
             ~/.cache/babeldoc/cmap
             ~/.cache/babeldoc/tiktoken
-            ~/.cache/pdf-translate/rapidocr
+            ~/.cache/twinlex/rapidocr
           key: ci-models-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: ci-models-${{ runner.os }}-
 
@@ -76,7 +76,7 @@ jobs:
       - name: Warm up BabelDOC and RapidOCR models
         run: |
           uv run python -c "from babeldoc.assets.assets import warmup; warmup()"
-          uv run python -c "from pdf_translate import ocr_rapid; ocr_rapid._engine()"
+          uv run python -c "from twinlex import ocr_rapid; ocr_rapid._engine()"
 
       # No npm cache here: only turbo is installed, and a cache sharing its key with the desktop job would be saved without the desktop's packages.
       - uses: actions/setup-node@v7
@@ -85,7 +85,7 @@ jobs:
 
       # Only turbo (a root devDependency); the core has no npm packages.
       - name: Install turbo
-        run: npm ci --workspace @pdf-translate/core --include-workspace-root
+        run: npm ci --workspace @twinlex/core --include-workspace-root
 
       - name: Configure the runner
         run: nproc; free -m
@@ -93,7 +93,7 @@ jobs:
       # packages/core's test:ci script calls tools/run-test-shards.py ci; after the first `--` come that script's arguments.
       - name: Test the core (${{ matrix.shard }})
         run: >-
-          npx turbo run test:ci --filter=@pdf-translate/core --log-order=stream --log-prefix=none
+          npx turbo run test:ci --filter=@twinlex/core --log-order=stream --log-prefix=none
           -- --shard "${{ matrix.shard }}" -- -v --durations=20
 
       - name: Block personal data in test data
@@ -111,7 +111,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      # The Rust test locate_finds_the_repo_core_via_uv runs `uv run pdf-translate --help` in the repo.
+      # The Rust test locate_finds_the_repo_core_via_uv runs `uv run twinlex --help` in the repo.
       - name: Set up the Python environment
         run: uv sync --frozen
 
@@ -139,12 +139,12 @@ jobs:
 
       # ruff check, ruff format --check and pyright for packages/core (pinned in the `dev` uv group); pyright needs the job's node.
       - name: Lint and typecheck the core
-        run: npx turbo run lint typecheck --filter=@pdf-translate/core --log-order=stream
+        run: npx turbo run lint typecheck --filter=@twinlex/core --log-order=stream
 
       # typecheck (tsc), UI build, then tests: vitest and cargo test (cargo test needs the built UI, see turbo.json);
       # plus typecheck and tests of packages/contracts (corpus through the schemas, the zod validators agree with ajv).
       - name: Typecheck, UI tests, Rust tests and contracts tests
-        run: npx turbo run typecheck test --filter=@pdf-translate/desktop --filter=@pdf-translate/contracts --log-order=stream
+        run: npx turbo run typecheck test --filter=@twinlex/desktop --filter=@twinlex/contracts --log-order=stream
 
       # cargo-typify is installed by scripts/gen.mjs into packages/contracts/.tools (cargo install --locked, about 2 minutes without a cache).
       - uses: actions/cache@v6
@@ -156,4 +156,4 @@ jobs:
       # Regenerates Python, Rust and TS into a temp directory and compares with the committed files; on a difference it prints the diff and exits 1. rustfmt comes from
       # the toolchain pinned in gen.mjs (the script installs a minimal one itself), not the job's stable toolchain.
       - name: Code generated from the schemas matches the committed files
-        run: npm run gen --workspace @pdf-translate/contracts -- --check
+        run: npm run gen --workspace @twinlex/contracts -- --check

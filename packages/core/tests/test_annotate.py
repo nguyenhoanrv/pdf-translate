@@ -1,4 +1,4 @@
-"""Test `pdf-translate annotate` (packages/core/src/pdf_translate/annotate.py) on self-built PDFs, no network needed.
+"""Test `twinlex annotate` (packages/core/src/twinlex/annotate.py) on self-built PDFs, no network needed.
 
   uv run pytest -q packages/core/tests/test_annotate.py
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pymupdf
 
-from pdf_translate.annotate import AnnotateError, annotate
+from twinlex.annotate import AnnotateError, annotate
 from support.paths import CORE
 
 
@@ -53,7 +53,7 @@ def annots(path: Path, page_no: int) -> list:
 
 
 def cli(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-m", "pdf_translate.cli", "annotate", *args], capture_output=True, text=True, cwd=CORE)
+    return subprocess.run([sys.executable, "-m", "twinlex.cli", "annotate", *args], capture_output=True, text=True, cwd=CORE)
 
 
 def test_annotate(check, tmp_path):
@@ -143,7 +143,7 @@ def test_annotate(check, tmp_path):
     check(rep["annotations"] == 5 and len(rep["skipped"]) == 0, f"5 annotation, không bỏ sót ({rep})")
     check(all(t == "Highlight" for t, *_ in a1) and len(a1) == 3, f"trang 1 có 3 highlight ({len(a1)})")
     h1 = next(a for a in a1 if a[1].startswith("Ghi chú"))
-    check(h1[1] == "Ghi chú tiếng Việt: đây là ý chính" and h1[3] == "pdf-translate", "ghi chú tiếng Việt thành nội dung annotation")
+    check(h1[1] == "Ghi chú tiếng Việt: đây là ý chính" and h1[3] == "twinlex", "ghi chú tiếng Việt thành nội dung annotation")
     check(
         abs(h1[2][0] - hello.x0) < 1 and abs(h1[2][1] - hello.y0) < 1,
         f"highlight đầu nằm đúng chỗ chữ HELLO ({h1[2]} so với {tuple(hello)})",

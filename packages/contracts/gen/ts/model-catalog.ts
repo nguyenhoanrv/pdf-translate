@@ -1,11 +1,11 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of model-catalog.schema.json, and `ModelCatalogSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
 import * as z from "zod";
 
 /**
- * The one stdout line of `pdf-translate catalog`: the provider table, plus the models of one provider when `--provider` is given (from LiteLLM's price table, or from the provider itself with `--live`). Rust forwards it unchanged to the web UI.
+ * The one stdout line of `twinlex catalog`: the provider table, plus the models of one provider when `--provider` is given (from LiteLLM's price table, or from the provider itself with `--live`). Rust forwards it unchanged to the web UI.
  */
 export interface ModelCatalog {
   /**
@@ -40,7 +40,7 @@ export interface ProviderInfo {
    */
   prefix: string;
   /**
-   * Environment variable holding the key (`PDF_TRANSLATE_CUSTOM_API_KEY` for `other`, never `OPENAI_API_KEY`).
+   * Environment variable holding the key (`TWINLEX_CUSTOM_API_KEY` for `other`, never `OPENAI_API_KEY`).
    */
   key_var: string;
   requires_key: boolean;
@@ -85,9 +85,9 @@ export interface ModelInfo {
 /** model-catalog.schema.json, with references to other schema files inlined. */
 export const ModelCatalogJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/model-catalog.schema.json",
+  "$id": "https://twinlex.invalid/contracts/model-catalog.schema.json",
   "title": "ModelCatalog",
-  "description": "The one stdout line of `pdf-translate catalog`: the provider table, plus the models of one provider when `--provider` is given (from LiteLLM's price table, or from the provider itself with `--live`). Rust forwards it unchanged to the web UI.",
+  "description": "The one stdout line of `twinlex catalog`: the provider table, plus the models of one provider when `--provider` is given (from LiteLLM's price table, or from the provider itself with `--live`). Rust forwards it unchanged to the web UI.",
   "type": "object",
   "required": [
     "providers",
@@ -162,7 +162,7 @@ export const ModelCatalogJsonSchema: z.core.JSONSchema.JSONSchema = {
           "type": "string"
         },
         "key_var": {
-          "description": "Environment variable holding the key (`PDF_TRANSLATE_CUSTOM_API_KEY` for `other`, never `OPENAI_API_KEY`).",
+          "description": "Environment variable holding the key (`TWINLEX_CUSTOM_API_KEY` for `other`, never `OPENAI_API_KEY`).",
           "type": "string"
         },
         "requires_key": {

@@ -20,7 +20,7 @@ export const DEFAULT_SECONDS_PER_CHAR = DEFAULT_SECONDS / DEFAULT_CHARS;
 export const IMAGE_PAGE_CHARS = Math.round(DEFAULT_CHARS / 16);
 
 /**
- * Coefficients when there is no Japanese history: measured for real with `pdf-translate translate` (pass 0 auto-extracted, with review pass, default model) on two JXIV papers
+ * Coefficients when there is no Japanese history: measured for real with `twinlex translate` (pass 0 auto-extracted, with review pass, default model) on two JXIV papers
  * (2026-11-27): 932 (4 pages, 12,889 characters) 0.0574 USD and 144 s, 936 (7 pages, 21,885 characters) 0.110 USD and
  * 169 s, i.e. 0.0045–0.0050 USD and 0.0077–0.011 seconds per source character (about 0.015 USD/page); not converted to tokens. Japanese is denser
  * than English, so the per-character price is higher.

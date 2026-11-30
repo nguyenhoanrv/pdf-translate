@@ -2,7 +2,7 @@
  "version": 1,
  "source_pdf": "scan.pdf",
  "run_started_at": "<str>",
- "generator": "pdf-translate 0.1.0",
+ "generator": "twinlex 0.1.0",
  "paragraphs": [
   {
    "id": "p1-01-e604c2",

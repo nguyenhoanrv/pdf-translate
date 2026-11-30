@@ -1,7 +1,7 @@
 // Providers and models offered by the app's own model configuration, from the core's `catalog` command (through Rust `fetch_catalog`).
 // The first call may have to start the Python core (`uv run` can take a while), so results are kept for the app session and every call
 // has a deadline. Nothing here knows a provider by name: the table is the core's.
-import type { ModelCatalog, ModelInfo, ProviderInfo } from "@pdf-translate/contracts/model-catalog";
+import type { ModelCatalog, ModelInfo, ProviderInfo } from "@twinlex/contracts/model-catalog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   checkConnection,

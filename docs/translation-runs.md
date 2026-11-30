@@ -22,8 +22,8 @@ Translating a whole book of a few hundred pages at once costs about 8 USD and ma
 need reading. `translate --append` adds some pages to the same translation of the whole book:
 
 ```bash
-pdf-translate translate book.pdf --out book-vi --pages 21-42            # chapter 1 (first time: a normal translation with a page range)
-pdf-translate translate book.pdf --out book-vi --pages 43-62 --append   # add chapter 2 to the same translation
+twinlex translate book.pdf --out book-vi --pages 21-42            # chapter 1 (first time: a normal translation with a page range)
+twinlex translate book.pdf --out book-vi --pages 43-62 --append   # add chapter 2 to the same translation
 ```
 
 Each append runs the existing pipeline on the new pages in a temporary directory next to `--out`, then:
@@ -34,7 +34,7 @@ Each append runs the existing pipeline on the new pages in a temporary directory
 3. swaps the files atomically.
 
 If it fails or is cancelled midway, every old file stays intact (the failed run is written to `last-run.json`). The
-splicing is in `packages/core/src/pdf_translate/book.py` and `splice.py`.
+splicing is in `packages/core/src/twinlex/book.py` and `splice.py`.
 
 - **The new pages are exactly the untranslated pages** in `--pages`: translated pages are never translated again,
   including the boundary page between two parts. A paragraph that straddles the edge between two parts is translated as
@@ -69,16 +69,16 @@ re-laid-out furigana, and Chinese or other source languages are not supported.
 - **Detection.** Nothing to choose: `--source-lang auto` (the default) detects the language from the PDF's text by its
   share of kana and kanji (kana ≥ 5% and kana + kanji ≥ 20% of the characters means Japanese; fewer than 200 characters
   is not enough evidence). A scan gets a quick OCR of its first pages; if that gives too little text, the core stops and
-  asks for `--source-lang en` or `ja`. The code is `packages/core/src/pdf_translate/source_lang.py`.
+  asks for `--source-lang en` or `ja`. The code is `packages/core/src/twinlex/source_lang.py`.
 - **Recorded language.** The language is written to `result.json` (`source_lang`), `translations.json` and
   `runs.jsonl`. Rebuild and append always use the language of the existing translation (passing a different flag
   fails); an old translation without the key is English.
-- **Translation rules** (prompt `packages/core/src/pdf_translate/prompts/system-vi.ja.txt`): person names are written
+- **Translation rules** (prompt `packages/core/src/twinlex/prompts/system-vi.ja.txt`): person names are written
   in the romaji found in the document (otherwise Hepburn, with the original characters in brackets the first time);
   company and product names use their official Latin form; katakana and kanji terms are translated into the usual
   Vietnamese term, with the English original in brackets the first time; references stay verbatim; short headings such
   as 概要 and はじめに are translated. The Japanese→Vietnamese domain table is
-  `packages/core/src/pdf_translate/data/ai-vi.ja.csv`.
+  `packages/core/src/twinlex/data/ai-vi.ja.csv`.
 - **Line-break spaces.** BabelDOC inserts a space at every line break, including between two Japanese characters. The
   proxy handles it: the text sent to the LLM has stray spaces between two CJK characters removed, and terms that
   straddle a line break are added to the request's glossary section (the translation memory key, `review.jsonl` and

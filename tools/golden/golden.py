@@ -7,7 +7,7 @@ No real LLM is called. Every run goes to the fake OpenAI-compatible server (pack
 elsewhere), which logs each request body, so the golden sees the prompts, the glossary block and the review requests
 even though the stub's answers only echo the source text.
 
-The script only drives the CLI as a subprocess (`uv run pdf-translate`) and never imports the core, so it keeps
+The script only drives the CLI as a subprocess (`uv run twinlex`) and never imports the core, so it keeps
 working when the core moves to another directory.
 
 Cases, for every fixture in tools/golden/fixtures/:
@@ -245,7 +245,7 @@ def port_open(port: int) -> bool:
 
 
 def child_env() -> dict[str, str]:
-    """Only what the CLI needs: no PDF_TRANSLATE_*, no provider keys, no LiteLLM settings from the shell."""
+    """Only what the CLI needs: no TWINLEX_*, no provider keys, no LiteLLM settings from the shell."""
     return {"PATH": os.environ.get("PATH", ""), "HOME": str(Path.home()), "TMPDIR": os.environ.get("TMPDIR") or tempfile.gettempdir(),
             "OPENAI_API_KEY": "stub"}
 
@@ -287,7 +287,7 @@ class Runner:
 
     def translate(self, pdf: Path, out_dir: Path, *extra: str) -> tuple[subprocess.CompletedProcess, list[str]]:
         before = len(self.log_lines())
-        cmd = ["uv", "run", "pdf-translate", "translate", str(pdf), "--out", str(out_dir),
+        cmd = ["uv", "run", "twinlex", "translate", str(pdf), "--out", str(out_dir),
                "--model", STUB, "--review-model", STUB, "--glossary-model", STUB,
                "--api-base", f"http://127.0.0.1:{self.stub_port}/v1", "--env-file", os.devnull,
                "--port", str(free_port()), "--progress-json", *extra]

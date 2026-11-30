@@ -1,11 +1,11 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 // Types of assist-request.schema.json, and `AssistRequestSchema`: a zod validator built from the same schema. The validator checks the shape
 // only; the hand-written readers of the app keep their own handling of bad data. The cast is checked by the corpus
 // tests of packages/contracts, which run every corpus file through this validator and through ajv.
 import * as z from "zod";
 
 /**
- * One stdin line of `pdf-translate assist --stdio`. Written only by Rust (`assist.rs` `prepare_ask`, `cancel_line`) after its own checks, never by the web UI; read by the core (`assist.Assistant.handle_line`, key by key: unknown keys are ignored, a bad request gets an `error` event and the session goes on). Lines are under 4 MB.
+ * One stdin line of `twinlex assist --stdio`. Written only by Rust (`assist.rs` `prepare_ask`, `cancel_line`) after its own checks, never by the web UI; read by the core (`assist.Assistant.handle_line`, key by key: unknown keys are ignored, a bad request gets an `error` event and the session goes on). Lines are under 4 MB.
  */
 export type AssistRequest = AskRequest | CancelRequest;
 
@@ -17,7 +17,7 @@ export interface AskRequest {
   type: "ask";
   mode: "explain" | "chat";
   /**
-   * May be absent: then `PDF_TRANSLATE_MODEL` of the env file, then the default model.
+   * May be absent: then `TWINLEX_MODEL` of the env file, then the default model.
    */
   model?: string;
   /**
@@ -53,9 +53,9 @@ export interface CancelRequest {
 /** assist-request.schema.json, with references to other schema files inlined. */
 export const AssistRequestJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/assist-request.schema.json",
+  "$id": "https://twinlex.invalid/contracts/assist-request.schema.json",
   "title": "AssistRequest",
-  "description": "One stdin line of `pdf-translate assist --stdio`. Written only by Rust (`assist.rs` `prepare_ask`, `cancel_line`) after its own checks, never by the web UI; read by the core (`assist.Assistant.handle_line`, key by key: unknown keys are ignored, a bad request gets an `error` event and the session goes on). Lines are under 4 MB.",
+  "description": "One stdin line of `twinlex assist --stdio`. Written only by Rust (`assist.rs` `prepare_ask`, `cancel_line`) after its own checks, never by the web UI; read by the core (`assist.Assistant.handle_line`, key by key: unknown keys are ignored, a bad request gets an `error` event and the session goes on). Lines are under 4 MB.",
   "type": "object",
   "discriminator": {
     "propertyName": "type"
@@ -91,7 +91,7 @@ export const AssistRequestJsonSchema: z.core.JSONSchema.JSONSchema = {
           ]
         },
         "model": {
-          "description": "May be absent: then `PDF_TRANSLATE_MODEL` of the env file, then the default model.",
+          "description": "May be absent: then `TWINLEX_MODEL` of the env file, then the default model.",
           "type": "string"
         },
         "out_dir": {

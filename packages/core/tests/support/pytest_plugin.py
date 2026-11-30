@@ -30,11 +30,11 @@ Fixture API (tests must use these instead of spawning the stub or hard-coding po
 
 Markers: `samples` (needs samples/), `macos` (skipped automatically off macOS), `slow` (runs BabelDOC).
 
-Environment: like the baseline run, every test starts without `*_API_KEY`, `PDF_TRANSLATE_*`, `LITELLM_*`,
+Environment: like the baseline run, every test starts without `*_API_KEY`, `TWINLEX_*`, `LITELLM_*`,
 `ANTHROPIC_*`, `OPENAI_*` and `OPENROUTER_*` variables. Change the environment, PATH or cwd only through `monkeypatch`.
 Build subprocess environments inside the test (not at import time) so they see the cleaned environment.
 On macOS the session also puts support/cpu-provider on PYTHONPATH, so spawned CLI processes run the layout model on
-onnxruntime's CPU provider like Linux (set PDF_TRANSLATE_TEST_COREML=1 to keep CoreML).
+onnxruntime's CPU provider like Linux (set TWINLEX_TEST_COREML=1 to keep CoreML).
 """
 
 from __future__ import annotations
@@ -56,15 +56,15 @@ import pytest
 from support.books import Book, bert_book, synthetic_book
 from support.paths import SAMPLES, STUB, SUPPORT
 
-_ENV_PREFIXES = ("PDF_TRANSLATE_", "LITELLM_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_")
-_STUB_START_TIMEOUT_S = 90  # a cold machine (CI) imports litellm and pdf_translate slowly
+_ENV_PREFIXES = ("TWINLEX_", "LITELLM_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_")
+_STUB_START_TIMEOUT_S = 90  # a cold machine (CI) imports litellm and twinlex slowly
 _TOTALS: dict[str, list[int]] = {}  # test file -> [checks run, checks passed]
 
 
 # ---------- environment ----------
 @pytest.fixture(scope="session", autouse=True)
 def _clean_env() -> Iterator[None]:
-    keep_coreml = bool(os.environ.get("PDF_TRANSLATE_TEST_COREML"))  # read before the prefix sweep below removes it
+    keep_coreml = bool(os.environ.get("TWINLEX_TEST_COREML"))  # read before the prefix sweep below removes it
     with pytest.MonkeyPatch.context() as mp:
         for name in list(os.environ):
             if name.endswith("_API_KEY") or name.startswith(_ENV_PREFIXES):

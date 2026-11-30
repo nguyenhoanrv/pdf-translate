@@ -41,7 +41,7 @@ const seconds = (s: number) => s.toLocaleString("vi-VN", { maximumFractionDigits
 
 /** Wording of a core that cannot be found or run (the core row here, and the catalog of step 1). */
 export function coreMissingText(error: string): { detail: string; fix: string } {
-  return { detail: `Không tìm thấy lõi dịch pdf-translate. ${error}`, fix: `Cài lõi bằng lệnh ${INSTALL_COMMAND} rồi bấm Kiểm tra lại, hoặc chọn đường dẫn tới lõi.` };
+  return { detail: `Không tìm thấy lõi dịch twinlex. ${error}`, fix: `Cài lõi bằng lệnh ${INSTALL_COMMAND} rồi bấm Kiểm tra lại, hoặc chọn đường dẫn tới lõi.` };
 }
 
 /**
@@ -154,7 +154,7 @@ export function StepCheck({ settings, services, dispatch, onCorePath, onOutcome 
   const coreMissing = results.core?.ok === false;
 
   const pickCore = async () => {
-    const path = await services.pickFile("Chọn chương trình pdf-translate").catch(() => null);
+    const path = await services.pickFile("Chọn chương trình twinlex").catch(() => null);
     if (path) onCorePath(path);
   };
 

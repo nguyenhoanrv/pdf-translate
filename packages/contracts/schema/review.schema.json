@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://pdf-translate.invalid/contracts/review.schema.json",
+  "$id": "https://twinlex.invalid/contracts/review.schema.json",
   "title": "ReviewLine",
   "description": "One line of `<out>/review.jsonl`, the review-pass log (`review.ProxyState.log`): only appended to (append and rebuild add to the old log; a new plain translation keeps only the lines of its `run_ids`). Two kinds of line: an edit kept or rejected (`changed`, `rejected`) and the per-batch outcome (`items`). Rust (`parse_review`) reads only the first kind, line by line, and skips every other line (broken, `items`, or without `run_id`).",
   "anyOf": [{ "$ref": "#/definitions/ReviewEntry" }, { "$ref": "#/definitions/ReviewItems" }],

@@ -1,8 +1,8 @@
-"""Test `pdf-translate catalog --provider ID --live` against fake servers, never the network.
+"""Test `twinlex catalog --provider ID --live` against fake servers, never the network.
 
 uv run pytest -q packages/core/tests/test_catalog_live.py
 
-- a self-chosen endpoint ("other"): models come from `{base_url}/models`; only `PDF_TRANSLATE_CUSTOM_API_KEY` is sent, never an
+- a self-chosen endpoint ("other"): models come from `{base_url}/models`; only `TWINLEX_CUSTOM_API_KEY` is sent, never an
   `OPENAI_API_KEY` of the same env file; no key means no Authorization header;
 - the result matches the contract; models the price table does not know carry null prices, embedding models are kept and labelled;
 - errors: a missing key or base URL, a base URL without `/v1`, a server that answers 401 with the key, one that does not speak the
@@ -17,7 +17,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from pdf_translate.contracts.model_catalog import ModelCatalog
+from twinlex.contracts.model_catalog import ModelCatalog
 from support.paths import CORE
 
 CUSTOM = "custom-key-LIVETEST-0123456789"
@@ -31,8 +31,8 @@ def config_file(tmp: Path, *lines: str) -> Path:
 
 
 def run_live(provider: str, config: Path | None, *args: str) -> subprocess.CompletedProcess:
-    clean = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and not k.startswith(("PDF_TRANSLATE_", "LITELLM_"))}
-    cmd = [sys.executable, "-m", "pdf_translate.cli", "catalog", "--provider", provider, "--live", *args]
+    clean = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and not k.startswith(("TWINLEX_", "LITELLM_"))}
+    cmd = [sys.executable, "-m", "twinlex.cli", "catalog", "--provider", provider, "--live", *args]
     if config is not None:
         cmd += ["--env-file", str(config)]
     return subprocess.run(cmd, capture_output=True, text=True, env=clean, cwd=CORE, timeout=180)
@@ -63,7 +63,7 @@ def fixed_server(status: int, body) -> tuple[ThreadingHTTPServer, str]:
 
 def test_other_lists_models_with_only_its_own_key(check, stub_llm, tmp_path):
     stub = stub_llm(log=True, models=["llama3.2", "openai/qwen2.5", "nomic-embed-text"])
-    config = config_file(tmp_path, f"OPENAI_API_KEY={OPENAI}", f"PDF_TRANSLATE_CUSTOM_API_KEY={CUSTOM}")
+    config = config_file(tmp_path, f"OPENAI_API_KEY={OPENAI}", f"TWINLEX_CUSTOM_API_KEY={CUSTOM}")
     proc = run_live("other", config, "--base-url", stub.url)
     lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
     check(proc.returncode == 0 and len(lines) == 1, f"một dòng JSON, mã 0 ({proc.returncode}, {proc.stderr[:200]})")
@@ -90,7 +90,7 @@ def test_other_lists_models_with_only_its_own_key(check, stub_llm, tmp_path):
 
 def test_other_without_key_sends_no_authorization(check, stub_llm, tmp_path):
     stub = stub_llm(log=True)
-    config = config_file(tmp_path, f"OPENAI_API_KEY={OPENAI}", "PDF_TRANSLATE_CUSTOM_API_KEY=")
+    config = config_file(tmp_path, f"OPENAI_API_KEY={OPENAI}", "TWINLEX_CUSTOM_API_KEY=")
     proc = run_live("other", config, "--base-url", stub.url)
     check(
         proc.returncode == 0 and stub.auths() == [""], f"không key: không có header Authorization, key OpenAI không bị gửi ({stub.auths()})"
@@ -98,10 +98,10 @@ def test_other_without_key_sends_no_authorization(check, stub_llm, tmp_path):
 
 
 def test_errors(check, stub_llm, tmp_path):
-    config = config_file(tmp_path, f"OPENAI_API_KEY={OPENAI}", f"PDF_TRANSLATE_CUSTOM_API_KEY={CUSTOM}")
+    config = config_file(tmp_path, f"OPENAI_API_KEY={OPENAI}", f"TWINLEX_CUSTOM_API_KEY={CUSTOM}")
     proc = run_live("other", config)
     check(proc.returncode == 1 and "base URL" in proc.stderr and not proc.stdout.strip(), "thiếu base URL: lỗi rõ")
-    proc = run_live("anthropic", config_file(tmp_path, "PDF_TRANSLATE_CUSTOM_API_KEY=x"))
+    proc = run_live("anthropic", config_file(tmp_path, "TWINLEX_CUSTOM_API_KEY=x"))
     check(proc.returncode == 1 and "ANTHROPIC_API_KEY" in proc.stderr, "thiếu key của provider: nói rõ biến nào")
     proc = run_live("anthropic", None)
     check(proc.returncode == 1 and "ANTHROPIC_API_KEY" in proc.stderr, "không có --env-file: cũng báo thiếu key")

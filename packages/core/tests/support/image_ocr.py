@@ -20,7 +20,7 @@ BERT = "bert/bert.pdf"
 
 
 def require_vision() -> None:
-    from pdf_translate.imagepage.vision import vision_available
+    from twinlex.imagepage.vision import vision_available
 
     if not vision_available():
         pytest.skip("Apple Vision không có trên máy này")
@@ -28,7 +28,7 @@ def require_vision() -> None:
 
 def require_rapid_model() -> None:
     """Skip unless the RapidOCR engine of the scan path builds (model present or downloadable)."""
-    from pdf_translate import ocr_rapid
+    from twinlex import ocr_rapid
 
     try:
         ocr_rapid._engine()

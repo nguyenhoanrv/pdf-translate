@@ -27,8 +27,8 @@ import pymupdf
 import pytest
 from PIL import Image, ImageDraw
 
-from pdf_translate import parmap
-from pdf_translate.ocr import ocr_pdf
+from twinlex import parmap
+from twinlex.ocr import ocr_pdf
 from support.image_ocr import BERT, hide_tesseract, require_rapid_model, tilt_scan
 
 
@@ -168,7 +168,7 @@ def test_word_offsets(check, bert, tmp_path):
 @pytest.mark.slow
 def test_pipeline(check, bert, tmp_path, stub_llm, monkeypatch):
     """Whole pipeline (fake LLM): paragraph boxes in paragraphs.json."""
-    from pdf_translate import cli
+    from twinlex import cli
 
     degrees = 1.0
     scan, _ = tilt_scan(bert, tmp_path, degrees)

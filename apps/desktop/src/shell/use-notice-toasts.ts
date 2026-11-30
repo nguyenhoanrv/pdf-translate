@@ -3,7 +3,7 @@ import { toasts as appToasts, type Toasts } from "../state/toasts";
 import { docJob, type Action, type AppState } from "../state/store";
 import type { LogSnapshot } from "./log-dialog";
 
-export const INSTALL_COMMAND = "uv tool install --from /đường/dẫn/tới/pdf-translate pdf-translate";
+export const INSTALL_COMMAND = "uv tool install --from /đường/dẫn/tới/twinlex twinlex";
 /** Scope of the "chưa tìm thấy lõi" toast: closed once the core is found. */
 const CORE_SCOPE = "core-missing";
 
@@ -52,7 +52,7 @@ export function useNoticeToasts(state: AppState, dispatch: Dispatch<Action>, han
       return;
     }
     toasts.closeScope(CORE_SCOPE);
-    toasts.error("Chưa tìm thấy lõi dịch pdf-translate", {
+    toasts.error("Chưa tìm thấy lõi dịch twinlex", {
       scope: CORE_SCOPE,
       description: `Bạn vẫn đọc được PDF, nhưng chưa dịch được. Cài lõi bằng lệnh ${INSTALL_COMMAND}, hoặc chọn lõi trong Cài đặt.${core.error ? ` Chi tiết: ${core.error}` : ""}`,
       action: { label: "Mở Cài đặt", onClick: () => latest.current.onOpenSettings() },

@@ -1,8 +1,8 @@
 # Command line
 
-The `pdf-translate` command is the translation core (`packages/core`). Its `--help` text, messages and errors are in
+The `twinlex` command is the translation core (`packages/core`). Its `--help` text, messages and errors are in
 Vietnamese; this page describes them in English. The authority for the exact flags is
-`uv run pdf-translate <command> --help`, built in `packages/core/src/pdf_translate/cli.py`.
+`uv run twinlex <command> --help`, built in `packages/core/src/twinlex/cli.py`.
 
 | Command | Purpose |
 |---|---|
@@ -15,26 +15,26 @@ Vietnamese; this page describes them in English. The authority for the exact fla
 | `check --env-file FILE [--model M]` | Check the configuration and the connection to the model |
 | `catalog [--provider ID [--live --env-file FILE [--base-url URL]]]` | List the providers, or one provider's models (the reader app's model picker) |
 
-`pdf-translate --version` prints the version.
+`twinlex --version` prints the version.
 
 ## Configuration
 
 Copy `.env.example` to `.env` in the directory you run the command from, fill in your provider's key and choose a
-model. The variables are read by `packages/core/src/pdf_translate/config.py`; every one can be overridden on the
+model. The variables are read by `packages/core/src/twinlex/config.py`; every one can be overridden on the
 command line (`--model`, `--review-model`, `--glossary-model`, `--api-base`, `--qps`, `--workers`, `--env-file`).
 
 | Variable | Meaning |
 |---|---|
 | `*_API_KEY` | The provider's key (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, ...) |
-| `PDF_TRANSLATE_MODEL` | Translation model, LiteLLM syntax (default `openrouter/deepseek/deepseek-chat`; for example `anthropic/claude-sonnet-4-5`, `gemini/gemini-2.5-pro`) |
-| `PDF_TRANSLATE_REVIEW_MODEL`, `PDF_TRANSLATE_GLOSSARY_MODEL` | The review pass and pass 0 can use a model other than the translation model. Pass 0 costs as many tokens as the translation pass, so a cheap model suits it |
-| `PDF_TRANSLATE_API_BASE` | Your own OpenAI-compatible server (Ollama, LM Studio), used with `openai/<model name>` |
-| `PDF_TRANSLATE_CUSTOM_API_KEY` | The key of that own server. Once `PDF_TRANSLATE_API_BASE` (or `--api-base`) is set **and this variable is present, even empty**, the core sends exactly this value (a placeholder when empty) and never `OPENAI_API_KEY` or another provider's key, so a real key cannot reach an arbitrary URL. A `.env` without this variable behaves as before: the server receives `OPENAI_API_KEY`. The reader app always writes it for its "Other" provider |
-| `PDF_TRANSLATE_QPS` | Default 8. Both limits the requests per second and decides how many translation requests run in parallel. On 429 errors from the provider, lower it to 4 |
-| `PDF_TRANSLATE_WORKERS` | Default 16. Number of threads of pass 0 and number of contents pages translated at once |
-| `PDF_TRANSLATE_PROVIDER_SORT` | With OpenRouter models, every call asks for the fastest provider of that model: `throughput` (default), `latency`, `price`, or `default` to let OpenRouter split as before. 429 errors are retried up to 6 times over about a minute |
-| `PDF_TRANSLATE_IMAGE_OCR` | `vision` or `rapid`: force the engine that reads image-only pages |
-| `PDF_TRANSLATE_DEBUG_IMAGEPAGE` | `1` writes layout debug images into `imagepage-debug/` |
+| `TWINLEX_MODEL` | Translation model, LiteLLM syntax (default `openrouter/deepseek/deepseek-chat`; for example `anthropic/claude-sonnet-4-5`, `gemini/gemini-2.5-pro`) |
+| `TWINLEX_REVIEW_MODEL`, `TWINLEX_GLOSSARY_MODEL` | The review pass and pass 0 can use a model other than the translation model. Pass 0 costs as many tokens as the translation pass, so a cheap model suits it |
+| `TWINLEX_API_BASE` | Your own OpenAI-compatible server (Ollama, LM Studio), used with `openai/<model name>` |
+| `TWINLEX_CUSTOM_API_KEY` | The key of that own server. Once `TWINLEX_API_BASE` (or `--api-base`) is set **and this variable is present, even empty**, the core sends exactly this value (a placeholder when empty) and never `OPENAI_API_KEY` or another provider's key, so a real key cannot reach an arbitrary URL. A `.env` without this variable behaves as before: the server receives `OPENAI_API_KEY`. The reader app always writes it for its "Other" provider |
+| `TWINLEX_QPS` | Default 8. Both limits the requests per second and decides how many translation requests run in parallel. On 429 errors from the provider, lower it to 4 |
+| `TWINLEX_WORKERS` | Default 16. Number of threads of pass 0 and number of contents pages translated at once |
+| `TWINLEX_PROVIDER_SORT` | With OpenRouter models, every call asks for the fastest provider of that model: `throughput` (default), `latency`, `price`, or `default` to let OpenRouter split as before. 429 errors are retried up to 6 times over about a minute |
+| `TWINLEX_IMAGE_OCR` | `vision` or `rapid`: force the engine that reads image-only pages |
+| `TWINLEX_DEBUG_IMAGEPAGE` | `1` writes layout debug images into `imagepage-debug/` |
 
 Keys are read only from the environment and from `--env-file` (default `.env` in the current directory); litellm does
 not load any other `.env`. Every `*_API_KEY` value is redacted from `run.log`, stderr and the JSONL events.
@@ -48,7 +48,7 @@ The ones used most often. Positional: the PDF, then optional arguments for pdf2z
 | `--out DIR` | Output directory (default `<name>-vi/` next to the source file) |
 | `--no-review` | Turn the review pass off (both the glossary review and the translation review): faster and about half the cost |
 | `--glossary file.csv` | Use an existing glossary (`source,target,tgt_lng`), skipping pass 0 |
-| `--core file.csv` | Domain table used as a reference by pass 0 (default: the bundled AI/NLP table `packages/core/src/pdf_translate/data/ai-vi.csv`) |
+| `--core file.csv` | Domain table used as a reference by pass 0 (default: the bundled AI/NLP table `packages/core/src/twinlex/data/ai-vi.csv`) |
 | `--pages 1-3,7` | Translate only some pages (syntax `1,3,5-8`, `5-` to the end, `-3` from page 1); pass 0 also extracts terms only from those pages. Page numbers outside the document are dropped; an empty `--pages` means the whole document, except with `--append`, where it is refused. A normal translation into a directory that already holds a translation made of several parts must cover every translated page; otherwise it fails and suggests `--append` (so the other parts do not turn back into English) |
 | `--append` | Translate the pages of `--pages` that are not translated yet into the book translation already in `--out` (both required). Only new pages call the LLM; the translation, paragraph map, translation memory, highlights, notes and edits of the old part stay as they are, including glossary edits waiting for a rebuild. See [long books](translation-runs.md#long-books-translated-in-parts). Not combined with `--rebuild` or `--ignore-cache` |
 | `--image-mode auto\|overlay\|babeldoc` | How image-only pages are handled. `auto` (default): Apple Vision (macOS) or RapidOCR (elsewhere) reads the text, then the translation is redrawn on the image with colour, font and size taken from the image. `overlay`: always redraw, fail if the machine has no engine. `babeldoc`: RapidOCR OCR then BabelDOC (white boxes, black text, colour and font lost) |
@@ -114,19 +114,19 @@ The result is recorded under `figures` in `result.json`, and the labels appear i
 ## `--progress-json`
 
 stdout carries only JSON, one event per line (`stage`, `progress`, `done`, `error`); the human-readable log goes to
-stderr. Meant for other programs that call `pdf-translate`; cancel with SIGTERM (exit code 130).
+stderr. Meant for other programs that call `twinlex`; cancel with SIGTERM (exit code 130).
 
 - `stage` and `progress` carry `cost_usd`: the money the run has spent so far. It never decreases, the last event before
   `done` equals `result.cost_usd`, and it is `null` when the provider does not report prices.
 - `done` carries the content of `result.json`.
 - The shape is `packages/contracts/schema/progress-event.schema.json`; the emitter is
-  `packages/core/src/pdf_translate/events.py`. New fields are only added; old fields never change meaning.
+  `packages/core/src/twinlex/events.py`. New fields are only added; old fields never change meaning.
 
 The reader app refuses a core too old to have `--progress-json`.
 
 ## `check`
 
-`pdf-translate check --env-file <file> [--model <m>]` checks the configuration and the connection:
+`twinlex check --env-file <file> [--model <m>]` checks the configuration and the connection:
 
 - reads the configuration file (as the translate command does);
 - sends the cheapest request (one output token, no retry) to the model through LiteLLM;
@@ -134,11 +134,11 @@ The reader app refuses a core too old to have `--progress-json`.
   or LiteLLM's price table knows the model's price; `error` has the key redacted; the key is never printed.
 
 Exit code 0 when `ok`, 1 otherwise. A missing file, a missing key, a wrong model or a network error all give
-`ok: false` with the reason. Without `--model`, it checks `PDF_TRANSLATE_MODEL` of the file, then the default model.
+`ok: false` with the reason. Without `--model`, it checks `TWINLEX_MODEL` of the file, then the default model.
 
 ## `catalog`
 
-`pdf-translate catalog` prints exactly one JSON line (schema `packages/contracts/schema/model-catalog.schema.json`).
+`twinlex catalog` prints exactly one JSON line (schema `packages/contracts/schema/model-catalog.schema.json`).
 
 - Without options: the provider table (`id`, label, LiteLLM `prefix`, key variable, whether a key or a base URL is needed,
   default model). The table is `PROVIDERS` in `config.py`; adding a provider to the reader app is adding a row there.
@@ -146,14 +146,14 @@ Exit code 0 when `ok`, 1 otherwise. A missing file, a missing key, a wrong model
   (the command sets `LITELLM_LOCAL_MODEL_COST_MAP`, so it works offline and is fixed by the installed LiteLLM version).
   The table is a suggestion list, not what the provider serves now: OpenRouter and `other` have no entries in it.
 - `--provider ID --live --env-file FILE`: asks the provider itself (10 s timeout) with that provider's key from the
-  file; `other` needs `--base-url` and uses only `PDF_TRANSLATE_CUSTOM_API_KEY`. Models that are not for text (embedding,
+  file; `other` needs `--base-url` and uses only `TWINLEX_CUSTOM_API_KEY`. Models that are not for text (embedding,
   speech, image) are kept and marked `chat: false`.
 
 Errors go to stderr with exit code 1; keys are redacted.
 
 ## `assist`
 
-`pdf-translate assist --stdio` is the reading assistant that stays running for the reader app.
+`twinlex assist --stdio` is the reading assistant that stays running for the reader app.
 
 - Requests arrive as JSONL on stdin: `{"id", "type": "ask", "mode": "explain|chat", "model", "out_dir", "selection",
   "paragraph_id", "side", "messages"}` or `{"id", "type": "cancel"}`. Shape:
@@ -163,7 +163,7 @@ Errors go to stderr with exit code 1; keys are redacted.
 - The context sent to the LLM holds the source paragraph and its translation (from `paragraphs.json`), the glossary
   terms found in the paragraph, and the document's summary and domain. Text taken from the document is wrapped in
   delimiters with a random code, and the prompt states that it is data, not instructions.
-- An empty `model` in the request uses `PDF_TRANSLATE_MODEL` of the env file, then the core's default model (the same
+- An empty `model` in the request uses `TWINLEX_MODEL` of the env file, then the core's default model (the same
   order as the translation pass).
 - A missing key makes each request return a Vietnamese `error`; the process does not die. It exits when stdin closes.
 
@@ -171,7 +171,7 @@ Options: `--env-file` (default `.env` in the current directory), `--api-base`.
 
 ## `annotate`
 
-`pdf-translate annotate <pdf> --notes <out>/notes.json --side src|dst --out <file>` exports the reader's highlights and
+`twinlex annotate <pdf> --notes <out>/notes.json --side src|dst --out <file>` exports the reader's highlights and
 notes as PDF annotations to open in Preview.
 
 - `--side src` is the original, `dst` the translation. A highlight made on the other side, or a "needs review" one, is
@@ -190,7 +190,7 @@ uv run python packages/core/tests/support/stub_llm.py --port 9911
 ```
 
 ```bash
-OPENAI_API_KEY=stub uv run pdf-translate translate samples/scan/attention-scanned.pdf --out /tmp/try --model openai/stub --api-base http://127.0.0.1:9911/v1 --pages 1-2
+OPENAI_API_KEY=stub uv run twinlex translate samples/scan/attention-scanned.pdf --out /tmp/try --model openai/stub --api-base http://127.0.0.1:9911/v1 --pages 1-2
 ```
 
 `samples/` is gitignored and exists only on the owner's machine; any PDF works in its place.

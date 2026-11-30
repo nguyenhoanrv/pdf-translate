@@ -1,12 +1,12 @@
-// Contract between the UI and the assistant `pdf-translate assist --stdio` (through the Rust `assist_*` commands).
+// Contract between the UI and the assistant `twinlex assist --stdio` (through the Rust `assist_*` commands).
 // The webview never sends raw strings to the core's stdin: Rust receives a typed request, checks its size, then builds the JSON line itself.
 // The contract for the stdin and stdout lines lives in packages/contracts/schema/ (assist-request, assist-event); the event types here are
-// generated from it (@pdf-translate/contracts). `AskRequest` below is the request the webview sends to Rust, not a stdin line.
+// generated from it (@twinlex/contracts). `AskRequest` below is the request the webview sends to Rust, not a stdin line.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type * as assistEvent from "@pdf-translate/contracts/assist-event";
-import type * as assistRequest from "@pdf-translate/contracts/assist-request";
-import type * as notes from "@pdf-translate/contracts/notes";
+import type * as assistEvent from "@twinlex/contracts/assist-event";
+import type * as assistRequest from "@twinlex/contracts/assist-request";
+import type * as notes from "@twinlex/contracts/notes";
 
 export type AssistMode = assistRequest.AskRequest["mode"];
 export type Side = notes.Side;

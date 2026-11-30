@@ -5,7 +5,7 @@ vi.mock("@tauri-apps/plugin-store", () => ({ load: vi.fn() }));
 
 import type { EnvCheck } from "../translate/client";
 import { shortcutFor } from "../shell/shortcuts";
-import type { ProviderInfo } from "@pdf-translate/contracts/model-catalog";
+import type { ProviderInfo } from "@twinlex/contracts/model-catalog";
 import { isAppMode, isLegacyEnvFile, managedEnvFile, modelArg, modelError, normalizePath, sanitizeSettings, settingsNotices, translateBlocker } from "./settings";
 import { initialState, reducer } from "./store";
 
@@ -21,7 +21,7 @@ const okCheck: EnvCheck = {
   keyVarsPresent: [],
   unverified: [],
 };
-const MANAGED = "/Users/a/Library/Application Support/vn.pdf-translate/secrets/model.env";
+const MANAGED = "/Users/a/Library/Application Support/vn.twinlex/secrets/model.env";
 const configured = { envFile: MANAGED, model: "openrouter/deepseek/deepseek-chat", provider: "openrouter", apiBase: null };
 const ctx = { managedPath: MANAGED };
 
@@ -117,7 +117,7 @@ describe("shortcut", () => {
 });
 
 describe("the app's own model configuration", () => {
-  const managedPath = "/Users/a/Library/Application Support/vn.pdf-translate/secrets/model.env";
+  const managedPath = "/Users/a/Library/Application Support/vn.twinlex/secrets/model.env";
   const anthropic: ProviderInfo = {
     id: "anthropic",
     label: "Anthropic",
@@ -129,7 +129,7 @@ describe("the app's own model configuration", () => {
     models_base: null,
     live_only: false,
   };
-  const other: ProviderInfo = { ...anthropic, id: "other", label: "Khác", prefix: "openai", key_var: "PDF_TRANSLATE_CUSTOM_API_KEY", requires_key: false, needs_base_url: true, default_model: null };
+  const other: ProviderInfo = { ...anthropic, id: "other", label: "Khác", prefix: "openai", key_var: "TWINLEX_CUSTOM_API_KEY", requires_key: false, needs_base_url: true, default_model: null };
   const context = { managedPath, providers: [anthropic, other] };
   const app = { envFile: managedPath, model: "anthropic/claude-haiku-4-5", provider: "anthropic", apiBase: null };
   const withKey: EnvCheck = { ...okCheck, keyVarsPresent: ["ANTHROPIC_API_KEY"] };

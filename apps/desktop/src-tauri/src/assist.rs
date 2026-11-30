@@ -1,8 +1,8 @@
-//! Keeps the `pdf-translate assist --stdio` assistant process alive and relays questions and answers between the UI and the core.
+//! Keeps the `twinlex assist --stdio` assistant process alive and relays questions and answers between the UI and the core.
 //!
 //! Contract with the UI: `apps/desktop/src/translate/assist.ts`. Contract with the core (JSONL over stdin/stdout): the schemas
 //! `packages/contracts/schema/assist-request.schema.json` and `assist-event.schema.json`, read in
-//! `packages/core/src/pdf_translate/assist.py`. Stdout lines are forwarded to the UI verbatim.
+//! `packages/core/src/twinlex/assist.py`. Stdout lines are forwarded to the UI verbatim.
 //! The webview never sends a raw string to stdin: `assist_ask` takes a typed `AskRequest`, checks every limit, checks that `out_dir` is a known translation directory (`sidecar_files::known_out_dir`), then Rust serializes it itself into
 //! exactly one JSON line.
 //!
@@ -80,7 +80,7 @@ pub struct ChatMessage {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AskRequest {
     pub mode: AssistMode,
-    /// Empty means the core uses `PDF_TRANSLATE_MODEL` from the env file.
+    /// Empty means the core uses `TWINLEX_MODEL` from the env file.
     pub model: String,
     pub out_dir: String,
     #[serde(default)]
@@ -978,7 +978,7 @@ mod tests {
 
     fn fake_core(cwd: Option<&str>) -> CoreInfo {
         CoreInfo {
-            command: CoreCommand { source: CoreSource::Repo, program: "/usr/bin/uv".into(), prefix: vec!["run".into(), "pdf-translate".into()], cwd: cwd.map(PathBuf::from), display: "uv".into() },
+            command: CoreCommand { source: CoreSource::Repo, program: "/usr/bin/uv".into(), prefix: vec!["run".into(), "twinlex".into()], cwd: cwd.map(PathBuf::from), display: "uv".into() },
             version: "test".into(),
             skipped: vec![],
         }
@@ -988,7 +988,7 @@ mod tests {
     fn command_uses_env_file_scrubbed_env_and_piped_stdin() {
         let cmd = build_assist_command(&fake_core(Some("/repo")), Some("/Users/a/khóa của tôi.settings"));
         let args: Vec<String> = cmd.as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert_eq!(args, ["run", "pdf-translate", "assist", "--stdio", "--env-file", "/Users/a/khóa của tôi.settings"]);
+        assert_eq!(args, ["run", "twinlex", "assist", "--stdio", "--env-file", "/Users/a/khóa của tôi.settings"]);
         assert_eq!(cmd.as_std().get_current_dir(), Some(Path::new("/repo")));
         let removed: Vec<OsString> = cmd.as_std().get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_os_string()).collect();
         for (name, _) in std::env::vars_os() {
@@ -1052,7 +1052,7 @@ mod tests {
     #[cfg(unix)]
     fn slow_core(name: &str, delay: &str) -> CoreInfo {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("pdf-translate-assist-slow-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-assist-slow-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("core.sh");
         std::fs::write(&script, format!("#!/bin/sh\nsleep {delay}\necho '{{\"type\":\"ready\",\"version\":\"gia\"}}'\nexec cat >/dev/null\n")).unwrap();

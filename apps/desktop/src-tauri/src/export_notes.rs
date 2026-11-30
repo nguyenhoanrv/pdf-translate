@@ -1,4 +1,4 @@
-//! Exports highlights and notes to a PDF with annotations: runs the core's `pdf-translate annotate`, and the core writes the file itself.
+//! Exports highlights and notes to a PDF with annotations: runs the core's `twinlex annotate`, and the core writes the file itself.
 //!
 //! The webview has no permission to write files and may not choose arbitrary paths for the core to read. Every argument is checked here:
 //!   - `out_dir` is a known translation directory (`sidecar_files::check_out_dir`) with a readable `notes.json`;
@@ -257,7 +257,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pdf-translate-export-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-export-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dunce::canonicalize(dir).unwrap()

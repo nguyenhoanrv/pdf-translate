@@ -1,5 +1,5 @@
-"""The core reads and writes intermediate files through types generated from the schema (`pdf_translate.contracts`,
-`pdf_translate.contracts_io`).
+"""The core reads and writes intermediate files through types generated from the schema (`twinlex.contracts`,
+`twinlex.contracts_io`).
 
   uv run pytest -q packages/core/tests/test_contracts_io.py
 
@@ -21,8 +21,8 @@ import time
 from pathlib import Path
 from typing import get_args
 
-from pdf_translate import annotate, assist, contracts_io, edits, parmap
-from pdf_translate.contracts import (
+from twinlex import annotate, assist, contracts_io, edits, parmap
+from twinlex.contracts import (
     assist_event,
     assist_request,
     chat,
@@ -38,10 +38,10 @@ from pdf_translate.contracts import (
     runs,
     translations,
 )
-from pdf_translate.events import Progress
-from pdf_translate.memory import TranslationMemory
-from pdf_translate.review import ProxyState, override_problem
-from pdf_translate.runs import Run
+from twinlex.events import Progress
+from twinlex.memory import TranslationMemory
+from twinlex.review import ProxyState, override_problem
+from twinlex.runs import Run
 from support.paths import FIXTURES, REPO
 
 CONTRACTS = REPO / "packages" / "contracts"

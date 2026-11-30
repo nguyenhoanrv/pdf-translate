@@ -71,7 +71,7 @@ def verify(base: list[str], shards: dict[str, list[str]]) -> None:
 
 
 def run_all(shards: dict[str, list[str]]) -> int:
-    logs = Path(tempfile.mkdtemp(prefix="pdf-translate-shards-"))
+    logs = Path(tempfile.mkdtemp(prefix="twinlex-shards-"))
     start = time.monotonic()
     procs: dict[str, subprocess.Popen] = {}
     failed: list[str] = []

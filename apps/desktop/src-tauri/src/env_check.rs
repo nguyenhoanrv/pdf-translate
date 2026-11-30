@@ -1,8 +1,8 @@
 //! Checks whether the env file the user picked has a key for the model that will be used, so Settings can warn before translating.
 //!
 //! Returns only yes/no and variable names: key values never leave this function and never pass through the webview. The model names
-//! (`PDF_TRANSLATE_MODEL`, `PDF_TRANSLATE_REVIEW_MODEL`, `PDF_TRANSLATE_GLOSSARY_MODEL`) are returned so Settings can show them
-//! read-only. The file-reading and key-checking rules follow the core (`packages/core/src/pdf_translate/config.py`: `load_env_file`,
+//! (`TWINLEX_MODEL`, `TWINLEX_REVIEW_MODEL`, `TWINLEX_GLOSSARY_MODEL`) are returned so Settings can show them
+//! read-only. The file-reading and key-checking rules follow the core (`packages/core/src/twinlex/config.py`: `load_env_file`,
 //! `ensure_provider_key`, `Settings.from_env`) so the result matches what happens when the core actually runs.
 
 use crate::translate::normalize_model;
@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
 
-/// The core's default model when the env file does not set `PDF_TRANSLATE_MODEL` (`config.DEFAULT_MODEL`).
+/// The core's default model when the env file does not set `TWINLEX_MODEL` (`config.DEFAULT_MODEL`).
 pub const DEFAULT_MODEL: &str = "openrouter/deepseek/deepseek-chat";
 /// Placeholder value in `.env.example`: treated as no key filled in (`config.PLACEHOLDER`).
 const PLACEHOLDER: &str = "DIEN-KEY";
@@ -40,7 +40,7 @@ fn provider_of(model: &str) -> &str {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EnvStatus {
-    /// Every model has a key (or the file sets `PDF_TRANSLATE_API_BASE`; a self-chosen server may need no key).
+    /// Every model has a key (or the file sets `TWINLEX_API_BASE`; a self-chosen server may need no key).
     Ok,
     /// The user has not picked an env file.
     NoFile,
@@ -68,15 +68,15 @@ pub struct EnvCheck {
     pub status: EnvStatus,
     /// Human-readable explanation when the status is not `ok`.
     pub message: Option<String>,
-    /// Model the core will translate with: the model in Settings, else the file's `PDF_TRANSLATE_MODEL`, then the default.
+    /// Model the core will translate with: the model in Settings, else the file's `TWINLEX_MODEL`, then the default.
     pub model: String,
-    /// `PDF_TRANSLATE_MODEL` in the env file, if any.
+    /// `TWINLEX_MODEL` in the env file, if any.
     pub file_model: Option<String>,
-    /// `PDF_TRANSLATE_REVIEW_MODEL` in the env file, if any (still in effect; Settings shows it read-only).
+    /// `TWINLEX_REVIEW_MODEL` in the env file, if any (still in effect; Settings shows it read-only).
     pub review_model: Option<String>,
-    /// `PDF_TRANSLATE_GLOSSARY_MODEL` in the env file, if any.
+    /// `TWINLEX_GLOSSARY_MODEL` in the env file, if any.
     pub glossary_model: Option<String>,
-    /// The file sets `PDF_TRANSLATE_API_BASE` (a self-chosen OpenAI-compatible server); the URL is not returned.
+    /// The file sets `TWINLEX_API_BASE` (a self-chosen OpenAI-compatible server); the URL is not returned.
     pub custom_api_base: bool,
     pub missing: Vec<MissingKey>,
     /// Names (never values) of the `*_API_KEY` variables that hold a real value: the app uses it to say "key saved" without ever seeing the key.
@@ -125,11 +125,11 @@ fn non_empty(vars: &HashMap<String, String>, name: &str) -> Option<String> {
 /// Checks the contents of an env file for the chosen model (empty means take it from the file, then the default).
 pub fn check_text(text: &str, chosen_model: Option<&str>) -> EnvCheck {
     let vars = parse_env(text);
-    let file_model = non_empty(&vars, "PDF_TRANSLATE_MODEL");
+    let file_model = non_empty(&vars, "TWINLEX_MODEL");
     let model = chosen_model.map(str::to_string).or_else(|| file_model.clone()).unwrap_or_else(|| DEFAULT_MODEL.to_string());
-    let review_model = non_empty(&vars, "PDF_TRANSLATE_REVIEW_MODEL");
-    let glossary_model = non_empty(&vars, "PDF_TRANSLATE_GLOSSARY_MODEL");
-    let custom_api_base = non_empty(&vars, "PDF_TRANSLATE_API_BASE").is_some();
+    let review_model = non_empty(&vars, "TWINLEX_REVIEW_MODEL");
+    let glossary_model = non_empty(&vars, "TWINLEX_GLOSSARY_MODEL");
+    let custom_api_base = non_empty(&vars, "TWINLEX_API_BASE").is_some();
 
     let mut missing: Vec<MissingKey> = Vec::new();
     let mut unverified: Vec<String> = Vec::new();
@@ -213,7 +213,7 @@ mod tests {
     const KEY: &str = "sk-or-v1-abcdef0123456789";
 
     fn write(name: &str, text: &str) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!("pdf-translate-envcheck-{}-{name}.settings", std::process::id()));
+        let path = std::env::temp_dir().join(format!("twinlex-envcheck-{}-{name}.settings", std::process::id()));
         std::fs::write(&path, text).unwrap();
         path
     }
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn result_never_contains_the_key_value() {
-        let text = format!("OPENROUTER_API_KEY={KEY}\nPDF_TRANSLATE_REVIEW_MODEL=anthropic/x\n");
+        let text = format!("OPENROUTER_API_KEY={KEY}\nTWINLEX_REVIEW_MODEL=anthropic/x\n");
         for model in [Some("openrouter/a/b"), Some("anthropic/x"), None] {
             let json = serde_json::to_string(&check_text(&text, model)).unwrap();
             assert!(!json.contains(KEY), "{json}");
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn empty_chosen_model_falls_back_to_file_then_default() {
-        let c = check_text("PDF_TRANSLATE_MODEL=gemini/gemini-2.5-pro\nGEMINI_API_KEY=g-123456\n", None);
+        let c = check_text("TWINLEX_MODEL=gemini/gemini-2.5-pro\nGEMINI_API_KEY=g-123456\n", None);
         assert_eq!((c.status, c.model.as_str(), c.file_model.as_deref()), (EnvStatus::Ok, "gemini/gemini-2.5-pro", Some("gemini/gemini-2.5-pro")));
         let c = check_text("", None);
         assert_eq!(c.model, DEFAULT_MODEL);
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn review_and_glossary_models_from_file_are_shown_and_checked() {
-        let text = format!("OPENROUTER_API_KEY={KEY}\nPDF_TRANSLATE_REVIEW_MODEL=anthropic/claude-sonnet-4-5\nPDF_TRANSLATE_GLOSSARY_MODEL=openrouter/cheap\n");
+        let text = format!("OPENROUTER_API_KEY={KEY}\nTWINLEX_REVIEW_MODEL=anthropic/claude-sonnet-4-5\nTWINLEX_GLOSSARY_MODEL=openrouter/cheap\n");
         let c = check_text(&text, Some("openrouter/deepseek/deepseek-chat"));
         assert_eq!(c.review_model.as_deref(), Some("anthropic/claude-sonnet-4-5"));
         assert_eq!(c.glossary_model.as_deref(), Some("openrouter/cheap"));
@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn custom_api_base_needs_no_key() {
-        let c = check_text("PDF_TRANSLATE_API_BASE=http://127.0.0.1:11434/v1\n", Some("openai/llama3"));
+        let c = check_text("TWINLEX_API_BASE=http://127.0.0.1:11434/v1\n", Some("openai/llama3"));
         assert_eq!(c.status, EnvStatus::Ok);
         assert!(c.custom_api_base);
         assert!(!serde_json::to_string(&c).unwrap().contains("11434"), "không trả URL");

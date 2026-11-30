@@ -1,6 +1,6 @@
 {
   "productName": "Twinlex PDF Dev",
-  "identifier": "com.pdftranslate.reader.dev",
+  "identifier": "com.twinlex.pdf.dev",
   "bundle": {
     "icon": [
       "icons-dev/32x32.png",

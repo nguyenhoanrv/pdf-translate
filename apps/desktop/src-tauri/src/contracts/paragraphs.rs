@@ -1,4 +1,4 @@
-// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @pdf-translate/contracts`.
+// generated — do not edit. Source: packages/contracts/schema/; regenerate with `npm run gen --workspace @twinlex/contracts`.
 #![allow(clippy::redundant_closure_call)]
 #![allow(clippy::needless_lifetimes)]
 #![allow(clippy::match_single_binding)]
@@ -30,7 +30,7 @@ pub struct ParagraphMapFile {
     #[doc = "May be absent (then 0): commit count of a book translated in parts, equal to `result.json` `book_rev` when both files belong to the same commit."]
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub book_rev: ::std::option::Option<u64>,
-    #[doc = "`pdf-translate <version>`."]
+    #[doc = "`twinlex <version>`."]
     pub generator: ::std::string::String,
     #[doc = "Sorted by page, then by the index in the id."]
     pub paragraphs: ::std::vec::Vec<ParagraphRecord>,

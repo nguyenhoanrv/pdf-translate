@@ -24,7 +24,7 @@ cannot say: who writes each file, when, and what it means.
 | `last-run.json` | core | [`result.schema.json`](../packages/contracts/schema/result.schema.json) | The `result.json` of a run that failed or was cancelled while a good translation already exists (retranslation, rebuild, append), so it does not hide that translation |
 | `<name>.vision.pdf` | core | | Only with image-only pages: the original PDF plus the invisible text layer the OCR read, used by pass 0 and for debugging |
 | `imagepage-cache.json` | core | | Only with image-only pages: the translation of each page, so changing how pages are drawn and translating again calls no LLM |
-| `imagepage-debug/` | core | | Layout debug images, only with `PDF_TRANSLATE_DEBUG_IMAGEPAGE=1` |
+| `imagepage-debug/` | core | | Layout debug images, only with `TWINLEX_DEBUG_IMAGEPAGE=1` |
 | `paragraphs.json` | core | [`paragraphs.schema.json`](../packages/contracts/schema/paragraphs.schema.json) | The paragraph map; see [below](#paragraphsjson) |
 | `translations.json` | core (proxy) | [`translations.schema.json`](../packages/contracts/schema/translations.schema.json) | The translation memory; see [below](#translationsjson) |
 | `glossary-user.applied.json` | core | [`glossary-user-applied.schema.json`](../packages/contracts/schema/glossary-user-applied.schema.json) | Snapshot of `glossary-user.csv` at the last successful run, so the next rebuild knows which terms changed. An append leaves it unchanged |
@@ -74,7 +74,7 @@ the exceptions).
 Every translation, append or rebuild writes exactly one line when it ends, including when it fails or is cancelled.
 The file is only appended to, never deleted or rewritten. A run refused at the input check (rebuild with no
 translation yet, appending pages already translated) writes nothing. Written by
-`packages/core/src/pdf_translate/runs.py`.
+`packages/core/src/twinlex/runs.py`.
 
 Each line: `run_id`, `source_lang` (`en` or `ja`; old lines without the key are `en`), `kind` (`translate`, `append`,
 `rebuild`), `status` (`ok`, `error`, `cancelled`), `started_at`, `finished_at`, `model`, `review_model` (`null` when
@@ -158,5 +158,5 @@ Checklist when raising a version: add the `upgrade` step for the old version, ad
 | `translate --progress-json` stdout | [`progress-event.schema.json`](../packages/contracts/schema/progress-event.schema.json) (one line) | Progress events; see [cli.md](cli.md#--progress-json) |
 | `assist --stdio` stdin | [`assist-request.schema.json`](../packages/contracts/schema/assist-request.schema.json) (one line) | Requests to the reading assistant; see [cli.md](cli.md#assist) |
 | `assist --stdio` stdout | [`assist-event.schema.json`](../packages/contracts/schema/assist-event.schema.json) (one line) | Events of the reading assistant |
-| `~/.cache/pdf-translate/rapidocr` | | RapidOCR models, downloaded on first use (about 31 MB) |
+| `~/.cache/twinlex/rapidocr` | | RapidOCR models, downloaded on first use (about 31 MB) |
 | `~/.cache/pdf2zh_next/cache.v1.db` | | pdf2zh_next's machine-wide translation cache. A cache hit bypasses the review proxy, so tests and golden runs use `--ignore-cache` |

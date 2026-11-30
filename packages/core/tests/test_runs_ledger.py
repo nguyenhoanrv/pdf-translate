@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from pdf_translate import edits, parmap
+from twinlex import edits, parmap
 from support.paths import CORE
 
 EXTRACT_MARKER = "Output ONLY a valid JSON array of objects"
@@ -37,7 +37,7 @@ def command(pdf: Path, api_base: str, out: Path, *extra: str) -> list[str]:
     return [
         sys.executable,
         "-m",
-        "pdf_translate.cli",
+        "twinlex.cli",
         "translate",
         str(pdf),
         "--out",

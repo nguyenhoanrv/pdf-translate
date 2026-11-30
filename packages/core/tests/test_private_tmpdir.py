@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from pdf_translate import cli
+from twinlex import cli
 
 UUID = "032C796E-F9A1-4C6B-83C0-3F15870FFC4E"
 

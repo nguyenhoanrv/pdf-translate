@@ -7,7 +7,7 @@ import fresh from "./fixtures/progress-fresh.jsonl?raw";
 import reused from "./fixtures/progress-glossary-reused.jsonl?raw";
 import { explainError, formatDuration, isFinishing, overallPercent, pagesDone, remainingSeconds, stepViews } from "./job-view";
 
-// Two event streams recorded for real from `pdf-translate translate --progress-json` (BERT pages 1-2, model stubbed via
+// Two event streams recorded for real from `twinlex translate --progress-json` (BERT pages 1-2, model stubbed via
 // packages/core/tests/support/stub_llm.py): the first run (the PDF has a text layer, so no OCR) and a rerun in the same directory (the
 // glossary is reused, so no term extraction). `t` is seconds since the process started.
 type Line = { t: number; event: TranslateEvent };

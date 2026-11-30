@@ -2,7 +2,7 @@
 // or any LiteLLM name), key, and a base URL for a self-chosen OpenAI-compatible endpoint. Model, provider and base URL go to settings.json
 // through the caller; the key goes only to Rust (`save_model_config`), lives in React state until then and is cleared right after.
 // The web UI never gets a key back: `keyVarsPresent` of the managed file's check only names the variables that hold one.
-import type { ModelInfo, ProviderInfo } from "@pdf-translate/contracts/model-catalog";
+import type { ModelInfo, ProviderInfo } from "@twinlex/contracts/model-catalog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Autocomplete, AutocompleteContent, AutocompleteEmpty, AutocompleteInput, AutocompleteItem, AutocompleteList } from "@/components/ui/autocomplete";

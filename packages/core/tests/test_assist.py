@@ -1,4 +1,4 @@
-"""Smoke test for `pdf-translate assist --stdio` through a fake LLM server (fixture `stub_llm`, free port, no API spend).
+"""Smoke test for `twinlex assist --stdio` through a fake LLM server (fixture `stub_llm`, free port, no API spend).
 
   uv run pytest -q packages/core/tests/test_assist.py
 
@@ -40,9 +40,9 @@ def _stop_assist_processes():
 
 class Client:
     def __init__(self, base: str | None, env_extra: dict | None = None, clear_keys: bool = False):
-        env = {k: v for k, v in os.environ.items() if not (clear_keys and (k.endswith("_API_KEY") or k.startswith("PDF_TRANSLATE_")))}
+        env = {k: v for k, v in os.environ.items() if not (clear_keys and (k.endswith("_API_KEY") or k.startswith("TWINLEX_")))}
         env.update(env_extra or {})
-        cmd = [sys.executable, "-m", "pdf_translate.cli", "assist", "--stdio", "--env-file", os.devnull] + (
+        cmd = [sys.executable, "-m", "twinlex.cli", "assist", "--stdio", "--env-file", os.devnull] + (
             ["--api-base", base] if base else []
         )
         self.proc = subprocess.Popen(
@@ -504,11 +504,11 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
     cwd = tmp / "cwd-co-env"
     cwd.mkdir()
     (cwd / ("." + "env")).write_text(
-        "OPENROUTER_API_KEY=sk-or-tu-thu-muc-lam-viec-1234567890\nPDF_TRANSLATE_API_BASE=http://127.0.0.1:9/v1\n", encoding="utf-8"
+        "OPENROUTER_API_KEY=sk-or-tu-thu-muc-lam-viec-1234567890\nTWINLEX_API_BASE=http://127.0.0.1:9/v1\n", encoding="utf-8"
     )
-    env_clean = {k: v for k, v in os.environ.items() if not (k.endswith("_API_KEY") or k.startswith(("PDF_TRANSLATE_", "LITELLM_")))}
+    env_clean = {k: v for k, v in os.environ.items() if not (k.endswith("_API_KEY") or k.startswith(("TWINLEX_", "LITELLM_")))}
     iso = subprocess.Popen(
-        [sys.executable, "-m", "pdf_translate.cli", "assist", "--stdio", "--env-file", os.devnull],
+        [sys.executable, "-m", "twinlex.cli", "assist", "--stdio", "--env-file", os.devnull],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
