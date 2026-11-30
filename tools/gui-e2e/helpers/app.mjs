@@ -1,8 +1,8 @@
 import { configureModel } from "./configure-model.mjs";
 
 /** Get past the first-run screens to the library, with the stub model configured. */
-export async function toLibrary() {
-  await configureModel();
+export async function toLibrary(base) {
+  await configureModel(base);
   await $("//button[contains(., 'Sang bước dịch thử')]").click();
   await $("//button[contains(., 'Bỏ qua')]").click();
   await $("//button[contains(., 'Mở PDF')]").waitForDisplayed();
