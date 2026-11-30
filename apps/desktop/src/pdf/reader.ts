@@ -1,3 +1,4 @@
+import { readingPage } from "./reading-page";
 import { Overlay } from "./overlay";
 import { Search } from "./search";
 import { createSyncScroll, getPosition, setPosition, type SyncScroll } from "./sync-scroll";
@@ -14,6 +15,9 @@ export interface ReaderSnapshot {
 }
 
 const ZOOM_STEP = 1.1;
+
+/** Slack (px) when deciding the left pane is scrolled to the end. */
+const BOTTOM_SLACK_PX = 2;
 
 /** Wait `n` frames (PDF.js layout settles after a document or scale change). */
 const frames = (n: number) => new Promise<void>((resolve) => {
@@ -52,11 +56,17 @@ export class Reader {
     this.left.eventBus.on("pagechanging", () => this.refresh());
     this.left.eventBus.on("scalechanging", () => this.refresh());
     this.left.eventBus.on("pagesinit", () => this.refresh());
+    // Reaching the end of the last pages does not change PDF.js's current page, so also watch the scroll position (refresh only notifies on a change).
+    leftEl.addEventListener("scroll", () => this.refresh(true), { passive: true });
   }
 
-  private refresh(): void {
+  private refresh(onlyIfPageChanged = false): void {
     const v = this.left.viewer;
-    this.snap = { page: v.pagesCount ? v.currentPageNumber : 0, pages: v.pagesCount, scale: v.currentScale, syncOn: this.sync.enabled, docs: this.docs };
+    const el = this.left.container;
+    const atEnd = el.scrollHeight > el.clientHeight && el.scrollTop + el.clientHeight >= el.scrollHeight - BOTTOM_SLACK_PX;
+    const page = v.pagesCount ? readingPage(v.currentPageNumber, v.pagesCount, atEnd) : 0;
+    if (onlyIfPageChanged && page === this.snap.page) return;
+    this.snap = { page, pages: v.pagesCount, scale: v.currentScale, syncOn: this.sync.enabled, docs: this.docs };
     this.listeners.forEach((fn) => fn());
   }
 
