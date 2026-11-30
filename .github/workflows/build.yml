@@ -228,6 +228,9 @@ jobs:
           mkdir samples
           PYTHONPATH="$CORE/site-packages" "$CORE/python/bin/python3" -s packages/core/tests/support/make-ci-samples.py "$PWD/samples"
 
+      - name: Make a writable folder under /mnt (a PDF on an external disk is opened from there)
+        run: sudo install -d -o "$USER" /mnt/twinlex-e2e
+
       - name: Run the GUI checks
         working-directory: tools/gui-e2e
         env:
