@@ -187,8 +187,9 @@ npm install && cd apps/desktop && npm run tauri:dev   # install at the repositor
 `tauri:dev` merges `src-tauri/tauri.dev.conf.json`: the dev app is "PDF Translate Dev" with its own identifier
 (`com.pdftranslate.reader.dev`) and an orange DEV icon (`src-tauri/icons-dev/`). Tauri keeps the app's data under the
 identifier, so the library, settings and model config of a dev run are separate from the installed release, and a dev run
-never checks for updates. Both can be open at the same time. The icons are generated from `src-tauri/icon-src/*.svg` with
-`npm run tauri icon <svg> [-- -o <dir>]`; delete the generated `android/`, `ios/` and `64x64.png`.
+never checks for updates. Both can be open at the same time. The icons are generated from `src-tauri/icon-src/icon.png` and `icon-dev.png` with
+`npm run tauri icon <png> [-- -o <dir>]`; delete the generated `android/`, `ios/` and `64x64.png`. `icon.png` is the
+AI-generated mark (`logo-b-original.png`) with transparent corners and a margin; `icon-dev.png` adds the orange DEV band.
 
 From source, the app runs the repository's core with `uv run --package pdf-translate pdf-translate`, or a core
 installed with `uv tool install --from /path/to/pdf-translate/packages/core pdf-translate`. It refuses a core too old to
