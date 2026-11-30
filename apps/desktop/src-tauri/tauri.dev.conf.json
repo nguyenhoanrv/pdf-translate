@@ -1,0 +1,24 @@
+{
+  "productName": "PDF Translate Dev",
+  "identifier": "com.pdftranslate.reader.dev",
+  "bundle": {
+    "icon": [
+      "icons-dev/32x32.png",
+      "icons-dev/128x128.png",
+      "icons-dev/128x128@2x.png",
+      "icons-dev/icon.icns",
+      "icons-dev/icon.ico"
+    ]
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "PDF Translate Dev",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 420,
+        "minHeight": 560
+      }
+    ]
+  }
+}

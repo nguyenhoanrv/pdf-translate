@@ -31,6 +31,8 @@ function App() {
       <UpdateProvider
         isBusy={() => !!activeJob(stateRef.current.queue)}
         flush={controller.flushAll}
+        // A dev run is its own app (see tauri.dev.conf.json) and must not update itself to a release.
+        startupDelayMs={import.meta.env.DEV ? null : undefined}
         onAvailable={(version, open) => toast(`Có bản mới ${version}`, { action: { label: "Xem", onClick: open } })}
       >
       {onboarding.open ? (

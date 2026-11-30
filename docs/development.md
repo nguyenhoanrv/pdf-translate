@@ -181,8 +181,14 @@ Prerequisites, outputs and schema conventions are in [packages/contracts/README.
 Run from source:
 
 ```bash
-npm install && cd apps/desktop && npm run tauri dev   # install at the repository root (npm workspaces)
+npm install && cd apps/desktop && npm run tauri:dev   # install at the repository root (npm workspaces)
 ```
+
+`tauri:dev` merges `src-tauri/tauri.dev.conf.json`: the dev app is "PDF Translate Dev" with its own identifier
+(`com.pdftranslate.reader.dev`) and an orange DEV icon (`src-tauri/icons-dev/`). Tauri keeps the app's data under the
+identifier, so the library, settings and model config of a dev run are separate from the installed release, and a dev run
+never checks for updates. Both can be open at the same time. The icons are generated from `src-tauri/icon-src/*.svg` with
+`npm run tauri icon <svg> [-- -o <dir>]`; delete the generated `android/`, `ios/` and `64x64.png`.
 
 From source, the app runs the repository's core with `uv run --package pdf-translate pdf-translate`, or a core
 installed with `uv tool install --from /path/to/pdf-translate/packages/core pdf-translate`. It refuses a core too old to
