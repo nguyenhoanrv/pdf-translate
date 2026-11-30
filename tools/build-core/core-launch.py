@@ -1,6 +1,6 @@
-"""Launcher of the bundled core, shared by macOS and Windows; build-core.py copies this file to `core/launch.py`.
+"""Launcher of the bundled core, shared by macOS, Windows and Linux; build-core.py copies this file to `core/launch.py`.
 
-  <core>/python/bin/python3 -B -s <core>/launch.py <command> ...       (macOS)
+  <core>/python/bin/python3 -B -s <core>/launch.py <command> ...       (macOS, Linux)
   <core>\\python\\python.exe -B -s <core>\\launch.py <command> ...      (Windows)
 
 Every path is computed from this file's own location, so the whole core directory runs wherever it is moved. This file only sets

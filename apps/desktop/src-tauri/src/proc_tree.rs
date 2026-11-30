@@ -19,6 +19,22 @@ use tokio::process::{Child, Command};
 pub fn configure(cmd: &mut Command) {
     #[cfg(unix)]
     cmd.process_group(0);
+    // Linux: the kernel stops the core with SIGTERM when the app dies abruptly (SIGKILL, a WebKitGTK crash), so a core never keeps running
+    // on files an AppImage has already unmounted. The signal follows the thread that spawned the process, which here is a long-lived
+    // runtime thread (not a spawn_blocking thread that can retire).
+    #[cfg(target_os = "linux")]
+    // SAFETY: the closure only calls async-signal-safe functions (prctl, getppid).
+    unsafe {
+        cmd.pre_exec(|| {
+            let parent = libc::getppid();
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong);
+            // The parent may have died between fork and prctl: then the signal never comes, so stop here.
+            if libc::getppid() != parent {
+                return Err(std::io::Error::other("the app exited while starting the core"));
+            }
+            Ok(())
+        });
+    }
     #[cfg(windows)]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;

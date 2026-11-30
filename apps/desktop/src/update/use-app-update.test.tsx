@@ -40,6 +40,22 @@ describe("useAppUpdate", () => {
     expect(result.current.dialogOpen).toBe(true);
   });
 
+  it("bản cài không tự cập nhật (.deb, thư mục giải nén): không gọi check, tay thì báo, ngầm thì im", async () => {
+    const check = vi.fn(async () => null);
+    const { result } = setup({ ...services(check), supported: async () => false });
+    await act(() => result.current.check({ silent: true }));
+    expect(result.current.state).toEqual({ kind: "idle" });
+    await act(() => result.current.check());
+    expect(result.current.state).toEqual({ kind: "unsupported" });
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it("thiếu khóa manifest cho loại gói: thông báo thân thiện, không lỗi thô", async () => {
+    const { result } = setup(services(async () => Promise.reject(new Error("None of the fallback platforms `[\"linux-x86_64-deb\"]` were found in the response `platforms` object"))));
+    await act(() => result.current.check());
+    expect(result.current.state).toMatchObject({ kind: "error", message: expect.stringContaining("trang Releases") });
+  });
+
   it("không có bản mới: upToDate", async () => {
     const { result } = setup(services(async () => null));
     await act(() => result.current.check());

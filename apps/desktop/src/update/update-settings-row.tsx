@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { useAppUpdateContext } from "./update-context";
+import { UNSUPPORTED_MESSAGE } from "./use-app-update";
 
 /** Settings block: current version and the manual "Kiểm tra cập nhật" button, which also says "already latest" and failures. */
 export function UpdateSettingsRow() {
@@ -8,7 +9,11 @@ export function UpdateSettingsRow() {
   const { state } = update;
   const checking = state.kind === "checking";
   const result =
-    state.kind === "upToDate" ? "Đã là bản mới nhất." : state.kind === "error" ? state.message : state.kind === "available" ? `Có bản mới ${state.version}.` : null;
+    state.kind === "upToDate"
+      ? "Đã là bản mới nhất."
+      : state.kind === "unsupported"
+        ? UNSUPPORTED_MESSAGE
+        : state.kind === "error" ? state.message : state.kind === "available" ? `Có bản mới ${state.version}.` : null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
       <div className="grid min-w-0 flex-1 basis-48">
