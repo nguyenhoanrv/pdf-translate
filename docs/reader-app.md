@@ -63,9 +63,9 @@ With no model, or no key (or no base URL for "Other"), the Start translating
 button is disabled and Settings says what is missing. The Rust side checks only whether a real key is present (ignoring
 `#` lines and the placeholder value `DIEN-KEY`).
 
-When the model, the key or the core is missing, the three-step welcome screen appears at start-up: choose a provider and
-model and enter the key, test the connection with `twinlex check`, translate page 1 as a trial with an estimate.
-It can be reopened from Settings.
+When the model, the key or the core is missing, the two-step welcome screen appears at start-up: choose a provider and
+model, enter the key and test the connection with Save and check (the same test as in Settings); then, optionally,
+translate page 1 as a trial with an estimate, or go straight to the Library. It can be reopened from Settings.
 
 ## Command lines the app runs
 

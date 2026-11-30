@@ -2,7 +2,7 @@
 // Rust only reports whether the file has a key, and the core checks the connection and masks keys in errors.
 import { open } from "@tauri-apps/plugin-dialog";
 import { countPdfChars, type CountPdf } from "../dialogs/pdf-chars";
-import { checkConnection, checkEnvFile, coreInfo, probeTranslation, type ConnectionCheck, type CoreInfo, type EnvCheck, type Probe } from "../translate/client";
+import { checkEnvFile, coreInfo, probeTranslation, type CoreInfo, type EnvCheck, type Probe } from "../translate/client";
 
 export interface OnboardingServices {
   /** Single-file open dialog; null when the user closes it. */
@@ -10,7 +10,6 @@ export interface OnboardingServices {
   pickPdf(): Promise<string | null>;
   checkEnv(envFile: string | null, model: string | null): Promise<EnvCheck>;
   checkCore(corePath: string | null): Promise<CoreInfo>;
-  checkConnection(envFile: string | null, model: string | null, corePath: string | null): Promise<ConnectionCheck>;
   probe(pdf: string): Promise<Probe | null>;
   countPdf: CountPdf;
 }
@@ -22,7 +21,6 @@ export const appOnboardingServices: OnboardingServices = {
   pickPdf: async () => single(await open({ multiple: false, title: "Chọn một PDF để dịch thử", filters: [{ name: "PDF", extensions: ["pdf"] }] })),
   checkEnv: checkEnvFile,
   checkCore: (corePath) => coreInfo(corePath),
-  checkConnection,
   probe: probeTranslation,
   countPdf: countPdfChars,
 };

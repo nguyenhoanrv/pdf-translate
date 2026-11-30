@@ -1,7 +1,7 @@
-// Welcome screen: three steps (configure the model in the app, check the configuration and connection, trial-translate one page). Shown
+// Welcome screen: two steps (configure and test the model in the app, optionally trial-translate one page). Shown
 // automatically at startup when the model configuration, key or core is missing (`useOnboarding`); can be reopened from Settings
 // ("Hướng dẫn cài đặt").
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,13 +14,12 @@ import type { AppState } from "../state/store";
 import { toasts } from "../state/toasts";
 import type { ConnectionCheck } from "../translate/client";
 import { appOnboardingServices, errorText, type OnboardingServices } from "./onboarding-services";
-import { StepCheck, type CheckOutcome } from "./step-check";
 import { StepModel } from "./step-model";
 import { StepTrial } from "./step-trial";
 
-export const STEPS = ["Cấu hình model", "Kiểm tra kết nối", "Dịch thử một trang"] as const;
+export const STEPS = ["Cấu hình model", "Dịch thử một trang (tùy chọn)"] as const;
 /** Continue button label for each step. */
-export const NEXT_LABELS = ["Sang bước kiểm tra", "Sang bước dịch thử", "Vào Thư viện"] as const;
+export const NEXT_LABELS = ["Sang bước dịch thử", "Vào Thư viện"] as const;
 
 type OnboardingController = Pick<Controller, "state" | "dispatch" | "changeSettings" | "openPdf" | "cancelJob">;
 
@@ -44,7 +43,7 @@ export function setupDone(state: Pick<AppState, "settings" | "envCheck" | "model
 
 function StepBar({ step }: { step: number }) {
   return (
-    <ol className="grid grid-cols-3 gap-2" aria-label="Các bước cài đặt">
+    <ol className="grid grid-cols-2 gap-2" aria-label="Các bước cài đặt">
       {STEPS.map((title, i) => (
         <li key={title} aria-current={i === step ? "step" : undefined}>
           <Progress value={i <= step ? 100 : 0} className={cn("flex-col-reverse gap-1.5", i < step && "[&_[data-slot=progress-indicator]]:bg-emerald-600")}>
@@ -61,19 +60,27 @@ function StepBar({ step }: { step: number }) {
 export function OnboardingScreen({ controller, services = appOnboardingServices, modelServices = appModelServices, catalogTimeoutMs, onClose }: Props) {
   const { state, dispatch, changeSettings } = controller;
   const [step, setStep] = useState(0);
-  const [checks, setChecks] = useState<CheckOutcome>({ ok: false, connection: null });
+  const [connection, setConnection] = useState<ConnectionCheck | null>(null);
   const [trialBusy, setTrialBusy] = useState(false);
-  const connection: ConnectionCheck | null = checks.connection;
   // only the managed file is checked and handed to the core; an older user's own env file counts as none
   const envFile = managedEnvFile(state.settings.envFile, state.modelConfig?.path);
 
-  const blocked = step === 0 ? !setupDone(state) : step === 1 ? !checks.ok : trialBusy;
+  const blocked = step === 0 ? !setupDone(state) : trialBusy;
   const next = () => {
     if (step < STEPS.length - 1) return setStep(step + 1);
     onClose();
     toasts.show("Đã sẵn sàng. Kéo thả PDF vào cửa sổ hoặc bấm Mở PDF để bắt đầu dịch.");
   };
-  const onOutcome = useCallback((outcome: CheckOutcome) => setChecks(outcome), []);
+  const pickCore = async () => {
+    const path = await services.pickFile("Chọn chương trình twinlex").catch(() => null);
+    if (!path) return;
+    changeSettings({ corePath: path });
+    dispatch({ type: "core_checked" });
+    services.checkCore(path).then(
+      (info) => dispatch({ type: "core_checked", info }),
+      (error: unknown) => dispatch({ type: "core_checked", error: errorText(error) }),
+    );
+  };
 
   const onWritten = ({ patch, check }: ModelWrite) => {
     changeSettings(patch);
@@ -98,17 +105,24 @@ export function OnboardingScreen({ controller, services = appOnboardingServices,
           </span>
           <h1 className="text-2xl leading-tight font-bold tracking-tight">Chào mừng tới Twinlex PDF</h1>
           <p className="max-w-[60ch] text-base leading-relaxed text-muted-foreground">
-            Ba bước ngắn để dịch bài báo đầu tiên. Key của bạn chỉ nằm trên máy này, trong file cấu hình riêng của ứng dụng, và không được gửi đi đâu khác ngoài nhà cung
+            Hai bước ngắn để dịch bài báo đầu tiên. Key của bạn chỉ nằm trên máy này, trong file cấu hình riêng của ứng dụng, và không được gửi đi đâu khác ngoài nhà cung
             cấp model.
           </p>
         </div>
         <StepBar step={step} />
         <Card className="gap-4 rounded-[14px] bg-muted p-5 ring-0" aria-live="polite">
-          {step === 0 && <StepModel state={state} services={modelServices} onWritten={onWritten} onKeyCleared={onKeyCleared} catalogTimeoutMs={catalogTimeoutMs} />}
-          {step === 1 && (
-            <StepCheck settings={{ ...state.settings, envFile }} services={services} dispatch={dispatch} onCorePath={(corePath) => changeSettings({ corePath })} onOutcome={onOutcome} />
+          {step === 0 && (
+            <StepModel
+              state={state}
+              services={modelServices}
+              onWritten={onWritten}
+              onKeyCleared={onKeyCleared}
+              onChecked={setConnection}
+              onPickCore={() => void pickCore()}
+              catalogTimeoutMs={catalogTimeoutMs}
+            />
           )}
-          {step === 2 && <StepTrial controller={controller} services={services} priceKnown={connection?.price_known ?? null} onBusy={setTrialBusy} onOpened={onClose} />}
+          {step === 1 && <StepTrial controller={controller} services={services} priceKnown={connection?.price_known ?? null} onBusy={setTrialBusy} onOpened={onClose} />}
         </Card>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>

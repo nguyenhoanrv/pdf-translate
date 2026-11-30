@@ -24,10 +24,20 @@ calls to the LLM provider). The installers are not signed, so the operating syst
 
 - **macOS on Apple silicon (M1 or later), macOS 15 or later**: open the `.dmg`, drag Twinlex PDF into Applications,
   then open the app. If macOS says it cannot be opened, go to System Settings > Privacy & Security, scroll down, click
-  Open Anyway next to the Twinlex PDF notice, then confirm Open. This is needed once.
+  Open Anyway next to the Twinlex PDF notice, then confirm Open. This is needed once. Or skip those steps by removing
+  the quarantine flag from a terminal, then opening the app as usual:
+
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/Twinlex PDF.app"
+  ```
 - **Windows 10 or 11, 64-bit**: run the `…_x64-setup.exe` file. When the SmartScreen box "Windows protected your PC"
   appears, click More info, then Run anyway. The installer installs the app for the current account only and needs no
-  administrator rights.
+  administrator rights. Or skip the SmartScreen box by removing the download mark from the installer in PowerShell
+  before running it (adjust the file name and folder):
+
+  ```powershell
+  Unblock-File "$HOME\Downloads\Twinlex PDF_0.1.1_x64-setup.exe"
+  ```
 
 Then follow the welcome screen: choose a provider and a model and paste your key (the app keeps it in a file only you can
 read). The `.env` file in [Configure](#configure) is for the command line. The app is described in [docs/reader-app.md](docs/reader-app.md).
