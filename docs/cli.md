@@ -13,6 +13,7 @@ Vietnamese; this page describes them in English. The authority for the exact fla
 | `annotate <file.pdf> --notes <out>/notes.json --side src\|dst --out <file>` | Export the reader's highlights and notes as PDF annotations |
 | `assist --stdio` | The resident reading assistant of the reader app |
 | `check --env-file FILE [--model M]` | Check the configuration and the connection to the model |
+| `catalog [--provider ID [--live --env-file FILE [--base-url URL]]]` | List the providers, or one provider's models (the reader app's model picker) |
 
 `pdf-translate --version` prints the version.
 
@@ -28,6 +29,7 @@ command line (`--model`, `--review-model`, `--glossary-model`, `--api-base`, `--
 | `PDF_TRANSLATE_MODEL` | Translation model, LiteLLM syntax (default `openrouter/deepseek/deepseek-chat`; for example `anthropic/claude-sonnet-4-5`, `gemini/gemini-2.5-pro`) |
 | `PDF_TRANSLATE_REVIEW_MODEL`, `PDF_TRANSLATE_GLOSSARY_MODEL` | The review pass and pass 0 can use a model other than the translation model. Pass 0 costs as many tokens as the translation pass, so a cheap model suits it |
 | `PDF_TRANSLATE_API_BASE` | Your own OpenAI-compatible server (Ollama, LM Studio), used with `openai/<model name>` |
+| `PDF_TRANSLATE_CUSTOM_API_KEY` | The key of that own server. Once `PDF_TRANSLATE_API_BASE` (or `--api-base`) is set **and this variable is present, even empty**, the core sends exactly this value (a placeholder when empty) and never `OPENAI_API_KEY` or another provider's key, so a real key cannot reach an arbitrary URL. A `.env` without this variable behaves as before: the server receives `OPENAI_API_KEY`. The reader app always writes it for its "Other" provider |
 | `PDF_TRANSLATE_QPS` | Default 8. Both limits the requests per second and decides how many translation requests run in parallel. On 429 errors from the provider, lower it to 4 |
 | `PDF_TRANSLATE_WORKERS` | Default 16. Number of threads of pass 0 and number of contents pages translated at once |
 | `PDF_TRANSLATE_PROVIDER_SORT` | With OpenRouter models, every call asks for the fastest provider of that model: `throughput` (default), `latency`, `price`, or `default` to let OpenRouter split as before. 429 errors are retried up to 6 times over about a minute |
@@ -133,6 +135,21 @@ The reader app refuses a core too old to have `--progress-json`.
 
 Exit code 0 when `ok`, 1 otherwise. A missing file, a missing key, a wrong model or a network error all give
 `ok: false` with the reason. Without `--model`, it checks `PDF_TRANSLATE_MODEL` of the file, then the default model.
+
+## `catalog`
+
+`pdf-translate catalog` prints exactly one JSON line (schema `packages/contracts/schema/model-catalog.schema.json`).
+
+- Without options: the provider table (`id`, label, LiteLLM `prefix`, key variable, whether a key or a base URL is needed,
+  default model). The table is `PROVIDERS` in `config.py`; adding a provider to the reader app is adding a row there.
+- `--provider ID`: that provider's chat models with their price per million tokens, from LiteLLM's bundled price table
+  (the command sets `LITELLM_LOCAL_MODEL_COST_MAP`, so it works offline and is fixed by the installed LiteLLM version).
+  The table is a suggestion list, not what the provider serves now: OpenRouter and `other` have no entries in it.
+- `--provider ID --live --env-file FILE`: asks the provider itself (10 s timeout) with that provider's key from the
+  file; `other` needs `--base-url` and uses only `PDF_TRANSLATE_CUSTOM_API_KEY`. Models that are not for text (embedding,
+  speech, image) are kept and marked `chat: false`.
+
+Errors go to stderr with exit code 1; keys are redacted.
 
 ## `assist`
 

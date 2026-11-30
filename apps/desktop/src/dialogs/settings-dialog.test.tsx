@@ -8,8 +8,8 @@ import { SettingsDialog, type SettingsServices } from "./settings-dialog";
 
 afterEach(cleanup);
 
-const settings: Settings = { envFile: "/x/main.env", model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system" };
-const ok: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: "openai/stub", reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], unverified: [] };
+const settings: Settings = { envFile: "/x/main.env", model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system", provider: null, apiBase: null };
+const ok: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: "openai/stub", reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], keyVarsPresent: [], unverified: [] };
 const info: CoreInfo = { command: { source: "installed", program: "pdf-translate", prefix: [], cwd: null, display: "pdf-translate" }, version: "0.9.0", skipped: [] };
 
 function fakeServices(over: Partial<SettingsServices> = {}): SettingsServices {

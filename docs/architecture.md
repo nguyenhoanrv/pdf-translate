@@ -15,7 +15,8 @@ the code there is the authority for behaviour, this page only says where things 
 
 - **The core is a command line, not a library or a server.** The app spawns it and reads JSONL, so the app and the
   command line run the same code, and cancelling means stopping the child's process tree (`proc_tree.rs`). The app has
-  no backend and stores no key.
+  no backend and no account. Its keys stay on the user's machine in one `0600` file that only Rust reads (the web UI
+  never receives a key back; see [reader-app.md](reader-app.md#where-the-key-is-kept)).
 - **The layout engine is not ours.** pdf2zh_next/BabelDOC only talks to an OpenAI-compatible endpoint, so the core puts
   an in-process proxy in front of the LLM (see [pipeline](#pipeline)). This is where the Vietnamese layer lives:
   glossary, review, guard, translation memory, hand edits.

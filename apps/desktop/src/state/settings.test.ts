@@ -5,7 +5,8 @@ vi.mock("@tauri-apps/plugin-store", () => ({ load: vi.fn() }));
 
 import type { EnvCheck } from "../translate/client";
 import { shortcutFor } from "../shell/shortcuts";
-import { modelArg, modelError, modelSource, sanitizeSettings, settingsNotices, translateBlocker } from "./settings";
+import type { ProviderInfo } from "@pdf-translate/contracts/model-catalog";
+import { isAppMode, modelArg, modelError, modelSource, normalizePath, sanitizeSettings, settingsNotices, translateBlocker } from "./settings";
 import { initialState, reducer } from "./store";
 
 const okCheck: EnvCheck = {
@@ -17,6 +18,7 @@ const okCheck: EnvCheck = {
   glossaryModel: null,
   customApiBase: false,
   missing: [],
+  keyVarsPresent: [],
   unverified: [],
 };
 const withFile = { envFile: "/Users/a/khóa.settings", model: "" };
@@ -102,5 +104,81 @@ describe("shortcut", () => {
     expect(shortcutFor({ key: ",", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false })).toBe("settings");
     expect(shortcutFor({ key: ",", metaKey: false, ctrlKey: false, shiftKey: false, altKey: false })).toBeNull();
     expect(shortcutFor({ key: ",", metaKey: true, ctrlKey: false, shiftKey: false, altKey: true })).toBeNull();
+  });
+});
+
+describe("the app's own model configuration", () => {
+  const managedPath = "/Users/a/Library/Application Support/vn.pdf-translate/secrets/model.env";
+  const anthropic: ProviderInfo = {
+    id: "anthropic",
+    label: "Anthropic",
+    prefix: "anthropic",
+    key_var: "ANTHROPIC_API_KEY",
+    requires_key: true,
+    needs_base_url: false,
+    default_model: "anthropic/claude-haiku-4-5",
+    models_base: null,
+    live_only: false,
+  };
+  const other: ProviderInfo = { ...anthropic, id: "other", label: "Khác", prefix: "openai", key_var: "PDF_TRANSLATE_CUSTOM_API_KEY", requires_key: false, needs_base_url: true, default_model: null };
+  const context = { managedPath, providers: [anthropic, other] };
+  const app = { envFile: managedPath, model: "anthropic/claude-haiku-4-5", provider: "anthropic", apiBase: null };
+  const withKey: EnvCheck = { ...okCheck, keyVarsPresent: ["ANTHROPIC_API_KEY"] };
+
+  it("is the mode when the env file is the managed file, compared as paths", () => {
+    expect(isAppMode(managedPath, managedPath)).toBe(true);
+    expect(isAppMode(`${managedPath}/`, managedPath.replace("/secrets/", "//secrets/"))).toBe(true);
+    expect(isAppMode("C:\\Users\\A\\AppData\\secrets\\model.env", "c:/users/a/appdata/secrets/model.env")).toBe(true);
+    expect(isAppMode("/Users/a/keys.env", managedPath)).toBe(false);
+    expect(isAppMode(null, managedPath)).toBe(false);
+    expect(isAppMode(managedPath, null)).toBe(false);
+    expect(normalizePath("/")).toBe("/");
+  });
+
+  it("asks for a provider, then a model", () => {
+    expect(translateBlocker({ ...app, provider: null }, withKey, context)).toContain("Chưa chọn nhà cung cấp");
+    expect(translateBlocker({ ...app, model: "  " }, withKey, context)).toContain("Chưa chọn model dịch");
+    expect(translateBlocker({ ...app, model: "a b" }, withKey, context)).toContain("không hợp lệ");
+  });
+
+  it("reports a missing key by the provider's key variable from the catalog", () => {
+    expect(settingsNotices(app, okCheck, context)).toEqual([{ level: "error", text: "Chưa lưu key ANTHROPIC_API_KEY cho Anthropic." }]);
+    expect(settingsNotices(app, withKey, context)).toEqual([]);
+    expect(translateBlocker(app, withKey, context)).toBeNull();
+  });
+
+  it("falls back to Rust's key check when the catalog is not loaded", () => {
+    const missing: EnvCheck = { ...okCheck, status: "missing_key", message: "File cấu hình thiếu key (DIEN-KEY)", missing: [{ model: app.model, keyVar: "ANTHROPIC_API_KEY" }] };
+    expect(translateBlocker(app, missing, { managedPath })).toContain("Chưa lưu key ANTHROPIC_API_KEY cho model anthropic/claude-haiku-4-5");
+    expect(translateBlocker(app, withKey, { managedPath })).toBeNull();
+  });
+
+  it("needs a base URL for a self-chosen endpoint, but no key", () => {
+    const custom = { ...app, provider: "other", model: "openai/llama3.2", apiBase: null };
+    expect(translateBlocker(custom, okCheck, context)).toContain("Chưa nhập base URL cho Khác");
+    expect(translateBlocker({ ...custom, apiBase: "http://localhost:11434/v1" }, okCheck, context)).toBeNull();
+  });
+
+  it("says the managed file is missing in its own words, not the env file's", () => {
+    const gone: EnvCheck = { ...okCheck, status: "not_found", message: `File cấu hình ${managedPath} không còn tồn tại. Hãy chọn lại.` };
+    const text = translateBlocker(app, gone, context) ?? "";
+    expect(text).toContain("chưa được lưu");
+    expect(text).not.toContain("Hãy chọn lại");
+  });
+
+  it("leaves the env file mode exactly as before, even with a context", () => {
+    const user = { envFile: "/Users/a/khóa.settings", model: "" };
+    for (const check of [okCheck, { ...okCheck, status: "not_found" as const, message: "File cấu hình /x không còn tồn tại." }, null]) {
+      expect(settingsNotices(user, check, context)).toEqual(settingsNotices(user, check));
+    }
+    expect(settingsNotices({ envFile: null, model: "" }, null, context)).toEqual(settingsNotices({ envFile: null, model: "" }, null));
+  });
+
+  it("keeps provider and base URL in settings.json, never anything else", () => {
+    expect(sanitizeSettings({ provider: "other", apiBase: "http://localhost:11434/v1", key: "sk-secret-value" })).toEqual({ provider: "other", apiBase: "http://localhost:11434/v1" });
+    expect(sanitizeSettings({ provider: 3, apiBase: true })).toEqual({});
+    expect(initialState.settings).toMatchObject({ provider: null, apiBase: null });
+    expect(initialState.modelConfig).toBeNull();
+    expect(reducer(initialState, { type: "model_config_loaded", config: { path: managedPath, exists: true } }).modelConfig).toEqual({ path: managedPath, exists: true });
   });
 });

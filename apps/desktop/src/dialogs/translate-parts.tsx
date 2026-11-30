@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatUsd } from "../library/library-model";
 import { formatDuration } from "../state/run-cost";
-import { settingsNotices } from "../state/settings";
+import { settingsNotices, type ModelContext, type NoticeSettings } from "../state/settings";
 import type { AppState, Settings } from "../state/store";
 import type { EnvCheck } from "../translate/client";
 import { ROUGH_NOTE, type Estimate } from "../translate/estimate";
@@ -128,10 +128,10 @@ export function RunSwitches({ choice, onChange, freshDisabled = null }: { choice
   );
 }
 
-/** Why translation cannot start (core missing, config file or key missing, invalid model syntax), or null. */
-export function startBlocker(settings: Pick<Settings, "envFile" | "model">, envCheck: EnvCheck | null, core: AppState["core"]): string | null {
+/** Why translation cannot start (core missing, config file or key missing, invalid model syntax), or null. `context` tells the app's own model configuration apart. */
+export function startBlocker(settings: NoticeSettings, envCheck: EnvCheck | null, core: AppState["core"], context?: ModelContext): string | null {
   if (core.status === "missing") return "Chưa tìm thấy lõi dịch pdf-translate. Cài lõi hoặc chọn đường dẫn tới lõi trong Cài đặt.";
-  return settingsNotices(settings, envCheck).find((n) => n.level === "error")?.text ?? null;
+  return settingsNotices(settings, envCheck, context).find((n) => n.level === "error")?.text ?? null;
 }
 
 /** Reason the Start button is locked, with "Mở Cài đặt". */

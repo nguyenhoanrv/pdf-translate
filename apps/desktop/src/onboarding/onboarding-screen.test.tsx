@@ -2,9 +2,12 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useReducer } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ProviderInfo } from "@pdf-translate/contracts/model-catalog";
+import type { ModelServices } from "../dialogs/use-model-catalog";
 import { onboardingNeeded } from "../state/controller";
+import { translateBlocker } from "../state/settings";
 import { initialState, reducer, type Action, type AppState, type Settings } from "../state/store";
-import type { ConnectionCheck, CoreInfo, EnvCheck, TranslateResult } from "../translate/client";
+import type { CatalogRequest, ConnectionCheck, CoreInfo, EnvCheck, TranslateResult } from "../translate/client";
 import { OnboardingScreen } from "./onboarding-screen";
 import type { OnboardingServices } from "./onboarding-services";
 import { useOnboarding } from "./use-onboarding";
@@ -15,7 +18,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 afterEach(cleanup);
 
-const envOk: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: "openai/stub", reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], unverified: [] };
+const envOk: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: "openai/stub", reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], keyVarsPresent: [], unverified: [] };
 const envNoKey: EnvCheck = { ...envOk, status: "missing_key", message: "File cấu hình không có OPENAI_API_KEY cho model openai/stub.", missing: [{ model: "openai/stub", keyVar: "OPENAI_API_KEY" }] };
 const envNoFile: EnvCheck = { ...envOk, status: "no_file", message: "Chưa chọn file cấu hình." };
 const core: CoreInfo = { command: { source: "installed", program: "pdf-translate", prefix: [], cwd: null, display: "pdf-translate" }, version: "0.9.0", skipped: [] };
@@ -339,5 +342,151 @@ describe("Màn chào: dịch thử", () => {
     fireEvent.click(next("Vào Thư viện"));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(app.state.queue.jobs).toHaveLength(0);
+  });
+});
+
+describe("Màn chào: cấu hình model trong ứng dụng", () => {
+  const MANAGED = "/home/u/.config/vn.pdf-translate/secrets/model.env";
+  const anthropic: ProviderInfo = {
+    id: "anthropic",
+    label: "Anthropic",
+    prefix: "anthropic",
+    key_var: "ANTHROPIC_API_KEY",
+    requires_key: true,
+    needs_base_url: false,
+    default_model: "anthropic/claude-haiku-4-5",
+    models_base: null,
+    live_only: false,
+  };
+  const envSaved: EnvCheck = { ...envOk, model: "anthropic/claude-haiku-4-5", keyVarsPresent: ["ANTHROPIC_API_KEY"] };
+  const catalog = async (req: CatalogRequest) => ({ providers: [anthropic], provider: req.provider ?? null, models: req.provider ? [] : null, source: req.provider ? ("registry" as const) : null });
+
+  function fakeModelServices(over: Partial<ModelServices> = {}): ModelServices {
+    return {
+      fetchCatalog: vi.fn(catalog),
+      save: vi.fn(async () => ({ path: MANAGED })),
+      clearKey: vi.fn(async () => ({ path: MANAGED })),
+      checkEnv: vi.fn(async (file: string | null) => (file === MANAGED ? envSaved : envNoFile)),
+      checkConnection: vi.fn(async () => connOk),
+      ...over,
+    };
+  }
+
+  /** A new user: no settings yet, Rust knows where the managed file goes. */
+  const newUser = (over: Partial<AppState> = {}) => loaded({ envCheck: envNoFile, modelConfig: { path: MANAGED, exists: false }, ...over }, { envFile: null });
+
+  function setupApp(state: AppState, modelServices: ModelServices, services = fakeServices(), catalogTimeoutMs?: number) {
+    const spies = { changeSettings: vi.fn(), onClose: vi.fn() };
+    const app: { state: AppState } = { state };
+    function Harness() {
+      const [s, dispatch] = useReducer(reducer, state);
+      app.state = s;
+      const controller = {
+        state: s,
+        dispatch,
+        changeSettings: (patch: Partial<Settings>) => {
+          spies.changeSettings(patch);
+          dispatch({ type: "settings_changed", settings: patch });
+        },
+        openPdf: vi.fn(),
+        cancelJob: vi.fn(async () => null),
+      };
+      return <OnboardingScreen controller={controller} services={services} modelServices={modelServices} catalogTimeoutMs={catalogTimeoutMs} onClose={spies.onClose} />;
+    }
+    render(<Harness />);
+    return { ...spies, app, services, modelServices };
+  }
+
+  async function chooseAnthropic() {
+    fireEvent.click(await screen.findByRole("combobox", { name: "Nhà cung cấp" }));
+    const option = await screen.findByRole("option", { name: "Anthropic" });
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.pointerUp(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  }
+
+  it("người mới đi hết bước ở chế độ ứng dụng: lưu cấu hình, kiểm kết nối bằng file được quản lý", async () => {
+    const { app, services, modelServices, changeSettings } = setupApp(newUser(), fakeModelServices());
+    expect(screen.getByRole("progressbar", { name: "1. Cấu hình model" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Cấu hình model" })).toBeTruthy();
+    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
+    await chooseAnthropic();
+    fireEvent.change(screen.getByLabelText("Key"), { target: { value: "sk-ant-0123456789" } });
+    fireEvent.click(next("Lưu và kiểm tra"));
+    await waitFor(() => expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(false));
+    expect(modelServices.save).toHaveBeenCalledWith({ keyVar: "ANTHROPIC_API_KEY", key: "sk-ant-0123456789" });
+    expect(changeSettings).toHaveBeenCalledWith({ envFile: MANAGED, provider: "anthropic", model: "anthropic/claude-haiku-4-5", apiBase: null });
+    expect(app.state.modelConfig).toEqual({ path: MANAGED, exists: true });
+    expect(app.state.envCheck).toEqual(envSaved);
+    expect(JSON.stringify(app.state)).not.toContain("sk-ant-0123456789");
+    fireEvent.click(next("Sang bước kiểm tra"));
+    await waitFor(() => expect(row("Model").getAttribute("data-state")).toBe("ok"));
+    expect(services.checkConnection).toHaveBeenCalledWith(MANAGED, "anthropic/claude-haiku-4-5", null);
+    expect(services.checkEnv).toHaveBeenCalledWith(MANAGED, "anthropic/claude-haiku-4-5");
+  });
+
+  it("bước 2 ở chế độ ứng dụng: thiếu key thì chỉ cách sửa ở bước 1, không bảo sửa file", async () => {
+    const services = fakeServices({ checkEnv: vi.fn(async () => ({ ...envNoKey, model: "anthropic/x", missing: [{ model: "anthropic/x", keyVar: "ANTHROPIC_API_KEY" }] })) });
+    const state = loaded({ envCheck: envSaved, modelConfig: { path: MANAGED, exists: true } }, { envFile: MANAGED, provider: "anthropic", model: "anthropic/x" });
+    setupApp(state, fakeModelServices(), services);
+    await waitFor(() => expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(next("Sang bước kiểm tra"));
+    await waitFor(() => expect(row("Key").getAttribute("data-state")).toBe("error"));
+    expect(row("Key").textContent).toContain("Quay lại bước 1, nhập key");
+    expect(row("Key").textContent).not.toContain("vào file");
+  });
+
+  it("lõi thiếu: lỗi của lõi (cùng chữ bước kiểm lõi), Tiếp tục khóa; Thử lại hoạt động", async () => {
+    const modelServices = fakeModelServices({ fetchCatalog: vi.fn(async () => Promise.reject("không có trên PATH")) });
+    setupApp(newUser({ core: { status: "missing", error: "không có trên PATH" } }), modelServices);
+    expect(await screen.findByText("Không tìm thấy lõi dịch pdf-translate. không có trên PATH")).toBeTruthy();
+    expect(screen.getByText(/uv tool install/)).toBeTruthy();
+    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
+    vi.mocked(modelServices.fetchCatalog).mockImplementation(catalog);
+    fireEvent.click(next("Thử lại"));
+    expect(await screen.findByRole("combobox", { name: "Nhà cung cấp" })).toBeTruthy();
+    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("catalog quá thời gian: báo lỗi, Tiếp tục khóa, Thử lại hoạt động; dùng đường lõi đã chọn", async () => {
+    const modelServices = fakeModelServices({ fetchCatalog: vi.fn(() => new Promise<never>(() => undefined)) });
+    setupApp(loaded({ envCheck: envNoFile, modelConfig: { path: MANAGED, exists: false } }, { envFile: null, corePath: "/opt/pdf-translate" }), modelServices, fakeServices(), 30);
+    expect(await screen.findByText(/sau thời gian chờ/)).toBeTruthy();
+    expect(modelServices.fetchCatalog).toHaveBeenCalledWith({ corePath: "/opt/pdf-translate" });
+    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
+    vi.mocked(modelServices.fetchCatalog).mockImplementation(catalog);
+    fireEvent.click(next("Thử lại"));
+    expect(await screen.findByRole("combobox", { name: "Nhà cung cấp" })).toBeTruthy();
+  });
+
+  it("người mới chọn Dùng file .env: giao diện chọn file như cũ, chọn xong thì đi tiếp được", async () => {
+    const { changeSettings, modelServices } = setupApp(newUser(), fakeModelServices(), fakeServices({ pickFile: vi.fn(async () => "/home/u/keys.env") }));
+    fireEvent.pointerDown(screen.getByRole("radio", { name: "Dùng file .env" }), { pointerType: "mouse" });
+    fireEvent.click(screen.getByRole("radio", { name: "Dùng file .env" }));
+    expect(await screen.findByRole("heading", { name: "Chọn file cấu hình" })).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "1. Chọn file cấu hình" })).toBeTruthy();
+    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(next("Chọn file .env…"));
+    await waitFor(() => expect(changeSettings).toHaveBeenCalledWith({ envFile: "/home/u/keys.env" }));
+    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(false);
+    expect(modelServices.save).not.toHaveBeenCalled();
+  });
+
+  it("người dùng có file .env cũ: ở chế độ file, không tự hiện Màn chào, không đọc hay chuyển key; translateBlocker như trước", async () => {
+    const state = loaded({ modelConfig: { path: MANAGED, exists: false } });
+    const modelServices = fakeModelServices();
+    setupApp(state, modelServices);
+    expect(screen.getByRole("heading", { name: "Chọn file cấu hình" })).toBeTruthy();
+    expect(screen.getByText("/home/u/.config/pdf-translate/.env")).toBeTruthy();
+    expect((next("Sang bước kiểm tra") as HTMLButtonElement).disabled).toBe(false);
+    expect(onboardingNeeded(state)).toBe(false);
+    for (const check of [envOk, envNoKey, envNoFile, null]) {
+      expect(translateBlocker(state.settings, check, { managedPath: MANAGED })).toBe(translateBlocker(state.settings, check));
+    }
+    await act(async () => undefined);
+    expect(modelServices.fetchCatalog).not.toHaveBeenCalled();
+    expect(modelServices.checkEnv).not.toHaveBeenCalled();
+    expect(modelServices.save).not.toHaveBeenCalled();
   });
 });

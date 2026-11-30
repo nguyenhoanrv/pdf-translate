@@ -6,6 +6,7 @@ import { wholeDoc } from "../pdf/page-set";
 import type { DocView } from "../library/library-model";
 import type { AppState, Settings } from "../state/store";
 import type { EnvCheck } from "../translate/client";
+import type { ModelContext } from "../state/settings";
 import { estimate as estimateOf, type Estimate } from "../translate/estimate";
 import type { RunRecord } from "../translate/sidecar";
 import type { CountPdf, PdfChars } from "./pdf-chars";
@@ -19,6 +20,8 @@ interface Props {
   settings: Settings;
   envCheck: EnvCheck | null;
   core: AppState["core"];
+  /** Tells the app's own model configuration from the env file mode (the managed file's path). */
+  modelContext?: ModelContext;
   history: readonly RunRecord[];
   queueBusy?: boolean;
   /** Count the characters of each page of a PDF that is not open. */
@@ -50,7 +53,7 @@ type Count = { status: "counting" } | { status: "ok"; value: PdfChars } | { stat
  * Batch Translate dialog: several documents selected in the Library, each translated as a whole document with the same choices. Lists each document with its estimate and the total; documents already
  * translated, in the queue, with a missing file or unreadable for the estimate get a stated reason and are not enqueued.
  */
-export function BatchTranslateDialog({ open, docs, settings, envCheck, core, history, queueBusy = false, countPdf, onOpenSettings, onStart, onClose }: Props) {
+export function BatchTranslateDialog({ open, docs, settings, envCheck, core, modelContext, history, queueBusy = false, countPdf, onOpenSettings, onStart, onClose }: Props) {
   const [choice, setChoice] = useState<RunChoice>(defaultChoice(!settings.noReview));
   const [counts, setCounts] = useState<ReadonlyMap<string, Count>>(new Map());
 
@@ -107,7 +110,7 @@ export function BatchTranslateDialog({ open, docs, settings, envCheck, core, his
         )
       : null;
 
-  const blocker = startBlocker(settings, envCheck, core);
+  const blocker = startBlocker(settings, envCheck, core, modelContext);
   const canStart = !blocker && !counting && ready.length > 0;
   const submit = (e: FormEvent) => {
     e.preventDefault();

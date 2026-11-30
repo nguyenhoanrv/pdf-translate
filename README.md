@@ -29,8 +29,8 @@ calls to the LLM provider). The installers are not signed, so the operating syst
   appears, click More info, then Run anyway. The installer installs the app for the current account only and needs no
   administrator rights.
 
-Then follow the welcome screen: pick or create the configuration file that holds your key (see
-[Configure](#configure)). The app is described in [docs/reader-app.md](docs/reader-app.md).
+Then follow the welcome screen: choose a provider and a model and paste your key (the app keeps it in a file only you can
+read), or pick a `.env` file of your own (see [Configure](#configure)). The app is described in [docs/reader-app.md](docs/reader-app.md).
 
 ### Command line
 

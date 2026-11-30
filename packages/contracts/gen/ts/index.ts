@@ -5,6 +5,7 @@ export * as assistEvent from "./assist-event.ts";
 export * as assistRequest from "./assist-request.ts";
 export * as chat from "./chat.ts";
 export * as glossaryUserApplied from "./glossary-user-applied.ts";
+export * as modelCatalog from "./model-catalog.ts";
 export * as notes from "./notes.ts";
 export * as overrides from "./overrides.ts";
 export * as paragraphs from "./paragraphs.ts";

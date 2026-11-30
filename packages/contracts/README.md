@@ -19,6 +19,7 @@ file means for a user (when it is written, how it is used) is in [docs/file-form
 | `progress-event.schema.json` | one stdout line of `translate --progress-json` | core → Rust → UI |
 | `assist-request.schema.json` | one stdin line of `assist --stdio` | Rust → core |
 | `assist-event.schema.json` | one stdout line of `assist --stdio` | core → Rust → UI |
+| `model-catalog.schema.json` | the stdout line of `pdf-translate catalog` | core → Rust → UI |
 | `recents.schema.json` | `recents.json` (the library, app data directory) | Rust → Rust |
 
 ## Conventions

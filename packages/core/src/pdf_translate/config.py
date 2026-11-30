@@ -25,16 +25,45 @@ from pathlib import Path
 DEFAULT_MODEL = "openrouter/deepseek/deepseek-chat"
 ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
 PLACEHOLDER = "DIEN-KEY"  # placeholder value in the sample file
-# Key variable per provider (LiteLLM model prefix -> variable name)
-PROVIDER_KEY_VARS = {
-    "openrouter": "OPENROUTER_API_KEY",
-    "openai": "OPENAI_API_KEY",
-    "anthropic": "ANTHROPIC_API_KEY",
-    "gemini": "GEMINI_API_KEY",
-    "deepseek": "DEEPSEEK_API_KEY",
-    "groq": "GROQ_API_KEY",
-    "mistral": "MISTRAL_API_KEY",
-}
+# Variable of the key of a self-chosen OpenAI-compatible endpoint ("Khác" in the app). It is never `OPENAI_API_KEY`: a real OpenAI key
+# must not be sent to an arbitrary URL. When this variable is present in the environment (even empty) together with an api_base, the
+# core sends exactly this value (see `custom_endpoint_key`) and no other provider's key.
+CUSTOM_KEY_VAR = "PDF_TRANSLATE_CUSTOM_API_KEY"
+NO_KEY_PLACEHOLDER = "no-key"  # sent as the bearer token to a self-chosen endpoint that needs none (Ollama, LM Studio)
+
+
+@dataclass(frozen=True)
+class Provider:
+    """One row of the provider table, the only place that lists providers (the app builds its screens from `catalog`)."""
+
+    id: str
+    label: str
+    prefix: str  # LiteLLM model prefix
+    key_var: str
+    requires_key: bool
+    needs_base_url: bool
+    default_model: str | None
+    # Base URL to list models live over the OpenAI-compatible route; None when LiteLLM has its own model-info class (or no fixed URL)
+    models_base: str | None
+    live_only: bool  # the price table does not list this provider's models: list them live
+
+
+PROVIDERS = (
+    Provider("openrouter", "OpenRouter", "openrouter", "OPENROUTER_API_KEY", True, False, DEFAULT_MODEL, None, True),
+    Provider("openai", "OpenAI", "openai", "OPENAI_API_KEY", True, False, "openai/gpt-4o-mini", None, False),
+    Provider("anthropic", "Anthropic", "anthropic", "ANTHROPIC_API_KEY", True, False, "anthropic/claude-haiku-4-5", None, False),
+    Provider("gemini", "Google Gemini", "gemini", "GEMINI_API_KEY", True, False, "gemini/gemini-2.5-flash", None, False),
+    Provider(
+        "deepseek", "DeepSeek", "deepseek", "DEEPSEEK_API_KEY", True, False, "deepseek/deepseek-chat", "https://api.deepseek.com/v1", False
+    ),
+    Provider("groq", "Groq", "groq", "GROQ_API_KEY", True, False, "groq/openai/gpt-oss-20b", "https://api.groq.com/openai/v1", False),
+    Provider(
+        "mistral", "Mistral", "mistral", "MISTRAL_API_KEY", True, False, "mistral/mistral-small-latest", "https://api.mistral.ai/v1", False
+    ),
+    Provider("other", "Khác (tương thích OpenAI)", "openai", CUSTOM_KEY_VAR, False, True, None, None, True),
+)
+# Key variable per provider (LiteLLM model prefix -> variable name); "other" has none because its prefix is OpenAI's
+PROVIDER_KEY_VARS = {p.prefix: p.key_var for p in PROVIDERS if p.id != "other"}
 # Variable names of the old spike scripts: accepted as a fallback key source for OpenRouter
 LEGACY_KEY_VARS = ("PDF2ZH_OPENAI_COMPATIBLE_API_KEY", "PDF2ZH_TERM_OPENAI_COMPATIBLE_API_KEY")
 
@@ -90,6 +119,17 @@ def install_redaction() -> None:
 def real_value(name: str) -> str | None:
     v = os.environ.get(name, "").strip()
     return v if v and PLACEHOLDER not in v else None
+
+
+def custom_endpoint_key(api_base: str | None) -> str | None:
+    """The key to send to a self-chosen endpoint, or None to let LiteLLM pick the provider's key from the environment as before.
+
+    Strict only when `api_base` is set and `PDF_TRANSLATE_CUSTOM_API_KEY` is present in the environment, even with an empty value
+    (the app's managed file always writes it for "Khác"): then it is that value, or a placeholder when empty, never another
+    provider's key. An old `.env` has no such variable, so its behavior does not change."""
+    if not api_base or CUSTOM_KEY_VAR not in os.environ:
+        return None
+    return os.environ[CUSTOM_KEY_VAR].strip() or NO_KEY_PLACEHOLDER
 
 
 def provider_of(model: str) -> str:

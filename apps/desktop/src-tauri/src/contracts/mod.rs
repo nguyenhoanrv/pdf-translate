@@ -5,6 +5,7 @@ pub mod assist_event;
 pub mod assist_request;
 pub mod chat;
 pub mod glossary_user_applied;
+pub mod model_catalog;
 pub mod notes;
 pub mod overrides;
 pub mod paragraphs;

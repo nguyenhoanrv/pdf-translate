@@ -9,7 +9,7 @@ Fixture API (tests must use these instead of spawning the stub or hard-coding po
       counted the same way but stops the test at the first failure (for scripts that used to stop early).
       The terminal summary prints, per test file, how many checks ran and passed.
 
-  stub_llm(*, log=False, tag_file=None, terms=None, delay=None, fail401=False, fail401_after=None, no_cost=False) -> Stub
+  stub_llm(*, log=False, tag_file=None, terms=None, delay=None, fail401=False, fail401_after=None, no_cost=False, models=None) -> Stub
       Starts packages/core/tests/support/stub_llm.py on a free port chosen by the OS and waits until it listens. Every flag of the
       stub is a keyword (`log=True` creates a log file in a temporary directory, or pass a Path). Returns a `Stub`
       with `.url` (".../v1", for --api-base), `.port`, `.log` (Path or None) and `.requests()` (logged request
@@ -161,6 +161,20 @@ class Stub:
         lines = (json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines() if line.strip())
         return [rec["body"] for rec in lines if rec.get("event") == "request"]
 
+    def auths(self) -> list[str]:
+        """The Authorization header of every request logged so far, POST and GET alike (needs `log`)."""
+        if self.log is None or not self.log.is_file():
+            return []
+        lines = (json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines() if line.strip())
+        return [rec["auth"] for rec in lines if rec.get("event") in ("request", "get")]
+
+    def gets(self) -> list[str]:
+        """Paths of the GET requests logged so far (needs `log`)."""
+        if self.log is None or not self.log.is_file():
+            return []
+        lines = (json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines() if line.strip())
+        return [rec["path"] for rec in lines if rec.get("event") == "get"]
+
 
 class StubFactory:
     def __init__(self, workdir: Path) -> None:
@@ -177,6 +191,7 @@ class StubFactory:
         fail401: bool = False,
         fail401_after: int | None = None,
         no_cost: bool = False,
+        models: str | list[str] | None = None,
     ) -> Stub:
         n = len(self.stubs)
         log_path = self.workdir / f"stub-{n}.jsonl" if log is True else (Path(log) if log else None)
@@ -195,6 +210,8 @@ class StubFactory:
             cmd += ["--fail401-after", str(fail401_after)]
         if no_cost:
             cmd.append("--no-cost")
+        if models:
+            cmd += ["--models", models if isinstance(models, str) else ",".join(models)]
         stderr_path = self.workdir / f"stub-{n}.stderr"
         with stderr_path.open("wb") as stderr:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=stderr, text=True)

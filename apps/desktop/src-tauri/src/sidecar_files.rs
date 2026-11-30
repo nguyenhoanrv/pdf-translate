@@ -37,6 +37,9 @@ pub(crate) const MAX_RESULT_BYTES: u64 = 1024 * 1024;
 /// Number of directories remembered in one session; beyond that the oldest is forgotten (recents still has it).
 const MAX_KNOWN_DIRS: usize = 500;
 
+/// Permission of the sidecar files (the same as a file created with the default umask).
+const DEFAULT_FILE_MODE: u32 = 0o644;
+
 pub const NOTES_FILE: &str = "notes.json";
 pub const CHAT_FILE: &str = "chat.json";
 pub const OVERRIDES_FILE: &str = "overrides.json";
@@ -201,7 +204,10 @@ static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// file is deleted; the old target file stays intact. Two concurrent writers: each has its own temp file, and the target is always the complete copy of
 /// one of them. If the existing target file is broken (`is_corrupt`), it is first moved to `<name>.hong-<seconds>.bak` so
 /// user data that could not be opened is not overwritten and lost.
-fn write_atomic(dir: &Path, name: &str, bytes: &[u8], is_corrupt: impl Fn(&[u8]) -> bool) -> Result<(), String> {
+///
+/// `mode` is the Unix permission of the file, set when the temp file is created (before the first byte is written), so a file that
+/// holds a key is never readable by others, not even for a moment; Windows has no such bits and ignores it.
+pub(crate) fn write_atomic(dir: &Path, name: &str, bytes: &[u8], mode: u32, is_corrupt: impl Fn(&[u8]) -> bool) -> Result<(), String> {
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(format!("Dữ liệu cho {name} quá lớn ({} MB, tối đa 8 MB).", bytes.len() / (1024 * 1024)));
     }
@@ -220,7 +226,13 @@ fn write_atomic(dir: &Path, name: &str, bytes: &[u8], is_corrupt: impl Fn(&[u8])
     }
     let tmp = dir.join(format!(".{name}.{}-{}.tmp", std::process::id(), TMP_COUNTER.fetch_add(1, Ordering::Relaxed)));
     let written = (|| {
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode);
+        #[cfg(not(unix))]
+        let _ = mode;
+        let mut f = options.open(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
@@ -504,7 +516,7 @@ pub fn save_json<T: SidecarJson>(dir: &Path, value: &T) -> Result<(), String> {
     // this compact form.
     let mut text = serde_json::to_string(&value.in_file_order()).map_err(|e| e.to_string())?;
     text.push('\n');
-    write_atomic(dir, T::FILE, text.as_bytes(), |old| parse_json::<T>(old).is_err())
+    write_atomic(dir, T::FILE, text.as_bytes(), DEFAULT_FILE_MODE, |old| parse_json::<T>(old).is_err())
 }
 
 // ---------- glossary-user.csv ----------
@@ -623,7 +635,7 @@ pub fn load_glossary_file(dir: &Path) -> Result<Vec<UserTerm>, String> {
 
 pub fn save_glossary_file(dir: &Path, terms: &[UserTerm]) -> Result<(), String> {
     let text = render_user_glossary(terms)?;
-    write_atomic(dir, USER_GLOSSARY_FILE, text.as_bytes(), |old| parse_user_glossary(old).is_err())
+    write_atomic(dir, USER_GLOSSARY_FILE, text.as_bytes(), DEFAULT_FILE_MODE, |old| parse_user_glossary(old).is_err())
 }
 
 /// The core's paragraph map (read-only). `None` if the translation does not have one yet; broken or wrong version: an error.

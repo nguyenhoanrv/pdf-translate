@@ -13,6 +13,7 @@ import { chapterOf, chapterSet, chapterStatus, type Chapter } from "../pdf/chapt
 import { count, isEmpty, minus, toSpec, union, wholeDoc, type PageSet } from "../pdf/page-set";
 import type { AppState, Settings, Translation } from "../state/store";
 import type { EnvCheck } from "../translate/client";
+import type { ModelContext } from "../state/settings";
 import { estimate as estimateOf, type Estimate } from "../translate/estimate";
 import type { RunRecord } from "../translate/sidecar";
 import { readPageInput } from "./page-input";
@@ -38,6 +39,8 @@ interface Props {
   settings: Settings;
   envCheck: EnvCheck | null;
   core: AppState["core"];
+  /** Tells the app's own model configuration from the env file mode (the managed file's path). */
+  modelContext?: ModelContext;
   /** The Library's run log (estimate coefficients). */
   history: readonly RunRecord[];
   translation: Translation | null;
@@ -69,7 +72,7 @@ const OWNS_ENTER = "button, a, input, textarea, select, [role=switch], [role=che
  * with the chapters, hand-typed pages and the review pass; the page field is validated on blur. The review pass and "Dịch lại từ đầu" only apply to this run and are not saved to Settings.
  * The dialog's state is kept when it is closed temporarily to open Settings ("Đổi model…") and then comes back; for a new dialog the caller remounts the component.
  */
-export function TranslateDialog({ open, fileName, settings, envCheck, core, history, translation, book, preselectPage = null, queueBusy = false, onOpenSettings, onStart, onClose }: Props) {
+export function TranslateDialog({ open, fileName, settings, envCheck, core, modelContext, history, translation, book, preselectPage = null, queueBusy = false, onOpenSettings, onStart, onClose }: Props) {
   const { numPages, chapters, translated, queued, request, chars, version, detected } = book;
   const hasTranslation = translation !== null;
   const whole = hasTranslation && numPages > 0 && count(translated) >= numPages;
@@ -121,7 +124,7 @@ export function TranslateDialog({ open, fileName, settings, envCheck, core, hist
     [pages, chars, version, history, model, choice.review, numPages, sourceLang],
   );
 
-  const blocker = startBlocker(settings, envCheck, core);
+  const blocker = startBlocker(settings, envCheck, core, modelContext);
   const inputError = activeMode === "append" && typed.error ? typed.error : null;
   const n = count(pages);
   const ready = numPages > 0 && n > 0 && !inputError && !blocker;

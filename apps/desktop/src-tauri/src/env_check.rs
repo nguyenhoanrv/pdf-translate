@@ -79,13 +79,15 @@ pub struct EnvCheck {
     /// The file sets `PDF_TRANSLATE_API_BASE` (a self-chosen OpenAI-compatible server); the URL is not returned.
     pub custom_api_base: bool,
     pub missing: Vec<MissingKey>,
+    /// Names (never values) of the `*_API_KEY` variables that hold a real value: the app uses it to say "key saved" without ever seeing the key.
+    pub key_vars_present: Vec<String>,
     /// Models with an unknown provider: the key variable name is unknown, so LiteLLM checks it itself at translation time.
     pub unverified: Vec<String>,
 }
 
 /// Reads `KEY=value` like `config.load_env_file`: skips empty lines and `#` lines, accepts `export `, strips one pair of surrounding quotes.
 /// A variable that appears several times keeps its first value (the core does not overwrite variables already loaded).
-fn parse_env(text: &str) -> HashMap<String, String> {
+pub(crate) fn parse_env(text: &str) -> HashMap<String, String> {
     let mut vars = HashMap::new();
     for line in text.lines() {
         let trimmed = line.trim();
@@ -155,7 +157,9 @@ pub fn check_text(text: &str, chosen_model: Option<&str>) -> EnvCheck {
         let parts: Vec<String> = missing.iter().map(|x| format!("{} cho model {}", x.key_var, x.model)).collect();
         (EnvStatus::MissingKey, Some(format!("File cấu hình thiếu key (hoặc còn giá trị giữ chỗ {PLACEHOLDER}): {}.", parts.join("; "))))
     };
-    EnvCheck { status, message, model, file_model, review_model, glossary_model, custom_api_base, missing, unverified }
+    let mut key_vars_present: Vec<String> = vars.keys().filter(|name| name.ends_with("_API_KEY") && has_real_value(&vars, name)).cloned().collect();
+    key_vars_present.sort();
+    EnvCheck { status, message, model, file_model, review_model, glossary_model, custom_api_base, missing, key_vars_present, unverified }
 }
 
 fn empty(status: EnvStatus, message: String, model: Option<&str>) -> EnvCheck {
@@ -168,6 +172,7 @@ fn empty(status: EnvStatus, message: String, model: Option<&str>) -> EnvCheck {
         glossary_model: None,
         custom_api_base: false,
         missing: vec![],
+        key_vars_present: vec![],
         unverified: vec![],
     }
 }

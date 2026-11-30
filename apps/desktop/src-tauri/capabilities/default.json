@@ -24,6 +24,14 @@
         {
           "path": "/Volumes/**"
         }
+      ],
+      "deny": [
+        {
+          "path": "$APPCONFIG/secrets/**"
+        },
+        {
+          "path": "$APPLOCALDATA/secrets/**"
+        }
       ]
     },
     "store:default"

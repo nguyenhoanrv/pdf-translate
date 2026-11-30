@@ -1,5 +1,5 @@
 import { createContext, useContext, type Dispatch } from "react";
-import type { CoreInfo, EnvCheck, RecentView, TranslateResult } from "../translate/client";
+import type { CoreInfo, EnvCheck, ModelConfigPath, RecentView, TranslateResult } from "../translate/client";
 import { pickOutputs } from "../translate/client";
 import type { ParagraphMap } from "../pdf/parmap";
 import type { AssistState } from "../translate/assist";
@@ -31,6 +31,10 @@ export interface Settings {
   ignoreCache: boolean;
   /** UI theme; `system` follows `prefers-color-scheme`. */
   theme: "system" | "light" | "dark";
+  /** Provider id from the core's catalog, chosen in the app's own model configuration (`envFile` is then the managed file). */
+  provider: string | null;
+  /** Base URL of the self-chosen OpenAI-compatible endpoint ("Khác"); the managed file holds the copy the core reads. */
+  apiBase: string | null;
 }
 
 /** Paragraph map of the open translation (`paragraphs.json`). */
@@ -62,6 +66,8 @@ export interface AppState {
   settingsLoaded: boolean;
   /** Result of checking the env file for the selected model (Rust), null when not checked yet. */
   envCheck: EnvCheck | null;
+  /** Path of the managed model file (Rust `model_config_path`); null until known or when Rust cannot give one. */
+  modelConfig: ModelConfigPath | null;
   core: { status: "checking" | "ok" | "missing"; info?: CoreInfo; error?: string };
   /** split: original and translation side by side; dual: one pane showing the core's bilingual version. */
   view: "split" | "dual";
@@ -90,9 +96,10 @@ export const initialState: AppState = {
   queue: emptyQueue,
   error: null,
   notice: null,
-  settings: { envFile: null, model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system" },
+  settings: { envFile: null, model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system", provider: null, apiBase: null },
   settingsLoaded: false,
   envCheck: null,
+  modelConfig: null,
   core: { status: "checking" },
   view: "split",
   resumePage: null,
@@ -112,6 +119,7 @@ export type Action =
   | { type: "settings_changed"; settings: Partial<Settings> }
   | { type: "core_checked"; info?: CoreInfo; error?: string }
   | { type: "env_checked"; check: EnvCheck }
+  | { type: "model_config_loaded"; config: ModelConfigPath }
   | { type: "recents_loaded"; recents: RecentView[] }
   | { type: "run_stats_loaded"; stats: RunStats }
   | { type: "translation_found"; path: string; mono: string | null; dual: string | null; result: TranslateResult; date: string }
@@ -191,6 +199,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, core: action.info ? { status: "ok", info: action.info } : action.error !== undefined ? { status: "missing", error: action.error } : { status: "checking" } };
     case "env_checked":
       return { ...state, envCheck: action.check };
+    case "model_config_loaded":
+      return { ...state, modelConfig: action.config };
     case "recents_loaded":
       return { ...state, recents: action.recents };
     case "run_stats_loaded":

@@ -107,6 +107,35 @@ def first_override(change):
     return patched(OVERRIDES, lambda o: change(o["items"]["p1-02-3f9a1c"]))
 
 
+# ---------- model-catalog (stdout of `pdf-translate catalog`) ----------
+PROVIDER_INFO = {
+    "id": "anthropic",
+    "label": "Anthropic",
+    "prefix": "anthropic",
+    "key_var": "ANTHROPIC_API_KEY",
+    "requires_key": True,
+    "needs_base_url": False,
+    "default_model": "anthropic/claude-haiku-4-5",
+    "models_base": None,
+    "live_only": False,
+}
+PROVIDER_OTHER = {
+    "id": "other",
+    "label": "Khác (tương thích OpenAI)",
+    "prefix": "openai",
+    "key_var": "PDF_TRANSLATE_CUSTOM_API_KEY",
+    "requires_key": False,
+    "needs_base_url": True,
+    "default_model": None,
+    "models_base": None,
+    "live_only": True,
+}
+MODEL_INFO = {"id": "anthropic/claude-haiku-4-5", "price_in": 1.0, "price_out": 5.0, "max_input_tokens": 200000, "chat": True}
+MODEL_UNPRICED = {"id": "openai/llama3.2", "price_in": None, "price_out": None, "max_input_tokens": None, "chat": None}
+CATALOG_PROVIDERS = {"providers": [PROVIDER_INFO, PROVIDER_OTHER], "provider": None, "models": None, "source": None}
+CATALOG_REGISTRY = {"providers": [PROVIDER_INFO, PROVIDER_OTHER], "provider": "anthropic", "models": [MODEL_INFO], "source": "registry"}
+CATALOG_LIVE = {"providers": [PROVIDER_INFO, PROVIDER_OTHER], "provider": "other", "models": [MODEL_UNPRICED], "source": "live"}
+
 # ---------- recents.json ----------
 
 RECENT = {
@@ -345,6 +374,13 @@ def corpus_files() -> dict[str, str]:
     f["corpus-invalid/overrides/missing-src-text.json"] = app(first_override(lambda it: it.pop("src_text")))
     f["corpus-invalid/overrides/items-array.json"] = app({"version": 1, "items": []})
     f["corpus-invalid/overrides/version-string.json"] = app({**OVERRIDES, "version": "1"})
+    # catalog
+    f["corpus/model-catalog/providers.json"] = core(CATALOG_PROVIDERS)
+    f["corpus/model-catalog/registry.json"] = core(CATALOG_REGISTRY)
+    f["corpus/model-catalog/live.json"] = core(CATALOG_LIVE)
+    f["corpus-invalid/model-catalog/unknown-source.json"] = core({**CATALOG_REGISTRY, "source": "cache"})
+    f["corpus-invalid/model-catalog/negative-price.json"] = core({**CATALOG_REGISTRY, "models": [{**MODEL_INFO, "price_in": -1}]})
+    f["corpus-invalid/model-catalog/missing-live-only.json"] = core({**CATALOG_PROVIDERS, "providers": [without(PROVIDER_INFO, "live_only")]})
     # recents.json
     f["corpus/recents/current.json"] = library(RECENTS)
     f["corpus/recents/older.json"] = library(RECENTS_OLDER)

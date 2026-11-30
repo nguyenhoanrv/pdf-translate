@@ -6,6 +6,7 @@ __all__ = [
     "assist_request",
     "chat",
     "glossary_user_applied",
+    "model_catalog",
     "notes",
     "overrides",
     "paragraphs",

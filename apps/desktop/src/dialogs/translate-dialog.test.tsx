@@ -16,8 +16,8 @@ import { NO_DETECTION } from "../translate/source-lang";
 afterEach(cleanup);
 
 const chapters = buildChapters(fixture.outline as OutlineNode[], fixture.numPages);
-const env: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: null, reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], unverified: [] };
-const settings: Settings = { envFile: "/x/stub.env", model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system" };
+const env: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: null, reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], keyVarsPresent: [], unverified: [] };
+const settings: Settings = { envFile: "/x/stub.env", model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system", provider: null, apiBase: null };
 const coreOk: AppState["core"] = { status: "ok" };
 
 const translation = (pages: string | null): Translation => ({

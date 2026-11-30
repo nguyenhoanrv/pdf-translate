@@ -12,7 +12,7 @@ import threading
 import time
 from collections.abc import AsyncIterator
 
-from .config import redact
+from .config import custom_endpoint_key, redact
 
 
 class LLMError(RuntimeError):
@@ -56,6 +56,7 @@ class LLM:
         self._litellm = litellm
         self.model = model
         self.api_base = api_base
+        self.api_key = custom_endpoint_key(api_base)  # None unless the endpoint is self-chosen with its own key variable
         self.routing = provider_routing(model, api_base)
         self.retries = retries
         self.min_interval = 1.0 / qps if qps > 0 else 0.0
@@ -66,6 +67,9 @@ class LLM:
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0, "cost_usd": 0.0}
         self.failed_calls = 0  # number of `ask` calls skipped because of provider errors
         self.cost_known = True  # false once at least one call has an unknown price
+
+    def _key_args(self) -> dict:
+        return {"api_key": self.api_key} if self.api_key is not None else {}
 
     def _throttle(self):
         with self._lock:
@@ -102,6 +106,7 @@ class LLM:
                     messages=messages,
                     temperature=temperature,
                     api_base=self.api_base,
+                    **self._key_args(),
                     stream=True,
                     stream_options={"include_usage": True},
                     **({"max_tokens": max_tokens} if max_tokens else {}),
@@ -165,7 +170,13 @@ class LLM:
             self._throttle()
             try:
                 resp = self._litellm.completion(
-                    model=self.model, messages=messages, temperature=temperature, api_base=self.api_base, **params, **self.routing
+                    model=self.model,
+                    messages=messages,
+                    temperature=temperature,
+                    api_base=self.api_base,
+                    **self._key_args(),
+                    **params,
+                    **self.routing,
                 )
             except Exception as e:  # noqa: BLE001 - every provider error is retried, except authentication/billing errors
                 last_error = e

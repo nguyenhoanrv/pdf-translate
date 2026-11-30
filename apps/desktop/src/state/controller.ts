@@ -14,6 +14,7 @@ import {
   exportNotes as exportNotesCmd,
   joinPath,
   listRecents,
+  modelConfigPath,
   onExitRequested,
   onTranslate,
   probeTranslation,
@@ -230,6 +231,18 @@ export function useController(): Controller {
   // Load saved settings, then check the core.
   useEffect(() => {
     void loadSettings().then((settings) => dispatch({ type: "settings_loaded", settings }));
+  }, []);
+
+  // Where the app's own model file lives (it tells the app's configuration mode from the env file mode); never its content.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const config = await modelConfigPath();
+        if (config && typeof config.path === "string" && config.path) dispatch({ type: "model_config_loaded", config: { path: config.path, exists: !!config.exists } });
+      } catch (error) {
+        console.warn("Không tìm được file cấu hình model của ứng dụng:", error);
+      }
+    })();
   }, []);
 
   const recheckCore = useCallback(async () => {
@@ -480,7 +493,7 @@ export function useController(): Controller {
 
   /** Why it cannot run with the current Settings (env file, model) and page range `pages` (null: the job has no pages), or null. Re-checks the env file at call time. */
   const blockerNow = useCallback(async (pages: string | null): Promise<string | null> => {
-    const { settings } = latest.current;
+    const { settings, modelConfig } = latest.current;
     let check;
     try {
       check = await checkEnvFile(settings.envFile, modelArg(settings.model));
@@ -488,7 +501,7 @@ export function useController(): Controller {
       return `Không kiểm được file cấu hình: ${String(error)}`;
     }
     dispatch({ type: "env_checked", check });
-    const blocker = translateBlocker(settings, check);
+    const blocker = translateBlocker(settings, check, { managedPath: modelConfig?.path ?? null });
     if (blocker) return blocker;
     if (pages && pages.trim() && !isValidPagesSpec(pages)) return pagesError(pages);
     return null;

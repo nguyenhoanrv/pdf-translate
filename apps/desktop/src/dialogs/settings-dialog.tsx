@@ -10,13 +10,18 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ShortcutsDialog } from "../shell/shortcuts-dialog";
 import { INSTALL_COMMAND } from "../shell/use-notice-toasts";
-import { modelArg, modelError, modelSource, settingsNotices } from "../state/settings";
+import { isAppMode, modelArg, modelError, modelSource, settingsNotices } from "../state/settings";
 import type { AppState, Settings } from "../state/store";
 import { UpdateSettingsRow } from "../update/update-settings-row";
-import { checkEnvFile, coreInfo, type CoreInfo, type CoreSource, type EnvCheck } from "../translate/client";
+import { checkEnvFile, coreInfo, type CoreInfo, type CoreSource, type EnvCheck, type ModelConfigPath } from "../translate/client";
+import { ConfigModeSwitch, configModeOf, ModelSettings, useModelForm, type ConfigMode, type ModelValues, type ModelWrite } from "./model-settings";
+import { appModelServices, type ModelServices } from "./use-model-catalog";
 
-/** Editable Settings fields; applied to the app when "Lưu cài đặt" is pressed. */
-export type SettingsDraft = Pick<Settings, "envFile" | "model" | "corePath" | "noReview" | "theme">;
+/**
+ * Editable Settings fields; applied to the app when "Lưu cài đặt" is pressed. `provider` and `apiBase` are only there when the app's own
+ * model configuration is saved (`envFile` is then the managed file Rust just wrote).
+ */
+export type SettingsDraft = Pick<Settings, "envFile" | "model" | "corePath" | "noReview" | "theme"> & Partial<Pick<Settings, "provider" | "apiBase">>;
 
 /** What the Settings dialog does to the machine (tests replace it with a fake). None of it reads the key value: Rust only reports whether it is there. */
 export interface SettingsServices {
@@ -48,6 +53,15 @@ interface Props {
   /** Reopen the Welcome screen (setup guide). */
   onOnboarding?(): void;
   onClose(): void;
+  /** The managed model file (`model_config_path`); null keeps only the env file mode. */
+  modelConfig?: ModelConfigPath | null;
+  modelServices?: ModelServices;
+  /** A write of the app's own model configuration succeeded (also from "Lưu và kiểm tra" and "Lưu và lấy danh sách", before any Save). */
+  onModelSaved?(write: ModelWrite): void;
+  /** A key was removed from the managed file. */
+  onKeyCleared?(): void;
+  /** Deadline of a catalog call (tests shorten it). */
+  catalogTimeoutMs?: number;
 }
 
 const SOURCE_LABELS: Record<CoreSource, string> = {
@@ -63,6 +77,10 @@ const THEMES: readonly { value: Settings["theme"]; label: string }[] = [
 ];
 
 const draftOf = (s: Settings): SettingsDraft => ({ envFile: s.envFile, model: s.model, corePath: s.corePath, noReview: s.noReview, theme: s.theme });
+/** The env file mode's draft: in the app mode the model belongs to the model form, so a later switch to the env file starts empty. */
+const fileDraftOf = (s: Settings, mode: ConfigMode): SettingsDraft => (mode === "app" ? { ...draftOf(s), envFile: null, model: "" } : draftOf(s));
+/** The model form's start: the saved values in the app mode; from the env file mode the model must be chosen again (the old one may be any provider's). */
+const modelValuesOf = (s: Settings, mode: ConfigMode): ModelValues => ({ provider: s.provider, model: mode === "app" ? s.model : "", apiBase: s.apiBase });
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 type CoreView = AppState["core"];
@@ -90,34 +108,69 @@ function Row({ title, detail, children, className }: { title: string; detail?: R
 }
 
 /**
- * Settings: Connection (config file holding the key, translation core), Model, Appearance. Changes only apply when "Lưu cài đặt" is pressed; closing without Save discards
- * everything, including the theme (the theme is previewed as soon as it is picked). The app never reads the key value: Rust only reports whether the file has a key for the model.
+ * Settings: Connection (how the model is configured: in the app or through an env file; translation core), Model, Appearance. Changes only apply when
+ * "Lưu cài đặt" is pressed; closing without Save discards everything, including the theme (the theme is previewed as soon as it is picked), except the two
+ * explicit writes of the app's model configuration ("Lưu và kiểm tra", "Lưu và lấy danh sách"). The app never reads a key value: Rust only reports which
+ * key variables hold one.
  */
-export function SettingsDialog({ open, settings, envCheck, core, services = appSettingsServices, onSave, onPreviewTheme, onOnboarding, onClose }: Props) {
+export function SettingsDialog({
+  open,
+  settings,
+  envCheck,
+  core,
+  services = appSettingsServices,
+  onSave,
+  onPreviewTheme,
+  onOnboarding,
+  onClose,
+  modelConfig = null,
+  modelServices = appModelServices,
+  onModelSaved,
+  onKeyCleared,
+  catalogTimeoutMs,
+}: Props) {
   // Draft captured when the dialog opens; `base` tells which theme to restore when closing without Save.
+  const [mode, setMode] = useState<ConfigMode>(() => configModeOf(settings.envFile, modelConfig));
   const [base, setBase] = useState<SettingsDraft>(() => draftOf(settings));
-  const [draft, setDraft] = useState<SettingsDraft>(base);
+  const [draft, setDraft] = useState<SettingsDraft>(() => fileDraftOf(settings, mode));
   const [wasOpen, setWasOpen] = useState(open);
   const [coreView, setCoreView] = useState<CoreView>(core);
   const [env, setEnv] = useState<EnvView>(envCheck ? { status: "done", check: envCheck } : { status: "checking" });
   const [copied, setCopied] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
+  const form = useModelForm(modelValuesOf(settings, mode), {
+    active: open && mode === "app",
+    services: modelServices,
+    managed: modelConfig,
+    corePath: draft.corePath,
+    timeoutMs: catalogTimeoutMs,
+    onWritten: onModelSaved,
+    onKeyCleared,
+  });
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      const fresh = draftOf(settings);
-      setBase(fresh);
-      setDraft(fresh);
+      const nextMode = configModeOf(settings.envFile, modelConfig);
+      setMode(nextMode);
+      setBase(draftOf(settings));
+      setDraft(fileDraftOf(settings, nextMode));
+      form.reset(modelValuesOf(settings, nextMode));
       setCoreView(core);
       setEnv(envCheck ? { status: "done", check: envCheck } : { status: "checking" });
       setCopied(false);
     }
   }
   const patch = (p: Partial<SettingsDraft>) => setDraft((d) => ({ ...d, ...p }));
+  const switchMode = (next: ConfigMode) => {
+    setMode(next);
+    // the env file mode never keeps the managed file as "the user's file"
+    if (next === "file" && isAppMode(draft.envFile, modelConfig?.path)) patch({ envFile: null });
+  };
 
   // Check the draft's config file: when the dialog opens (the user may have just edited the file outside the app) and when the file or model changes.
+  // The app mode checks the managed file itself (the model form).
   useEffect(() => {
-    if (!open) return;
+    if (!open || mode !== "file") return;
     let stale = false;
     const timer = setTimeout(() => {
       services.checkEnv(draft.envFile, modelArg(draft.model)).then(
@@ -129,7 +182,7 @@ export function SettingsDialog({ open, settings, envCheck, core, services = appS
       stale = true;
       clearTimeout(timer);
     };
-  }, [open, draft.envFile, draft.model, services]);
+  }, [open, mode, draft.envFile, draft.model, services]);
 
   const recheckCore = (corePath: string | null) => {
     setCoreView({ status: "checking" });
@@ -159,8 +212,22 @@ export function SettingsDialog({ open, settings, envCheck, core, services = appS
     if (draft.theme !== base.theme) onPreviewTheme(base.theme);
     onClose();
   };
-  const save = () => {
-    onSave(draft);
+  // Nothing of the model configuration changed since it was saved: Save keeps it without a write (a missing core must not block saving the theme).
+  const modelUnchanged =
+    mode === "app" &&
+    configModeOf(settings.envFile, modelConfig) === "app" &&
+    form.values.provider === settings.provider &&
+    form.values.model.trim() === settings.model &&
+    (form.values.apiBase.trim() || null) === settings.apiBase &&
+    !form.key.trim();
+  const save = async () => {
+    if (mode === "app" && modelUnchanged) {
+      onSave({ ...draft, envFile: settings.envFile, provider: settings.provider, model: settings.model, apiBase: settings.apiBase });
+    } else if (mode === "app") {
+      const written = await form.save();
+      if (!written) return;
+      onSave({ ...draft, ...written.patch });
+    } else onSave(draft);
     onClose();
   };
 
@@ -177,40 +244,56 @@ export function SettingsDialog({ open, settings, envCheck, core, services = appS
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <DialogHeader className="border-b p-4 pr-12">
           <DialogTitle>Cài đặt</DialogTitle>
-          <DialogDescription>Key và model nằm trong file cấu hình của bạn. Ứng dụng không lưu key.</DialogDescription>
+          <DialogDescription>
+            {mode === "app"
+              ? "Key được lưu trong file riêng của ứng dụng trên máy này; model và nhà cung cấp nằm trong cài đặt."
+              : "Key và model nằm trong file cấu hình của bạn. Ứng dụng không lưu key."}
+          </DialogDescription>
         </DialogHeader>
         <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto p-4" data-testid="settings-body">
           <Section title="Kết nối">
             <div className="divide-y rounded-lg border">
-              <Row
-                title="File cấu hình"
-                detail={
-                  <span className="truncate text-xs text-muted-foreground" title={draft.envFile ?? undefined}>
-                    {draft.envFile ?? "Chưa chọn file (cùng định dạng .env.example)"}
-                  </span>
-                }
-              >
-                <Badge variant={envChip[1] as "destructive" | "outline" | "secondary"}>{envChip[0]}</Badge>
-                <Button type="button" variant="outline" size="sm" onClick={() => void pickEnv()}>
-                  Chọn…
-                </Button>
-              </Row>
-              {(notices.length > 0 || (fromFile && (fromFile.reviewModel || fromFile.glossaryModel || fromFile.customApiBase))) && (
-                <div className="grid gap-1 px-3 py-2.5" role="status">
-                  {notices.map((n) => (
-                    <span key={n.text} className={n.level === "error" ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
-                      {n.text}
-                    </span>
-                  ))}
-                  {fromFile && (fromFile.reviewModel || fromFile.glossaryModel || fromFile.customApiBase) && (
-                    <>
-                      <span className="text-xs font-medium text-muted-foreground">Đặt sẵn trong file cấu hình (chỉ đọc, sửa trong file):</span>
-                      {fromFile.reviewModel && <code className="text-xs break-all">PDF_TRANSLATE_REVIEW_MODEL = {fromFile.reviewModel} (lượt soát dùng model này)</code>}
-                      {fromFile.glossaryModel && <code className="text-xs break-all">PDF_TRANSLATE_GLOSSARY_MODEL = {fromFile.glossaryModel} (lượt rút thuật ngữ dùng model này)</code>}
-                      {fromFile.customApiBase && <code className="text-xs break-all">PDF_TRANSLATE_API_BASE đã đặt: request đi tới máy chủ tự chọn</code>}
-                    </>
-                  )}
+              <div className="px-3 py-2.5">
+                <ConfigModeSwitch value={mode} onChange={switchMode} appLabel="Nhập trong ứng dụng" appDisabled={!modelConfig} idPrefix="settings-mode" />
+              </div>
+              {mode === "app" && (
+                <div className="px-3 py-3" aria-label="Cấu hình model trong ứng dụng" role="group">
+                  <ModelSettings form={form} />
                 </div>
+              )}
+              {mode === "file" && (
+                <>
+                <Row
+                  title="File cấu hình"
+                  detail={
+                    <span className="truncate text-xs text-muted-foreground" title={draft.envFile ?? undefined}>
+                      {draft.envFile ?? "Chưa chọn file (cùng định dạng .env.example)"}
+                    </span>
+                  }
+                >
+                  <Badge variant={envChip[1] as "destructive" | "outline" | "secondary"}>{envChip[0]}</Badge>
+                  <Button type="button" variant="outline" size="sm" onClick={() => void pickEnv()}>
+                    Chọn…
+                  </Button>
+                </Row>
+                {(notices.length > 0 || (fromFile && (fromFile.reviewModel || fromFile.glossaryModel || fromFile.customApiBase))) && (
+                  <div className="grid gap-1 px-3 py-2.5" role="status">
+                    {notices.map((n) => (
+                      <span key={n.text} className={n.level === "error" ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
+                        {n.text}
+                      </span>
+                    ))}
+                    {fromFile && (fromFile.reviewModel || fromFile.glossaryModel || fromFile.customApiBase) && (
+                      <>
+                        <span className="text-xs font-medium text-muted-foreground">Đặt sẵn trong file cấu hình (chỉ đọc, sửa trong file):</span>
+                        {fromFile.reviewModel && <code className="text-xs break-all">PDF_TRANSLATE_REVIEW_MODEL = {fromFile.reviewModel} (lượt soát dùng model này)</code>}
+                        {fromFile.glossaryModel && <code className="text-xs break-all">PDF_TRANSLATE_GLOSSARY_MODEL = {fromFile.glossaryModel} (lượt rút thuật ngữ dùng model này)</code>}
+                        {fromFile.customApiBase && <code className="text-xs break-all">PDF_TRANSLATE_API_BASE đã đặt: request đi tới máy chủ tự chọn</code>}
+                      </>
+                    )}
+                  </div>
+                )}
+                </>
               )}
               <Row
                 title="Lõi dịch"
@@ -272,6 +355,7 @@ export function SettingsDialog({ open, settings, envCheck, core, services = appS
           </Section>
 
           <Section title="Model">
+            {mode === "file" && (
             <Field data-invalid={!!syntax || undefined}>
               <FieldLabel htmlFor="settings-model">Model dịch</FieldLabel>
               <Input
@@ -293,6 +377,7 @@ export function SettingsDialog({ open, settings, envCheck, core, services = appS
                 </FieldDescription>
               )}
             </Field>
+            )}
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="settings-review">Soát lại bản dịch</FieldLabel>
@@ -350,7 +435,7 @@ export function SettingsDialog({ open, settings, envCheck, core, services = appS
               Hướng dẫn cài đặt
             </Button>
           )}
-          <Button type="button" disabled={!!syntax} onClick={save}>
+          <Button type="button" disabled={mode === "app" ? form.busy !== null || (!modelUnchanged && !!form.problem) : !!syntax} onClick={() => void save()}>
             Lưu cài đặt
           </Button>
         </DialogFooter>

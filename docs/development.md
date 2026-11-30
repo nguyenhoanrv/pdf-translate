@@ -90,10 +90,12 @@ seconds faster per call); `PDF_TRANSLATE_TEST_COREML=1` keeps CoreML. The switch
 |---|---|
 | `test_parmap.py` | Paragraph map, translation memory, proxy lookups |
 | `test_rebuild.py` | Rebuild, paragraph edits, glossary edits, cancel and failure midway |
-| `test_redact.py` | Key redaction, configuration only from `--env-file` |
+| `test_redact.py` | Key redaction, configuration only from `--env-file`, the format of the app's managed key file |
 | `test_runs_ledger.py` | Run ledger, cost in events, review log per run, resume after cancel |
 | `test_append.py` | Appending pages |
 | `test_check_command.py` | The `check` command |
+| `test_catalog.py`, `test_catalog_live.py` | The `catalog` command: provider table, models from the price table and live lists (fake servers) |
+| `test_custom_endpoint_key.py` | Which key a self-chosen endpoint receives |
 | `test_assist.py` | The reading assistant |
 | `test_annotate.py` | Annotation export |
 | `test_toc_page.py` | Contents pages; set `TOC_CHECK_PDF=<pdf>` to print the contents pages detected in a real PDF |
@@ -256,3 +258,6 @@ python3 tools/check-doc-links.py   # every relative link and anchor in README.md
 - Directives in comments (`# noqa`, `# type: ignore`, `// eslint-disable…`, `// @ts-…`, `#[allow]`) keep their
   directive; only the reason is translated.
 - Commit messages use conventional-commit prefixes; their text is in Vietnamese.
+- Anything that prints an error or a log line that could carry a key (a provider's 401 text, a request URL) goes through
+  `config.redact()`; the tests that scan output for the key only catch the paths they run, so a new log line needs its own
+  check.

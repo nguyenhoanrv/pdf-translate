@@ -68,6 +68,38 @@ def test_redact_unit(check, monkeypatch, capsys):
     check("abcdef123456789" not in cap and "***" in cap, "Progress.log che key")
 
 
+# The file the app writes (apps/desktop/src-tauri/src/model_config.rs locks the same literal): sorted names, one `NAME=value` per
+# line, a key may contain `=`, the custom key is present even when empty
+MANAGED_ENV_FILE = (
+    "ANTHROPIC_API_KEY=sk-ant-test=abc==def\n"
+    "OPENAI_API_KEY=sk-openai-0123456789\n"
+    "PDF_TRANSLATE_API_BASE=http://localhost:11434/v1\n"
+    "PDF_TRANSLATE_CUSTOM_API_KEY=\n"
+)
+
+
+def test_managed_env_file_format(check, monkeypatch, tmp_path):
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PDF_TRANSLATE_API_BASE", "PDF_TRANSLATE_CUSTOM_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    path = tmp_path / "model-config.txt"
+    path.write_text(MANAGED_ENV_FILE, encoding="utf-8")
+    config.load_env_file(path)
+    check(os.environ["ANTHROPIC_API_KEY"] == "sk-ant-test=abc==def", "key chứa dấu = được đọc nguyên vẹn")
+    check(
+        "PDF_TRANSLATE_CUSTOM_API_KEY" in os.environ and os.environ["PDF_TRANSLATE_CUSTOM_API_KEY"] == "", "biến key riêng có mặt dù rỗng"
+    )
+    check(os.environ["PDF_TRANSLATE_API_BASE"] == "http://localhost:11434/v1", "base URL đọc đúng")
+    check(
+        config.redact("401 sk-ant-test=abc==def và sk-openai-0123456789") == "401 *** và ***",
+        "mọi key của file đều bị che, kể cả key chứa =",
+    )
+    check(
+        config.custom_endpoint_key(os.environ["PDF_TRANSLATE_API_BASE"]) == config.NO_KEY_PLACEHOLDER,
+        "key riêng rỗng: dùng giá trị giữ chỗ",
+    )
+    check(config.custom_endpoint_key(None) is None, "không có api_base: không áp quy tắc nghiêm ngặt")
+
+
 def run_translate(tmp: Path, cwd: Path, extra_env: dict, *args: str) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if not (k.endswith("_API_KEY") or k.startswith(("PDF_TRANSLATE_", "LITELLM_")))}
     env.update(extra_env)

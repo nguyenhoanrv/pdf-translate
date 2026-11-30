@@ -11,6 +11,8 @@ Recognizes each kind of pdf-translate prompt and returns an answer in the right 
     "a-<tag>")
   - `--no-cost`: do not write `cost` in usage (a provider that reports no price)
   - `--delay S`: wait S seconds before answering each request (so a test has time to cancel midway)
+  - `--models a,b,c`: `GET /v1/models` (and `/models`) lists these ids as an OpenAI-compatible server does (default: llama3.2 and an
+    embedding model); the request is logged with its Authorization header like every other one
   - `--fail401-after N`: the first N requests are answered normally, from request N+1 on it returns 401 (a mid-run error that has cost
     money)
 
@@ -73,6 +75,7 @@ def answer(text: str) -> str:
 FAIL401_ALL = False  # --fail401: every request reports 401 containing the key
 FAIL401_AFTER: int | None = None  # --fail401-after N
 DELAY = 0.0  # --delay S
+MODELS = ["llama3.2", "nomic-embed-text"]  # --models
 NO_COST = False  # --no-cost
 SERVED = 0
 SERVED_LOCK = threading.Lock()
@@ -133,6 +136,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         pass
+
+    def do_GET(self):
+        if LOG_PATH:
+            with open(LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"event": "get", "path": self.path, "auth": self.headers.get("Authorization", "")}) + "\n")
+        if self.path.split("?")[0].rstrip("/") == "/v1/models":
+            body = json.dumps({"object": "list", "data": [{"id": m, "object": "model"} for m in MODELS]}).encode()
+            self.send_response(200)
+        else:
+            body = b"{}"
+            self.send_response(404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
@@ -198,11 +216,14 @@ if __name__ == "__main__":
     ap.add_argument("--no-cost", action="store_true", help="không báo giá trong usage")
     ap.add_argument("--delay", type=float, default=0.0, help="chờ ngần này giây trước khi trả lời mỗi request")
     ap.add_argument("--fail401-after", type=int, help="trả 401 cho mọi request sau N request đầu")
+    ap.add_argument("--models", help="các id model cách nhau dấu phẩy mà GET /v1/models trả về")
     ap.add_argument("--terms", help="các thuật ngữ cách nhau dấu phẩy mà lượt 0 rút ra khi chúng có trong khối chữ")
     args = ap.parse_args()
     TAG_FILE = args.tag_file
     TERMS = [t.strip() for t in (args.terms or "").split(",") if t.strip()]
     LOG_PATH = args.log
+    if args.models:
+        MODELS = [m.strip() for m in args.models.split(",") if m.strip()]
     FAIL401_ALL = args.fail401
     FAIL401_AFTER = args.fail401_after
     DELAY = args.delay

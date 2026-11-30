@@ -9,6 +9,7 @@ import { baseName } from "../translate/client";
 import { BatchTranslateDialog } from "./batch-translate-dialog";
 import { countPdfChars, type CountPdf } from "./pdf-chars";
 import { SettingsDialog, type SettingsServices } from "./settings-dialog";
+import type { ModelServices } from "./use-model-catalog";
 import { TranslateDialog, type TranslateRequest } from "./translate-dialog";
 import type { BookView } from "./use-book-plan";
 
@@ -33,9 +34,10 @@ interface Options {
   onOnboarding?(): void;
   countPdf?: CountPdf;
   settingsServices?: SettingsServices;
+  modelServices?: ModelServices;
 }
 
-export function useAppDialogs(controller: Controller, book: BookView, { onOnboarding, countPdf = countPdfChars, settingsServices }: Options = {}): AppDialogs {
+export function useAppDialogs(controller: Controller, book: BookView, { onOnboarding, countPdf = countPdfChars, settingsServices, modelServices }: Options = {}): AppDialogs {
   const { state, dispatch } = controller;
   const [target, setTarget] = useState<Target | null>(null);
   const [translateOpen, setTranslateOpen] = useState(false);
@@ -65,6 +67,8 @@ export function useAppDialogs(controller: Controller, book: BookView, { onOnboar
   const closeTranslate = () => setTranslateOpen(false);
 
   const history = state.runStats?.runs ?? [];
+  const managedPath = state.modelConfig?.path ?? null;
+  const modelContext = useMemo(() => ({ managedPath }), [managedPath]);
   const batchDocs = useMemo(
     () => (target?.kind === "batch" ? target.pdfs.flatMap((pdf) => state.recents.filter((r) => r.pdf === pdf).map((r) => docView(r, state.queue))) : []),
     [target, state.recents, state.queue],
@@ -80,6 +84,7 @@ export function useAppDialogs(controller: Controller, book: BookView, { onOnboar
           settings={state.settings}
           envCheck={state.envCheck}
           core={state.core}
+          modelContext={modelContext}
           history={history}
           translation={state.translation}
           book={book}
@@ -101,6 +106,7 @@ export function useAppDialogs(controller: Controller, book: BookView, { onOnboar
           settings={state.settings}
           envCheck={state.envCheck}
           core={state.core}
+          modelContext={modelContext}
           history={history}
           queueBusy={!!activeJob(state.queue)}
           countPdf={countPdf}
@@ -118,6 +124,15 @@ export function useAppDialogs(controller: Controller, book: BookView, { onOnboar
         envCheck={state.envCheck}
         core={state.core}
         services={settingsServices}
+        modelConfig={state.modelConfig}
+        modelServices={modelServices}
+        onModelSaved={({ patch, check }) => {
+          // an explicit write of the app's model configuration applies right away, even if Settings is then closed without Save
+          controller.changeSettings(patch);
+          dispatch({ type: "model_config_loaded", config: { path: patch.envFile, exists: true } });
+          if (check) dispatch({ type: "env_checked", check });
+        }}
+        onKeyCleared={() => void controller.recheckEnv()}
         onSave={(draft) => {
           const { settings } = state;
           controller.changeSettings(draft);

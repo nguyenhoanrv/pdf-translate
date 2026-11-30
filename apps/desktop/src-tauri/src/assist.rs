@@ -410,6 +410,15 @@ impl AssistHost {
         Ok(())
     }
 
+    /// Stops the running assistant (if any) without changing its config: its env file changed on disk and the core loads it only at
+    /// startup, so the next question starts a fresh process that reads the new keys.
+    pub async fn reload_keys(&self) {
+        let mut inner = self.0.inner.lock().await;
+        inner.failed = None;
+        inner.crashes.clear();
+        self.stop_locked(&mut inner, CONFIG_CHANGED);
+    }
+
     /// Stops the current process (if any) at the app's request: closes stdin, SIGTERM to the whole group, SIGKILL if still alive after 2 seconds. A startup
     /// still waiting for `ready` (if any) is cancelled: the questions waiting on it get a `CONFIG_CHANGED` error from `ask`.
     fn stop_locked(&self, inner: &mut Inner, reason: &str) {
@@ -1110,6 +1119,28 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         assert!(!proc_tree::alive(pid));
+    }
+
+    /// Reloading the keys (the env file's content changed) stops the running assistant and the next question starts a new process.
+    #[tokio::test(flavor = "multi_thread")]
+    #[cfg(unix)]
+    async fn reload_keys_stops_the_process_and_the_next_question_starts_a_new_one() {
+        let (host, rec) = host_with_core(slow_core("restart", "0")).await;
+        host.ask("a", "{}".into()).await.unwrap();
+        let first = host.current_pid().await.unwrap();
+        host.reload_keys().await;
+        for _ in 0..50 {
+            if !proc_tree::alive(first) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(!proc_tree::alive(first), "tiến trình cũ phải dừng");
+        assert_eq!(rec.1.lock().unwrap().last().unwrap().status, Status::Stopped);
+        host.ask("b", "{}".into()).await.unwrap();
+        let second = host.current_pid().await.unwrap();
+        assert_ne!(first, second, "câu hỏi kế tiếp chạy tiến trình mới");
+        host.shutdown();
     }
 
     /// Changing the config while the core is starting: answers right away, the waiting process is killed, and the waiting question gets an error

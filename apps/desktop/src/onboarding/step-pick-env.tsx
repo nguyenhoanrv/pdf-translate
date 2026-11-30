@@ -1,9 +1,13 @@
 import { FileText, FolderOpen } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { configModeOf, ModelSettings, useModelForm, type ModelWrite } from "../dialogs/model-settings";
+import type { ModelServices } from "../dialogs/use-model-catalog";
+import type { AppState } from "../state/store";
 import { baseName, joinPath, type EnvCheck } from "../translate/client";
 import { errorText, type OnboardingServices } from "./onboarding-services";
+import { coreMissingText } from "./step-check";
 
 /** Name of the repo's template file (tracked in git): never chosen as the config file. */
 export const TEMPLATE_NAME = ".env.example";
@@ -15,6 +19,8 @@ interface Props {
   envCheck: EnvCheck | null;
   services: OnboardingServices;
   onChoose(path: string): void;
+  /** The switch between the app's own configuration and an env file, shown under the introduction. */
+  modeSwitch?: ReactNode;
 }
 
 type Notice = { kind: "info" | "error"; text: string };
@@ -27,7 +33,7 @@ function envSummary(check: EnvCheck | null): string {
 }
 
 /** Step 1: pick a .env file (with key and model), or create a copy of the template elsewhere and open it to fill in the key. */
-export function StepPickEnv({ envFile, envCheck, services, onChoose }: Props) {
+export function StepPickEnv({ envFile, envCheck, services, onChoose, modeSwitch }: Props) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -66,6 +72,7 @@ export function StepPickEnv({ envFile, envCheck, services, onChoose }: Props) {
       <p className="text-base leading-relaxed text-muted-foreground">
         File .env chứa key của nhà cung cấp model (OpenRouter, Anthropic, Gemini…) và model dịch, dùng chung với lệnh pdf-translate trên dòng lệnh. Ứng dụng chỉ nhớ đường dẫn tới file, không lưu key.
       </p>
+      {modeSwitch}
       {envFile ? (
         <div className="flex items-center gap-3 rounded-lg bg-background px-4 py-3 shadow-sm">
           <FileText className="size-5 shrink-0 text-primary" aria-hidden />
@@ -95,6 +102,61 @@ export function StepPickEnv({ envFile, envCheck, services, onChoose }: Props) {
           <AlertDescription>{notice.text}</AlertDescription>
         </Alert>
       )}
+    </>
+  );
+}
+
+interface InAppProps {
+  state: Pick<AppState, "settings" | "modelConfig" | "core">;
+  services: ModelServices;
+  modeSwitch: ReactNode;
+  onWritten(write: ModelWrite): void;
+  onKeyCleared(): void;
+  catalogTimeoutMs?: number;
+}
+
+/**
+ * Step 1, the app's own configuration: provider, model and key typed here, saved by "Lưu và kiểm tra" or "Lưu và lấy danh sách". The catalog
+ * comes from the core (the chosen core path, if any); when the core is missing the step says so with the core check's wording.
+ */
+export function StepModelInApp({ state, services, modeSwitch, onWritten, onKeyCleared, catalogTimeoutMs }: InAppProps) {
+  const { settings, modelConfig, core } = state;
+  // the model of a user's env file is not carried over: only a model saved in the app's own configuration is
+  const saved = configModeOf(settings.envFile, modelConfig) === "app" && !!settings.envFile;
+  const form = useModelForm(
+    { provider: settings.provider, model: saved ? settings.model : "", apiBase: settings.apiBase },
+    { active: true, services, managed: modelConfig, corePath: settings.corePath, timeoutMs: catalogTimeoutMs, onWritten, onKeyCleared },
+  );
+  return (
+    <>
+      <h2 className="text-lg font-semibold">Cấu hình model</h2>
+      <p className="text-base leading-relaxed text-muted-foreground">
+        Chọn nhà cung cấp model, chọn hoặc gõ model dịch rồi dán key. Key được lưu trong file riêng của ứng dụng trên máy này (chỉ tài khoản của bạn đọc được) và chỉ
+        được gửi tới nhà cung cấp.
+      </p>
+      {modeSwitch}
+      <div className="rounded-lg bg-background px-4 py-3 shadow-sm">
+        <ModelSettings
+          form={form}
+          catalogError={(error, retry) => {
+            const text =
+              core.status === "missing"
+                ? coreMissingText(error)
+                : { detail: `Không tải được danh mục model từ lõi dịch: ${error}`, fix: "Kiểm tra lõi dịch và mạng rồi bấm Thử lại." };
+            return (
+              <Alert variant="destructive">
+                <AlertDescription className="flex flex-col items-start gap-2">
+                  <span>{text.detail}</span>
+                  <span className="text-foreground">{text.fix}</span>
+                  <Button type="button" variant="outline" size="sm" onClick={retry}>
+                    Thử lại
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            );
+          }}
+        />
+      </div>
     </>
   );
 }

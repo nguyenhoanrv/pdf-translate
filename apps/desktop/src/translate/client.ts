@@ -5,6 +5,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type * as progressEvent from "@pdf-translate/contracts/progress-event";
 import type * as recents from "@pdf-translate/contracts/recents";
 import type * as result from "@pdf-translate/contracts/result";
+import { ModelCatalogSchema, type ModelCatalog } from "@pdf-translate/contracts/model-catalog";
 import type { SourceChoice } from "./source-lang";
 
 export type Stage = progressEvent.Stage;
@@ -157,10 +158,49 @@ export interface EnvCheck {
   glossaryModel: string | null;
   customApiBase: boolean;
   missing: { model: string; keyVar: string }[];
+  /** Names (never values) of the `*_API_KEY` variables in the file that hold a real value. */
+  keyVarsPresent: string[];
   unverified: string[];
 }
 
 export const checkEnvFile = (envFile: string | null, model: string | null) => invoke<EnvCheck>("check_env_file", { envFile, model });
+
+/** The env file the app manages itself (`secrets/model.env`, keys only) and whether it exists yet; its content never reaches the web UI. */
+export interface ModelConfigPath {
+  path: string;
+  exists: boolean;
+}
+
+/**
+ * The whole intended state of the managed file (Rust `SaveRequest`). `apiBase` present: a self-chosen endpoint ("Khác"); absent: no endpoint.
+ * `keyVar` with `key` stores that key; the keys already in the file are kept.
+ */
+export interface ModelSaveRequest {
+  apiBase?: string;
+  keyVar?: string;
+  key?: string;
+}
+
+/** Rust `CatalogRequest`: without `provider` the provider table only; `live` asks the provider itself with the keys of the managed file. */
+export interface CatalogRequest {
+  provider?: string;
+  live?: boolean;
+  baseUrl?: string;
+  corePath?: string;
+}
+
+export const modelConfigPath = () => invoke<ModelConfigPath>("model_config_path");
+/** Writes the managed file (Rust validates everything and restarts the reading assistant); returns only the path. */
+export const saveModelConfig = (request: ModelSaveRequest) => invoke<{ path: string }>("save_model_config", { request });
+export const clearModelKey = (keyVar: string) => invoke<{ path: string }>("clear_model_key", { keyVar });
+
+/** Providers, or one provider's models, from the core's `catalog` command; Rust forwards the JSON unchanged, so it is validated here. */
+export async function fetchCatalog(request: CatalogRequest): Promise<ModelCatalog> {
+  const raw = await invoke<unknown>("fetch_catalog", { request });
+  const parsed = ModelCatalogSchema.safeParse(raw);
+  if (!parsed.success) throw new Error("Danh mục model của lõi sai dạng.");
+  return parsed.data;
+}
 
 /** Result of the core's `pdf-translate check` (key masked): `price_known` means the model has a price. */
 export interface ConnectionCheck {

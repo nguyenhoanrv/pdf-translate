@@ -11,6 +11,7 @@ mod contracts;
 mod core_locator;
 mod env_check;
 mod export_notes;
+mod model_config;
 mod onboarding;
 mod proc_tree;
 mod recents;
@@ -102,6 +103,10 @@ pub fn run() {
             translate::start_translate,
             translate::cancel_translate,
             env_check::check_env_file,
+            model_config::model_config_path,
+            model_config::save_model_config,
+            model_config::clear_model_key,
+            model_config::fetch_catalog,
             assist::assist_configure,
             assist::assist_ask,
             assist::assist_cancel,

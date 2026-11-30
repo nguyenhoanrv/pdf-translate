@@ -3,8 +3,8 @@
 The macOS and Windows app in `apps/desktop/` (Tauri 2 + PDF.js + React) opens an English or Japanese PDF, translates
 it with the `pdf-translate` core with a progress bar, then shows the original and translated pages side by side with
 synchronised scrolling, contents, search, the glossary, and reopening of earlier translations. The app has no backend
-and stores no key: the key and model live in the configuration file you choose (the same `.env` format as the
-[command line](cli.md#configuration)).
+and no account: the model is chosen in Settings and the key either goes into a file the app manages for you or stays
+in a configuration file you keep yourself (the same `.env` format as the [command line](cli.md#configuration)).
 
 Installing from an installer is in the [README](../README.md#install); running from source and building installers are
 in [development.md](development.md#desktop-app). The source layout and the app's contract with the core are in
@@ -17,25 +17,61 @@ The app's interface is in Vietnamese; this page names its buttons and screens in
 On first launch, the welcome screen walks through the steps below; afterwards they are changed in Settings (the button
 on the title bar, or Cmd+,), and changes apply only when you click Save:
 
-- **Configuration file**: the file that holds the key, in the `.env.example` format. It is the core's only source of
-  configuration: the app always passes `--env-file` (the chosen file, or `/dev/null`, `NUL` on Windows, when none is
-  chosen) and removes from the core's environment every `*_API_KEY`, `*_API_BASE`, `*_BASE_URL`, `PDF_TRANSLATE_*`,
-  `LITELLM_*` and `UV_ENV_FILE` variable, so a `.env` file next to the PDF or at the repository root cannot change
-  where the key or the model is sent.
-- **Model**: used for both the translation pass and the review pass, passed through `--model`; empty means
-  `PDF_TRANSLATE_MODEL` from the file. `PDF_TRANSLATE_REVIEW_MODEL` and `PDF_TRANSLATE_GLOSSARY_MODEL` in the file still
-  apply and are shown read-only.
+- **Connection**, in one of two modes:
+  - *Enter in the app* (the default for a new user): pick a provider (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek,
+    Groq, Mistral) and a model, and paste the key. The list of providers and the suggested models, with their price per
+    million tokens, come from the core's `catalog` command (LiteLLM's bundled price table); any model name can be typed
+    instead, and "Save and list" asks the provider itself for the models it offers now. The last choice, **Other
+    (OpenAI-compatible endpoint)**, takes a base URL (usually ending in `/v1`), a model and an optional key, which fits
+    Ollama or LM Studio.
+  - *Use a `.env` file*: the file that holds the key, in the `.env.example` format, chosen by hand. This is the
+    behavior the app had before the first mode existed, unchanged.
+
+  Either way the core's only source of configuration is the file passed as `--env-file` (the managed file, the chosen
+  file, or `/dev/null`, `NUL` on Windows, when there is none); the app removes from the core's environment every
+  `*_API_KEY`, `*_API_BASE`, `*_BASE_URL`, `PDF_TRANSLATE_*`, `LITELLM_*` and `UV_ENV_FILE` variable, so a `.env` file
+  next to the PDF or at the repository root cannot change where the key or the model is sent.
+- **Model**: used for both the translation pass and the review pass, passed through `--model`. In "Enter in the app"
+  mode it is required and kept, with the provider and the base URL, in `settings.json` (never a key). In the `.env`
+  mode, empty means `PDF_TRANSLATE_MODEL` from the file; `PDF_TRANSLATE_REVIEW_MODEL` and
+  `PDF_TRANSLATE_GLOSSARY_MODEL` in the file still apply and are shown read-only. The review and glossary models cannot
+  be set in "Enter in the app" mode: use the `.env` mode or the command line.
 - **Review**: when off, the app passes `--no-review`.
 - **Core path**: to make the app run the repository's code instead of the bundled core; see
   [development.md](development.md#installing-a-local-build).
 
-The app does not read the key's value: the Rust side only checks whether the file has a key for the chosen model
-(ignoring `#` lines and the placeholder value `DIEN-KEY`) and reports it right in Settings. With no file chosen or no
-key, the Start translating button is disabled.
+"Save and check" and "Save and list" write the key before they run, because the key can only reach the core through
+the file; every other change waits for Save, and closing Settings without Save drops it.
 
-When the configuration file, the key or the core is missing, the three-step welcome screen appears at start-up: pick or
-create the configuration file, test the connection with `pdf-translate check`, translate page 1 as a trial with an
-estimate. It can be reopened from Settings.
+### Where the key is kept
+
+In "Enter in the app" mode the keys are in one file the app writes, `secrets/model.env`, in the app's config
+directory (`~/Library/Application Support/com.pdftranslate.reader/` on macOS, `~/.config/` equivalent on Linux) or, on
+Windows, its local (not roaming) data directory. The file is an ordinary env file, rebuilt in full on every save: the
+keys of every provider you have used (so switching back does not mean typing again) and, for "Other", the base URL and
+its own key variable. It is created `0600` inside a `0700` directory on macOS and Linux, and each save writes a new
+file and renames it over the old one. Windows has no such permission bits; the file relies on the access rules the
+local data directory inherits from the user profile.
+
+The key never travels back to the interface: Rust reads the file only to keep the other keys when it rewrites it, and
+tells the interface just which variables hold a key ("Key saved", plus a Remove key button). The webview is denied any
+read of that directory (`fs:scope` in `src-tauri/capabilities/default.json`), the core receives the path (never the key)
+on its command line, and its output is redacted as before. Saving or removing a key restarts the reading assistant so it
+picks up the new key at once.
+
+Know the limits of this choice: the key sits on disk in plain text protected only by file permissions (no OS keychain),
+so a backup of your user data (Time Machine, a profile backup) can contain it, and any program running as you can read
+it. Use the `.env` mode if you prefer to keep the key in a place you manage.
+
+With no model, no key (or no base URL for "Other"), or no managed file where the mode needs one, the Start translating
+button is disabled and Settings says what is missing. The Rust side checks only whether a real key is present (ignoring
+`#` lines and the placeholder value `DIEN-KEY`).
+
+When the model or the key or the core is missing, the three-step welcome screen appears at start-up: choose how to
+configure (enter it in the app, or pick or create a `.env` file), test the connection with `pdf-translate check`,
+translate page 1 as a trial with an estimate. It can be reopened from Settings. A user who already has a `.env` file
+chosen is not taken to it again, and nothing is copied from that file to the managed one: to change over, enter the key
+once in Settings.
 
 ## Command lines the app runs
 

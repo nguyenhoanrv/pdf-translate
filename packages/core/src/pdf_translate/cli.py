@@ -7,6 +7,7 @@
   pdf-translate annotate  <file.pdf> --notes <out>/notes.json --side src|dst --out <annotated.pdf>   (xuất highlight và ghi chú thành annotation PDF)
   pdf-translate assist    --stdio [--env-file FILE] [--api-base URL]   (trợ lý đọc: request JSONL vào stdin, sự kiện JSONL ra stdout)
   pdf-translate check     --env-file FILE [--model M]   (kiểm cấu hình và kết nối tới model: in một dòng JSON {ok, model, latency_s, price_known, error})
+  pdf-translate catalog   [--provider ID [--live --env-file FILE [--base-url URL]]]   (danh sách provider và model gợi ý: in một dòng JSON)
 
 Key và model đọc từ biến môi trường hoặc file .env trong thư mục hiện tại (xem .env.example).
 """  # noqa: E501 - this docstring is the --help text (RawDescriptionHelpFormatter): one usage line per command, unwrapped
@@ -259,6 +260,23 @@ def cmd_check(args):
     sys.exit(0 if report["ok"] else 1)
 
 
+def cmd_catalog(args):
+    from . import catalog
+    from .config import load_env_file
+
+    out = isolate_stdout()  # LiteLLM may print to stdout: stdout carries only the one JSON line
+    if args.live and not args.provider:
+        sys.exit("lỗi: --live cần --provider")
+    if args.env_file is not None:
+        load_env_file(args.env_file)
+    try:
+        result = catalog.build(args.provider, live=args.live, base_url=args.base_url)
+    except catalog.CatalogError as e:
+        sys.exit(f"lỗi: {e}")
+    out.write(json.dumps(result, ensure_ascii=False) + "\n")
+    out.flush()
+
+
 def cmd_assist(args):
     from .assist import run
 
@@ -392,6 +410,20 @@ def _add_check(sub) -> None:
     c.set_defaults(func=cmd_check)
 
 
+def _add_catalog(sub) -> None:
+    c = sub.add_parser(
+        "catalog",
+        help="danh sách provider (không tham số) hoặc model gợi ý của một provider; in một dòng JSON khớp model-catalog.schema.json",
+    )
+    c.add_argument(
+        "--provider", help="id provider cần liệt kê model (openrouter, openai, anthropic, gemini, deepseek, groq, mistral, other)"
+    )
+    c.add_argument("--live", action="store_true", help="hỏi thẳng provider (cần key trong --env-file) thay vì bảng giá của LiteLLM")
+    c.add_argument("--env-file", type=Path, help="file biến môi trường chứa key, chỉ để liệt kê trực tiếp")
+    c.add_argument("--base-url", help="base URL của endpoint tương thích OpenAI (bắt buộc với provider other khi --live)")
+    c.set_defaults(func=cmd_catalog)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="pdf-translate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"pdf-translate {__version__}")
@@ -404,6 +436,7 @@ def build_parser() -> argparse.ArgumentParser:
         _add_annotate,
         _add_assist,
         _add_check,
+        _add_catalog,
     ):  # order of subcommands in --help
         add(sub)
     return ap
