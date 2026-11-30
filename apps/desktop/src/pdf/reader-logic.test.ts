@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { shortcutFor } from "../shell/shortcuts";
 import { parseCsv, parseGlossary } from "./glossary-csv";
+import { readingPage } from "./reading-page";
 import { activeNode, flatten, loadOutline, type OutlineNode } from "./outline";
 
 const key = (k: string, extra: Partial<KeyboardEvent> = {}) => ({ key: k, metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, ...extra });
@@ -105,5 +106,13 @@ describe("glossary csv: dấu phân tách", () => {
       ["a", "b"],
       ["c", "d"],
     ]);
+  });
+});
+
+describe("readingPage", () => {
+  it("scrolled to the end counts as the last page, otherwise PDF.js's current page", () => {
+    expect(readingPage(2, 3, true)).toBe(3);
+    expect(readingPage(2, 3, false)).toBe(2);
+    expect(readingPage(0, 0, true)).toBe(0);
   });
 });
