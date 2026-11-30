@@ -5,6 +5,11 @@ Thêm mục này trước khi gắn tag `vX.Y.Z`: CI lấy nó làm ghi chú c�
 
 ## [Chưa phát hành]
 
+## [0.1.2] - 2026-11-30
+
+- Bước cấu hình model giờ kiểm tra kết nối ngay trong cùng màn hình; dịch thử là tùy chọn, không còn bắt buộc.
+- Cuộn tới cuối tài liệu thì trang cuối được tính là đã đọc.
+
 ## [0.1.1] - 2026-11-30
 
 - App đổi tên thành **Twinlex PDF** và có biểu tượng mới (quyển sách mở với mũi tên từ bản gốc sang bản dịch).
