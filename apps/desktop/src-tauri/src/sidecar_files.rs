@@ -13,7 +13,8 @@
 //!   - it has a `result.json` that is a regular, readable file with `status` `ok`.
 //!
 //! Each JSON file type has its own version (`SidecarJson::VERSION`): `notes.json` is 2 (highlights with colors), `chat.json` and
-//! `overrides.json` are 1. A file with another version is treated as broken: not read, and not overwritten until the user saves again.
+//! `overrides.json` are 1. An older file is upgraded in memory on read (`SidecarJson::upgrade`) and written back, at the current version,
+//! only when the user saves. A newer file (written by a newer app) is refused and not overwritten until the user saves again.
 
 use crate::recents;
 use serde::de::DeserializeOwned;
@@ -258,6 +259,11 @@ pub trait SidecarJson: DeserializeOwned {
     fn check_items(&self) -> Result<(), String>;
     /// The value with its keys in the order the app has always written them (see "Key order" below).
     fn in_file_order(&self) -> impl Serialize;
+    /// Upgrades the JSON of a file written at version `from` to `from + 1`, in place. Called once per version step on read, before
+    /// the value is deserialized; the file on disk is never touched. The default has no step (every version so far is current).
+    fn upgrade(from: u32, _value: &mut serde_json::Value) -> Result<(), String> {
+        Err(format!("{}: không có bước nâng từ version {from}.", Self::FILE))
+    }
 
     fn validate(&self) -> Result<(), String> {
         if self.version() != Self::VERSION {
@@ -302,6 +308,22 @@ impl SidecarJson for NotesFile {
             }
         }
         Ok(())
+    }
+    fn upgrade(from: u32, value: &mut serde_json::Value) -> Result<(), String> {
+        match from {
+            // Version 2 made `color` required; highlights made before that were all drawn in the default color.
+            1 => {
+                let list = value.get_mut("highlights").and_then(|h| h.as_array_mut()).ok_or("highlights phải là mảng")?;
+                for h in list {
+                    if let Some(obj) = h.as_object_mut() {
+                        obj.entry("color").or_insert_with(|| "yellow".into());
+                    }
+                }
+                value["version"] = 2.into();
+                Ok(())
+            }
+            _ => Err(format!("{NOTES_FILE}: không có bước nâng từ version {from}.")),
+        }
     }
     fn in_file_order(&self) -> impl Serialize {
         let NotesFile { highlights, version } = self;
@@ -444,7 +466,22 @@ impl<'a> From<&'a OverrideItem> for OverrideItemOut<'a> {
 }
 
 fn parse_json<T: SidecarJson>(bytes: &[u8]) -> Result<T, String> {
-    let value: T = serde_json::from_slice(strip_bom(bytes)).map_err(|e| e.to_string())?;
+    let mut json: serde_json::Value = serde_json::from_slice(strip_bom(bytes)).map_err(|e| e.to_string())?;
+    // Older files are upgraded in memory one version at a time; newer ones are refused (never downgraded or overwritten).
+    if let Some(mut version) = json.get("version").and_then(|v| v.as_u64()) {
+        if version > u64::from(T::VERSION) {
+            return Err(format!("{}: file được tạo bởi bản PDF Translate mới hơn (version {version}), hãy cập nhật app.", T::FILE));
+        }
+        while version >= 1 && version < u64::from(T::VERSION) {
+            T::upgrade(version as u32, &mut json)?;
+            let next = json.get("version").and_then(|v| v.as_u64());
+            if next != Some(version + 1) {
+                return Err(format!("{}: bước nâng từ version {version} không đặt version {}.", T::FILE, version + 1));
+            }
+            version += 1;
+        }
+    }
+    let value: T = serde_json::from_value(json).map_err(|e| e.to_string())?;
     value.validate()?;
     Ok(value)
 }
@@ -598,6 +635,9 @@ pub fn load_map_file(dir: &Path) -> Result<Option<serde_json::Value>, String> {
     };
     let value: serde_json::Value =
         serde_json::from_slice(strip_bom(&bytes)).map_err(|e| format!("File {} hỏng ({e}).", path.display()))?;
+    if value.get("version").and_then(|v| v.as_u64()).is_some_and(|v| v > 1) {
+        return Err(format!("File {} được tạo bởi bản PDF Translate mới hơn, hãy cập nhật app.", path.display()));
+    }
     let ok = value.get("version").and_then(|v| v.as_u64()) == Some(1) && value.get("paragraphs").is_some_and(|p| p.is_array());
     if !ok {
         return Err(format!("File {} sai dạng hoặc phiên bản (cần version 1 và mảng paragraphs).", path.display()));
@@ -1166,7 +1206,7 @@ mod tests {
         assert!(err.contains("hỏng") && err.contains(NOTES_FILE), "{err}");
         assert_eq!(fs::read_to_string(&path).unwrap(), "{ \"version\": 2, \"highlights\": [ hỏng", "đọc không được sửa file");
         // Wrong version, wrong type, unknown field: also broken.
-        for bad in [r#"{"version":1,"highlights":[]}"#, r#"{"version":3,"highlights":[]}"#, r#"{"version":2,"highlights":{}}"#, r#"{"version":2,"highlights":[],"x":1}"#, "[]"] {
+        for bad in [r#"{"version":0,"highlights":[]}"#, r#"{"version":3,"highlights":[]}"#, r#"{"version":2,"highlights":{}}"#, r#"{"version":2,"highlights":[],"x":1}"#, "[]"] {
             fs::write(&path, bad).unwrap();
             assert!(load_json::<NotesFile>(&dir).is_err(), "{bad}");
         }
@@ -1434,7 +1474,7 @@ mod tests {
     // ----- notes.json version 2 -----
 
     #[test]
-    fn notes_v2_round_trip_with_colors_and_v1_is_unreadable_without_being_overwritten() {
+    fn notes_v2_round_trip_with_colors() {
         let dir = scratch("notesv2");
         let mut blue = highlight("xanh");
         blue.color = HighlightColor::Blue;
@@ -1443,16 +1483,65 @@ mod tests {
         assert_eq!(load_json::<NotesFile>(&dir).unwrap(), notes);
         let raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join(NOTES_FILE)).unwrap()).unwrap();
         assert_eq!((raw["version"].as_u64(), raw["highlights"][1]["color"].as_str()), (Some(2), Some("blue")));
-        // Version 1 notes (no colors yet): reported as unreadable, the file stays intact.
-        let old = r#"{"version":1,"highlights":[{"id":"h","paragraph_id":"p","side":"src","page":1,"rects":[],"text":"x","offset":0,"created_at":"t"}]}"#;
-        fs::write(dir.join(NOTES_FILE), old).unwrap();
-        let err = load_json::<NotesFile>(&dir).unwrap_err();
-        assert!(err.contains("hỏng") && err.contains("không ghi đè"), "{err}");
-        assert_eq!(fs::read_to_string(dir.join(NOTES_FILE)).unwrap(), old);
         // chat.json and overrides.json are still version 1.
         save_json(&dir, &ChatFile::empty()).unwrap();
         assert!(fs::read_to_string(dir.join(CHAT_FILE)).unwrap().contains("\"version\":1"));
         assert_eq!(OverridesFile::empty().version, 1);
+    }
+
+    // ----- format versions -----
+
+    fn version_fixture(stem: &str, version: u32) -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/sidecar-versions/{stem}.v{version}.json"));
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("thiếu file mẫu {}: {e}", path.display()))
+    }
+
+    /// Every released version of `T` has a sample file that still loads at the current version, and loading never writes.
+    fn assert_every_version_loads<T: SidecarJson + std::fmt::Debug>() {
+        let stem = T::FILE.trim_end_matches(".json");
+        for version in 1..=T::VERSION {
+            let dir = scratch(&format!("versions-{stem}-{version}"));
+            let raw = version_fixture(stem, version);
+            fs::write(dir.join(T::FILE), &raw).unwrap();
+            let loaded = load_json::<T>(&dir).unwrap_or_else(|e| panic!("{stem} v{version}: {e}"));
+            assert_eq!(loaded.version(), T::VERSION, "{stem} v{version}");
+            assert_eq!(fs::read_to_string(dir.join(T::FILE)).unwrap(), raw, "đọc {stem} v{version} không được sửa file");
+            // Saving writes the current version.
+            save_json(&dir, &loaded).unwrap();
+            let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join(T::FILE)).unwrap()).unwrap();
+            assert_eq!(saved["version"].as_u64(), Some(u64::from(T::VERSION)), "{stem} v{version}");
+        }
+    }
+
+    #[test]
+    fn every_released_version_of_each_sidecar_file_loads() {
+        assert_every_version_loads::<NotesFile>();
+        assert_every_version_loads::<ChatFile>();
+        assert_every_version_loads::<OverridesFile>();
+    }
+
+    #[test]
+    fn notes_v1_gets_the_default_color_and_keeps_every_highlight() {
+        let dir = scratch("notesv1");
+        fs::write(dir.join(NOTES_FILE), version_fixture("notes", 1)).unwrap();
+        let notes = load_json::<NotesFile>(&dir).unwrap();
+        assert_eq!(notes.highlights.len(), 2);
+        assert!(notes.highlights.iter().all(|h| h.color == HighlightColor::Yellow));
+        assert_eq!(notes.highlights[1].note.as_deref(), Some("ghi chú"));
+        save_json(&dir, &notes).unwrap();
+        assert_eq!(load_json::<NotesFile>(&dir).unwrap(), notes);
+        let backups = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().contains(".hong-")).count();
+        assert_eq!(backups, 0, "file cũ đọc được thì không bị coi là hỏng");
+    }
+
+    #[test]
+    fn file_newer_than_the_app_is_refused_with_a_clear_message_and_kept() {
+        let dir = scratch("newer");
+        let newer = r#"{"version":3,"highlights":[],"future":true}"#;
+        fs::write(dir.join(NOTES_FILE), newer).unwrap();
+        let err = load_json::<NotesFile>(&dir).unwrap_err();
+        assert!(err.contains("mới hơn") && err.contains("cập nhật"), "{err}");
+        assert_eq!(fs::read_to_string(dir.join(NOTES_FILE)).unwrap(), newer);
     }
 
     // ----- review.jsonl -----
@@ -1654,7 +1743,7 @@ mod tests {
     fn app_file_parsers_accept_and_refuse_the_corpus_like_before() {
         let ok = |b: &[u8]| parse_json::<NotesFile>(b).is_ok();
         assert_decisions("corpus/notes", &[("current.json", true), ("empty.json", true)], ok);
-        assert_decisions("corpus/notes/readable", &[("one-broken-item.json", false), ("v1.json", false)], ok);
+        assert_decisions("corpus/notes/readable", &[("one-broken-item.json", false), ("v1.json", true)], ok);
         let refused = [
             "fractional-page.json",
             "missing-created-at.json",
