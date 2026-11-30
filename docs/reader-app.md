@@ -17,25 +17,21 @@ The app's interface is in Vietnamese; this page names its buttons and screens in
 On first launch, the welcome screen walks through the steps below; afterwards they are changed in Settings (the button
 on the title bar, or Cmd+,), and changes apply only when you click Save:
 
-- **Connection**, in one of two modes:
-  - *Enter in the app* (the default for a new user): pick a provider (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek,
-    Groq, Mistral) and a model, and paste the key. The list of providers and the suggested models, with their price per
-    million tokens, come from the core's `catalog` command (LiteLLM's bundled price table); any model name can be typed
-    instead, and "Save and list" asks the provider itself for the models it offers now. The last choice, **Other
-    (OpenAI-compatible endpoint)**, takes a base URL (usually ending in `/v1`), a model and an optional key, which fits
-    Ollama or LM Studio.
-  - *Use a `.env` file*: the file that holds the key, in the `.env.example` format, chosen by hand. This is the
-    behavior the app had before the first mode existed, unchanged.
+- **Connection**: pick a provider (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, Groq, Mistral) and a model, and
+  paste the key. The list of providers and the suggested models, with their price per million tokens, come from the
+  core's `catalog` command (LiteLLM's bundled price table); any model name can be typed instead, and "Save and list" asks
+  the provider itself for the models it offers now. The last choice, **Other (OpenAI-compatible endpoint)**, takes a base
+  URL (usually ending in `/v1`), a model and an optional key, which fits Ollama or LM Studio. The app has no `.env`
+  mode: a `.env` file is for developers on the [command line](cli.md#configuration). A user of an earlier version who had
+  chosen a `.env` file is asked to enter the key once; nothing is read from or copied out of that file.
 
-  Either way the core's only source of configuration is the file passed as `--env-file` (the managed file, the chosen
-  file, or `/dev/null`, `NUL` on Windows, when there is none); the app removes from the core's environment every
-  `*_API_KEY`, `*_API_BASE`, `*_BASE_URL`, `PDF_TRANSLATE_*`, `LITELLM_*` and `UV_ENV_FILE` variable, so a `.env` file
-  next to the PDF or at the repository root cannot change where the key or the model is sent.
-- **Model**: used for both the translation pass and the review pass, passed through `--model`. In "Enter in the app"
-  mode it is required and kept, with the provider and the base URL, in `settings.json` (never a key). In the `.env`
-  mode, empty means `PDF_TRANSLATE_MODEL` from the file; `PDF_TRANSLATE_REVIEW_MODEL` and
-  `PDF_TRANSLATE_GLOSSARY_MODEL` in the file still apply and are shown read-only. The review and glossary models cannot
-  be set in "Enter in the app" mode: use the `.env` mode or the command line.
+  The core's only source of configuration is the file passed as `--env-file` (the managed file below, or `/dev/null`,
+  `NUL` on Windows, when none exists yet); the app removes from the core's environment every `*_API_KEY`, `*_API_BASE`,
+  `*_BASE_URL`, `PDF_TRANSLATE_*`, `LITELLM_*` and `UV_ENV_FILE` variable, so a `.env` file next to the PDF or at the
+  repository root cannot change where the key or the model is sent.
+- **Model**: used for both the translation pass and the review pass, passed through `--model`. It is required and kept,
+  with the provider and the base URL, in `settings.json` (never a key). The review and glossary models cannot be set
+  in the app: use the command line.
 - **Review**: when off, the app passes `--no-review`.
 - **Core path**: to make the app run the repository's code instead of the bundled core; see
   [development.md](development.md#installing-a-local-build).
@@ -45,7 +41,7 @@ the file; every other change waits for Save, and closing Settings without Save d
 
 ### Where the key is kept
 
-In "Enter in the app" mode the keys are in one file the app writes, `secrets/model.env`, in the app's config
+The keys are in one file the app writes, `secrets/model.env`, in the app's config
 directory (`~/Library/Application Support/com.pdftranslate.reader/` on macOS, `~/.config/` equivalent on Linux) or, on
 Windows, its local (not roaming) data directory. The file is an ordinary env file, rebuilt in full on every save: the
 keys of every provider you have used (so switching back does not mean typing again) and, for "Other", the base URL and
@@ -61,17 +57,15 @@ picks up the new key at once.
 
 Know the limits of this choice: the key sits on disk in plain text protected only by file permissions (no OS keychain),
 so a backup of your user data (Time Machine, a profile backup) can contain it, and any program running as you can read
-it. Use the `.env` mode if you prefer to keep the key in a place you manage.
+it. If that is not acceptable, use the command line with your own `.env`.
 
-With no model, no key (or no base URL for "Other"), or no managed file where the mode needs one, the Start translating
+With no model, or no key (or no base URL for "Other"), the Start translating
 button is disabled and Settings says what is missing. The Rust side checks only whether a real key is present (ignoring
 `#` lines and the placeholder value `DIEN-KEY`).
 
-When the model or the key or the core is missing, the three-step welcome screen appears at start-up: choose how to
-configure (enter it in the app, or pick or create a `.env` file), test the connection with `pdf-translate check`,
-translate page 1 as a trial with an estimate. It can be reopened from Settings. A user who already has a `.env` file
-chosen is not taken to it again, and nothing is copied from that file to the managed one: to change over, enter the key
-once in Settings.
+When the model, the key or the core is missing, the three-step welcome screen appears at start-up: choose a provider and
+model and enter the key, test the connection with `pdf-translate check`, translate page 1 as a trial with an estimate.
+It can be reopened from Settings.
 
 ## Command lines the app runs
 

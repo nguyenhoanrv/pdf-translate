@@ -121,7 +121,6 @@ export function useAppDialogs(controller: Controller, book: BookView, { onOnboar
       <SettingsDialog
         open={settingsOpen}
         settings={state.settings}
-        envCheck={state.envCheck}
         core={state.core}
         services={settingsServices}
         modelConfig={state.modelConfig}
@@ -136,9 +135,9 @@ export function useAppDialogs(controller: Controller, book: BookView, { onOnboar
         onSave={(draft) => {
           const { settings } = state;
           controller.changeSettings(draft);
-          // the controller does not re-check by itself when the value is unchanged: re-check so Settings and the app both see the new state (core just installed, file just edited)
+          // the controller does not re-check by itself when the value is unchanged: re-check so Settings and the app both see the new state (core just installed)
           if (draft.corePath === settings.corePath) void controller.recheckCore();
-          if (draft.envFile === settings.envFile && draft.model === settings.model) void controller.recheckEnv();
+          if (draft.model === undefined) void controller.recheckEnv();
         }}
         onPreviewTheme={(theme) => dispatch({ type: "settings_changed", settings: { theme } })}
         onOnboarding={onOnboarding}

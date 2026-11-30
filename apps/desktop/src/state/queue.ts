@@ -31,7 +31,7 @@ export interface JobError {
 
 /** User choices captured at enqueue time. */
 export interface JobOptions {
-  /** Model for both translation and review (`--model`); null lets the core take `PDF_TRANSLATE_MODEL` from the env file. */
+  /** Model for both translation and review (`--model`); null leaves it to the core. */
   model: string | null;
   noReview: boolean;
   /** "Dịch lại từ đầu" (`--ignore-cache`); Rust drops this flag for rebuild and append. */

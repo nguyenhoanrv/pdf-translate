@@ -2,15 +2,32 @@
 // whose value is the typed text itself (Base UI's Combobox does not accept free-form text). Popups carry `pt-ui` like the other overlays.
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete"
 import { cn } from "cn"
+import { ChevronDownIcon } from "lucide-react"
 
-import { InputGroup, InputGroupInput } from "@/components/ui/input-group"
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
 
 const Autocomplete = AutocompletePrimitive.Root
 
-function AutocompleteInput({ className, disabled = false, ...props }: AutocompletePrimitive.Input.Props) {
+/** `triggerLabel`: adds a chevron button that opens the list, as a select does (the shadcn combobox's trigger). */
+function AutocompleteInput({
+  className,
+  disabled = false,
+  triggerLabel,
+  ...props
+}: AutocompletePrimitive.Input.Props & { triggerLabel?: string }) {
   return (
     <InputGroup className={cn("w-full", className)}>
       <AutocompletePrimitive.Input render={<InputGroupInput disabled={disabled} />} {...props} />
+      {triggerLabel && (
+        <InputGroupAddon align="inline-end">
+          <AutocompletePrimitive.Trigger
+            render={<InputGroupButton size="icon-xs" variant="ghost" aria-label={triggerLabel} disabled={disabled} />}
+            className="data-pressed:bg-transparent"
+          >
+            <ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground" />
+          </AutocompletePrimitive.Trigger>
+        </InputGroupAddon>
+      )}
     </InputGroup>
   )
 }
@@ -70,7 +87,7 @@ function AutocompleteEmpty({ className, ...props }: AutocompletePrimitive.Empty.
   return (
     <AutocompletePrimitive.Empty
       data-slot="autocomplete-empty"
-      className={cn("w-full justify-center py-2 text-center text-sm text-muted-foreground empty:hidden", className)}
+      className={cn("w-full justify-center px-2 py-2 text-center text-sm text-muted-foreground empty:hidden", className)}
       {...props}
     />
   )

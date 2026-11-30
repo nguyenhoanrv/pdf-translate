@@ -118,9 +118,9 @@ export interface JobExitPayload {
 }
 
 export interface TranslateOptions {
-  /** Env file chosen by the user; null makes Rust pass `--env-file /dev/null`. */
+  /** The managed model file; null makes Rust pass `--env-file /dev/null`. */
   envFile?: string | null;
-  /** Model for both translation and review (`--model`); null or empty makes the core use `PDF_TRANSLATE_MODEL` from the env file. */
+  /** Model for both translation and review (`--model`). */
   model?: string | null;
   pages?: string | null;
   noReview?: boolean;
@@ -215,11 +215,6 @@ export interface ConnectionCheck {
 export const checkConnection = (envFile: string | null, model: string | null, corePath: string | null) =>
   invoke<ConnectionCheck>("check_connection", { envFile, model, corePath });
 
-/**
- * Creates a config file at `dest` (chosen by the user with a save dialog) by copying the repo's `.env.example`, then opens it in a
- * text editor. Rust refuses to overwrite, refuses the name `.env.example` and locations inside a git repo that are not ignored. Returns the written path.
- */
-export const copyEnvTemplate = (dest: string) => invoke<string>("copy_env_template", { dest });
 
 export const coreInfo = (corePath?: string | null) => invoke<CoreInfo>("core_info", { corePath: corePath ?? null });
 /** Runs a job; Rust refuses while another job is running (only one translating core at a time). `jobId` is attached to every event of the job. */

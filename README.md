@@ -30,7 +30,7 @@ calls to the LLM provider). The installers are not signed, so the operating syst
   administrator rights.
 
 Then follow the welcome screen: choose a provider and a model and paste your key (the app keeps it in a file only you can
-read), or pick a `.env` file of your own (see [Configure](#configure)). The app is described in [docs/reader-app.md](docs/reader-app.md).
+read). The `.env` file in [Configure](#configure) is for the command line. The app is described in [docs/reader-app.md](docs/reader-app.md).
 
 ### Command line
 

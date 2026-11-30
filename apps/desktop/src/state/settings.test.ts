@@ -6,7 +6,7 @@ vi.mock("@tauri-apps/plugin-store", () => ({ load: vi.fn() }));
 import type { EnvCheck } from "../translate/client";
 import { shortcutFor } from "../shell/shortcuts";
 import type { ProviderInfo } from "@pdf-translate/contracts/model-catalog";
-import { isAppMode, modelArg, modelError, modelSource, normalizePath, sanitizeSettings, settingsNotices, translateBlocker } from "./settings";
+import { isAppMode, isLegacyEnvFile, managedEnvFile, modelArg, modelError, normalizePath, sanitizeSettings, settingsNotices, translateBlocker } from "./settings";
 import { initialState, reducer } from "./store";
 
 const okCheck: EnvCheck = {
@@ -21,10 +21,12 @@ const okCheck: EnvCheck = {
   keyVarsPresent: [],
   unverified: [],
 };
-const withFile = { envFile: "/Users/a/khóa.settings", model: "" };
+const MANAGED = "/Users/a/Library/Application Support/vn.pdf-translate/secrets/model.env";
+const configured = { envFile: MANAGED, model: "openrouter/deepseek/deepseek-chat", provider: "openrouter", apiBase: null };
+const ctx = { managedPath: MANAGED };
 
 describe("model", () => {
-  it("is null when empty so the core falls back to the env file", () => {
+  it("is null when empty", () => {
     expect(modelArg("")).toBeNull();
     expect(modelArg("   ")).toBeNull();
     expect(modelArg("  anthropic/claude-sonnet-4-5 ")).toBe("anthropic/claude-sonnet-4-5");
@@ -35,43 +37,50 @@ describe("model", () => {
     for (const m of ["open router/x", "--api-base", "-x", "a;b", "a".repeat(201)]) expect(modelError(m)).toContain("không hợp lệ");
   });
 
-  it("explains where the model comes from", () => {
-    expect(modelSource({ model: "openai/x" }, okCheck)).toContain("đè PDF_TRANSLATE_MODEL");
-    expect(modelSource({ model: "" }, { ...okCheck, fileModel: "gemini/gemini-2.5-pro" })).toContain("gemini/gemini-2.5-pro");
-    expect(modelSource({ model: "" }, okCheck)).toContain("mặc định");
-    expect(modelSource({ model: "" }, null)).toContain("mặc định");
-  });
 });
 
 describe("settings notices", () => {
-  it("blocks translating when no env file is chosen, even before the check arrives", () => {
-    expect(settingsNotices({ envFile: null, model: "" }, null)).toEqual([{ level: "error", text: expect.stringContaining("Chưa chọn file") }]);
-    expect(translateBlocker({ envFile: null, model: "" }, null)).toContain("Cmd+,");
+  it("blocks translating until the model is configured in the app, even before the check arrives", () => {
+    expect(settingsNotices({ envFile: null, model: "" }, null, ctx)).toEqual([{ level: "error", text: expect.stringContaining("Chưa cấu hình model") }]);
+    expect(translateBlocker({ envFile: null, model: "" }, null, ctx)).toContain("Cmd+,");
+  });
+
+  it("treats a user's own env file from an older version as not configured, whatever its check says", () => {
+    const legacy = { ...configured, envFile: "/Users/a/khóa.settings" };
+    for (const check of [okCheck, { ...okCheck, keyVarsPresent: ["OPENROUTER_API_KEY"] }, null]) {
+      expect(translateBlocker(legacy, check, ctx)).toContain("không dùng file .env bạn chọn trước đây nữa");
+    }
+    expect(managedEnvFile(legacy.envFile, MANAGED)).toBeNull();
+    expect(managedEnvFile(MANAGED, MANAGED)).toBe(MANAGED);
+    expect(managedEnvFile(MANAGED, null)).toBeNull();
+    expect(isLegacyEnvFile(legacy.envFile, MANAGED)).toBe(true);
+    expect(isLegacyEnvFile(null, MANAGED)).toBe(false);
+    expect(isLegacyEnvFile(MANAGED, MANAGED)).toBe(false);
+  });
+
+  it("cannot be configured when Rust gave no location for the managed file", () => {
+    expect(translateBlocker(configured, okCheck, { managedPath: null })).toContain("chưa tìm được chỗ lưu");
   });
 
   it("reports a missing key from the Rust check", () => {
-    const check: EnvCheck = { ...okCheck, status: "missing_key", message: "File cấu hình thiếu key: ANTHROPIC_API_KEY cho model anthropic/x.", missing: [{ model: "anthropic/x", keyVar: "ANTHROPIC_API_KEY" }] };
-    expect(translateBlocker(withFile, check)).toContain("ANTHROPIC_API_KEY");
+    const check: EnvCheck = { ...okCheck, status: "missing_key", message: "thiếu key", missing: [{ model: "anthropic/x", keyVar: "ANTHROPIC_API_KEY" }] };
+    expect(translateBlocker(configured, check, ctx)).toContain("ANTHROPIC_API_KEY");
   });
 
-  it("reports a file that disappeared", () => {
-    expect(translateBlocker(withFile, { ...okCheck, status: "not_found", message: "File cấu hình /x không còn tồn tại." })).toContain("không còn tồn tại");
-  });
-
-  it("lets an ok file through and only warns about an unknown provider", () => {
-    expect(settingsNotices(withFile, okCheck)).toEqual([]);
-    expect(translateBlocker(withFile, okCheck)).toBeNull();
+  it("lets a saved configuration through and only warns about an unknown provider", () => {
+    expect(settingsNotices(configured, okCheck, ctx)).toEqual([]);
+    expect(translateBlocker(configured, okCheck, ctx)).toBeNull();
     const unknown = { ...okCheck, unverified: ["bedrock/x"] };
-    expect(settingsNotices(withFile, unknown)).toEqual([{ level: "warning", text: expect.stringContaining("bedrock/x") }]);
-    expect(translateBlocker(withFile, unknown)).toBeNull();
+    expect(settingsNotices(configured, unknown, ctx)).toEqual([{ level: "warning", text: expect.stringContaining("bedrock/x") }]);
+    expect(translateBlocker(configured, unknown, ctx)).toBeNull();
   });
 
   it("puts a model syntax error first", () => {
-    expect(translateBlocker({ envFile: "/a", model: "a b" }, okCheck)).toContain("không hợp lệ");
+    expect(translateBlocker({ ...configured, model: "a b" }, okCheck, ctx)).toContain("không hợp lệ");
   });
 
-  it("waits for the check when a file is chosen", () => {
-    expect(translateBlocker(withFile, null)).toBeNull();
+  it("waits for the check once configured", () => {
+    expect(translateBlocker(configured, null, ctx)).toBeNull();
   });
 });
 
@@ -164,14 +173,6 @@ describe("the app's own model configuration", () => {
     const text = translateBlocker(app, gone, context) ?? "";
     expect(text).toContain("chưa được lưu");
     expect(text).not.toContain("Hãy chọn lại");
-  });
-
-  it("leaves the env file mode exactly as before, even with a context", () => {
-    const user = { envFile: "/Users/a/khóa.settings", model: "" };
-    for (const check of [okCheck, { ...okCheck, status: "not_found" as const, message: "File cấu hình /x không còn tồn tại." }, null]) {
-      expect(settingsNotices(user, check, context)).toEqual(settingsNotices(user, check));
-    }
-    expect(settingsNotices({ envFile: null, model: "" }, null, context)).toEqual(settingsNotices({ envFile: null, model: "" }, null));
   });
 
   it("keeps provider and base URL in settings.json, never anything else", () => {

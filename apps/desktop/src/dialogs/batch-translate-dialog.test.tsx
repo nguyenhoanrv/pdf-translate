@@ -13,7 +13,9 @@ import { NO_DETECTION } from "../translate/source-lang";
 afterEach(cleanup);
 
 const env: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: null, reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], keyVarsPresent: [], unverified: [] };
-const settings: Settings = { envFile: "/x/stub.env", model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system", provider: null, apiBase: null };
+// configured in the app: the env file is the managed file
+const settings: Settings = { envFile: "/x/stub.env", model: "openai/stub", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system", provider: "openai", apiBase: null };
+const modelContext = { managedPath: "/x/stub.env" };
 
 const recent = (pdf: string, over: Partial<RecentView> = {}): RecentView => ({
   pdf,
@@ -59,6 +61,7 @@ function setup(recents: RecentView[], counter: ReturnType<typeof fakeCounter>, o
   render(
     <BatchTranslateDialog
       open
+      modelContext={modelContext}
       docs={recents.map((r) => docView(r, emptyQueue))}
       settings={settings}
       envCheck={over.envCheck ?? env}

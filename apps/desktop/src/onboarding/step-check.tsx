@@ -45,21 +45,21 @@ export function coreMissingText(error: string): { detail: string; fix: string } 
 }
 
 /**
- * Four rows from the results: config file and key (`check_env_file`), core (`core_info`), model (`check_connection`). `appMode`: the config file is
- * the app's own (step 1 saves it), so the fixes point back to step 1 instead of editing a file.
+ * Four rows from the results: config file and key (`check_env_file`), core (`core_info`), model (`check_connection`). The config file is the
+ * app's own (step 1 saves it), so the fixes point back to step 1.
  */
-export function checkRows(r: Results, envFile: string | null, appMode = false): CheckRow[] {
+export function checkRows(r: Results, envFile: string | null): CheckRow[] {
   const env = r.env;
   const file: CheckRow = !env
     ? { title: "File cấu hình", state: "checking", detail: "Đang kiểm tra…" }
     : !env.ok
-      ? { title: "File cấu hình", state: "error", detail: `Không kiểm được file cấu hình: ${env.error}`, fix: appMode ? "Quay lại bước 1 để lưu lại cấu hình model." : "Quay lại bước 1 để chọn lại file." }
+      ? { title: "File cấu hình", state: "error", detail: `Không kiểm được file cấu hình: ${env.error}`, fix: "Quay lại bước 1 để lưu lại cấu hình model." }
       : NO_FILE.includes(env.value.status)
         ? {
             title: "File cấu hình",
             state: "error",
-            detail: appMode ? "Cấu hình model của ứng dụng chưa được lưu." : (env.value.message ?? "Chưa có file cấu hình."),
-            fix: appMode ? "Quay lại bước 1, nhập key rồi bấm Lưu và kiểm tra." : "Quay lại bước 1 để chọn file cấu hình.",
+            detail: "Cấu hình model của ứng dụng chưa được lưu.",
+            fix: "Quay lại bước 1, nhập key rồi bấm Lưu và kiểm tra.",
           }
         : { title: "File cấu hình", state: "ok", detail: envFile ?? "" };
   let key: CheckRow;
@@ -67,15 +67,13 @@ export function checkRows(r: Results, envFile: string | null, appMode = false): 
   else if (file.state !== "ok" || !env.ok) key = { title: "Key", state: "waiting", detail: "Cần file cấu hình trước." };
   else if (env.value.status === "missing_key") {
     const vars = [...new Set(env.value.missing.map((m) => m.keyVar))].join(", ");
-    key = appMode
-      ? { title: "Key", state: "error", detail: `Chưa lưu key ${vars || "của nhà cung cấp"} cho model ${env.value.model}.`, fix: "Quay lại bước 1, nhập key rồi bấm Lưu và kiểm tra." }
-      : { title: "Key", state: "error", detail: env.value.message ?? "File không có key cho model đang chọn.", fix: `Thêm ${vars || "key của nhà cung cấp"} vào file, lưu file rồi bấm Kiểm tra lại.` };
+    key = { title: "Key", state: "error", detail: `Chưa lưu key ${vars || "của nhà cung cấp"} cho model ${env.value.model}.`, fix: "Quay lại bước 1, nhập key rồi bấm Lưu và kiểm tra." };
   } else if (env.value.status !== "ok")
     key = {
       title: "Key",
       state: "error",
       detail: env.value.message ?? "Model không hợp lệ.",
-      fix: appMode ? "Quay lại bước 1 để sửa tên model, rồi bấm Kiểm tra lại." : "Sửa tên model trong Cài đặt hoặc PDF_TRANSLATE_MODEL trong file cấu hình, rồi bấm Kiểm tra lại.",
+      fix: "Quay lại bước 1 để sửa tên model, rồi bấm Kiểm tra lại.",
     };
   else {
     const unverified = env.value.unverified.length ? ` Không biết biến key của ${env.value.unverified.join(", ")}; lõi sẽ kiểm khi gọi model.` : "";
@@ -117,12 +115,10 @@ interface Props {
   /** The user picks the core path (when the core row fails); the recheck runs automatically when Settings change. */
   onCorePath(path: string): void;
   onOutcome(outcome: CheckOutcome): void;
-  /** The config file is the app's own model file (wording of the fixes). */
-  appMode?: boolean;
 }
 
 /** Step 2: checks the config file, key and core, then test-calls the model through the core; results also update app state. */
-export function StepCheck({ settings, services, dispatch, onCorePath, onOutcome, appMode = false }: Props) {
+export function StepCheck({ settings, services, dispatch, onCorePath, onOutcome }: Props) {
   const { envFile, model, corePath } = settings;
   const [results, setResults] = useState<Results>({});
   const run = useRef(0);
@@ -153,7 +149,7 @@ export function StepCheck({ settings, services, dispatch, onCorePath, onOutcome,
     };
   }, [check]);
 
-  const rows = checkRows(results, envFile, appMode);
+  const rows = checkRows(results, envFile);
   const running = rows.some((r) => r.state === "checking");
   const coreMissing = results.core?.ok === false;
 

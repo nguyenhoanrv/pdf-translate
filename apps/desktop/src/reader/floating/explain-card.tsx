@@ -57,7 +57,7 @@ export function ExplainCard({ target, outDir, model, assistDown, onClose, onSave
   const saveButton = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    // With an empty model the core uses PDF_TRANSLATE_MODEL from the env file; with neither, the core reports a clear error.
+    // The model is always set once configured in the app; an empty one leaves the choice to the core, which reports a clear error.
     const h = ask({
       mode: "explain",
       model: model.trim(),

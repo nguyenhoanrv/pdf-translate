@@ -57,7 +57,7 @@ export async function saveSettings(settings: Partial<Settings>): Promise<void> {
 const MODEL_RE = /^[A-Za-z0-9._:/@+][A-Za-z0-9._:/@+-]*$/;
 const MAX_MODEL_LEN = 200;
 
-/** Model sent to the core: whitespace trimmed, or null when left empty (the core follows the env file). */
+/** Model sent to the core: whitespace trimmed, or null when left empty. */
 export function modelArg(model: string): string | null {
   const m = model.trim();
   return m ? m : null;
@@ -75,12 +75,12 @@ export interface SettingsNotice {
   text: string;
 }
 
-/** The fields the notices read; `provider` and `apiBase` only matter for the app's own model configuration. */
+/** The fields the notices read. */
 export type NoticeSettings = Pick<Settings, "envFile" | "model"> & Partial<Pick<Settings, "provider" | "apiBase">>;
 
 /**
- * What tells the two configuration modes apart: `managedPath` is the managed model file (`model_config_path`); `providers` is the
- * core's provider table when it has been loaded (it gives each provider's key variable). Without a context the notices are those of the env file mode.
+ * `managedPath` is the managed model file (`model_config_path`), the only env file the app uses; `providers` is the core's provider table
+ * when it has been loaded (it gives each provider's key variable).
  */
 export interface ModelContext {
   managedPath: string | null;
@@ -94,33 +94,37 @@ export function normalizePath(path: string): string {
   return /^[A-Za-z]:(\/|$)/.test(p) ? p.toLowerCase() : p;
 }
 
-/** The app's own model configuration is in use: the env file is the managed file. */
+/** The saved env file is the managed file (the model is configured in the app). */
 export function isAppMode(envFile: string | null | undefined, managedPath: string | null | undefined): boolean {
   return !!envFile && !!managedPath && normalizePath(envFile) === normalizePath(managedPath);
 }
 
-/** Messages shown in Settings: errors block translation, warnings do not. */
-export function settingsNotices(settings: NoticeSettings, check: EnvCheck | null, context?: ModelContext): SettingsNotice[] {
-  if (context && isAppMode(settings.envFile, context.managedPath)) return appNotices(settings, check, context.providers ?? null);
-  const syntax = modelError(settings.model);
-  if (syntax) return [{ level: "error", text: syntax }];
-  if (!settings.envFile) return [{ level: "error", text: check?.message ?? "Chưa chọn file cấu hình chứa key. Hãy chọn file (cùng định dạng .env.example)." }];
-  if (!check) return [];
-  const notices: SettingsNotice[] = [];
-  if (check.status !== "ok") notices.push({ level: "error", text: check.message ?? "File cấu hình chưa dùng được." });
-  for (const model of check.unverified) {
-    notices.push({ level: "warning", text: `Không biết biến key của nhà cung cấp trong model ${model}; LiteLLM sẽ tự kiểm khi dịch.` });
-  }
-  return notices;
+/**
+ * The env file handed to the core and to Rust: the managed file, or null. A path from before the app kept keys itself (a user's `.env`) is never
+ * passed on, read or migrated.
+ */
+export function managedEnvFile(envFile: string | null, managedPath: string | null | undefined): string | null {
+  return isAppMode(envFile, managedPath) ? envFile : null;
 }
 
-/** Notices of the app's own model configuration: model, provider, base URL and key, never the env file wording ("chọn lại file"). */
-function appNotices(settings: NoticeSettings, check: EnvCheck | null, providers: readonly ProviderInfo[] | null): SettingsNotice[] {
+/** `envFile` still names a user's own env file chosen in an older version of the app. */
+export function isLegacyEnvFile(envFile: string | null, managedPath: string | null | undefined): boolean {
+  return !!envFile && !isAppMode(envFile, managedPath);
+}
+
+export const LEGACY_ENV_NOTICE = "Ứng dụng giờ tự giữ key và không dùng file .env bạn chọn trước đây nữa (file đó không bị đọc hay thay đổi). Hãy nhập key một lần.";
+
+/** Messages shown in Settings: errors block translation, warnings do not. */
+export function settingsNotices(settings: NoticeSettings, check: EnvCheck | null, context: ModelContext): SettingsNotice[] {
+  if (!context.managedPath) return [{ level: "error", text: "Ứng dụng chưa tìm được chỗ lưu cấu hình model trên máy này." }];
+  if (!isAppMode(settings.envFile, context.managedPath)) {
+    return [{ level: "error", text: settings.envFile ? LEGACY_ENV_NOTICE : "Chưa cấu hình model: chọn nhà cung cấp, model và nhập key." }];
+  }
   const syntax = modelError(settings.model);
   if (syntax) return [{ level: "error", text: syntax }];
   if (!settings.provider) return [{ level: "error", text: "Chưa chọn nhà cung cấp model." }];
   if (!modelArg(settings.model)) return [{ level: "error", text: "Chưa chọn model dịch." }];
-  const provider = providers?.find((p) => p.id === settings.provider) ?? null;
+  const provider = context.providers?.find((p) => p.id === settings.provider) ?? null;
   if (provider?.needs_base_url && !settings.apiBase?.trim()) return [{ level: "error", text: `Chưa nhập base URL cho ${provider.label}.` }];
   if (!check) return [];
   if (check.status === "no_file" || check.status === "not_found") {
@@ -137,14 +141,7 @@ function appNotices(settings: NoticeSettings, check: EnvCheck | null, providers:
 }
 
 /** Why translation cannot start, or null if it can. */
-export function translateBlocker(settings: NoticeSettings, check: EnvCheck | null, context?: ModelContext): string | null {
+export function translateBlocker(settings: NoticeSettings, check: EnvCheck | null, context: ModelContext): string | null {
   const error = settingsNotices(settings, check, context).find((n) => n.level === "error");
   return error ? `${error.text} Mở Cài đặt (Cmd+,) để sửa.` : null;
-}
-
-/** Description of where the model in use comes from, for the hint line under the model field. */
-export function modelSource(settings: Pick<Settings, "model">, check: EnvCheck | null): string {
-  if (modelArg(settings.model)) return "Dùng cho cả lượt dịch lẫn lượt soát, đè PDF_TRANSLATE_MODEL trong file cấu hình.";
-  if (check?.fileModel) return `Để trống: dùng PDF_TRANSLATE_MODEL trong file cấu hình (${check.fileModel}).`;
-  return `Để trống: dùng model mặc định của lõi${check ? ` (${check.model})` : ""}.`;
 }

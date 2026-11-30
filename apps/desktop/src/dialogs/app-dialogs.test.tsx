@@ -20,7 +20,7 @@ const env: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileM
 function fakeController(over: Partial<AppState> = {}): Controller {
   const async = () => vi.fn(async () => undefined);
   return {
-    state: { ...initialState, settingsLoaded: true, core: { status: "ok" }, envCheck: env, settings: { ...initialState.settings, envFile: "/x/a.env" }, doc: { path: "/d/book.pdf" }, ...over },
+    state: { ...initialState, settingsLoaded: true, core: { status: "ok" }, envCheck: env, settings: { ...initialState.settings, envFile: "/x/a.env", provider: "openai", model: "openai/stub" }, modelConfig: { path: "/x/a.env", exists: true }, modelConfigLoaded: true, doc: { path: "/d/book.pdf" }, ...over },
     dispatch: vi.fn(),
     flushAll: vi.fn(async () => undefined),
     pickPdf: async(),
@@ -40,7 +40,6 @@ function fakeController(over: Partial<AppState> = {}): Controller {
     cancel: async(),
     closeDoc: vi.fn(),
     changeSettings: vi.fn(),
-    pickEnvFile: async(),
     pickCore: async(),
     recheckCore: async(),
     recheckEnv: async(),
@@ -54,7 +53,7 @@ function fakeController(over: Partial<AppState> = {}): Controller {
 }
 
 const book: BookView = { numPages: 30, chapters: [], translated: emptySet, queued: emptySet, segments: [], chars: () => 1000, request: () => undefined, version: 0, detected: NO_DETECTION };
-const services: SettingsServices = { pickFile: async () => null, checkEnv: async () => env, checkCore: async () => ({ command: { source: "installed", program: "p", prefix: [], cwd: null, display: "p" }, version: "1", skipped: [] }), copyText: async () => undefined };
+const services: SettingsServices = { pickFile: async () => null, checkCore: async () => ({ command: { source: "installed", program: "p", prefix: [], cwd: null, display: "p" }, version: "1", skipped: [] }), copyText: async () => undefined };
 
 function Harness({ controller, countPdf, onReady }: { controller: Controller; countPdf?: CountPdf; onReady(d: AppDialogs): void }) {
   const dialogs = useAppDialogs(controller, book, { countPdf, settingsServices: services });

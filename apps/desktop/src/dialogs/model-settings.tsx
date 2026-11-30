@@ -10,12 +10,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { isAppMode, modelArg, modelError, settingsNotices, type SettingsNotice } from "../state/settings";
+import { LEGACY_ENV_NOTICE, modelArg, modelError, settingsNotices, type SettingsNotice } from "../state/settings";
 import type { Settings } from "../state/store";
 import type { ConnectionCheck, EnvCheck, ModelConfigPath, ModelSaveRequest } from "../translate/client";
 import { CATALOG_TIMEOUT_MS, errorMessage, useModelCatalog, withTimeout, type Load, type ModelCatalogView, type ModelServices } from "./use-model-catalog";
@@ -35,18 +33,6 @@ export interface ModelWrite {
   patch: ModelCommit;
   /** The managed file checked right after the write with the committed model; null if that check failed. */
   check: EnvCheck | null;
-}
-
-/** app: key, model and base URL entered in the app (the managed file); file: an env file the user writes. */
-export type ConfigMode = "app" | "file";
-
-/**
- * Mode the configuration is in: the managed file is the env file; a user's env file stays the file mode (an existing user is never moved);
- * nothing chosen yet starts in the app mode when the managed file's location is known.
- */
-export function configModeOf(envFile: string | null, managed: ModelConfigPath | null): ConfigMode {
-  if (isAppMode(envFile, managed?.path)) return "app";
-  return !envFile && managed ? "app" : "file";
 }
 
 const MAX_API_BASE_LEN = 2048;
@@ -188,7 +174,7 @@ export function useModelForm(initial: ModelValues, options: FormOptions): ModelF
   const syntax = values.model.trim() ? modelError(model) : null;
   const baseError = provider?.needs_base_url && values.apiBase.trim() ? apiBaseError(values.apiBase) : null;
   const notices: SettingsNotice[] = !managed
-    ? [{ level: "error", text: "Ứng dụng không tìm được chỗ lưu cấu hình model trên máy này. Hãy dùng file .env." }]
+    ? [{ level: "error", text: "Ứng dụng không tìm được chỗ lưu cấu hình model trên máy này. Hãy mở lại ứng dụng; nếu vẫn lỗi, kiểm tra quyền của thư mục cấu hình." }]
     : syntax || baseError
       ? []
       : check.status === "failed"
@@ -334,12 +320,14 @@ function ConnectionLine({ connection }: { connection: Load<ConnectionCheck> }) {
 
 interface Props {
   form: ModelForm;
+  /** The settings still name a user's own env file from an older version: say once that the key must be entered here. */
+  legacyEnvFile?: boolean;
   /** How a catalog failure is shown (the Welcome screen uses the wording of its core check); defaults to a short alert with "Thử lại". */
   catalogError?(error: string, retry: () => void): ReactNode;
 }
 
 /** Provider, model, base URL, key and the two write-first buttons. The caller owns the plain Save (or the Welcome screen's next step). */
-export function ModelSettings({ form, catalogError }: Props) {
+export function ModelSettings({ form, legacyEnvFile = false, catalogError }: Props) {
   const { catalog, provider, values } = form;
   const busy = form.busy !== null;
 
@@ -371,9 +359,22 @@ export function ModelSettings({ form, catalogError }: Props) {
   const items = providers.map((p) => ({ value: p.id, label: p.label }));
   const models = catalog.models;
   const suggestions = models.status === "ready" ? models.value.models : [];
+  // Shown inside the opened list when nothing can be listed, so the popup always says why it is empty.
+  const emptyText = suggestions.length
+    ? "Không có gợi ý khớp: vẫn dùng được đúng tên bạn gõ."
+    : models.status === "loading"
+      ? "Đang tải gợi ý model…"
+      : models.status === "failed"
+        ? `Không tải được gợi ý model (${models.error}). Bạn vẫn gõ được tên model.`
+        : "Chưa có gợi ý cho nhà cung cấp này: gõ tên model, hoặc bấm Lưu và lấy danh sách.";
 
   return (
     <div className="grid gap-4">
+      {legacyEnvFile && (
+        <Alert>
+          <AlertDescription>{LEGACY_ENV_NOTICE}</AlertDescription>
+        </Alert>
+      )}
       <Field>
         <FieldLabel htmlFor="model-provider">Nhà cung cấp</FieldLabel>
         <Select items={items} value={values.provider} onValueChange={(v) => typeof v === "string" && form.setProvider(v)}>
@@ -415,38 +416,7 @@ export function ModelSettings({ form, catalogError }: Props) {
       {provider && (
         <Field data-invalid={!!form.modelError || undefined}>
           <FieldLabel htmlFor="model-name">Model dịch</FieldLabel>
-          <Autocomplete
-            items={suggestions}
-            value={values.model}
-            onValueChange={(v) => form.setModel(String(v))}
-            itemToStringValue={(m: ModelInfo) => m.id}
-            filter={(m: ModelInfo, query: string) => m.id.toLowerCase().includes(query.trim().toLowerCase())}
-            limit={200}
-          >
-            <AutocompleteInput
-              id="model-name"
-              placeholder={provider.default_model ?? (provider.needs_base_url ? "llama3.2" : `${provider.prefix}/…`)}
-              spellCheck={false}
-              autoCorrect="off"
-              autoCapitalize="off"
-              autoComplete="off"
-              aria-invalid={!!form.modelError || undefined}
-              disabled={busy}
-            />
-            <AutocompleteContent>
-              <AutocompleteEmpty>{suggestions.length ? "Không có gợi ý khớp: vẫn dùng được đúng tên bạn gõ." : null}</AutocompleteEmpty>
-              <AutocompleteList>
-                {(m: ModelInfo) => (
-                  <AutocompleteItem key={m.id} value={m}>
-                    <span className="grid min-w-0">
-                      <span className="truncate font-mono text-xs">{m.id}</span>
-                      <span className="text-xs text-muted-foreground">{priceText(m)}</span>
-                    </span>
-                  </AutocompleteItem>
-                )}
-              </AutocompleteList>
-            </AutocompleteContent>
-          </Autocomplete>
+          <ModelPicker form={form} provider={provider} suggestions={suggestions} emptyText={emptyText} disabled={busy} />
           {form.modelError ? (
             <FieldError>{form.modelError}</FieldError>
           ) : (
@@ -535,27 +505,62 @@ export function ModelSettings({ form, catalogError }: Props) {
   );
 }
 
-interface SwitchProps {
-  value: ConfigMode;
-  onChange(mode: ConfigMode): void;
-  appLabel: string;
-  /** Rust gave no location for the managed file: only the env file mode works. */
-  appDisabled: boolean;
-  idPrefix: string;
+interface PickerProps {
+  form: ModelForm;
+  provider: ProviderInfo;
+  suggestions: ModelInfo[];
+  emptyText: string;
+  disabled: boolean;
 }
 
-/** The two ways to configure the model. */
-export function ConfigModeSwitch({ value, onChange, appLabel, appDisabled, idPrefix }: SwitchProps) {
+/**
+ * The model field, used like a select: the chevron opens the whole list (id and price), picking fills the field, typing filters it, and any typed
+ * name is kept as the value (OpenRouter and "Khác" have no list until "Lưu và lấy danh sách").
+ */
+function ModelPicker({ form, provider, suggestions, emptyText, disabled }: PickerProps) {
+  // The text typed since the list was opened filters it; opening from the chevron or picking an item shows everything again.
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = q ? suggestions.filter((m) => m.id.toLowerCase().includes(q)) : suggestions;
   return (
-    <RadioGroup className="flex w-auto flex-wrap gap-x-5 gap-y-2" aria-label="Cách cấu hình model" value={value} onValueChange={(v) => (v === "app" || v === "file") && onChange(v)}>
-      <div className="flex items-center gap-1.5" title={appDisabled ? "Không tìm được chỗ lưu cấu hình của ứng dụng trên máy này" : undefined}>
-        <RadioGroupItem id={`${idPrefix}-app`} value="app" disabled={appDisabled} />
-        <Label htmlFor={`${idPrefix}-app`}>{appLabel}</Label>
-      </div>
-      <div className="flex items-center gap-1.5">
-        <RadioGroupItem id={`${idPrefix}-file`} value="file" />
-        <Label htmlFor={`${idPrefix}-file`}>Dùng file .env</Label>
-      </div>
-    </RadioGroup>
+    <Autocomplete
+      items={shown}
+      filter={null}
+      value={form.values.model}
+      onValueChange={(value, details) => {
+        form.setModel(String(value));
+        setQuery(details.reason === "input-change" ? String(value) : "");
+      }}
+      onOpenChange={(open, details) => {
+        if (open && details.reason === "trigger-press") setQuery("");
+      }}
+      itemToStringValue={(m: ModelInfo) => m.id}
+      limit={200}
+    >
+      <AutocompleteInput
+        id="model-name"
+        placeholder={provider.default_model ?? (provider.needs_base_url ? "llama3.2" : `${provider.prefix}/…`)}
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
+        autoComplete="off"
+        aria-invalid={!!form.modelError || undefined}
+        disabled={disabled}
+        triggerLabel="Mở danh sách model"
+      />
+      <AutocompleteContent>
+        <AutocompleteEmpty>{emptyText}</AutocompleteEmpty>
+        <AutocompleteList>
+          {(m: ModelInfo) => (
+            <AutocompleteItem key={m.id} value={m}>
+              <span className="grid min-w-0">
+                <span className="truncate font-mono text-xs">{m.id}</span>
+                <span className="text-xs text-muted-foreground">{priceText(m)}</span>
+              </span>
+            </AutocompleteItem>
+          )}
+        </AutocompleteList>
+      </AutocompleteContent>
+    </Autocomplete>
   );
 }

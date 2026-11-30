@@ -42,7 +42,6 @@ function fakeController(): Controller {
     cancel: async(),
     closeDoc: vi.fn(),
     changeSettings: vi.fn(),
-    pickEnvFile: async(),
     pickCore: async(),
     recheckCore: async(),
     recheckEnv: async(),

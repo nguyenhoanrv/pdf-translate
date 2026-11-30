@@ -2,7 +2,7 @@
 // The app's own model configuration in Settings, with fake Rust commands: provider list from the catalog, free model names, the "Khác"
 // endpoint, the writes (one save per action, the key cleared after it), and the key never leaving the save request.
 import type { ModelInfo, ProviderInfo } from "@pdf-translate/contracts/model-catalog";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppState, Settings } from "../state/store";
 import type { CatalogRequest, ConnectionCheck, CoreInfo, EnvCheck, ModelConfigPath } from "../translate/client";
@@ -62,7 +62,7 @@ function fakeModelServices(over: Partial<ModelServices> = {}, providers = PROVID
   };
 }
 
-const fileServices: SettingsServices = { pickFile: vi.fn(async () => null), checkEnv: vi.fn(async () => envOk), checkCore: vi.fn(async () => core), copyText: vi.fn(async () => undefined) };
+const fileServices: SettingsServices = { pickFile: vi.fn(async () => null), checkCore: vi.fn(async () => core), copyText: vi.fn(async () => undefined) };
 const fresh: Settings = { envFile: null, model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system", provider: null, apiBase: null };
 
 function setup(over: { settings?: Partial<Settings>; modelServices?: ModelServices; modelConfig?: ModelConfigPath | null; timeoutMs?: number } = {}) {
@@ -74,7 +74,6 @@ function setup(over: { settings?: Partial<Settings>; modelServices?: ModelServic
     <SettingsDialog
       open={open}
       settings={settings}
-      envCheck={envOk}
       core={core}
       services={fileServices}
       modelConfig={over.modelConfig === undefined ? config : over.modelConfig}
@@ -117,9 +116,9 @@ async function suggestionsFor(query: string): Promise<string[]> {
 }
 
 describe("Cấu hình model trong ứng dụng", () => {
-  it("người mới: mặc định Nhập trong ứng dụng; nhà cung cấp lấy từ danh mục của lõi; chọn nhà cung cấp thì đổi gợi ý model kèm giá", async () => {
+  it("người mới: nhà cung cấp lấy từ danh mục của lõi; chọn nhà cung cấp thì đổi gợi ý model kèm giá", async () => {
     const { modelServices } = setup();
-    expect((screen.getByRole("radio", { name: "Nhập trong ứng dụng" }) as HTMLElement).getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByRole("radio")).toBeNull(); // the app configuration is the only one
     await chooseProvider("Anthropic");
     expect(modelInput().value).toBe("anthropic/claude-haiku-4-5");
     expect(await suggestionsFor("")).toEqual(["anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-4-5"]);
@@ -305,26 +304,24 @@ describe("Cấu hình model trong ứng dụng", () => {
     const { onSave } = setup({ modelServices: services, settings: { envFile: PATH, provider: "anthropic", model: "anthropic/claude-sonnet-4-5" } });
     fireEvent.click(screen.getByRole("button", { name: "Tối" }));
     fireEvent.click(saveButton());
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ envFile: PATH, provider: "anthropic", model: "anthropic/claude-sonnet-4-5", theme: "dark" }));
+    // the saved model configuration is left as it is: only the other settings are applied
+    expect(onSave).toHaveBeenCalledWith({ corePath: null, noReview: false, theme: "dark" });
     expect(services.save).not.toHaveBeenCalled();
   });
 
-  it("chuyển từ file .env sang ứng dụng: model cũ của file không đè lên, phải chọn lại; quay về file thì model cũ còn nguyên", async () => {
-    const { onSave } = setup({ settings: { envFile: "/Users/a/keys.env", model: "openrouter/old/model" } });
-    expect((screen.getByLabelText("Model dịch") as HTMLInputElement).value).toBe("openrouter/old/model");
-    press(screen.getByRole("radio", { name: "Nhập trong ứng dụng" }));
-    const group = await screen.findByRole("group", { name: "Cấu hình model trong ứng dụng" });
-    await within(group).findByRole("combobox", { name: "Nhà cung cấp" });
-    expect(within(group).queryByRole("combobox", { name: "Model dịch" })).toBeNull(); // no provider: no model yet
-    expect(screen.getByText("Chưa chọn nhà cung cấp model.")).toBeTruthy();
+  it("file .env cũ trong cài đặt bị bỏ qua: báo nhập key một lần, không đọc hay chuyển, lưu thì envFile thành file được quản lý", async () => {
+    const { modelServices, onSave } = setup({ settings: { envFile: "/Users/a/keys.env", model: "openrouter/old/model", provider: "openrouter" } });
+    expect(await screen.findByText(/không dùng file .env bạn chọn trước đây nữa/)).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Model dịch" })).toBeNull(); // old provider and model are not carried over
     expect(saveButton().disabled).toBe(true);
     await chooseProvider("Anthropic");
     expect(modelInput().value).toBe("anthropic/claude-haiku-4-5");
-    press(screen.getByRole("radio", { name: "Dùng file .env" }));
-    expect((await screen.findByLabelText("Model dịch") as HTMLInputElement).value).toBe("openrouter/old/model");
-    expect(screen.getByText("/Users/a/keys.env")).toBeTruthy();
+    fireEvent.change(keyInput(), { target: { value: SECRET } });
     fireEvent.click(saveButton());
-    expect(onSave).toHaveBeenCalledWith({ envFile: "/Users/a/keys.env", model: "openrouter/old/model", corePath: null, noReview: false, theme: "system" });
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ envFile: PATH, provider: "anthropic", model: "anthropic/claude-haiku-4-5" });
+    const touched = JSON.stringify([vi.mocked(modelServices.checkEnv).mock.calls, vi.mocked(modelServices.save).mock.calls, vi.mocked(modelServices.fetchCatalog).mock.calls]);
+    expect(touched).not.toContain("/Users/a/keys.env");
   });
 
   it("file được quản lý bị xóa khi envFile còn trỏ vào: báo bằng chữ của chế độ ứng dụng, không bảo chọn lại file", async () => {
@@ -336,13 +333,41 @@ describe("Cấu hình model trong ứng dụng", () => {
     });
     expect(await screen.findByText(/Cấu hình model của ứng dụng chưa được lưu \(file key chưa có hoặc đã bị xóa\)/)).toBeTruthy();
     expect(screen.queryByText(/Hãy chọn lại/)).toBeNull();
-    expect((screen.getByRole("radio", { name: "Nhập trong ứng dụng" }) as HTMLElement).getAttribute("aria-checked")).toBe("true");
   });
 
-  it("Rust không cho chỗ lưu cấu hình: chỉ còn file .env", () => {
-    setup({ modelConfig: null });
-    expect((screen.getByRole("radio", { name: "Dùng file .env" }) as HTMLElement).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("radio", { name: "Nhập trong ứng dụng" }).hasAttribute("data-disabled")).toBe(true);
+  it("Rust không cho chỗ lưu cấu hình: báo lỗi và không lưu được", async () => {
+    const { modelServices } = setup({ modelConfig: null });
+    await chooseProvider("Anthropic");
+    expect(screen.getByText(/không tìm được chỗ lưu cấu hình model/)).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    expect(modelServices.checkEnv).not.toHaveBeenCalled();
+  });
+
+  it("ô model như một select: bấm mũi tên thì mở đủ danh sách kèm giá mà không cần gõ; chọn thì điền; gõ thì lọc", async () => {
+    setup();
+    await chooseProvider("Anthropic");
+    expect(modelInput().value).toBe("anthropic/claude-haiku-4-5"); // a value in the field does not narrow the list opened by the chevron
+    press(screen.getByRole("button", { name: "Mở danh sách model" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.querySelector(".font-mono")?.textContent)).toEqual(["anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-4-5"]);
+    expect(options[0].textContent).toContain("1 / 5 USD mỗi triệu token");
+    press(options[1]);
+    await waitFor(() => expect(modelInput().value).toBe("anthropic/claude-sonnet-4-5"));
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    expect(await suggestionsFor("haiku")).toEqual(["anthropic/claude-haiku-4-5"]);
+  });
+
+  it("danh sách rỗng (OpenRouter trước Lưu và lấy danh sách): mũi tên mở hộp nói lý do; tên gõ tự do vẫn được nhận", async () => {
+    const { onSave } = setup({ modelServices: fakeModelServices({ fetchCatalog: vi.fn(async (req: CatalogRequest) => ({ providers: PROVIDERS, provider: req.provider ?? null, models: req.provider ? [] : null, source: req.provider ? ("registry" as const) : null })) }) });
+    await chooseProvider("OpenRouter");
+    press(screen.getByRole("button", { name: "Mở danh sách model" }));
+    const empty = await screen.findByText("Chưa có gợi ý cho nhà cung cấp này: gõ tên model, hoặc bấm Lưu và lấy danh sách.", { selector: "[data-slot=autocomplete-empty]" });
+    expect(empty).toBeTruthy();
+    // the open popup makes the rest of the dialog inert for role queries: reach the field by id
+    fireEvent.change(document.getElementById("model-name")!, { target: { value: "openrouter/qwen/qwen3-235b" } });
+    fireEvent.change(document.getElementById("model-key")!, { target: { value: "sk-or-0123456789" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu cài đặt", hidden: true }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ model: "openrouter/qwen/qwen3-235b" })));
   });
 });
 

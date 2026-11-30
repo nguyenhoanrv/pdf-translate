@@ -37,7 +37,7 @@ import { emptySet, isEmpty, minus, parseSpec, toSpec, union, type PageSet } from
 import { LastPageSaver } from "./library";
 import { toasts } from "./toasts";
 import { activeJob, appendPlan, isFinishedPhase, newJobId, nextJob, pendingFor, pendingNonAppendFor, pendingPagesFor, queueReducer, type JobOptions, type QueueAction, type QueueJob } from "./queue";
-import { loadSettings, modelArg, saveSettings, translateBlocker } from "./settings";
+import { loadSettings, managedEnvFile, modelArg, saveSettings, translateBlocker } from "./settings";
 import { initialState, reducer, type AppState, type Settings, type Action } from "./store";
 import type { Dispatch } from "react";
 
@@ -157,10 +157,9 @@ export interface Controller {
   cancel(): Promise<void>;
   closeDoc(): void;
   changeSettings(patch: Partial<Settings>): void;
-  pickEnvFile(): Promise<void>;
   pickCore(): Promise<void>;
   recheckCore(): Promise<void>;
-  /** Re-check the env file (the user may have just edited it outside the app). */
+  /** Re-check the managed model file (after a key was saved or removed). */
   recheckEnv(): Promise<void>;
   /** Export highlights and notes to an annotated PDF; null if the user closed the save dialog. */
   exportNotes(side: "src" | "dst"): Promise<ExportReport | null>;
@@ -238,9 +237,11 @@ export function useController(): Controller {
     void (async () => {
       try {
         const config = await modelConfigPath();
-        if (config && typeof config.path === "string" && config.path) dispatch({ type: "model_config_loaded", config: { path: config.path, exists: !!config.exists } });
+        const valid = !!config && typeof config.path === "string" && config.path !== "";
+        dispatch({ type: "model_config_loaded", config: valid ? { path: config.path, exists: !!config.exists } : null });
       } catch (error) {
         console.warn("Không tìm được file cấu hình model của ứng dụng:", error);
+        dispatch({ type: "model_config_loaded", config: null });
       }
     })();
   }, []);
@@ -258,8 +259,11 @@ export function useController(): Controller {
     if (state.settingsLoaded) void recheckCore();
   }, [state.settingsLoaded, recheckCore]);
 
-  // Check that the env file has a key for the selected model whenever either changes; stale results arriving late are dropped.
-  const { envFile, model } = state.settings;
+  // Check that the managed file has a key for the selected model whenever either changes; stale results arriving late are dropped.
+  // Only the managed file is ever checked or handed to the core: a user's old env file counts as no file.
+  const { model } = state.settings;
+  const envFile = managedEnvFile(state.settings.envFile, state.modelConfig?.path);
+  const envKnown = state.settingsLoaded && state.modelConfigLoaded;
   const recheckEnv = useCallback(async () => {
     try {
       dispatch({ type: "env_checked", check: await checkEnvFile(envFile, modelArg(model)) });
@@ -269,7 +273,7 @@ export function useController(): Controller {
   }, [envFile, model]);
 
   useEffect(() => {
-    if (!state.settingsLoaded) return;
+    if (!envKnown) return;
     let stale = false;
     void checkEnvFile(envFile, modelArg(model))
       .then((check) => stale || dispatch({ type: "env_checked", check }))
@@ -277,22 +281,22 @@ export function useController(): Controller {
     return () => {
       stale = true;
     };
-  }, [state.settingsLoaded, envFile, model]);
+  }, [envKnown, envFile, model]);
 
   // Assistant (Explain, Chat): report the env file and core at startup and whenever either changes; Rust restarts the
   // process itself when needed. The model travels with each request, so it need not be reported.
   const { corePath } = state.settings;
   useEffect(() => {
-    if (!state.settingsLoaded) return;
+    if (!envKnown) return;
     assistConfigure({ envFile, corePath }).catch((error) => console.warn("Không cấu hình được trợ lý:", error));
-  }, [state.settingsLoaded, envFile, corePath]);
+  }, [envKnown, envFile, corePath]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
     onAssistState((s) => {
       dispatch({ type: "assist_state", state: s });
-      if (s.status === "failed") dispatch({ type: "set_notice", message: `Trợ lý Explain/Chat không chạy được${s.message ? `: ${s.message}` : "."} Kiểm tra lõi và file cấu hình trong Cài đặt.` });
+      if (s.status === "failed") dispatch({ type: "set_notice", message: `Trợ lý Explain/Chat không chạy được${s.message ? `: ${s.message}` : "."} Kiểm tra lõi và cấu hình model trong Cài đặt.` });
     })
       .then((fn) => (disposed ? fn() : (unlisten = fn)))
       .catch((error) => console.warn("Không nghe được trạng thái trợ lý:", error));
@@ -496,7 +500,7 @@ export function useController(): Controller {
     const { settings, modelConfig } = latest.current;
     let check;
     try {
-      check = await checkEnvFile(settings.envFile, modelArg(settings.model));
+      check = await checkEnvFile(managedEnvFile(settings.envFile, modelConfig?.path), modelArg(settings.model));
     } catch (error) {
       return `Không kiểm được file cấu hình: ${String(error)}`;
     }
@@ -528,7 +532,7 @@ export function useController(): Controller {
       const { settings } = latest.current;
       try {
         await startTranslate(job.id, job.pdf, {
-          envFile: settings.envFile,
+          envFile: managedEnvFile(settings.envFile, latest.current.modelConfig?.path),
           model: job.options.model,
           pages: jobPages,
           noReview: job.options.noReview,
@@ -616,11 +620,6 @@ export function useController(): Controller {
     const paths = Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
     if (paths.length) await openOrAdd(paths);
   }, [openOrAdd]);
-
-  const pickEnvFile = useCallback(async () => {
-    const path = await open({ multiple: false, title: "Chọn file cấu hình chứa key và model" });
-    if (typeof path === "string") changeSettings({ envFile: path });
-  }, [changeSettings]);
 
   const pickCore = useCallback(async () => {
     const path = await open({ multiple: false, title: "Chọn chương trình pdf-translate" });
@@ -826,7 +825,6 @@ export function useController(): Controller {
       cancel,
       closeDoc,
       changeSettings,
-      pickEnvFile,
       pickCore,
       recheckCore,
       recheckEnv,
@@ -837,6 +835,6 @@ export function useController(): Controller {
       userGlossary: current?.glossary ?? null,
       baseline: base,
     }),
-    [state, pickPdf, forgetRecent, openPdf, openOrAdd, translate, appendPages, translateFiles, rebuild, cancelJob, removeJob, restoreJob, retryJob, reportPage, refreshRunStats, cancel, closeDoc, changeSettings, pickEnvFile, pickCore, recheckCore, recheckEnv, exportNotes, current, base],
+    [state, pickPdf, forgetRecent, openPdf, openOrAdd, translate, appendPages, translateFiles, rebuild, cancelJob, removeJob, restoreJob, retryJob, reportPage, refreshRunStats, cancel, closeDoc, changeSettings, pickCore, recheckCore, recheckEnv, exportNotes, current, base],
   );
 }

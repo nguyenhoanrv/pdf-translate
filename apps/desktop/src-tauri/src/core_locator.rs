@@ -10,7 +10,7 @@
 //! do not use it, see `repo_root`); finally an installed copy in `~/.local/bin`, `/opt/homebrew/bin`,
 //! `/usr/local/bin`, PATH. The bundled core comes before the repo because it is what this app ships with; developers who want to run the repo code
 //! set the core path in Settings. The repo comes before installed copies because those are usually older than the sources. Every candidate must pass the check
-//! that `translate --help` mentions `--progress-json` and that `assist --help` and `annotate --help` exit 0, so a core missing a command is never
+//! that `translate --help` mentions `--progress-json` and that `assist --help` `annotate --help` and `catalog --help` exit 0, so a core missing a command is never
 //! chosen.
 
 use serde::Serialize;
@@ -81,11 +81,6 @@ fn bundled_core(resource_dir: Option<&Path>) -> Option<CoreCommand> {
         prefix: vec!["-B".into(), "-s".into(), launch.to_string_lossy().into_owned()],
         cwd: None,
     })
-}
-
-/// Config template shipped with the bundled core, for machines without the repo.
-pub fn bundled_template(resource_dir: Option<&Path>) -> Option<PathBuf> {
-    resource_dir.map(|d| d.join("core/.env.example")).filter(|p| p.is_file())
 }
 
 /// Directories that usually hold command-line tools a GUI app does not inherit from the shell: `~/.local/bin` (uv and `uv tool install`, also
@@ -185,7 +180,7 @@ fn output_within_timeout(mut cmd: Command) -> Option<(bool, String)> {
     }
 }
 
-/// A core is usable when `translate --help` exits 0 and mentions `--progress-json`, and `assist --help` and `annotate --help` exit 0.
+/// A core is usable when `translate --help` exits 0 and mentions `--progress-json`, and `assist --help`, `annotate --help` and `catalog --help` exit 0.
 /// The error is the human-readable rejection reason.
 fn check_core(c: &CoreCommand) -> Result<(), &'static str> {
     let mut cmd = command_of(c);
@@ -195,7 +190,7 @@ fn check_core(c: &CoreCommand) -> Result<(), &'static str> {
         Some((ok, out)) if !(ok && out.contains("--progress-json")) => return Err("quá cũ, thiếu --progress-json"),
         Some(_) => {}
     }
-    for (sub, reason) in [("assist", "quá cũ, thiếu lệnh assist"), ("annotate", "quá cũ, thiếu lệnh annotate")] {
+    for (sub, reason) in [("assist", "quá cũ, thiếu lệnh assist"), ("annotate", "quá cũ, thiếu lệnh annotate"), ("catalog", "quá cũ, thiếu lệnh catalog")] {
         let mut cmd = command_of(c);
         cmd.args([sub, "--help"]);
         if !matches!(output_within_timeout(cmd), Some((true, _))) {
@@ -303,7 +298,7 @@ mod tests {
         let assist_exit = if with_assist { 0 } else { 2 };
         let annotate_exit = if with_annotate { 0 } else { 2 };
         let script = format!(
-            "#!/bin/sh\n{prelude}case \"$1 $2\" in\n  \"translate --help\") echo 'usage: --progress-json'; exit 0;;\n  \"assist --help\") echo 'usage: --stdio'; exit {assist_exit};;\n  \"annotate --help\") echo 'usage: --notes'; exit {annotate_exit};;\n  \"--version \") echo 'pdf-translate 0.0-{name}'; exit 0;;\nesac\nexit 2\n"
+            "#!/bin/sh\n{prelude}case \"$1 $2\" in\n  \"translate --help\") echo 'usage: --progress-json'; exit 0;;\n  \"assist --help\") echo 'usage: --stdio'; exit {assist_exit};;\n  \"annotate --help\") echo 'usage: --notes'; exit {annotate_exit};;\n  \"catalog --help\") echo 'usage: --provider'; exit 0;;\n  \"--version \") echo 'pdf-translate 0.0-{name}'; exit 0;;\nesac\nexit 2\n"
         );
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -408,7 +403,6 @@ mod tests {
         std::fs::create_dir_all(&resources).unwrap();
         assert!(candidates_from(None, &[], None, Some(&resources)).is_empty(), "thư mục Resources không có core thì không có ứng viên");
         assert!(candidates_from(None, &[], None, None).is_empty());
-        assert!(bundled_template(Some(&resources)).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -444,7 +438,6 @@ mod tests {
         let info = pick(list).expect("lõi đóng gói phải qua check_core");
         assert_eq!(info.command.source, CoreSource::Bundled);
         assert!(info.version.contains("pdf-translate"), "{}", info.version);
-        assert!(bundled_template(Some(&resources)).is_some(), "lõi đóng gói mang theo file mẫu cấu hình");
         let mut cmd = Command::new(&info.command.program);
         cmd.args(&info.command.prefix).args(["translate", "--help"]).env_clear();
         match std::env::var_os("SystemRoot") {

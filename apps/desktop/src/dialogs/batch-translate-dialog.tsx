@@ -20,8 +20,8 @@ interface Props {
   settings: Settings;
   envCheck: EnvCheck | null;
   core: AppState["core"];
-  /** Tells the app's own model configuration from the env file mode (the managed file's path). */
-  modelContext?: ModelContext;
+  /** The managed model file's path (the only configuration that counts). */
+  modelContext: ModelContext;
   history: readonly RunRecord[];
   queueBusy?: boolean;
   /** Count the characters of each page of a PDF that is not open. */

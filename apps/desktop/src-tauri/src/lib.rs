@@ -122,7 +122,6 @@ pub fn run() {
             sidecar_files::load_rebuild_baseline,
             sidecar_files::load_review,
             sidecar_files::list_run_stats,
-            onboarding::copy_env_template,
             onboarding::check_connection,
             export_notes::export_notes,
             export_notes::open_exported,

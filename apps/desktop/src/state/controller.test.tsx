@@ -15,9 +15,13 @@ const tauri = vi.hoisted(() => {
   let saved: string | null = null;
   // A notes.json write that hangs (the test closes/reopens the document mid-write).
   let notesGate: Promise<void> | null = null;
+  // The managed model file Rust reports; the saved settings name it, so the app counts as configured.
+  let managed = "/x/stub.settings";
   const invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
     calls.push({ cmd, args });
     switch (cmd) {
+      case "model_config_path":
+        return { path: managed, exists: true };
       case "check_env_file":
         return { status: "ok", message: null, model: "openai/stub", fileModel: null, reviewModel: null, glossaryModel: null, customApiBase: true, missing: [], unverified: [] };
       case "core_info":
@@ -65,6 +69,7 @@ const tauri = vi.hoisted(() => {
     failNextStart: (m: string) => (startError = m),
     setSaved: (p: string | null) => (saved = p),
     holdNotesSave: (gate: Promise<void> | null) => (notesGate = gate),
+    setManaged: (p: string) => (managed = p),
     invoke: vi.fn(invoke),
     listen: vi.fn(async (name: string, fn: Handler) => {
       if (!listeners.has(name)) listeners.set(name, new Set());
@@ -80,6 +85,7 @@ const tauri = vi.hoisted(() => {
       recents.length = 0;
       startError = null;
       notesGate = null;
+      managed = "/x/stub.settings";
     },
   };
 });
@@ -88,7 +94,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: tauri.listen }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null), save: vi.fn(async () => tauri.setSaved("/x/ghi-chu.pdf") ?? "/x/ghi-chu.pdf") }));
 vi.mock("@tauri-apps/plugin-store", () => ({
-  load: async () => ({ get: async (k: string) => (k === "envFile" ? "/x/stub.settings" : undefined), set: async () => undefined }),
+  load: async () => ({ get: async (k: string) => ({ envFile: "/x/stub.settings", provider: "openai", model: "openai/stub" })[k], set: async () => undefined }),
 }));
 
 import { useController } from "./controller";
@@ -142,6 +148,36 @@ async function queueDocs(h: { current: ReturnType<typeof useController> }, pdfs:
 
 beforeEach(() => tauri.reset());
 afterEach(cleanup);
+
+describe("controller: file cấu hình", () => {
+  const envFilesSent = (cmd: string) =>
+    tauri.calls.filter((c) => c.cmd === cmd).map((c) => (cmd === "assist_configure" ? (c.args.config as { envFile: unknown }).envFile : c.args.envFile));
+
+  it("chỉ file được quản lý tới Rust và lõi; file .env cũ còn trong cài đặt bị bỏ qua và chặn dịch", async () => {
+    tauri.setManaged("/cfg/secrets/model.settings"); // the saved settings still name the user's old file
+    const { result: h } = await setup();
+    expect(envFilesSent("check_env_file").length).toBeGreaterThan(0);
+    expect(new Set(envFilesSent("check_env_file"))).toEqual(new Set([null]));
+    expect(new Set(envFilesSent("assist_configure"))).toEqual(new Set([null]));
+    await act(async () => h.current.openPdf("/d/a.pdf"));
+    await act(async () => void (await h.current.translate()));
+    await flush();
+    expect(starts()).toEqual([]);
+    expect(h.current.state.queue.jobs).toEqual([]);
+    expect(h.current.state.error?.message).toContain("không dùng file .env bạn chọn trước đây nữa");
+    expect(JSON.stringify(tauri.calls)).not.toContain("/x/stub.settings");
+  });
+
+  it("file được quản lý được gửi nguyên cho kiểm tra, trợ lý và lần dịch", async () => {
+    const { result: h } = await setup();
+    await act(async () => h.current.openPdf("/d/a.pdf"));
+    await act(async () => void (await h.current.translate()));
+    await flush();
+    expect(new Set(envFilesSent("check_env_file"))).toEqual(new Set(["/x/stub.settings"]));
+    expect(new Set(envFilesSent("assist_configure"))).toEqual(new Set(["/x/stub.settings"]));
+    expect(starts()[0].options).toMatchObject({ envFile: "/x/stub.settings", model: "openai/stub" });
+  });
+});
 
 describe("controller: hàng đợi", () => {
   it("dịch tài liệu đang mở: start_translate mang job_id; sự kiện lạc bị bỏ; xong thì mở bản dịch và vào thư viện", async () => {
@@ -353,9 +389,9 @@ describe("controller: lựa chọn của job, Thử lại, Hoàn tác", () => {
     await queueDocs(h, ["/d/a.pdf"]);
     await act(async () => h.current.changeSettings({ pages: "9-10", model: "openai/gpt-4o", noReview: true, ignoreCache: true }));
     await queueDocs(h, ["/d/b.pdf"]); // enqueued while a is running
-    await act(async () => h.current.changeSettings({ pages: "1-2", model: "", noReview: false, ignoreCache: false }));
+    await act(async () => h.current.changeSettings({ pages: "1-2", model: "openai/gpt-4o-mini", noReview: false, ignoreCache: false }));
     await finish(starts()[0].jobId, result("/d/a.pdf"));
-    expect(starts()[0].options).toMatchObject({ pages: null, model: null, noReview: false, ignoreCache: false });
+    expect(starts()[0].options).toMatchObject({ pages: null, model: "openai/stub", noReview: false, ignoreCache: false });
     expect(starts()[1].input).toBe("/d/b.pdf");
     expect(starts()[1].options).toMatchObject({ pages: "9-10", model: "openai/gpt-4o", noReview: true, ignoreCache: true, append: false });
   });
@@ -368,7 +404,7 @@ describe("controller: lựa chọn của job, Thử lại, Hoàn tác", () => {
     await event(s.jobId, { type: "error", message: "mạng", log_path: null });
     await exit(s.jobId, 1);
     await flush();
-    await act(async () => h.current.changeSettings({ pages: "", model: "" }));
+    await act(async () => h.current.changeSettings({ pages: "", model: "openai/gpt-4o-mini" }));
     await act(async () => h.current.retryJob(s.jobId));
     await flush();
     const again = starts()[1];

@@ -22,8 +22,9 @@ export interface AppError {
 }
 
 export interface Settings {
+  /** The managed model file once the model is configured in the app; an older user's own env file may still be here and is ignored. */
   envFile: string | null;
-  /** Model for both translation and review; empty uses `PDF_TRANSLATE_MODEL` from the env file. */
+  /** Model for both translation and review. */
   model: string;
   corePath: string | null;
   pages: string;
@@ -68,6 +69,8 @@ export interface AppState {
   envCheck: EnvCheck | null;
   /** Path of the managed model file (Rust `model_config_path`); null until known or when Rust cannot give one. */
   modelConfig: ModelConfigPath | null;
+  /** `model_config_path` has answered (with a path or an error): the env file in use is known. */
+  modelConfigLoaded: boolean;
   core: { status: "checking" | "ok" | "missing"; info?: CoreInfo; error?: string };
   /** split: original and translation side by side; dual: one pane showing the core's bilingual version. */
   view: "split" | "dual";
@@ -100,6 +103,7 @@ export const initialState: AppState = {
   settingsLoaded: false,
   envCheck: null,
   modelConfig: null,
+  modelConfigLoaded: false,
   core: { status: "checking" },
   view: "split",
   resumePage: null,
@@ -119,7 +123,8 @@ export type Action =
   | { type: "settings_changed"; settings: Partial<Settings> }
   | { type: "core_checked"; info?: CoreInfo; error?: string }
   | { type: "env_checked"; check: EnvCheck }
-  | { type: "model_config_loaded"; config: ModelConfigPath }
+  /** null: Rust could not give a location. */
+  | { type: "model_config_loaded"; config: ModelConfigPath | null }
   | { type: "recents_loaded"; recents: RecentView[] }
   | { type: "run_stats_loaded"; stats: RunStats }
   | { type: "translation_found"; path: string; mono: string | null; dual: string | null; result: TranslateResult; date: string }
@@ -200,7 +205,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "env_checked":
       return { ...state, envCheck: action.check };
     case "model_config_loaded":
-      return { ...state, modelConfig: action.config };
+      return { ...state, modelConfig: action.config, modelConfigLoaded: true };
     case "recents_loaded":
       return { ...state, recents: action.recents };
     case "run_stats_loaded":

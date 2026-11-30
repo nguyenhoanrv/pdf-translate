@@ -17,7 +17,9 @@ afterEach(cleanup);
 
 const chapters = buildChapters(fixture.outline as OutlineNode[], fixture.numPages);
 const env: EnvCheck = { status: "ok", message: null, model: "openai/stub", fileModel: null, reviewModel: null, glossaryModel: null, customApiBase: false, missing: [], keyVarsPresent: [], unverified: [] };
-const settings: Settings = { envFile: "/x/stub.env", model: "", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system", provider: null, apiBase: null };
+// configured in the app: the env file is the managed file
+const settings: Settings = { envFile: "/x/stub.env", model: "openai/stub", corePath: null, pages: "", noReview: false, ignoreCache: false, theme: "system", provider: "openai", apiBase: null };
+const modelContext = { managedPath: "/x/stub.env" };
 const coreOk: AppState["core"] = { status: "ok" };
 
 const translation = (pages: string | null): Translation => ({
@@ -72,6 +74,7 @@ function setup(over: Setup = {}) {
   const utils = render(
     <TranslateDialog
       open
+      modelContext={modelContext}
       fileName="book.pdf"
       settings={{ ...settings, ...over.settings }}
       envCheck={over.envCheck === undefined ? env : over.envCheck}
@@ -263,20 +266,24 @@ describe("hộp Dịch: ước tính", () => {
 
 describe("hộp Dịch: khóa và hàng đợi", () => {
   it("thiếu key: khóa Bắt đầu, nói lý do kèm Mở Cài đặt", () => {
-    const missing: EnvCheck = { ...env, status: "missing_key", message: "File cấu hình chưa có OPENAI_API_KEY cho model openai/stub." };
+    const missing: EnvCheck = { ...env, status: "missing_key", message: "File cấu hình thiếu key", missing: [{ model: "openai/stub", keyVar: "OPENAI_API_KEY" }] };
     const { onStart, onOpenSettings } = setup({ envCheck: missing });
     expect(start().disabled).toBe(true);
-    expect(screen.getByText(/chưa có OPENAI_API_KEY/)).toBeTruthy();
+    expect(screen.getByText(/Chưa lưu key OPENAI_API_KEY cho model openai\/stub/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Mở Cài đặt" }));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
     fireEvent.submit(start().closest("form")!);
     expect(onStart).not.toHaveBeenCalled();
   });
 
-  it("chưa chọn file cấu hình hay thiếu lõi: khóa Bắt đầu", () => {
+  it("chưa cấu hình model, còn file .env cũ hay thiếu lõi: khóa Bắt đầu", () => {
     setup({ settings: { envFile: null }, envCheck: null });
     expect(start().disabled).toBe(true);
-    expect(screen.getByText(/Chưa chọn file cấu hình/)).toBeTruthy();
+    expect(screen.getByText(/Chưa cấu hình model/)).toBeTruthy();
+    cleanup();
+    setup({ settings: { envFile: "/Users/a/keys.env" } });
+    expect(start().disabled).toBe(true);
+    expect(screen.getByText(/không dùng file .env bạn chọn trước đây nữa/)).toBeTruthy();
     cleanup();
     setup({ core: { status: "missing", error: "không thấy" } });
     expect(start().disabled).toBe(true);

@@ -39,8 +39,8 @@ interface Props {
   settings: Settings;
   envCheck: EnvCheck | null;
   core: AppState["core"];
-  /** Tells the app's own model configuration from the env file mode (the managed file's path). */
-  modelContext?: ModelContext;
+  /** The managed model file's path (the only configuration that counts). */
+  modelContext: ModelContext;
   /** The Library's run log (estimate coefficients). */
   history: readonly RunRecord[];
   translation: Translation | null;
