@@ -171,6 +171,26 @@ xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- npx wdio 
 Each spec file gets its own `HOME` and XDG directories. The native file dialog and a real drag-and-drop cannot be driven by
 WebDriver: a drop is simulated by emitting Tauri's `tauri://drag-drop` event, and those two paths are checked by hand on a real machine.
 
+### Linux updater checks
+
+`tools/gui-e2e/updater/` checks that the AppImage updates itself, on two test builds and a fake update server (`serve.py`); the
+release key, the release endpoint and the release `tauri.conf.json` are never involved (a Rust test of `updates.rs` keeps
+the test overrides out of that file). Like the GUI checks it is run by hand on an Ubuntu machine, not by CI.
+
+```bash
+# 1. With the Linux core in apps/desktop/src-tauri/resources/core and the UI built: two signed builds, 0.0.1-t1 (AppImage + .deb)
+#    and 0.0.2-t2, with a test key generated on the spot, plain-HTTP endpoint 127.0.0.1:8765 and pubkey set through --config.
+tools/gui-e2e/updater/make-test-builds.sh /var/tmp/updater-builds
+# 2. Install the t1 .deb (the last check opens /usr/bin/app), then run the checks like the GUI ones, with the config of the updater:
+cd tools/gui-e2e && TWINLEX_UPDATER_BUILDS=/var/tmp/updater-builds ... npx wdio run wdio.updater.conf.mjs
+```
+
+One spec file per scenario: the update itself (new version found, downloaded, file replaced, restart as t2, data kept), a signature
+that belongs to another file, a key the app does not trust, a download cut halfway, a folder that cannot be written, an older
+version offered, the unpacked `squashfs-root/AppRun` tree and the `.deb` install (neither may update itself nor overwrite its
+executable). A refused update must leave the installed file byte for byte unchanged. Not covered here: an update while a
+translation runs (unit tests of `use-app-update`) and a manifest with one broken platform entry.
+
 ## Lint and typecheck
 
 Ruff and pyright of the core are pinned in the uv `dev` group and configured in `packages/core/pyproject.toml` (rules E,

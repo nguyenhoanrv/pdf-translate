@@ -205,10 +205,16 @@ pub fn is_appimage_leak_var(name: &OsStr) -> bool {
 /// start, so the core keeps its bytecode cache under a stable path (`core-launch.py`).
 pub const APPIMAGE_MARKER: (&str, &str) = ("TWINLEX_APPIMAGE", "1");
 
-/// The variables of the app's own environment the core must not inherit: every `is_scrubbed_var` one, and, when the app runs from an
-/// AppImage (`APPIMAGE` is set), the variables of `is_appimage_leak_var`.
+/// The app was started through an AppImage's `AppRun`: `APPDIR` is set for a mounted or extract-and-run AppImage (which also sets `APPIMAGE`)
+/// and for the unpacked `squashfs-root/AppRun` tree (which does not).
+pub(crate) fn runs_through_apprun() -> bool {
+    std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some()
+}
+
+/// The variables of the app's own environment the core must not inherit: every `is_scrubbed_var` one, and, when the app runs through an
+/// AppImage's `AppRun`, the variables of `is_appimage_leak_var`.
 pub fn core_env_removals() -> Vec<std::ffi::OsString> {
-    let appimage = std::env::var_os("APPIMAGE").is_some();
+    let appimage = runs_through_apprun();
     std::env::vars_os().map(|(name, _)| name).filter(|name| is_scrubbed_var(name) || (appimage && is_appimage_leak_var(name))).collect()
 }
 
@@ -218,7 +224,7 @@ pub fn scrub_core_env(cmd: &mut Command) {
     for name in core_env_removals() {
         cmd.env_remove(name);
     }
-    if std::env::var_os("APPIMAGE").is_some() {
+    if runs_through_apprun() {
         cmd.env(APPIMAGE_MARKER.0, APPIMAGE_MARKER.1);
     }
 }
@@ -648,7 +654,7 @@ mod tests {
         let cmd = build_command(&fake_core(), "/tmp/a b/tài liệu.pdf", &TranslateOptions::default());
         let removed: Vec<OsString> = cmd.as_std().get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_os_string()).collect();
         for (name, _) in std::env::vars_os() {
-            let expected = is_scrubbed_var(&name) || (std::env::var_os("APPIMAGE").is_some() && is_appimage_leak_var(&name));
+            let expected = is_scrubbed_var(&name) || (runs_through_apprun() && is_appimage_leak_var(&name));
             assert_eq!(removed.contains(&name), expected, "{name:?}");
         }
         // PATH is still set (extended), not removed.
