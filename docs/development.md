@@ -150,6 +150,47 @@ cargo test assist_integration -- --ignored --nocapture --test-threads=1      # t
 One thread is mandatory because one test sets an environment variable; the ports must be free. These tests run the
 repository's core through `uv run`.
 
+### Linux GUI checks
+
+`tools/gui-e2e/` drives the packaged Linux AppImage (the release file, with its real core and the fake LLM server) through
+`tauri-driver` and WebdriverIO under Xvfb. It is not an npm workspace on purpose, so the desktop job's `npm ci` never installs
+WebdriverIO. CI does not run it: run it by hand on an Ubuntu machine against the AppImage of a build (the `twinlex-appimage`
+artifact of the `Linux x64` job).
+
+On an Ubuntu machine (a VM works) with `xvfb webkit2gtk-driver imagemagick dbus-x11 python3-xlib` and `cargo install tauri-driver --locked`:
+
+```bash
+cd tools/gui-e2e && npm ci
+TWINLEX_APPIMAGE_FILE=/path/to/Twinlex.AppImage \
+TWINLEX_E2E_SAMPLES=/path/to/samples \            # make-ci-samples.py output (text.pdf ...)
+TWINLEX_E2E_STUB="env PYTHONPATH=<core>/site-packages <core>/python/bin/python3 -s packages/core/tests/support/stub_llm.py" \
+E2E_OUT=./out \                                    # a screenshot of the display at the end of every test
+xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- npx wdio run wdio.conf.mjs
+```
+
+Each spec file gets its own `HOME` and XDG directories. The native file dialog and a real drag-and-drop cannot be driven by
+WebDriver: a drop is simulated by emitting Tauri's `tauri://drag-drop` event, and those two paths are checked by hand on a real machine.
+
+### Linux updater checks
+
+`tools/gui-e2e/updater/` checks that the AppImage updates itself, on two test builds and a fake update server (`serve.py`); the
+release key, the release endpoint and the release `tauri.conf.json` are never involved (a Rust test of `updates.rs` keeps
+the test overrides out of that file). Like the GUI checks it is run by hand on an Ubuntu machine, not by CI.
+
+```bash
+# 1. With the Linux core in apps/desktop/src-tauri/resources/core and the UI built: two signed builds, 0.0.1-t1 (AppImage + .deb)
+#    and 0.0.2-t2, with a test key generated on the spot, plain-HTTP endpoint 127.0.0.1:8765 and pubkey set through --config.
+tools/gui-e2e/updater/make-test-builds.sh /var/tmp/updater-builds
+# 2. Install the t1 .deb (the last check opens /usr/bin/app), then run the checks like the GUI ones, with the config of the updater:
+cd tools/gui-e2e && TWINLEX_UPDATER_BUILDS=/var/tmp/updater-builds ... npx wdio run wdio.updater.conf.mjs
+```
+
+One spec file per scenario: the update itself (new version found, downloaded, file replaced, restart as t2, data kept), a signature
+that belongs to another file, a key the app does not trust, a download cut halfway, a folder that cannot be written, an older
+version offered, the unpacked `squashfs-root/AppRun` tree and the `.deb` install (neither may update itself nor overwrite its
+executable). A refused update must leave the installed file byte for byte unchanged. Not covered here: an update while a
+translation runs (unit tests of `use-app-update`) and a manifest with one broken platform entry.
+
 ## Lint and typecheck
 
 Ruff and pyright of the core are pinned in the uv `dev` group and configured in `packages/core/pyproject.toml` (rules E,
@@ -235,15 +276,27 @@ uv run python tools/build-core/checks/bundled-core-check.py --trace  # every com
 
 ## Installers
 
-`.github/workflows/build.yml` builds the `.dmg` on `macos-15` and the NSIS installer on `windows-latest` when a `v*` tag
-is pushed or Run workflow is clicked in the Actions tab. On each platform it builds the core with
-`tools/build-core/build-core.py`, runs `bundled-core-check.py --trace`, installs only the desktop package
-(`npm ci --workspace @twinlex/desktop`, without turbo), runs `npm run build` and `npm test` (vitest and
-`cargo test`). Each installer must be built on its own platform, because the core runs only where it was built.
+`.github/workflows/build.yml` builds the `.dmg` on `macos-15`, the NSIS installer on `windows-latest`, and on Linux an
+`AppImage` and a `.deb` on `ubuntu-22.04` (x86_64) and `ubuntu-22.04-arm` (arm64), when a `v*` tag is pushed or Run
+workflow is clicked in the Actions tab. Linux is built on the oldest system the release supports (glibc 2.35, WebKitGTK
+4.1), because a Tauri app only runs on systems at least that new; `glibc-baseline.py` fails the job if the core needs a
+newer glibc. On each platform it builds the core with `tools/build-core/build-core.py`, runs `bundled-core-check.py --trace`,
+installs only the desktop package (`npm ci --workspace @twinlex/desktop`, without turbo), runs `npm run build` and
+`npm test` (vitest and `cargo test`). Each installer must be built on its own platform, because the core runs only where it
+was built. `fail-fast` is off: a red Linux job does not stop the macOS and Windows builds.
 
 A manual run then packages the installer as an artifact (kept 7 days). A tag run uses `tauri-action` to create a draft
-GitHub Release with the installers, the signed update packages (`.app.tar.gz`, `.sig`) and `latest.json`, which the
-app's updater reads. Publishing the draft is what makes the version reach users.
+GitHub Release with the installers, the signed update packages (`.app.tar.gz`, the Linux `.AppImage`, each with its `.sig`)
+and `latest.json`, which the app's updater reads. Publishing the draft is what makes the version reach users. Linux arm64
+is built and uploaded as an artifact but is not in the Release yet (`release: "no"` in its matrix entry) until it has been
+checked on a real arm64 system.
+
+On Linux only the AppImage updates itself (the app asks `updates_supported`: it must run from a writable AppImage file named by
+`APPIMAGE`); a `.deb` install does not, because installing needs root. So `latest.json` may hold only
+`linux-x86_64-appimage` (and `linux-aarch64-appimage` once arm64 is released), never the generic `linux-x86_64` or a `-deb`
+key. After all platform jobs, the `Release check` job (`tools/release-check.py`, tests in `tools/test_release_check.py`) fails
+if a platform's build failed or a file or key is missing, removes the forbidden Linux keys, and rebuilds a lost AppImage key
+from its `.sig`.
 
 ## Git workflow and releases
 
@@ -257,7 +310,22 @@ owner may bypass it only when merging a pull request.
 - To release: in a pull request set the same version in `apps/desktop/package.json` and `apps/desktop/src-tauri/Cargo.toml`
   and add a `## [X.Y.Z]` section to `CHANGELOG.md`, written for users. After it is merged, tag the merge commit
   `vX.Y.Z` and push the tag. CI checks that the tag, both versions and the changelog agree, builds the draft Release,
-  and takes its notes from the changelog section. Review the draft, then publish it.
+  and takes its notes from the changelog section. Read the `Release check` job (it must be green: every platform built,
+  the files and `latest.json` keys are right), review the draft, then publish it. After publishing, download the public
+  `latest.json` and check it has the macOS, Windows and Linux keys, and update an older install on each platform.
+- If a platform has a serious problem after publishing: there is no going back to the old version for people who already
+  updated (the updater only offers newer versions and `requireSignedVersion` stops an old file being relabelled), so fix it
+  by releasing a newer patch version. All three platforms share one version number: macOS and Windows get the same app
+  with a new number. To stop only Linux users from receiving a bad update meanwhile, remove the Linux key from the
+  `latest.json` of the Release that is "latest": upload the corrected file under a temporary name, then rename it over
+  `latest.json` with `PATCH /repos/OWNER/REPO/releases/assets/ID`. Do not use `gh release upload --clobber`: it deletes the file
+  first, and for those seconds the update address answers 404 for every platform. Then say in the Release notes that the Linux
+  files are known bad. A Linux user who checks for updates after the key is removed sees "this install cannot update itself",
+  not a raw error. If Linux is red in CI and you do not want it to hold a release, remove its entry from the build matrix in a
+  small pull request; the other platforms are not affected, and `Release check` then reports Linux as missing.
+- The `Release check` job and a rollback have not been run on a real tag yet. Rehearse a release on a private test repository
+  with its own signing key, not on this one: a tag here signs with the real key, and a draft cannot exercise the `latest`
+  address.
 - The update signing key is in the repository secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`);
   its public half is in `tauri.conf.json`. Losing the key means installed apps can never update again.
 - The repository was renamed from `pdf-translate` to `twinlex-pdf`. GitHub redirects the old address, which installed

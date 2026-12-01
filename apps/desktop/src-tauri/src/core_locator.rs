@@ -149,7 +149,7 @@ fn command_of(c: &CoreCommand) -> Command {
     for name in crate::translate::core_env_removals() {
         cmd.env_remove(name); // from an AppImage the app's PYTHONHOME would make the core's own Python die at start-up
     }
-    if std::env::var_os("APPIMAGE").is_some() {
+    if crate::translate::runs_through_apprun() {
         cmd.env(crate::translate::APPIMAGE_MARKER.0, crate::translate::APPIMAGE_MARKER.1);
     }
     cmd.env("PATH", extended_path());

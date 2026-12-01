@@ -1,6 +1,6 @@
 # Twinlex PDF: side-by-side reader
 
-The macOS and Windows app (Tauri 2, PDF.js, React, TypeScript, shadcn/ui on Base UI, Tailwind v4) for `twinlex`.
+The macOS, Windows and Linux app (Tauri 2, PDF.js, React, TypeScript, shadcn/ui on Base UI, Tailwind v4) for `twinlex`.
 What the app does for a reader is in [docs/reader-app.md](../../docs/reader-app.md); running it from source, installing
 a local build and building installers are in [docs/development.md](../../docs/development.md#desktop-app). License
 AGPL-3.0-or-later, like the rest of the repository.
@@ -20,7 +20,7 @@ AGPL-3.0-or-later, like the rest of the repository.
 | `src/stats/` | The Statistics screen: cost per month, per pass, model comparison, table of figures (shadcn `chart` on Recharts), data from `list_run_stats` |
 | `src/onboarding/` | The two-step welcome screen: model, key and connection check (`check_connection`, through the Save and check button), then an optional trial translation of page 1 |
 | `src-tauri/src/` | `core_locator.rs` finds the core (a path set by hand, then the core bundled in the app's `Resources/core`, then the repository's `uv run`, then an install on PATH; it must have `--progress-json`, `assist` and `annotate`); `translate.rs` runs the core as a child process in its own process tree (`proc_tree.rs`: a process group on macOS, a Job Object on Windows, so stopping stops the whole tree), cleans the environment and always passes `--env-file`; `env_check.rs` checks whether the configuration file has a key for the model (returns only yes or no, never the key's value); `recents.rs` finds existing translations and the library (`recents.json`, the page being read through `set_last_page`, no limit on the number of items; an item whose `out_dir` is neither the directory derived from the PDF nor a directory known in the session is hidden from the library, not deleted from the file); `export_notes.rs` exports notes through `twinlex annotate`; `assist.rs` keeps the `assist --stdio` assistant process (typed requests, a table of pending ids, restart with back-off); `sidecar_files.rs` is the only way to write files next to the translation, and reads `review.jsonl` (`load_review`) and the `runs.jsonl` of the documents in the Library (`list_run_stats`); `onboarding.rs` copies the sample configuration file where the user chooses (`copy_env_template`, mode `0600` on macOS) and runs `twinlex check` (`check_connection`); `lib.rs` wires the commands and, when the app quits (Cmd+Q or closing the window), holds it for up to 4 seconds so the UI can finish writing notes, chat and edits; `contracts/` is generated from `packages/contracts` |
-| `scripts/` | `install-local.sh`: build the core, build the release and install it to `/Applications/Twinlex PDF.app`. The self-contained Python core is built by `tools/build-core/build-core.py` (at the repository root) into `src-tauri/resources/core` on Apple-silicon macOS or Windows x64 (uv's portable Python, libraries from `uv.lock`, RapidOCR models, BabelDOC fonts and models, the launcher `launch.py` copied from `tools/build-core/core-launch.py`; not committed). `gen-override-guard-cases.py` writes the cases shared by the TS and core guards |
+| `scripts/` | `install-local.sh`: build the core, build the release and install it to `/Applications/Twinlex PDF.app`. The self-contained Python core is built by `tools/build-core/build-core.py` (at the repository root) into `src-tauri/resources/core` on Apple-silicon macOS, Windows x64 or Linux (x86_64 and arm64, on Ubuntu 22.04) (uv's portable Python, libraries from `uv.lock`, RapidOCR models, BabelDOC fonts and models, the launcher `launch.py` copied from `tools/build-core/core-launch.py`; not committed). `gen-override-guard-cases.py` writes the cases shared by the TS and core guards |
 
 ## UI
 
@@ -190,7 +190,7 @@ the Vite server directly, so it has no CSP.
 
 Permissions beyond `core:default` (`capabilities/default.json`): `opener:default` (opens only http/https/mailto/tel URLs
 and reveals files in Finder, never arbitrary paths), `dialog:allow-open`, `dialog:allow-save`, read-only `fs`
-(`read-file`, `read-text-file`, `exists`, `stat`) within `$HOME/**` and `/Volumes/**`, `store:default`. The app's own
+(`read-file`, `read-text-file`, `exists`, `stat`) within `$HOME/**` and the mount points of external disks (`/Volumes/**` on macOS; `/media/*/**`, `/run/media/*/**` and `/mnt/**` on Linux), `store:default`. The app's own
 commands need no declared permission; `listen` for events is part of `core:default`.
 
 ## Commands

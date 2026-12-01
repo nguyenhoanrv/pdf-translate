@@ -56,4 +56,21 @@ mod tests {
         assert!(!supported(true, true, Some(&dir)), "thư mục");
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    /// The release is built from `tauri.conf.json` as it is: it must keep the release key, the HTTPS endpoint and signed versions, and never
+    /// carry the test-build overrides (plain HTTP, another key) the updater checks pass through `--config`.
+    #[test]
+    fn the_release_config_has_no_test_override() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let updater = &config["plugins"]["updater"];
+        assert!(updater.get("dangerousInsecureTransportProtocol").is_none(), "cờ chỉ dành cho bản thử");
+        assert_eq!(updater["requireSignedVersion"], true);
+        let endpoints = updater["endpoints"].as_array().expect("endpoints");
+        assert!(!endpoints.is_empty() && endpoints.iter().all(|e| e.as_str().is_some_and(|e| e.starts_with("https://"))), "endpoint phải là HTTPS");
+        assert_eq!(
+            updater["pubkey"],
+            "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY3Q0E4RjQzMDAzNENGRkQKUldUOXp6UUFRNC9LWjlmNmhSY2E2S2NCdk03b1hOQlhUamFrbTllMU85OTFhVmFjVjljQmo5ckIK",
+            "khóa công khai phát hành"
+        );
+    }
 }

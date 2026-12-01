@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, normalizePath } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -26,6 +27,9 @@ export default defineConfig(() => ({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
+
+  // The dialog tests render a large tree several times in one test: on the slower Windows runner they took more than the 5 s default.
+  test: { testTimeout: 30_000 },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
