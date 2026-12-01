@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import multiprocessing
 import secrets
 import shutil
 import sys
@@ -41,6 +42,17 @@ def build_pdf2zh_settings(args: list[str]):
         sys.argv = saved
 
 
+def use_safe_child_start_method() -> None:
+    """On Linux, start pdf2zh_next's and BabelDOC's child processes with `forkserver`, as BabelDOC's own command line does.
+
+    Python 3.12 forks by default on Linux, but not on macOS and Windows (spawn). pdf2zh_next starts the translation in a child, and BabelDOC
+    starts another child to save the PDF; a fork taken while the parent has other threads running (ONNX, logging) can inherit a lock that
+    nobody will release. On the scan route the save child then hit its 120 s limit twice and the run took 4 minutes longer. A child started
+    by forkserver or spawn re-imports the main module, which imports `twinlex`, so the trimmed font table is installed there too."""
+    if sys.platform.startswith("linux"):
+        multiprocessing.set_start_method("forkserver", force=True)
+
+
 async def run_pdf2zh(settings, source: Path, progress: Progress, log, base: float = 0.0, span: float = 100.0) -> dict:
     """Runs `do_translate_async_stream`, turning `progress_update` into progress events. Returns the `finish` event.
 
@@ -48,6 +60,7 @@ async def run_pdf2zh(settings, source: Path, progress: Progress, log, base: floa
     pages and text pages)."""
     from pdf2zh_next.high_level import do_translate_async_stream
 
+    use_safe_child_start_method()
     label = None
     high = 0.0
     last: tuple | None = None
