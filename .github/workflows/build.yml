@@ -1,7 +1,8 @@
 # Builds the app installers for Apple-silicon macOS (.dmg), Windows x64 (NSIS .exe installer) and Linux x64 (.AppImage, .deb), unsigned.
 # Linux is built and checked on every run but not yet put into the Release or latest.json: it is packaged without update packages and uploaded
 # as an artifact (also on tags) until the in-app update of an AppImage has been verified end to end (plans/261130-0740-ban-linux).
-# Per platform: build the self-contained Python core, check that the core runs every command in a clean environment, run the UI and Rust tests, then package the installer.
+# Per platform: build the self-contained Python core, check that the core runs every command in a clean environment, run the Rust tests (macOS and Windows only: the UI
+# tests and the Linux Rust tests are ci.yml's, and a tag is only built when ci is green for its commit), then package the installer.
 # Pushing a v* tag also creates a DRAFT GitHub Release with the installers, the signed update packages and latest.json (read by the app's updater);
 # publishing the draft by hand is what makes the version reach users. By hand (Actions > build > Run workflow) it only uploads the installer as an artifact.
 # The Release notes are the `## [X.Y.Z]` section of CHANGELOG.md, which must exist before the tag is pushed. The repo is public, so runners are free.
@@ -58,6 +59,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: write  # create the Release and upload to it
+      actions: read  # the check that ci is green for the tagged commit
     defaults:
       run:
         shell: bash
@@ -74,6 +76,16 @@ jobs:
           [[ "$pkg" == "$version" && "$crate" == "$version" ]] || { echo "tag $version, package.json $pkg, Cargo.toml $crate: must all match"; exit 1; }
           top=$(grep -m1 -E '^## \[[0-9]' CHANGELOG.md || true)
           [[ "$top" == "## [$version]"* ]] || { echo "CHANGELOG.md: the newest section must be '## [$version]' (found: ${top:-none})"; exit 1; }
+
+      # ci.yml runs on the pull request and on the push of the merge commit to main; a tag on a commit with no green ci run is not built.
+      # A commit that ci skipped has no run: start one from Actions > ci > Run workflow on the tag's commit, then push the tag again.
+      - name: Check ci is green for the tagged commit
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          green=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci --commit "$GITHUB_SHA" --limit 20 --json conclusion --jq '[.[] | select(.conclusion == "success")] | length')
+          [[ "$green" -gt 0 ]] || { echo "::error::no successful ci run for commit $GITHUB_SHA: wait for ci on main to finish, or run the ci workflow on this commit by hand"; exit 1; }
 
       - name: Read the release notes from CHANGELOG.md
         id: notes
@@ -131,9 +143,12 @@ jobs:
         working-directory: apps/desktop
         run: npm run build
 
-      - name: Test the UI and Rust
+      # The UI tests (vitest) and the Rust tests on Linux x64 already ran in ci.yml for this commit (the gate above), so only the platforms
+      # ci does not cover run the Rust tests here: they hold code that differs per operating system (paths, processes, the updater).
+      - name: Test Rust
+        if: runner.os != 'Linux'
         working-directory: apps/desktop
-        run: npm test  # vitest, then cargo test
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Package the installer
         if: ${{ !startsWith(github.ref, 'refs/tags/v') || matrix.release == 'no' }}
