@@ -12,8 +12,8 @@ The translation and layout engine is [pdf2zh_next](https://github.com/PDFMathTra
   Vision on macOS) and the translation is redrawn with the background colour, text colour, font and size taken from the
   image itself.
 
-There are two ways to use it: the `twinlex` command line (the core) and a side-by-side reader app for macOS and
-Windows (`apps/desktop/`).
+There are two ways to use it: the `twinlex` command line (the core) and a side-by-side reader app for macOS,
+Windows and Linux (`apps/desktop/`).
 
 ## Install
 
@@ -39,13 +39,31 @@ calls to the LLM provider). The installers are not signed, so the operating syst
   Unblock-File "$HOME\Downloads\Twinlex PDF_0.1.1_x64-setup.exe"
   ```
 
+- **Linux, x86_64 (Ubuntu 22.04 or later, Debian 12, Fedora 36 or later: glibc 2.35 or newer and WebKitGTK 4.1)**: the
+  Releases page has two files, and no Python or uv is needed:
+  - `Twinlex.PDF_<version>_amd64.AppImage`: one file that runs where it is. It needs FUSE 2 (`sudo apt install libfuse2` on
+    Ubuntu 22.04, `libfuse2t64` on 24.04). Without FUSE, run it with `--appimage-extract-and-run`; the app updates itself
+    in both ways of running it, but only while the file is writable and `APPIMAGE` names it.
+
+    ```bash
+    chmod +x Twinlex.PDF_*_amd64.AppImage
+    ./Twinlex.PDF_*_amd64.AppImage            # or: ./Twinlex.PDF_*_amd64.AppImage --appimage-extract-and-run
+    ```
+  - `Twinlex.PDF_<version>_amd64.deb`: `sudo apt install ./Twinlex.PDF_*_amd64.deb`. A `.deb` install does not update
+    itself (that would need root from inside the app): download the new `.deb` from Releases and install it again.
+
+  Do not run the AppImage from its unpacked `squashfs-root` folder and expect updates: that tree never updates itself.
+  The Linux builds are new: they were tested in virtual machines and with automated runs of the packaged app, not yet on
+  every desktop. If the window stays blank (seen with WebKitGTK on some Wayland and NVIDIA setups), try starting the app
+  with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+
 Then follow the welcome screen: choose a provider and a model and paste your key (the app keeps it in a file only you can
 read). The `.env` file in [Configure](#configure) is for the command line. The app is described in [docs/reader-app.md](docs/reader-app.md).
 
 ### Command line
 
 Needs Python 3.12 or 3.13 and [uv](https://docs.astral.sh/uv/). Runs on macOS and Linux (the command-line core; the
-reader app has macOS and Windows builds).
+reader app has macOS, Windows and Linux builds).
 
 ```bash
 uv tool install --from /path/to/twinlex/packages/core twinlex

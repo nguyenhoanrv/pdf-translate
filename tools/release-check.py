@@ -1,0 +1,94 @@
+"""Check a draft Release before it is published: every platform's files are there and `latest.json` has the right update keys.
+
+    python3 tools/release-check.py --assets assets.json --manifest latest.json --repo OWNER/REPO --tag vX.Y.Z --out fixed.json [--arm64]
+
+`assets.json` is `gh release view TAG --json assets`; `latest.json` is the manifest `tauri-action` wrote. Exit codes: 0 all good
+(`--out` is written only when the manifest had to be corrected), 1 something is missing or wrong that this script cannot repair.
+
+The Linux update keys are decided here, not left to the bundler: only the AppImage updates itself (a `.deb` install does not),
+so `latest.json` may hold `linux-x86_64-appimage` (and `linux-aarch64-appimage` with --arm64) and no other `linux-*` key. A
+generic key such as `linux-x86_64` would send `.deb` installs into an update they cannot finish. A missing AppImage key is
+rebuilt from the `.sig` asset of the Release, because two build jobs writing the manifest at once can lose one entry.
+"""
+import argparse
+import json
+import pathlib
+import sys
+import urllib.parse
+
+LINUX_KEYS = {"x86_64": "linux-x86_64-appimage", "aarch64": "linux-aarch64-appimage"}
+# Substring of the asset name -> what it is, per platform; every one must be present.
+REQUIRED = {
+    "macOS": [".dmg", ".app.tar.gz", ".app.tar.gz.sig"],
+    "Windows": ["-setup.exe", "-setup.exe.sig"],
+    "Linux x86_64": ["_amd64.AppImage", "_amd64.AppImage.sig", "_amd64.deb"],
+    "Linux arm64": ["_aarch64.AppImage", "_aarch64.AppImage.sig", "_arm64.deb"],
+}
+REQUIRED_KEYS = ["darwin-aarch64", "windows-x86_64"]
+
+
+def check(assets: list[str], manifest: dict, repo: str, tag: str, arm64: bool, signatures: dict[str, str]) -> tuple[list[str], dict, list[str]]:
+    """Returns (problems, corrected manifest, what was corrected)."""
+    problems: list[str] = []
+    fixed: list[str] = []
+    platforms = dict(manifest.get("platforms", {}))
+    wanted = {"x86_64"} | ({"aarch64"} if arm64 else set())
+
+    for platform, suffixes in REQUIRED.items():
+        if platform == "Linux arm64" and not arm64:
+            continue
+        for suffix in suffixes:
+            if not any(name.endswith(suffix) for name in assets):
+                problems.append(f"{platform}: no asset ends with {suffix!r}")
+    for key in REQUIRED_KEYS:
+        if key not in platforms:
+            problems.append(f"latest.json has no {key!r}")
+
+    for key in [k for k in platforms if k.startswith("linux-") and k not in {LINUX_KEYS[a] for a in wanted}]:
+        del platforms[key]
+        fixed.append(f"removed {key!r} from latest.json (only the AppImage updates itself)")
+    for arch in sorted(wanted):
+        key = LINUX_KEYS[arch]
+        if key in platforms:
+            continue
+        image = next((n for n in assets if n.endswith(f"_{'amd64' if arch == 'x86_64' else 'aarch64'}.AppImage")), None)
+        if image and image in signatures:
+            url = f"https://github.com/{repo}/releases/download/{tag}/{urllib.parse.quote(image)}"
+            platforms[key] = {"signature": signatures[image], "url": url}
+            fixed.append(f"added {key!r} from the .sig of {image}")
+        else:
+            problems.append(f"latest.json has no {key!r} and it cannot be rebuilt (no AppImage with its .sig)")
+    return problems, {**manifest, "platforms": platforms}, fixed
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--assets", required=True)
+    ap.add_argument("--manifest", required=True)
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--tag", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--arm64", action="store_true")
+    ap.add_argument("--sig-dir", help="folder with the downloaded .sig files, to rebuild a missing AppImage key")
+    args = ap.parse_args()
+
+    assets = [a["name"] for a in json.loads(pathlib.Path(args.assets).read_text())["assets"]]
+    manifest = json.loads(pathlib.Path(args.manifest).read_text())
+    signatures = {}
+    if args.sig_dir:
+        for sig in pathlib.Path(args.sig_dir).glob("*.sig"):
+            signatures[sig.name[: -len(".sig")]] = sig.read_text().strip()
+    problems, corrected, fixed = check(assets, manifest, args.repo, args.tag, args.arm64, signatures)
+
+    for line in fixed:
+        print(f"fixed: {line}")
+    for line in problems:
+        print(f"PROBLEM: {line}")
+    if fixed:
+        pathlib.Path(args.out).write_text(json.dumps(corrected, indent=2) + "\n")
+        print(f"wrote the corrected manifest to {args.out}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

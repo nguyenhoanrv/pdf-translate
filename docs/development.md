@@ -276,15 +276,27 @@ uv run python tools/build-core/checks/bundled-core-check.py --trace  # every com
 
 ## Installers
 
-`.github/workflows/build.yml` builds the `.dmg` on `macos-15` and the NSIS installer on `windows-latest` when a `v*` tag
-is pushed or Run workflow is clicked in the Actions tab. On each platform it builds the core with
-`tools/build-core/build-core.py`, runs `bundled-core-check.py --trace`, installs only the desktop package
-(`npm ci --workspace @twinlex/desktop`, without turbo), runs `npm run build` and `npm test` (vitest and
-`cargo test`). Each installer must be built on its own platform, because the core runs only where it was built.
+`.github/workflows/build.yml` builds the `.dmg` on `macos-15`, the NSIS installer on `windows-latest`, and on Linux an
+`AppImage` and a `.deb` on `ubuntu-22.04` (x86_64) and `ubuntu-22.04-arm` (arm64), when a `v*` tag is pushed or Run
+workflow is clicked in the Actions tab. Linux is built on the oldest system the release supports (glibc 2.35, WebKitGTK
+4.1), because a Tauri app only runs on systems at least that new; `glibc-baseline.py` fails the job if the core needs a
+newer glibc. On each platform it builds the core with `tools/build-core/build-core.py`, runs `bundled-core-check.py --trace`,
+installs only the desktop package (`npm ci --workspace @twinlex/desktop`, without turbo), runs `npm run build` and
+`npm test` (vitest and `cargo test`). Each installer must be built on its own platform, because the core runs only where it
+was built. `fail-fast` is off: a red Linux job does not stop the macOS and Windows builds.
 
 A manual run then packages the installer as an artifact (kept 7 days). A tag run uses `tauri-action` to create a draft
-GitHub Release with the installers, the signed update packages (`.app.tar.gz`, `.sig`) and `latest.json`, which the
-app's updater reads. Publishing the draft is what makes the version reach users.
+GitHub Release with the installers, the signed update packages (`.app.tar.gz`, the Linux `.AppImage`, each with its `.sig`)
+and `latest.json`, which the app's updater reads. Publishing the draft is what makes the version reach users. Linux arm64
+is built and uploaded as an artifact but is not in the Release yet (`release: "no"` in its matrix entry) until it has been
+checked on a real arm64 system.
+
+On Linux only the AppImage updates itself (the app asks `updates_supported`: it must run from a writable AppImage file named by
+`APPIMAGE`); a `.deb` install does not, because installing needs root. So `latest.json` may hold only
+`linux-x86_64-appimage` (and `linux-aarch64-appimage` once arm64 is released), never the generic `linux-x86_64` or a `-deb`
+key. After all platform jobs, the `Release check` job (`tools/release-check.py`, tests in `tools/test_release_check.py`) fails
+if a platform's build failed or a file or key is missing, removes the forbidden Linux keys, and rebuilds a lost AppImage key
+from its `.sig`.
 
 ## Git workflow and releases
 
@@ -298,7 +310,22 @@ owner may bypass it only when merging a pull request.
 - To release: in a pull request set the same version in `apps/desktop/package.json` and `apps/desktop/src-tauri/Cargo.toml`
   and add a `## [X.Y.Z]` section to `CHANGELOG.md`, written for users. After it is merged, tag the merge commit
   `vX.Y.Z` and push the tag. CI checks that the tag, both versions and the changelog agree, builds the draft Release,
-  and takes its notes from the changelog section. Review the draft, then publish it.
+  and takes its notes from the changelog section. Read the `Release check` job (it must be green: every platform built,
+  the files and `latest.json` keys are right), review the draft, then publish it. After publishing, download the public
+  `latest.json` and check it has the macOS, Windows and Linux keys, and update an older install on each platform.
+- If a platform has a serious problem after publishing: there is no going back to the old version for people who already
+  updated (the updater only offers newer versions and `requireSignedVersion` stops an old file being relabelled), so fix it
+  by releasing a newer patch version. All three platforms share one version number: macOS and Windows get the same app
+  with a new number. To stop only Linux users from receiving a bad update meanwhile, remove the Linux key from the
+  `latest.json` of the Release that is "latest": upload the corrected file under a temporary name, then rename it over
+  `latest.json` with `PATCH /repos/OWNER/REPO/releases/assets/ID`. Do not use `gh release upload --clobber`: it deletes the file
+  first, and for those seconds the update address answers 404 for every platform. Then say in the Release notes that the Linux
+  files are known bad. A Linux user who checks for updates after the key is removed sees "this install cannot update itself",
+  not a raw error. If Linux is red in CI and you do not want it to hold a release, remove its entry from the build matrix in a
+  small pull request; the other platforms are not affected, and `Release check` then reports Linux as missing.
+- The `Release check` job and a rollback have not been run on a real tag yet. Rehearse a release on a private test repository
+  with its own signing key, not on this one: a tag here signs with the real key, and a draft cannot exercise the `latest`
+  address.
 - The update signing key is in the repository secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`);
   its public half is in `tauri.conf.json`. Losing the key means installed apps can never update again.
 - The repository was renamed from `pdf-translate` to `twinlex-pdf`. GitHub redirects the old address, which installed

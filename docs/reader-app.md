@@ -1,6 +1,6 @@
 # Reader app
 
-The macOS and Windows app in `apps/desktop/` (Tauri 2 + PDF.js + React) opens an English or Japanese PDF, translates
+The macOS, Windows and Linux app in `apps/desktop/` (Tauri 2 + PDF.js + React) opens an English or Japanese PDF, translates
 it with the `twinlex` core with a progress bar, then shows the original and translated pages side by side with
 synchronised scrolling, contents, search, the glossary, and reopening of earlier translations. The app has no backend
 and no account: the model is chosen in Settings and the key either goes into a file the app manages for you or stays
@@ -42,7 +42,7 @@ the file; every other change waits for Save, and closing Settings without Save d
 ### Where the key is kept
 
 The keys are in one file the app writes, `secrets/model.env`, in the app's config
-directory (`~/Library/Application Support/com.twinlex.pdf/` on macOS, `~/.config/` equivalent on Linux) or, on
+directory (`~/Library/Application Support/com.twinlex.pdf/` on macOS, `~/.config/com.twinlex.pdf/` on Linux, or `$XDG_CONFIG_HOME/com.twinlex.pdf/` when that is set) or, on
 Windows, its local (not roaming) data directory. The file is an ordinary env file, rebuilt in full on every save: the
 keys of every provider you have used (so switching back does not mean typing again) and, for "Other", the base URL and
 its own key variable. It is created `0600` inside a `0700` directory on macOS and Linux, and each save writes a new
