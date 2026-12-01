@@ -238,7 +238,8 @@ jobs:
           TWINLEX_E2E_SAMPLES: ${{ github.workspace }}/samples
           E2E_OUT: ${{ github.workspace }}/e2e-out
         run: |
-          export TWINLEX_E2E_STUB="env PYTHONPATH=$CORE/site-packages $CORE/python/bin/python3 -s $GITHUB_WORKSPACE/packages/core/tests/support/stub_llm.py"
+          # The core's folder has a space in its name ("Twinlex PDF"): quote every path for the shell that starts the stubs.
+          export TWINLEX_E2E_STUB="env PYTHONPATH='$CORE/site-packages' '$CORE/python/bin/python3' -s '$GITHUB_WORKSPACE/packages/core/tests/support/stub_llm.py'"
           xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- npx wdio run wdio.conf.mjs
 
       - uses: actions/upload-artifact@v7
