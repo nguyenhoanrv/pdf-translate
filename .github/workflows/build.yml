@@ -195,7 +195,7 @@ jobs:
       - name: Install the display, the WebKit driver and the screenshot tool
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb webkit2gtk-driver imagemagick dbus-x11 libwebkit2gtk-4.1-0
+          sudo apt-get install -y --no-install-recommends xvfb webkit2gtk-driver imagemagick dbus-x11 python3-xlib libwebkit2gtk-4.1-0
 
       - uses: dtolnay/rust-toolchain@stable
 

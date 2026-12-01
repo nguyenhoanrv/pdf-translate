@@ -6,11 +6,23 @@ describe("edit a paragraph and rebuild", () => {
   it("keeps a hand edit of the translation and rebuilds the PDF with it", async () => {
     await openTranslatedSample();
 
-    // Select a word of the TRANSLATED pane (the second text layer) to get the edit button.
-    const dstSpan = await $("(//div[contains(@class,'textLayer')])[2]//span[@role='presentation']");
-    await dstSpan.waitForDisplayed();
-    await dstSpan.doubleClick();
-    await $("//button[contains(., 'Sửa')]").click();
+    // Select a word of the TRANSLATED pane (the second text layer) to get the edit button. The text layer re-renders while
+    // the pages settle, so a span found a moment ago can be stale: look it up again on every attempt.
+    await browser.waitUntil(
+      async () => {
+        try {
+          const span = await $("(//div[contains(@class,'textLayer')])[2]//span[@role='presentation']");
+          await span.doubleClick();
+          const edit = await $("//button[contains(., 'Sửa')]");
+          if (!(await edit.isExisting())) return false;
+          await edit.click();
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { timeout: 60_000, interval: 500, timeoutMsg: "could not open the editor from a selection in the translated pane" },
+    );
 
     const editor = await $(".cm-content");
     await editor.waitForDisplayed({ timeout: 15_000 });

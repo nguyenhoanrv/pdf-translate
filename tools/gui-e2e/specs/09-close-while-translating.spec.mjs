@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { toLibrary } from "../helpers/app.mjs";
 import { SLOW_STUB_BASE } from "../helpers/stub.mjs";
 import { coreProcesses, startTranslation } from "../helpers/translate.mjs";
@@ -18,8 +20,9 @@ describe("close the window while translating", () => {
     await startTranslation();
     await until(() => coreProcesses().length > 0, "the core never started", 60_000);
 
-    // Closing the last window ends the WebDriver session too, so WebdriverIO reports an error that is the expected outcome here.
-    await browser.closeWindow().catch(() => {});
+    // Press the window's X: a close request delivered like a window manager does (WebDriver's own "close window" ends
+    // the session without ever reaching the app's close handler).
+    execFileSync("python3", [join(dirname(fileURLToPath(import.meta.url)), "..", "helpers", "close-window.py")]);
 
     await until(() => coreProcesses().length === 0, `core processes still alive: ${coreProcesses().join(",")}`, 20_000);
     await until(() => appProcesses().length === 0, `app processes still alive: ${appProcesses().join(",")}`, 20_000);

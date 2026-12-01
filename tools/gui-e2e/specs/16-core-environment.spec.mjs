@@ -13,8 +13,24 @@ describe("environment of the core", () => {
     await startTranslation();
     await until(() => coreProcesses().length > 0, "the core never started", 60_000);
 
-    const [pid] = coreProcesses();
-    const names = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").filter(Boolean).map((kv) => kv.split("=")[0]);
+    // The core starts a few short-lived helper processes before the translation itself: read the environment of whichever
+    // is still there instead of trusting the first pid found.
+    let names = [];
+    await until(
+      () => {
+        for (const pid of coreProcesses()) {
+          try {
+            names = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").filter(Boolean).map((kv) => kv.split("=")[0]);
+            if (names.length) return true;
+          } catch {
+            // exited between pgrep and read
+          }
+        }
+        return false;
+      },
+      "could not read the environment of a core process",
+      30_000,
+    );
     expect(names.filter((n) => LEAKED.test(n))).toEqual([]);
     expect(names).toContain("TWINLEX_APPIMAGE"); // the marker that replaces APPIMAGE for the core
   });
