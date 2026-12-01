@@ -5,6 +5,8 @@ Thêm mục này trước khi gắn tag `vX.Y.Z`: CI lấy nó làm ghi chú c�
 
 ## [Chưa phát hành]
 
+## [0.1.2] - 2026-12-01
+
 - Thêm bản cho **Linux** (x86_64, Ubuntu 22.04 trở lên và các bản tương đương): tải file `.AppImage` (tự cập nhật trong app) hoặc `.deb` (cập nhật bằng cách tải bản mới và cài lại) ở trang Releases. Cách cài và yêu cầu hệ thống có trong README.
 - Người dùng macOS và Windows không cần làm gì: các bản này không đổi chức năng.
 
