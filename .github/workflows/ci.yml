@@ -1,4 +1,5 @@
-# Checks on every push and PR, on Ubuntu (the cheapest runner for a private repo):
+# Checks on every pull request and every push to main, on Ubuntu. There is no path filter: the ruleset protect-main requires
+# each job below by name, so a workflow that did not start (docs-only change) would leave the PR waiting for them forever.
 # - core: one job per shard of the [ci] layout in packages/core/tests/shards.toml (the core's pytest except `samples` and
 #   `macos`, split so every job stays under 15 minutes; Linux golden is one shard), with the personal-data check in the golden job.
 # - desktop: typecheck, UI tests, UI build, Rust tests, the tests of packages/contracts, and a check that the code generated from the schemas
@@ -10,9 +11,9 @@ name: ci
 
 on:
   push:
-    branches: ["**"]
-  pull_request:
-  workflow_dispatch:
+    branches: [main]  # the merge commit: build.yml checks this run is green before it packages a tag
+  pull_request:  # every other branch is checked here, once; a push to a branch with a PR would run the same jobs a second time
+  workflow_dispatch:  # a run for a commit that has none (build.yml says so when it blocks a tag)
 
 permissions:
   contents: read

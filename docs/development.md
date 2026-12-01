@@ -1,8 +1,8 @@
 # Development
 
 How to build, test and check the repository. The task graph is `turbo.json`; each package's commands are the `scripts`
-of its `package.json`, which wrap `uv`, `vitest`, `cargo` or `node`. CI is `.github/workflows/ci.yml` (every push and
-pull request) and `.github/workflows/build.yml` (installers). Where these files and this page disagree, the files win.
+of its `package.json`, which wrap `uv`, `vitest`, `cargo` or `node`. CI is `.github/workflows/ci.yml` (every pull request and every push to
+`main`; a branch without a pull request is not checked) and `.github/workflows/build.yml` (installers). Where these files and this page disagree, the files win.
 
 ## Setup
 
@@ -309,7 +309,9 @@ owner may bypass it only when merging a pull request.
 - Keep a branch to one change and merge it soon; do not keep long-lived branches.
 - To release: in a pull request set the same version in `apps/desktop/package.json` and `apps/desktop/src-tauri/Cargo.toml`
   and add a `## [X.Y.Z]` section to `CHANGELOG.md`, written for users. After it is merged, tag the merge commit
-  `vX.Y.Z` and push the tag. CI checks that the tag, both versions and the changelog agree, builds the draft Release,
+  `vX.Y.Z` and push the tag. The build refuses a commit that has no green `ci` run (the push of the merge commit to `main`
+  provides it; if it is missing, start `ci` by hand on that commit and push the tag again). It checks that the tag, both
+  versions and the changelog agree, builds the draft Release,
   and takes its notes from the changelog section. Read the `Release check` job (it must be green: every platform built,
   the files and `latest.json` keys are right), review the draft, then publish it. After publishing, download the public
   `latest.json` and check it has the macOS, Windows and Linux keys, and update an older install on each platform.

@@ -79,6 +79,9 @@ def kill_tree(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
+SLOW_ROUTE_SECONDS = 60
+
+
 def report(ok: bool, what: str, started: float, detail: str = "") -> None:
     print(f"  {'ok  ' if ok else 'LỖI'} {what} ({time.monotonic() - started:.0f}s){' ' + detail if detail else ''}", flush=True)
     if not ok:
@@ -160,6 +163,9 @@ def main() -> None:
             detail += f" jsonl={len(events)} sự kiện, cuối={events[-1].get('type') if events else None}, lời tiếng Việt={'có' if stage_vi else 'không'}"
             detail += f" {events_error}" if events_error else ""
         report(ok, f"translate {name}", t, detail)
+        if time.monotonic() - t > SLOW_ROUTE_SECONDS:  # the work directory is gone when the runner ends: show why the route was slow while the log exists
+            log_lines = (work / f"translate-{name}.log").read_text(encoding="utf-8", errors="replace").splitlines()
+            print(f"  -- translate {name} mất hơn {SLOW_ROUTE_SECONDS}s, cuối log ({len(log_lines)} dòng):", *log_lines[-120:], sep="\n", flush=True)
         translated[name] = out
 
     t = time.monotonic()
