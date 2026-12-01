@@ -154,9 +154,10 @@ repository's core through `uv run`.
 
 `tools/gui-e2e/` drives the packaged Linux AppImage (the release file, with its real core and the fake LLM server) through
 `tauri-driver` and WebdriverIO under Xvfb. It is not an npm workspace on purpose, so the desktop job's `npm ci` never installs
-WebdriverIO. In CI it is the `gui` job of `build.yml`, run on the AppImage the `Linux x64` build job just made.
+WebdriverIO. CI does not run it: run it by hand on an Ubuntu machine against the AppImage of a build (the `twinlex-appimage`
+artifact of the `Linux x64` job).
 
-On an Ubuntu machine (a VM works) with `xvfb webkit2gtk-driver imagemagick dbus-x11` and `cargo install tauri-driver --locked`:
+On an Ubuntu machine (a VM works) with `xvfb webkit2gtk-driver imagemagick dbus-x11 python3-xlib` and `cargo install tauri-driver --locked`:
 
 ```bash
 cd tools/gui-e2e && npm ci
