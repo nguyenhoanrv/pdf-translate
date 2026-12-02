@@ -1,11 +1,14 @@
 import { getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask, type PDFDocumentProxy } from "pdfjs-dist";
 import { PDFJS_ASSETS } from "./pdfjs-assets";
-import { EventBus, GenericL10n, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
+import { EventBus, GenericL10n, LinkTarget, PDFFindController, PDFLinkService, PDFPageView, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import "pdfjs-dist/web/pdf_viewer.css";
 import "./pdf-layer.css";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { releaseTextLayerOnDestroy } from "./release-text-layer";
+import { holdRenderingWhileFlinging } from "./render-throttle";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
+releaseTextLayerOnDestroy(PDFPageView);
 
 export interface PdfPane {
   container: HTMLDivElement;
@@ -46,6 +49,7 @@ export function createPane(container: HTMLDivElement): PdfPane {
     viewer.cleanup();
     void pane.doc?.cleanup();
   };
+  holdRenderingWhileFlinging(container, viewer.renderingQueue as unknown as Parameters<typeof holdRenderingWhileFlinging>[1]);
 
   const pane: PdfPane = {
     container,

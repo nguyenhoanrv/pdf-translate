@@ -23,7 +23,7 @@ const pdfjs = vi.hoisted(() => {
     eventBus: EventBus;
     pdfDocument: { numPages: number } | null = null;
     currentScaleValue = "auto";
-    renderingQueue = {};
+    renderingQueue = { renderHighestPriority() {} };
     constructor(opts: { viewer: HTMLElement; eventBus: EventBus }) {
       this.viewer = opts.viewer;
       this.eventBus = opts.eventBus;
@@ -69,6 +69,9 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => ({
   LinkTarget: { BLANK: 2 },
   PDFFindController: class {},
   PDFLinkService: pdfjs.Noop,
+  PDFPageView: class {
+    destroy() {}
+  },
   PDFViewer: pdfjs.PDFViewer,
 }));
 vi.mock("pdfjs-dist/build/pdf.worker.min.mjs?url", () => ({ default: "worker.js" }));
