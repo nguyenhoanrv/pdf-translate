@@ -5,6 +5,12 @@ Thêm mục này trước khi gắn tag `vX.Y.Z`: CI lấy nó làm ghi chú c�
 
 ## [Chưa phát hành]
 
+## [0.1.3] - 2026-12-02
+
+- Màn đọc nhẹ hơn khi cuộn sách dài: không còn ngốn bộ nhớ dần rồi đơ (nhất là trên Linux), và máy bớt nóng khi để yên hoặc cuộn lâu.
+- Trang mục lục được vẽ lại trong bản dịch không còn làm mất mục lục điện tử (bookmark) và các liên kết trỏ tới trang đó.
+- Trên Linux, dịch file PDF scan nhanh hơn nhiều (không còn bị treo vài phút ở bước lưu PDF).
+
 ## [0.1.2] - 2026-12-01
 
 - Thêm bản cho **Linux** (x86_64, Ubuntu 22.04 trở lên và các bản tương đương): tải file `.AppImage` (tự cập nhật trong app) hoặc `.deb` (cập nhật bằng cách tải bản mới và cài lại) ở trang Releases. Cách cài và yêu cầu hệ thống có trong README.
