@@ -180,7 +180,7 @@ function PageThumb({ doc, page, loader, preset, current, flags, onGo }: ThumbPro
       onClick={onGo}
     >
       <span className={cn("relative block aspect-[8.5/11] overflow-hidden rounded-[2px] bg-paper shadow-sm", current && "ring-2 ring-primary")}>
-        {thumb ? <img src={thumb} alt="" className="size-full object-cover object-top" draggable={false} /> : <span className="block size-full animate-pulse bg-muted" aria-hidden />}
+        {thumb ? <img src={thumb} alt="" className="size-full object-cover object-top" draggable={false} /> : <span className="block size-full bg-muted" aria-hidden />}
         {flags && (flags.check || flags.colors.length > 0) && (
           <span className="absolute right-1 bottom-1 flex gap-0.5" aria-hidden>
             {flags.check && <i className="size-1.5 rounded-full bg-warning ring-[1.5px] ring-paper" data-dot="check" />}

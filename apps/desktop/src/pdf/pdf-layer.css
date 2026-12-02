@@ -185,8 +185,10 @@
 }
 
 /* Progressive page loading. viewer.ts builds the placeholder (before PDF.js knows the page count) and marks rendered pages outside React, so the styles live here:
-   - .pt-skeleton: a Letter-ratio placeholder while PDF.js is still reading the file;
-   - a PDF.js page not yet rendered (no data-pt-ready) shimmers; once rendered, its content fades in. */
+   - .pt-skeleton: a Letter-ratio placeholder that shimmers while PDF.js is still reading the file (two elements, a moment);
+   - a PDF.js page not yet rendered (no data-pt-ready) shows a flat muted block; once rendered, its content fades in.
+   Unrendered pages must not animate: a book has hundreds of them in each pane, and an endless animation on all of them cost WebKit about 19% CPU
+   while the reader sat still (2% without), and a third of the CPU while scrolling. */
 .pdfViewer .pt-skeleton {
   width: min(760px, calc(100% - 24px));
   aspect-ratio: 8.5 / 11;
@@ -194,11 +196,14 @@
   border-radius: 2px;
 }
 
-.pdfViewer .pt-skeleton,
-.pdfViewer .page:not([data-pt-ready]) {
+.pdfViewer .pt-skeleton {
   background: linear-gradient(90deg, var(--muted) 0%, var(--background) 40%, var(--muted) 80%);
   background-size: 200% 100%;
   animation: pt-shimmer 1.2s linear infinite;
+}
+
+.pdfViewer .page:not([data-pt-ready]) {
+  background: var(--muted);
 }
 
 .pdfViewer .page[data-pt-ready] .canvasWrapper {
@@ -225,7 +230,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pdfViewer .pt-skeleton,
-  .pdfViewer .page:not([data-pt-ready]),
   .pdfViewer .page[data-pt-ready] .canvasWrapper,
   .pdfViewer .page.pt-page-flash,
   .pt-layer .pt-flash {
