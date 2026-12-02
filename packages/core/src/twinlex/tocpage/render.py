@@ -4,8 +4,8 @@ The source page is copied into a temporary document; entry titles (and page numb
 and are redrawn with the Noto fonts, while section numbers and everything else stay as they are. Dot leaders (text or vector
 drawings) are erased and redrawn as round dots with the same pitch. When a Vietnamese title is longer, the page number moves
 along (contents styles where the page number follows the title) or the title shrinks/wraps to fit (right-aligned page numbers).
-The mono PDF replaces the page outright; the bilingual PDF rebuilds the page with the source page on the left half and the
-redrawn page on the right half.
+The mono PDF takes the redrawn page's content; the bilingual PDF takes the source page and the redrawn page side by side (or the
+redrawn page alone in the alternating layout). The page objects stay, so outline entries and links pointing at them stay valid.
 """
 
 import logging
@@ -18,6 +18,7 @@ import pymupdf
 import regex
 
 from .. import resource_path
+from ..page_swap import clean_links, replace_links, transplant
 from . import scan
 from .detect import Cell, Entry, Heading, TocPage, dot_count
 
@@ -261,7 +262,7 @@ def build_pages(src: pymupdf.Document, tocs: list[TocPage], raster: bool = False
         if raster:  # `src` is the OCRed PDF: drop the invisible OCR text layer (English), keep images and drawings
             work[j].add_redact_annot(work[j].rect, fill=False)  # pyright: ignore[reportArgumentType] - pymupdf takes fill=False for no fill
             work[j].apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)  # pyright: ignore[reportAttributeAccessIssue] - pymupdf re-exports its C constants at runtime
-        toc.links = [{k: v for k, v in link.items() if k not in ("xref", "id")} for link in src[toc.index].get_links()]
+        toc.links = clean_links(src[toc.index])
         for key in redraw(work[j], toc, raster):
             log.warning(
                 "trang %d: mục %s không vẽ lại được (không vừa chỗ hoặc có ký tự font Noto không có), giữ bản BabelDOC", toc.index + 1, key
@@ -271,20 +272,6 @@ def build_pages(src: pymupdf.Document, tocs: list[TocPage], raster: bool = False
     except Exception as e:  # noqa: BLE001 - fonttools missing or an unusual font: accept a larger file
         log.warning("không thu gọn được font của trang mục lục: %s", e)
     return work
-
-
-def restore_links(page, links: list[dict], dx: float = 0.0) -> None:
-    """Delete leftover links (erasing text loses some of them) and re-add exactly the source page's links, shifted right by `dx`."""
-    if dx == 0.0:
-        for old in page.get_links():
-            page.delete_link(old)
-    for link in links:
-        moved = dict(link)
-        moved["from"] = pymupdf.Rect(link["from"]) + (dx, 0, dx, 0)
-        try:
-            page.insert_link(moved)
-        except Exception as e:  # noqa: BLE001 - one odd link must not break the whole page
-            log.warning("không gắn lại được một liên kết: %s", e)
 
 
 def _words(text: str) -> set[str]:
@@ -319,11 +306,8 @@ def _save(doc: pymupdf.Document, path: Path) -> None:
 def apply_to_mono(path: Path, work: pymupdf.Document, tocs: list[TocPage]) -> None:
     doc = pymupdf.open(str(path))
     for j, toc in enumerate(tocs):
-        doc.delete_page(toc.index)
-        doc.insert_pdf(
-            work, from_page=j, to_page=j, start_at=toc.index, links=False
-        )  # links=True drops links pointing to pages outside the copied range
-        restore_links(doc[toc.index], toc.links)
+        transplant(doc, work, j, toc.index)
+        replace_links(doc[toc.index], doc[toc.index].rect, toc.links)
     _save(doc, path)
 
 
@@ -332,7 +316,8 @@ def apply_to_dual(
 ) -> None:
     """Replace the contents pages of the bilingual PDF. BabelDOC has two layouts: one double-width page (two halves), or two
     alternating pages. The order (source first or translation first) is detected from the file itself: whichever half or page is
-    closer to the source page is the source."""
+    closer to the source page is the source. Link targets follow the layout: page p of the source is page 2p + offset in the
+    alternating layout."""
     doc = pymupdf.open(str(path))
     alternate = len(doc) == 2 * len(src)
     for j, toc in enumerate(tocs):
@@ -341,21 +326,24 @@ def apply_to_dual(
         source_text = (text_ref or src)[toc.index].get_text()  # a scanned PDF has no text: compare against the OCR text layer
         if alternate:
             first_is_source = _first_is_source(doc[2 * toc.index].get_text(), doc[2 * toc.index + 1].get_text(), source_text, native_text)  # pyright: ignore[reportArgumentType] - pymupdf get_text() with no option returns str
-            idx = 2 * toc.index + (1 if first_is_source else 0)
-            doc.delete_page(idx)
-            doc.insert_pdf(work, from_page=j, to_page=j, start_at=idx, links=False)
-            restore_links(doc[idx], toc.links)
+            offset = 1 if first_is_source else 0
+            idx = 2 * toc.index + offset
+            transplant(doc, work, j, idx)
+            replace_links(doc[idx], doc[idx].rect, toc.links, page_map=lambda p, o=offset: 2 * p + o)
             continue
         old = doc[toc.index]
         left_text, right_text = old.get_text(clip=pymupdf.Rect(0, 0, w, h)), old.get_text(clip=pymupdf.Rect(w, 0, 2 * w, h))
         source_left = _first_is_source(left_text, right_text, source_text, native_text)  # pyright: ignore[reportArgumentType] - pymupdf get_text() with no option returns str
-        doc.delete_page(toc.index)
-        page = doc.new_page(toc.index, width=2 * w, height=h)
-        left, right = pymupdf.Rect(0, 0, w, h), pymupdf.Rect(w, 0, 2 * w, h)
-        for rect, from_source in ((left, source_left), (right, not source_left)):
+        fresh = pymupdf.open()
+        page = fresh.new_page(width=2 * w, height=h)
+        halves = (pymupdf.Rect(0, 0, w, h), pymupdf.Rect(w, 0, 2 * w, h))
+        for rect, from_source in zip(halves, (source_left, not source_left)):
             if from_source:
                 page.show_pdf_page(rect, src, toc.index)
             else:
                 page.show_pdf_page(rect, work, j)
-            restore_links(page, toc.links, dx=rect.x0)
+        transplant(doc, fresh, 0, toc.index)
+        fresh.close()
+        for rect in halves:
+            replace_links(doc[toc.index], rect, toc.links, dx=rect.x0)
     _save(doc, path)

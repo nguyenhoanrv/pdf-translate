@@ -398,6 +398,77 @@ def test_edge_cases(check, tmp_path: Path) -> None:
     )
 
 
+def _goto_targets(page) -> list[int]:
+    return sorted(link["page"] for link in page.get_links() if link["kind"] == pymupdf.LINK_GOTO)
+
+
+def test_targets_of_contents_page_survive(check, tmp_path: Path) -> None:
+    """Outline entries and links on other pages that point at the contents page stay after it is redrawn, in mono and in both
+    bilingual layouts; the contents page's own links point at the right page of each layout."""
+    rows = [(str(i + 1), name, str(3 + 4 * i)) for i, name in enumerate(["Foundations", "Methods", "Gradients", "Descent", "Momentum"])]
+    mapping = {
+        "Foundations": "Nền tảng",
+        "Methods": "Phương pháp",
+        "Gradients": "Gradient",
+        "Descent": "Xuống dốc",
+        "Momentum": "Động lượng",
+    }
+    src = pymupdf.open()  # cover, contents page (index 1, links to page 3), two more pages
+    src.new_page(width=576, height=648).insert_text((60, 100), "Cover page", fontname="tiro", fontsize=10)
+    src.insert_pdf(plain_toc(rows, "Contents", links=True))
+    toc = parse_page(src[1], 1)
+    assert toc is not None
+    translate_page(toc, vi_state(mapping), None, "S")
+    work = build_pages(src, [toc])
+    n = len(src)
+
+    def finish(doc: pymupdf.Document, path: Path, target: int) -> None:
+        """Outline entry and a GOTO link on the last page, both pointing at page `target` (0-based)."""
+        doc.set_toc([[1, "Cover", 1], [1, "Contents", target + 1]])
+        doc[len(doc) - 1].insert_link(
+            {"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(60, 60, 200, 80), "page": target, "to": pymupdf.Point(0, 0)}
+        )
+        doc.save(str(path))
+
+    mono = tmp_path / "x.vi.mono.pdf"
+    d = pymupdf.open()
+    for _ in range(n):
+        d.new_page(width=576, height=648).insert_text((60, 100), "Nội dung tiếng Việt", fontname="tiro", fontsize=10)
+    finish(d, mono, 1)
+
+    wide = tmp_path / "wide.vi.dual.pdf"
+    d = pymupdf.open()
+    for i in range(n):
+        page = d.new_page(width=1152, height=648)
+        page.show_pdf_page(pymupdf.Rect(0, 0, 576, 648), src, i)
+        page.insert_text((636, 100), "Nội dung tiếng Việt", fontname="tiro", fontsize=10)
+    finish(d, wide, 1)
+
+    alt = tmp_path / "alt.vi.dual.pdf"
+    d = pymupdf.open()
+    for i in range(n):  # source page first, then its translation
+        d.insert_pdf(src, from_page=i, to_page=i, links=False)
+        d.new_page(width=576, height=648).insert_text((60, 100), "Nội dung tiếng Việt", fontname="tiro", fontsize=10)
+    finish(d, alt, 3)
+
+    apply_to_mono(mono, work, [toc])
+    apply_to_dual(wide, src, work, [toc])
+    apply_to_dual(alt, src, work, [toc])
+    for path, target, own_targets, label in (
+        (mono, 1, [3] * len(rows), "mono"),
+        (wide, 1, [3] * 2 * len(rows), "song ngữ trang đôi"),
+        (alt, 3, [7] * len(rows), "song ngữ xen kẽ"),
+    ):
+        out = pymupdf.open(str(path))
+        check(
+            [entry[:3] for entry in out.get_toc()] == [[1, "Cover", 1], [1, "Contents", target + 1]],
+            f"{label}: mục lục điện tử vẫn trỏ tới trang mục lục",
+        )
+        check(_goto_targets(out[len(out) - 1]) == [target], f"{label}: liên kết từ trang khác vẫn trỏ tới trang mục lục")
+        check(_goto_targets(out[target]) == own_targets, f"{label}: liên kết của trang mục lục trỏ đúng trang trong bố cục này")
+        check("Nền tảng" in out[target].get_text(), f"{label}: trang mục lục đã được vẽ lại")
+
+
 def test_scan(check) -> None:
     print("PDF scan (chữ gốc nằm trong ảnh, vị trí chữ lấy từ lớp OCR)")
     from twinlex.tocpage import retouch_contents
