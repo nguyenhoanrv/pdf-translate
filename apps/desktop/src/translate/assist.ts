@@ -12,6 +12,8 @@ import type * as assistRequest from "@twinlex/contracts/assist-request";
 import type * as notes from "@twinlex/contracts/notes";
 
 export type AssistMode = assistRequest.AskRequest["mode"];
+/** `passage` (default): the open passage; `book` (chat only): the whole book, searched by the core. */
+export type AskScope = NonNullable<assistRequest.AskRequest["scope"]>;
 export type Side = notes.Side;
 
 export type ChatMessage = assistRequest.ChatMessage;
@@ -28,6 +30,8 @@ export interface AskRequest {
   side?: Side;
   /** Chat: history, the last message is the user's. Explain: left empty. */
   messages?: ChatMessage[];
+  /** What the answer draws on. There is no path field: for `book`, Rust fills in the original PDF of `outDir` itself. */
+  scope?: AskScope;
 }
 
 /** Tokens and cost of one answer: `result.usage` of `RUN_FINISHED`. */

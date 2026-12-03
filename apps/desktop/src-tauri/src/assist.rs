@@ -5,7 +5,8 @@
 //! `packages/core/src/twinlex/assist.py`. Stdout lines (`ready`, session errors, AG-UI events in the `{id, event}` envelope) are
 //! forwarded to the UI verbatim; a question ends only at its `RUN_FINISHED` or `RUN_ERROR`.
 //! The webview never sends a raw string to stdin: `assist_ask` takes a typed `AskRequest`, checks every limit, checks that `out_dir` is a known translation directory (`sidecar_files::known_out_dir`), then Rust serializes it itself into
-//! exactly one JSON line.
+//! exactly one JSON line. A whole-book question (`scope: "book"`) also carries the book's original PDF, which Rust fills in itself
+//! (`recents::source_pdf_for`: the PDF this directory was opened from, checked to be its `<name>-vi/` origin); the webview has no path field.
 //!
 //! Process lifecycle:
 //!   - spawned the first time it is needed, through `core_locator`, with the cleaned environment and `--env-file` as for translation
@@ -19,11 +20,13 @@
 //!   - `assist_configure` changing the env file or the core stops the current process; the next question runs it again with the new config;
 //!   - app quit (`shutdown`): kills the whole process group. The core also exits by itself when stdin closes.
 
+use crate::contracts::assist_request::AskRequestScope as Scope;
 use crate::contracts::chat::ChatRole as Role;
 use crate::contracts::notes::Side;
 use crate::core_locator::{self, CoreInfo};
 use crate::sidecar_files::{self, KnownDirs};
 use crate::proc_tree;
+use crate::recents;
 use crate::translate::{self, normalize_model, NO_ENV_FILE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -128,6 +131,9 @@ pub struct AskRequest {
     pub side: Option<Side>,
     #[serde(default)]
     pub messages: Option<Vec<ChatMessage>>,
+    /// Absent or `passage`: the open passage; `book` (chat only): the whole book, its PDF filled in by Rust.
+    #[serde(default)]
+    pub scope: Option<Scope>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -162,6 +168,11 @@ struct CoreAsk<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     side: Option<Side>,
     messages: &'a [ChatMessage],
+    /// Only `book` is written; a passage question keeps the line it always had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<Scope>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pdf: Option<&'a str>,
 }
 
 pub fn validate_id(id: &str) -> Result<(), String> {
@@ -179,8 +190,14 @@ fn too_long(text: &str, limit: usize) -> bool {
 }
 
 /// Checks the request, then builds exactly one JSON line (without the trailing `\n`). `resolve_out_dir` checks that the translation directory is known and
-/// returns the canonicalized path; that path (not the webview's string) is what is sent to the core.
-pub fn prepare_ask(id: &str, req: &AskRequest, resolve_out_dir: impl FnOnce(&str) -> Result<PathBuf, String>) -> Result<String, String> {
+/// returns the canonicalized path; that path (not the webview's string) is what is sent to the core. For a whole-book question,
+/// `resolve_pdf` returns the original PDF of that directory (never called otherwise).
+pub fn prepare_ask(
+    id: &str,
+    req: &AskRequest,
+    resolve_out_dir: impl FnOnce(&str) -> Result<PathBuf, String>,
+    resolve_pdf: impl FnOnce(&Path) -> Result<PathBuf, String>,
+) -> Result<String, String> {
     validate_id(id)?;
     let model = normalize_model(Some(&req.model))?;
     let selection = req.selection.as_deref().unwrap_or("");
@@ -198,7 +215,13 @@ pub fn prepare_ask(id: &str, req: &AskRequest, resolve_out_dir: impl FnOnce(&str
     if messages.iter().any(|m| too_long(&m.content, MAX_MESSAGE_CHARS)) {
         return Err(format!("Mỗi tin nhắn tối đa {MAX_MESSAGE_CHARS} ký tự."));
     }
+    let book = req.scope == Some(Scope::Book);
+    if book && req.mode != AssistMode::Chat {
+        return Err("Hỏi cả sách chỉ dùng trong khung Hỏi AI.".into());
+    }
     let out_dir = resolve_out_dir(&req.out_dir)?;
+    let pdf = if book { Some(resolve_pdf(&out_dir)?) } else { None };
+    let pdf = pdf.as_deref().map(|p| p.to_str().ok_or("Đường dẫn file PDF gốc không phải UTF-8.")).transpose()?;
     let out_dir = out_dir.to_str().ok_or("Đường dẫn thư mục bản dịch không phải UTF-8.")?;
     let line = serde_json::to_string(&CoreAsk {
         id,
@@ -210,6 +233,8 @@ pub fn prepare_ask(id: &str, req: &AskRequest, resolve_out_dir: impl FnOnce(&str
         paragraph_id: req.paragraph_id.as_deref(),
         side: req.side,
         messages,
+        scope: book.then_some(Scope::Book),
+        pdf,
     })
     .map_err(|e| e.to_string())?;
     finish_line(line)
@@ -814,7 +839,7 @@ pub async fn assist_configure(host: State<'_, AssistHost>, config: AssistConfig)
 
 #[tauri::command]
 pub async fn assist_ask(app: AppHandle, host: State<'_, AssistHost>, known: State<'_, KnownDirs>, id: String, request: AskRequest) -> Result<(), String> {
-    let line = prepare_ask(&id, &request, |raw| sidecar_files::known_out_dir(&app, &known, raw))?;
+    let line = prepare_ask(&id, &request, |raw| sidecar_files::known_out_dir(&app, &known, raw), |out_dir| recents::source_pdf_for(&app, out_dir))?;
     host.ask(&id, line).await
 }
 
@@ -848,19 +873,63 @@ mod tests {
         req(r#"{"mode":"explain","model":"openai/stub","outDir":"/x","selection":"connects all positions","paragraphId":"p1-01-aaaaaa","side":"src"}"#)
     }
 
+    /// A passage question never asks for the original PDF.
+    fn no_pdf(_: &Path) -> Result<PathBuf, String> {
+        panic!("only a whole-book question needs the original PDF")
+    }
+
     fn line_of(id: &str, r: &AskRequest) -> Result<Value, String> {
-        prepare_ask(id, r, |_| Ok(out())).map(|l| {
+        prepare_ask(id, r, |_| Ok(out()), no_pdf).map(|l| {
             assert!(!l.contains('\n') && !l.contains('\r'), "phải là một dòng: {l}");
             serde_json::from_str(&l).unwrap()
         })
     }
 
     #[test]
+    fn book_question_carries_the_pdf_rust_resolved() {
+        let r = req(r#"{"mode":"chat","model":"","outDir":"/x","messages":[{"role":"user","content":"Chương nào?"}],"scope":"book"}"#);
+        let mut asked_for = None;
+        let line = prepare_ask("b1", &r, |_| Ok(out()), |dir| {
+            asked_for = Some(dir.to_path_buf());
+            Ok(PathBuf::from("/tmp/bài báo.pdf"))
+        })
+        .unwrap();
+        assert_eq!(asked_for, Some(out()), "the PDF is looked up for the checked directory, not the webview's string");
+        let expected = r#"{"id":"b1","type":"ask","mode":"chat","out_dir":"/tmp/bài báo-vi","selection":"","messages":[{"role":"user","content":"Chương nào?"}],"scope":"book","pdf":"/tmp/bài báo.pdf"}"#;
+        assert_eq!(line, expected);
+        use crate::contracts::assist_request::{AskRequestScope, AssistRequest};
+        assert!(matches!(serde_json::from_str(&line).unwrap(), AssistRequest::Ask { scope: Some(AskRequestScope::Book), pdf: Some(_), .. }));
+        // `passage` is the default and keeps the line passage questions always had
+        let r = req(r#"{"mode":"chat","model":"","outDir":"/x","scope":"passage"}"#);
+        let v = line_of("p1", &r).unwrap();
+        assert!(v.get("scope").is_none() && v.get("pdf").is_none());
+    }
+
+    #[test]
+    fn book_question_without_a_known_original_is_refused() {
+        let r = req(r#"{"mode":"chat","model":"","outDir":"/x","messages":[{"role":"user","content":"Chương nào?"}],"scope":"book"}"#);
+        // the same lookup the command uses, with no remembered pair for this directory
+        let err = prepare_ask("b1", &r, |_| Ok(out()), |dir| recents::pick_source_pdf([], dir).ok_or_else(|| recents::NO_SOURCE_PDF.to_string())).unwrap_err();
+        assert_eq!(err, recents::NO_SOURCE_PDF);
+        // Explain never searches the whole book
+        let r = req(r#"{"mode":"explain","model":"","outDir":"/x","selection":"x","scope":"book"}"#);
+        assert!(prepare_ask("b2", &r, |_| Ok(out()), no_pdf).unwrap_err().contains("Hỏi cả sách"));
+        // the webview cannot name the PDF itself
+        for bad in [
+            r#"{"mode":"chat","model":"","outDir":"/x","scope":"book","pdf":"/etc/passwd"}"#,
+            r#"{"mode":"chat","model":"","outDir":"/x","scope":"book","sourcePdf":"/etc/passwd"}"#,
+            r#"{"mode":"chat","model":"","outDir":"/x","scope":"library"}"#,
+        ] {
+            assert!(serde_json::from_str::<AskRequest>(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn webview_payload_matches_the_ts_contract() {
         let r = req(r#"{"mode":"chat","model":"","outDir":"/x","messages":[{"role":"user","content":"Hỏi?"}]}"#);
         assert_eq!(r.mode, AssistMode::Chat);
-        assert!(r.selection.is_none() && r.side.is_none());
-        let r = req(r#"{"mode":"explain","model":"m","outDir":"/x","selection":null,"paragraphId":null,"side":null,"messages":null}"#);
+        assert!(r.selection.is_none() && r.side.is_none() && r.scope.is_none());
+        let r = req(r#"{"mode":"explain","model":"m","outDir":"/x","selection":null,"paragraphId":null,"side":null,"messages":null,"scope":null}"#);
         assert!(r.messages.is_none());
         for bad in [
             r#"{"mode":"summarize","model":"m","outDir":"/x"}"#,
@@ -900,10 +969,10 @@ mod tests {
         let mut r = base();
         r.messages = Some(vec![ChatMessage { role: Role::User, content: "Hỏi \"gì\"?".into() }]);
         let expected = r#"{"id":"q1","type":"ask","mode":"explain","model":"openai/stub","out_dir":"/tmp/bài báo-vi","selection":"connects all positions","paragraph_id":"p1-01-aaaaaa","side":"src","messages":[{"role":"user","content":"Hỏi \"gì\"?"}]}"#;
-        assert_eq!(prepare_ask("q1", &r, |_| Ok(out())).unwrap(), expected);
+        assert_eq!(prepare_ask("q1", &r, |_| Ok(out()), no_pdf).unwrap(), expected);
         let r = req(r#"{"mode":"chat","model":"","outDir":"/x"}"#);
         let expected = r#"{"id":"q2","type":"ask","mode":"chat","out_dir":"/tmp/bài báo-vi","selection":"","messages":[]}"#;
-        assert_eq!(prepare_ask("q2", &r, |_| Ok(out())).unwrap(), expected);
+        assert_eq!(prepare_ask("q2", &r, |_| Ok(out()), no_pdf).unwrap(), expected);
         assert_eq!(cancel_line("q1").unwrap(), r#"{"id":"q1","type":"cancel"}"#);
     }
 
@@ -913,16 +982,17 @@ mod tests {
         use crate::contracts::assist_request::{AskRequestMode, AskRequestSide, AssistRequest, ChatMessageRole};
         let mut r = base();
         r.messages = Some(vec![ChatMessage { role: Role::User, content: "Hỏi?".into() }, ChatMessage { role: Role::Assistant, content: "Đáp.".into() }]);
-        let line = prepare_ask("q1", &r, |_| Ok(out())).unwrap();
-        let AssistRequest::Ask { id, messages, mode, model, out_dir, paragraph_id, selection, side } = serde_json::from_str(&line).unwrap() else {
+        let line = prepare_ask("q1", &r, |_| Ok(out()), no_pdf).unwrap();
+        let AssistRequest::Ask { id, messages, mode, model, out_dir, paragraph_id, selection, side, scope, pdf } = serde_json::from_str(&line).unwrap() else {
             panic!("not an ask line: {line}");
         };
         assert_eq!((id.as_str(), mode, model.as_deref(), out_dir.as_str()), ("q1", AskRequestMode::Explain, Some("openai/stub"), "/tmp/bài báo-vi"));
         assert_eq!((selection.as_str(), paragraph_id.as_deref(), side), ("connects all positions", Some("p1-01-aaaaaa"), Some(AskRequestSide::Src)));
+        assert!(scope.is_none() && pdf.is_none());
         let roles: Vec<_> = messages.iter().map(|m| (m.role, m.content.as_str())).collect();
         assert_eq!(roles, [(ChatMessageRole::User, "Hỏi?"), (ChatMessageRole::Assistant, "Đáp.")]);
         let r = req(r#"{"mode":"chat","model":"","outDir":"/x"}"#);
-        let line = prepare_ask("q2", &r, |_| Ok(out())).unwrap();
+        let line = prepare_ask("q2", &r, |_| Ok(out()), no_pdf).unwrap();
         assert!(matches!(serde_json::from_str(&line).unwrap(), AssistRequest::Ask { mode: AskRequestMode::Chat, model: None, side: None, paragraph_id: None, .. }));
         let line = cancel_line("q1").unwrap();
         assert!(matches!(serde_json::from_str(&line).unwrap(), AssistRequest::Cancel { id } if id.as_str() == "q1"));
@@ -975,7 +1045,7 @@ mod tests {
         r.messages = Some((0..200).map(|_| ChatMessage { role: Role::User, content: "ữ".repeat(20_000) }).collect());
         assert!(line_of("q", &r).unwrap_err().contains("quá lớn"));
         // Foreign directory: the out_dir checker's error is returned as is.
-        assert_eq!(prepare_ask("q", &base(), |_| Err("lạ".into())).unwrap_err(), "lạ");
+        assert_eq!(prepare_ask("q", &base(), |_| Err("lạ".into()), no_pdf).unwrap_err(), "lạ");
     }
 
     #[test]
@@ -986,7 +1056,7 @@ mod tests {
         assert!(prepare_ask("q", &r, |_| {
             called = true;
             Ok(out())
-        })
+        }, no_pdf)
         .is_err());
         assert!(!called);
     }

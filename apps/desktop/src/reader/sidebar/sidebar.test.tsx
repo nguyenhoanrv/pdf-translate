@@ -50,6 +50,7 @@ function Harness({ start, props }: { start: Partial<AppState>; props: Partial<Si
           onExport={vi.fn(async () => null)}
           onOpenExported={vi.fn(async () => undefined)}
           onTranslate={vi.fn()}
+          onTranslatePage={vi.fn()}
           onRetry={vi.fn()}
           onEditNote={vi.fn()}
           loadReview={async () => []}

@@ -19,7 +19,9 @@
         "selection": { "description": "Always written by Rust (empty when none); explain needs it non-empty.", "type": "string" },
         "paragraph_id": { "description": "May be absent.", "type": "string" },
         "side": { "description": "May be absent.", "type": "string", "enum": ["src", "dst"] },
-        "messages": { "description": "Always written by Rust (empty for explain). Chat: history, the last one from the user.", "type": "array", "items": { "$ref": "#/definitions/ChatMessage" } }
+        "messages": { "description": "Always written by Rust (empty for explain). Chat: history, the last one from the user.", "type": "array", "items": { "$ref": "#/definitions/ChatMessage" } },
+        "scope": { "description": "May be absent (`passage`). `passage`: the open passage, its summary and the glossary; `book` (chat only): the core searches the whole book and sends only the excerpts it found.", "type": "string", "enum": ["passage", "book"] },
+        "pdf": { "description": "Present with `scope` `book` only: absolute path of the original PDF of the book being read. Rust fills it from the PDF it opened next to `out_dir` (never from the web UI) and checks that `out_dir` is that PDF's `<name>-vi/` folder; the core reads it only to build the book index.", "type": "string" }
       }
     },
     {

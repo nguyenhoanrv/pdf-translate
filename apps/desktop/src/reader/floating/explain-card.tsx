@@ -60,6 +60,7 @@ export function ExplainCard({ target, outDir, model, assistDown, onClose, onSave
     // The model is always set once configured in the app; an empty one leaves the choice to the core, which reports a clear error.
     const h = ask({
       mode: "explain",
+      scope: "passage",
       model: model.trim(),
       outDir,
       selection: target.text.slice(0, MAX_SELECTION),

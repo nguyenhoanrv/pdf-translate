@@ -92,6 +92,14 @@ describe("parseParagraphMap", () => {
     expect(map.onPage(2)).toHaveLength(2);
   });
 
+  it("finds the paragraph a search excerpt box overlaps most on its page", () => {
+    const map = bert();
+    // overlaps p1-02 mostly and p1-01 a little
+    expect(map.overlapping(1, [0.2, 0.11, 0.8, 0.19])?.id).toBe("p1-02-4539d8");
+    expect(map.overlapping(1, [0.9, 0.9, 0.95, 0.95])).toBeNull();
+    expect(map.overlapping(99, [0, 0, 1, 1])).toBeNull();
+  });
+
   it("rejects a file of the wrong shape and drops broken records", () => {
     expect(parseParagraphMap(null)).toBeNull();
     expect(parseParagraphMap({ version: 2, paragraphs: [] })).toBeNull();

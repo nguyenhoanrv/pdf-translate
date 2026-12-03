@@ -30,11 +30,11 @@ import pymupdf
 import pytest
 
 from support.books import synthetic_book
+from support.fake_embedder import FakeEmbedder
 from support.paths import CORE
 from twinlex import book_index as bi, parmap
 from twinlex.pages import covered
 
-DIM = 64
 BASE = {
     "p1a": "The rate limiter uses a token bucket refilled every second so bursts are absorbed while the average request rate stays bounded",
     "p1b": "Garbage collection pauses grow with the heap size so the service keeps young generations small and tunes the survivor ratio",
@@ -45,33 +45,6 @@ BASE = {
     "p5": "Untranslated text page about circuit breakers that open after repeated failures and probe the dependency again later",
 }
 TOPICS = {key: f"{text}. {text}." for key, text in BASE.items()}  # longer than MIN_CHARS: one chunk per paragraph
-
-
-class FakeEmbedder:
-    """Bag of hashed words, L2-normalized: identical texts score 1, texts with no shared word score 0."""
-
-    model_id = "fake-v1"
-
-    def __init__(self, on_batch=None):
-        self.batches: list[list[str]] = []
-        self.on_batch = on_batch
-        self.lock = threading.Lock()
-
-    def embed(self, texts: list[str], kind: str) -> np.ndarray:
-        if kind == "passage":
-            with self.lock:
-                self.batches.append(list(texts))
-            if self.on_batch:
-                self.on_batch(len(self.batches))
-        out = np.zeros((len(texts), DIM), dtype=np.float32)
-        for row, text in enumerate(texts):
-            for word in bi.words(text):
-                out[row, int(hashlib.md5(word.encode()).hexdigest(), 16) % DIM] += 1.0
-        return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
-
-    @property
-    def embedded(self) -> int:
-        return sum(len(b) for b in self.batches)
 
 
 def lines(text: str, width: int = 48) -> list[str]:

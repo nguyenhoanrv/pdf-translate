@@ -7,11 +7,16 @@ import { Field } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
 import { Message } from "@/components/ui/message";
 import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Reader } from "../../pdf/reader";
-import { chatMeta, MAX_MESSAGE_CHARS, showQuote } from "../../state/chat";
+import { chatMeta, MAX_MESSAGE_CHARS, messageSearch, SEARCH_TOOL, showQuote } from "../../state/chat";
 import { useAppState, useDispatch } from "../../state/store";
-import { SafeMarkdown } from "../safe-markdown";
+import type { AskScope } from "../../translate/assist";
+import type { ChatCitation } from "../../translate/sidecar";
+import { SafeMarkdown, type Citations } from "../safe-markdown";
+import { BookSearchCard, INDEX_ACTIVITY_PART, IndexProgressCard } from "./book-search-tool";
 import type { ChatThread } from "./chat-runtime";
+import { CitationActionsContext, CitationButton, UntranslatedCitations } from "./citation";
 import { PanelHead, PanelNote } from "./panel";
 
 /** Suggestions before anything is asked: generic questions, not tied to a specific document. */
@@ -20,9 +25,14 @@ export const SUGGESTIONS = ["Tóm tắt ý chính của tài liệu này", "Gi�
 /** Shown for every message part the app has no renderer for: nothing, never raw JSON or HTML. */
 const Nothing = () => null;
 
+/** Citation markers of the answer being drawn (its citation table), for its text parts. */
+const CitationsContext = createContext<Citations | undefined>(undefined);
+const AnswerText = ({ text }: { text: string }) => <SafeMarkdown text={text} citations={useContext(CitationsContext)} />;
+
 /**
  * The only renderers of message parts. Each part type and each tool is listed explicitly; anything else (a tool the app does not know,
- * a data part, a generative-UI part) renders nothing. Text goes through `SafeMarkdown` (answers) or plain text (questions).
+ * a data part, a generative-UI part) renders nothing. Text goes through `SafeMarkdown` (answers) or plain text (questions); the whole-book
+ * search and the progress of its index have their own cards.
  */
 const explicitParts = {
   Reasoning: Nothing,
@@ -30,19 +40,27 @@ const explicitParts = {
   Image: Nothing,
   File: Nothing,
   Unstable_Audio: Nothing,
-  tools: { by_name: {}, Fallback: Nothing },
-  data: { by_name: {}, Fallback: Nothing },
+  tools: { by_name: { [SEARCH_TOOL]: BookSearchCard }, Fallback: Nothing },
+  data: { by_name: { [INDEX_ACTIVITY_PART]: IndexProgressCard }, Fallback: Nothing },
 } satisfies ComponentProps<typeof MessagePrimitive.Parts>["components"];
 const QUESTION_PARTS = { ...explicitParts, Text: ({ text }: { text: string }) => <>{text}</> } satisfies ComponentProps<typeof MessagePrimitive.Parts>["components"];
-const ANSWER_PARTS = { ...explicitParts, Text: ({ text }: { text: string }) => <SafeMarkdown text={text} /> } satisfies ComponentProps<typeof MessagePrimitive.Parts>["components"];
+const ANSWER_PARTS = { ...explicitParts, Text: AnswerText } satisfies ComponentProps<typeof MessagePrimitive.Parts>["components"];
 
 /** What a message of the thread needs from the tab around it. */
 const ReaderContext = createContext<Reader | null>(null);
 
 const quoteInfo = (m: Pick<ThreadMessage, "role" | "metadata">) => ({ role: m.role === "user" ? ("user" as const) : ("assistant" as const), ...chatMeta(m.metadata.custom) });
 
+interface ChatTabProps {
+  chat: ChatThread | null;
+  reader: Reader | null;
+  /** Opens the Translate dialog on the chapter of `page` (cost estimate included). */
+  onTranslatePage(page: number): void;
+}
+
 /** Ask AI tab: one Q&A thread per document, stored in chat.json. `chat` is null until a translation is open. */
-export function ChatTab({ chat, reader }: { chat: ChatThread | null; reader: Reader | null }) {
+export function ChatTab({ chat, reader, onTranslatePage }: ChatTabProps) {
+  const actions = useMemo(() => ({ reader, translatePage: onTranslatePage }), [reader, onTranslatePage]);
   if (!chat)
     return (
       <>
@@ -55,7 +73,9 @@ export function ChatTab({ chat, reader }: { chat: ChatThread | null; reader: Rea
   return (
     <AssistantRuntimeProvider runtime={chat.runtime}>
       <ReaderContext.Provider value={reader}>
-        <ChatPanel chat={chat} />
+        <CitationActionsContext.Provider value={actions}>
+          <ChatPanel chat={chat} />
+        </CitationActionsContext.Provider>
       </ReaderContext.Provider>
     </AssistantRuntimeProvider>
   );
@@ -71,13 +91,18 @@ function ChatPanel({ chat }: { chat: ChatThread }) {
   // False while answering, while the thread is locked (chat.json loading or broken), and while the input is empty.
   const canSend = useAuiState((s) => s.composer.canSend);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [scope, setScope] = useState<AskScope>("passage");
   const input = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     input.current?.focus();
   }, [chatFocus]);
+  // A quote card attached from the page is a question about that passage.
+  useEffect(() => {
+    if (chatContext) setScope("passage");
+  }, [chatContext]);
 
-  const send = (question: string) => chat.send(question.slice(0, MAX_MESSAGE_CHARS), chatContext, settings.model);
+  const send = (question: string) => chat.send(question.slice(0, MAX_MESSAGE_CHARS), chatContext, settings.model, scope);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -115,7 +140,10 @@ function ChatPanel({ chat }: { chat: ChatThread }) {
             {file.status === "ready" && (
               <ThreadPrimitive.Empty>
                 <div className="flex flex-col gap-2">
-                  <PanelNote>Hỏi về nội dung bài. Câu trả lời dựa trên đoạn gốc, bản dịch và bảng thuật ngữ của tài liệu. Bôi chọn chữ trên trang rồi bấm Hỏi để hỏi về đoạn đó.</PanelNote>
+                  <PanelNote>
+                    Hỏi về nội dung bài. "Đoạn này": câu trả lời dựa trên đoạn gốc, bản dịch và bảng thuật ngữ; bôi chọn chữ trên trang rồi bấm Hỏi để hỏi về đoạn đó. "Cả sách":
+                    trợ lý tìm trong cả cuốn sách, kể cả chương chưa dịch, và ghi trang cho từng ý.
+                  </PanelNote>
                   <div className="flex flex-col gap-1.5" aria-label="Gợi ý câu hỏi">
                     {SUGGESTIONS.map((s) => (
                       <button key={s} type="button" className="rounded-lg bg-background px-3 py-2 text-left text-sm text-muted-foreground shadow-sm hover:text-primary disabled:opacity-60" disabled={running} onClick={() => send(s)}>
@@ -160,6 +188,22 @@ function ChatPanel({ chat }: { chat: ChatThread }) {
             </Button>
           </div>
         )}
+        <ToggleGroup
+          variant="outline"
+          size="sm"
+          spacing={0}
+          className="w-full"
+          aria-label="Phạm vi câu hỏi"
+          value={[scope]}
+          onValueChange={(v: string[]) => (v[0] === "passage" || v[0] === "book") && setScope(v[0])}
+        >
+          <ToggleGroupItem value="passage" className="flex-1">
+            Đoạn này
+          </ToggleGroupItem>
+          <ToggleGroupItem value="book" className="flex-1">
+            Cả sách
+          </ToggleGroupItem>
+        </ToggleGroup>
         <Field>
           <InputGroup>
             {/* Enter sends; Shift+Enter inserts a newline; while composing diacritics (Vietnamese input method) Enter belongs to the input method */}
@@ -168,7 +212,7 @@ function ChatPanel({ chat }: { chat: ChatThread }) {
               submitMode="enter"
               cancelOnEscape={false}
               maxLength={MAX_MESSAGE_CHARS}
-              render={<InputGroupTextarea rows={3} placeholder={chatContext ? "Hỏi về phần đã chọn…" : "Hỏi về bài này…"} aria-label="Câu hỏi" />}
+              render={<InputGroupTextarea rows={3} placeholder={scope === "book" ? "Hỏi về cả cuốn sách…" : chatContext ? "Hỏi về phần đã chọn…" : "Hỏi về bài này…"} aria-label="Câu hỏi" />}
             />
             <InputGroupAddon align="block-end">
               {/* A plain submit button (not the composer's own Send): the form's onSubmit attaches the quote card and the model */}
@@ -222,23 +266,42 @@ function Question() {
   );
 }
 
-/** An answer, always shown in full: dots while waiting, the streaming text with Stop, then Copy; an error under it when it failed. */
+/** The citation table of an answer: from its search while on screen, from chat.json once reloaded. */
+function useCitations(): ChatCitation[] {
+  const content = useAuiState((s) => s.message.content);
+  const custom = useAuiState((s) => s.message.metadata.custom);
+  return useMemo(() => messageSearch(content)?.passages ?? chatMeta(custom).citations ?? [], [content, custom]);
+}
+
+/** An answer, always shown in full: dots while waiting, the whole-book search card, the streaming text with Stop, then Copy; an error
+ *  under it when it failed. A whole-book answer's `[n]` are buttons, and its untranslated pages can be translated from here. */
 function Answer() {
   const aui = useAui();
   const status = useAuiState((s) => s.message.status);
   const hasText = useAuiState((s) => s.message.content.some((p) => p.type === "text" && p.text.length > 0));
+  const hasCards = useAuiState((s) => s.message.content.some((p) => p.type === "tool-call" || p.type === "data"));
   const running = status?.type === "running";
   const error = status?.type === "incomplete" && status.reason === "error" ? (typeof status.error === "string" && status.error ? status.error : "Trợ lý báo lỗi.") : null;
+  const citations = useCitations();
+  const markers = useMemo<Citations | undefined>(() => {
+    if (!citations.length) return undefined;
+    const byN = new Map(citations.map((c) => [c.n, c]));
+    return { known: new Set(byN.keys()), render: (n) => <CitationButton key={n} citation={byN.get(n)!} /> };
+  }, [citations]);
 
   return (
     <MessagePrimitive.Root render={<Message align="start" />} aria-busy={running || undefined}>
       <Bubble variant="ghost">
-        {running && !hasText && <Spinner aria-label="Đang chờ trả lời" />}
-        {hasText && (
-          <BubbleContent className="font-serif text-base leading-relaxed">
-            <MessagePrimitive.Parts components={ANSWER_PARTS} />
+        {running && !hasText && !hasCards && <Spinner aria-label="Đang chờ trả lời" />}
+        {(hasText || hasCards) && (
+          <BubbleContent className="flex flex-col gap-2 font-serif text-base leading-relaxed">
+            <CitationsContext.Provider value={markers}>
+              <MessagePrimitive.Parts components={ANSWER_PARTS} />
+            </CitationsContext.Provider>
           </BubbleContent>
         )}
+        {running && hasCards && !hasText && <Spinner aria-label="Đang chờ trả lời" />}
+        {!running && hasText && <UntranslatedCitations citations={citations} />}
         {running && (
           <div>
             <Button variant="outline" size="xs" onClick={() => aui.thread().cancelRun()}>

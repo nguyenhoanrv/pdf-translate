@@ -8,10 +8,18 @@
 // - only allow-listed tags are rendered, and each tag receives only its children: every attribute (id, class, style, href...)
 //   is dropped, so GFM footnotes or task lists cannot create an `id` or `<input>` chosen by text in the PDF;
 // - headings h1 to h6 become bold paragraphs like normal text, so no large fake "notice" in the app's style can be built.
-import { Component, createElement, type ReactNode } from "react";
+//
+// Citation buttons are opt-in (`citations`, off by default, so the Explain card and notes are unchanged): a remark plugin turns a marker
+// `[n]` (or `[1, 4]`) found in text, never in code, into the app's own `cite` element, only when every number is in the answer's citation
+// table; any other number stays plain text. Only this plugin can produce `cite` (raw HTML is never parsed into elements), and the element
+// is rendered by the caller's `render(n)`, with no attribute taken from the text.
+import { findAndReplace } from "mdast-util-find-and-replace";
+import type { PhrasingContent, Root } from "mdast";
+import { Component, createElement, useMemo, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import { citationMarkers, markerNumbers } from "../state/chat";
 
 type Children = { children?: ReactNode };
 
@@ -80,12 +88,42 @@ class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, 
   }
 }
 
+/** Citation markers of one answer: which numbers point somewhere, and how to draw one. */
+export interface Citations {
+  known: ReadonlySet<number>;
+  render(n: number): ReactNode;
+}
+
+/** Remark plugin: citation markers whose numbers are all in `known` become `cite` elements (one per number). */
+const remarkCitations = (known: ReadonlySet<number>) => () => (tree: Root) => {
+  findAndReplace(tree, [
+    citationMarkers(),
+    (_marker: string, inner: string) => {
+      const numbers = markerNumbers(inner);
+      if (!numbers.every((n) => known.has(n))) return false;
+      return numbers.map(
+        (n): PhrasingContent => ({ type: "emphasis", data: { hName: "cite", hProperties: { dataN: String(n) } }, children: [{ type: "text", value: `[${n}]` }] }),
+      );
+    },
+  ]);
+};
+
+const basePlugins = [remarkGfm, remarkBreaks];
+
 /** An LLM answer, rendered safely (see the top of the file). */
-export function SafeMarkdown({ text }: { text: string }) {
+export function SafeMarkdown({ text, citations }: { text: string; citations?: Citations }) {
+  const setup = useMemo(() => {
+    if (!citations) return { plugins: basePlugins, components, allowed: allowedElements };
+    const cite = ({ node }: { node?: { properties?: Record<string, unknown> } }) => {
+      const n = Number(node?.properties?.dataN);
+      return citations.known.has(n) ? citations.render(n) : null;
+    };
+    return { plugins: [...basePlugins, remarkCitations(citations.known)], components: { ...components, cite }, allowed: [...allowedElements, "cite"] };
+  }, [citations]);
   return (
     <MarkdownBoundary text={text}>
       <div>
-        <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={() => ""} allowedElements={allowedElements} unwrapDisallowed components={components}>
+        <Markdown remarkPlugins={setup.plugins} urlTransform={() => ""} allowedElements={setup.allowed} unwrapDisallowed components={setup.components}>
           {text}
         </Markdown>
       </div>

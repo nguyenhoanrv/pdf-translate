@@ -312,14 +312,63 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
     tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
-/// A probed translation becomes a "known" directory of this session, so the file commands next to the translation accept it.
+/// A probed translation becomes a "known" directory of this session, so the file commands next to the translation accept it; the PDF it was
+/// probed from is remembered as that directory's original (whole-book questions index it).
 #[tauri::command]
 pub async fn probe_translation(app: AppHandle, pdf_path: String) -> Result<Option<Probe>, String> {
+    let pdf = PathBuf::from(&pdf_path);
     let found = blocking(move || Ok(probe(Path::new(&pdf_path)))).await?;
     if let Some(found) = &found {
         app.state::<KnownDirs>().remember(Path::new(&found.out_dir));
+        app.state::<SourcePdfs>().remember(&pdf, Path::new(&found.out_dir));
     }
     Ok(found)
+}
+
+/// Shown (as the question's error) when a whole-book question has no original PDF to index.
+pub const NO_SOURCE_PDF: &str = "Không mở được file PDF gốc của sách này. Hãy mở lại sách từ file PDF gốc (hoặc từ Thư viện) rồi hỏi lại.";
+const MAX_SOURCE_PDFS: usize = 256;
+
+/// (original PDF, translation directory) pairs opened in this session through `probe_translation`. The web UI never names the PDF of a
+/// whole-book question: Rust takes it from here or from the library, and only when the directory is that PDF's derived `<name>-vi/`.
+#[derive(Default)]
+pub struct SourcePdfs(Mutex<Vec<(PathBuf, PathBuf)>>);
+
+impl SourcePdfs {
+    pub fn remember(&self, pdf: &Path, out_dir: &Path) {
+        if !pdf.is_absolute() || !out_dir.is_absolute() {
+            return;
+        }
+        let mut list = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|(p, _)| p != pdf);
+        list.push((pdf.to_path_buf(), out_dir.to_path_buf()));
+        if list.len() > MAX_SOURCE_PDFS {
+            list.remove(0);
+        }
+    }
+
+    pub fn snapshot(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+/// `pdf` is the original of `out_dir`: an absolute path to an existing file whose derived translation directory (`<name>-vi/` next to it, as
+/// `probe` and the core compute it) is `out_dir`.
+pub fn is_source_of(pdf: &Path, out_dir: &Path) -> bool {
+    pdf.is_absolute() && pdf.is_file() && pdf.to_str().and_then(|p| expected_out_dir(p, None)).is_some_and(|derived| same_dir(&derived, out_dir))
+}
+
+/// The first candidate pair naming `out_dir` whose PDF passes `is_source_of`; later pairs are tried when an earlier PDF was moved or deleted.
+pub fn pick_source_pdf(candidates: impl IntoIterator<Item = (PathBuf, PathBuf)>, out_dir: &Path) -> Option<PathBuf> {
+    candidates.into_iter().filter(|(_, dir)| same_dir(dir, out_dir)).map(|(pdf, _)| pdf).find(|pdf| is_source_of(pdf, out_dir))
+}
+
+/// Original PDF of the translation directory `out_dir` (already checked by `sidecar_files::known_out_dir`): this session's probed pairs
+/// first, then the library items.
+pub fn source_pdf_for(app: &AppHandle, out_dir: &Path) -> Result<PathBuf, String> {
+    let session = app.state::<SourcePdfs>().snapshot();
+    let library = recents_path(app).map(|p| read_recents(&p)).unwrap_or_default().into_iter().map(|e| (PathBuf::from(e.pdf), PathBuf::from(e.out_dir)));
+    pick_source_pdf(session.into_iter().chain(library), out_dir).ok_or_else(|| NO_SOURCE_PDF.to_string())
 }
 
 #[tauri::command]
@@ -376,6 +425,38 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn source_pdf_only_from_a_pair_whose_directory_derives_from_the_pdf() {
+        let root = scratch("source-pdf");
+        let pdf = root.join("sách hay.pdf");
+        fs::write(&pdf, b"%PDF-1.7").unwrap();
+        let out = root.join("sách hay-vi");
+        fs::create_dir_all(&out).unwrap();
+        let other = root.join("khác.pdf");
+        fs::write(&other, b"%PDF-1.7").unwrap();
+        let gone = root.join("đã xóa.pdf");
+
+        assert_eq!(pick_source_pdf([(pdf.clone(), out.clone())], &out), Some(pdf.clone()));
+        // a trailing separator or another spelling of the same directory still matches
+        assert_eq!(pick_source_pdf([(pdf.clone(), PathBuf::from(format!("{}/", out.display())))], &out), Some(pdf.clone()));
+        // a pair naming another PDF for this directory is refused: the directory is not that PDF's `<name>-vi/`
+        assert_eq!(pick_source_pdf([(other.clone(), out.clone())], &out), None);
+        // a moved or deleted PDF is skipped and the next pair is tried
+        assert_eq!(pick_source_pdf([(gone, out.clone()), (pdf.clone(), out.clone())], &out), Some(pdf.clone()));
+        // pairs of other directories, relative paths, and no pair at all
+        assert_eq!(pick_source_pdf([(other.clone(), root.join("khác-vi"))], &out), None);
+        assert_eq!(pick_source_pdf([(PathBuf::from("sách hay.pdf"), out.clone())], &out), None);
+        assert_eq!(pick_source_pdf([], &out), None);
+        assert!(!is_source_of(&out, &out), "a directory is not a PDF");
+
+        let pairs = SourcePdfs::default();
+        pairs.remember(&pdf, &out);
+        pairs.remember(&pdf, &out);
+        pairs.remember(Path::new("relative.pdf"), &out);
+        assert_eq!(pairs.snapshot(), vec![(pdf.clone(), out.clone())]);
+        let _ = fs::remove_dir_all(&root);
     }
 
     fn entry(pdf: &str) -> RecentEntry {

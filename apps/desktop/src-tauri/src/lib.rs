@@ -84,6 +84,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .manage(translate::JobState::default())
         .manage(sidecar_files::KnownDirs::default())
+        .manage(recents::SourcePdfs::default())
         .manage(sidecar_files::RunStatsCache::default())
         .manage(export_notes::ExportedFiles::default())
         .manage(ExitGate::default())

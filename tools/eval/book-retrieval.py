@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Measure how often whole-book search finds the right page, through the core's own `twinlex.book_index`.
+"""Measure how often whole-book search finds the right page, through the reading assistant's own search path.
 
-Builds (or reuses) the book's index with the real embedding model, answers each question of a JSONL set
-(`{"q", "pages", "split", "prev"?}`) with `BookIndex.search` and reports, for the chosen split, the share of answerable
-questions whose gold page is among the hits, plus how the "uncertain" threshold splits answerable and unanswerable ones.
+Builds (or reuses) the book's index with the real embedding model (`twinlex.book_index`), answers each question of a JSONL set
+(`{"q", "pages", "split", "prev"?}`) with `twinlex.assist.search_passages` (the excerpts a whole-book question sends to the LLM:
+k = TOP_K, at most PER_PAGE per page, only LOW_MATCH_K below the threshold) and reports, for the chosen split, the share of answerable
+questions whose gold page is among those excerpts, plus how the "uncertain" threshold splits answerable and unanswerable ones.
 
-    uv run python tools/eval/book-retrieval.py BOOK.pdf QUESTIONS.jsonl --queries QUERIES.jsonl --split test --k 5 8
+    uv run python tools/eval/book-retrieval.py BOOK.pdf QUESTIONS.jsonl --queries QUERIES.jsonl --split test
 
 `--queries` (`{"id", "query", "keywords"}`, the question rewritten by an LLM in the book's language, `id` = line number
-in QUESTIONS) is what the assistant searches with; without it the raw question (joined to `prev`) is the query and there
-are no keywords. `--model-dir` holds model-int8.onnx and tokenizer.json (default: the core's download cache; files are
-checked against the sizes and sha256 written in embed_model.py). Question sets are built by a separate agent from the
-book text and live in the gitignored `samples/book-qa/`.
+in QUESTIONS) stands for the assistant's rewrite call; without it the query is what the assistant uses when that call fails: the raw
+question joined to `prev`, no keywords. `--model-dir` holds model-int8.onnx and tokenizer.json (default: the core's download cache;
+files are checked against the sizes and sha256 written in embed_model.py). Question sets are built by a separate agent from the book
+text and live in the gitignored `samples/book-qa/`.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from twinlex import book_index, embed_model
+from twinlex import assist, book_index, embed_model
 
 
 def load_questions(path: Path, split: str) -> list[dict]:
@@ -48,8 +49,6 @@ def main() -> int:
     ap.add_argument("--model-dir", type=Path, help="folder with model-int8.onnx and tokenizer.json")
     ap.add_argument("--index-dir", type=Path, help="translation folder to keep the index in (reused when present); default: temporary")
     ap.add_argument("--split", default="test", help="tune | test | all")
-    ap.add_argument("--k", type=int, nargs="+", default=[5, book_index.TOP_K])
-    ap.add_argument("--per-page", type=int, default=book_index.PER_PAGE)
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--json", type=Path, help="write the full result here")
     args = ap.parse_args()
@@ -75,28 +74,26 @@ def main() -> int:
         if r["idx"] in rewritten:
             q = rewritten[r["idx"]]
             return q["query"], list(q.get("keywords") or [])
-        return (f"{r['prev']} {r['q']}" if r.get("prev") else r["q"]), []
+        return assist.fallback_query(r["q"], r.get("prev")), []
 
     t0 = time.perf_counter()
-    found = {r["idx"]: index.search(*query_of(r), k=max(args.k), per_page=args.per_page) for r in rows}
+    found = {r["idx"]: assist.search_passages(index, out_dir, *query_of(r)) for r in rows}
     query_ms = (time.perf_counter() - t0) / max(len(rows), 1) * 1000
     asked = [r for r in rows if r["pages"]]
     unanswerable = [r for r in rows if not r["pages"]]
 
-    result: dict = {"chunks": len(index.chunks), "index_s": index_s, "query_ms": query_ms, "k": {}}
-    for k in args.k:
-        hit, misses = 0, []
-        for r in asked:
-            got = [h.chunk.page for h in found[r["idx"]].hits[:k]]
-            if any(p in r["pages"] for p in got):
-                hit += 1
-            else:
-                misses.append((r["q"], r["pages"], got))
-        rate = hit / len(asked) if asked else float("nan")
-        print(f"k={k} split={args.split} recall={hit}/{len(asked)}={rate:.1%}")
-        for q, gold, got in misses:
-            print(f"   MISS {q!r} gold={gold} got={got}")
-        result["k"][k] = {"hit": hit, "asked": len(asked), "misses": misses}
+    hit, misses = 0, []
+    for r in asked:
+        got = [a.hit.chunk.page for a in found[r["idx"]].passages]
+        if any(p in r["pages"] for p in got):
+            hit += 1
+        else:
+            misses.append((r["q"], r["pages"], got))
+    rate = hit / len(asked) if asked else float("nan")
+    print(f"split={args.split} k={book_index.TOP_K} per_page={book_index.PER_PAGE} recall={hit}/{len(asked)}={rate:.1%}")
+    for q, gold, got in misses:
+        print(f"   MISS {q!r} gold={gold} got={got}")
+    result: dict = {"chunks": len(index.chunks), "index_s": index_s, "query_ms": query_ms, "hit": hit, "asked": len(asked), "misses": misses}
 
     if asked:
         pos = [found[r["idx"]].top_cosine for r in asked]

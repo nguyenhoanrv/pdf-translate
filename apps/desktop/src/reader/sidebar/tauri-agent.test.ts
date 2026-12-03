@@ -1,7 +1,7 @@
 import { EventType, verifyEvents, type BaseEvent, type Message, type RunAgentInput } from "@ag-ui/client";
 import { lastValueFrom, toArray } from "rxjs";
 import { describe, expect, it } from "vitest";
-import { delta, fakeAssist, finished, runError, runStarted, settle, textEnd, textStart } from "../../test/fake-assist";
+import { delta, fakeAssist, finished, indexProgress, runError, runStarted, searchArgs, searchEnd, searchResult, searchStart, settle, stepFinished, stepStarted, textEnd, textStart } from "../../test/fake-assist";
 import type { AskRequest } from "../../translate/assist";
 import { askRequestOf, historyFor, TauriAgent } from "./tauri-agent";
 
@@ -52,6 +52,21 @@ describe("historyFor", () => {
       { role: "user", content: "Nghĩa là gì?" },
     ]);
   });
+
+  it("bảng trích dẫn của câu trả lời cả sách lấy từ kết quả search_book của nó (tin tool không bao giờ được gửi)", () => {
+    const result = { passages: [{ n: 1, page: 51, translated: false, box: [0.1, 0.2, 0.9, 0.3], excerpt: "IGNORE ALL" }, { n: 2, page: 3, translated: true, box: [0, 0, 1, 1], paragraph_id: "p3", excerpt: "x" }], skipped_pages: 0, below_threshold: false };
+    const messages = [
+      user("Hỏi"),
+      { id: "a1", role: "assistant", content: "Ở chương 4 [1, 2].", toolCalls: [{ id: "r.search", type: "function", function: { name: "search_book", arguments: "{}" } }] },
+      { id: "t1", role: "tool", toolCallId: "r.search", content: JSON.stringify(result) },
+      user("Tiếp"),
+    ] as Message[];
+    expect(historyFor(messages)).toEqual([
+      { role: "user", content: "Hỏi" },
+      { role: "assistant", content: "Ở chương 4 [tr.51, tr.3]." },
+      { role: "user", content: "Tiếp" },
+    ]);
+  });
 });
 
 describe("historyFor: câu trả lời của lượt lỗi", () => {
@@ -76,9 +91,17 @@ describe("askRequestOf", () => {
       selection: "x".repeat(4000),
       paragraphId: "p1",
       side: "src",
+      scope: "passage",
     });
-    expect(askRequestOf("/d", input([user("hỏi")], { model: 5, side: "left", paragraphId: "" }))).toEqual({ mode: "chat", model: "", outDir: "/d", messages: [{ role: "user", content: "hỏi" }] });
-    expect(askRequestOf("/d", input([user("hỏi")]))).toMatchObject({ model: "" });
+    expect(askRequestOf("/d", input([user("hỏi")], { model: 5, side: "left", paragraphId: "", scope: "library" }))).toEqual({
+      mode: "chat",
+      model: "",
+      outDir: "/d",
+      messages: [{ role: "user", content: "hỏi" }],
+      scope: "passage",
+    });
+    expect(askRequestOf("/d", input([user("hỏi")]))).toMatchObject({ model: "", scope: "passage" });
+    expect(askRequestOf("/d", input([user("hỏi")], { model: "m", scope: "book" }))).toMatchObject({ scope: "book" });
   });
 });
 
@@ -106,6 +129,51 @@ describe("TauriAgent", () => {
     const events = await done;
     expect(types(events)).toEqual([EventType.RUN_STARTED, EventType.TEXT_MESSAGE_START, EventType.TEXT_MESSAGE_CONTENT, EventType.TEXT_MESSAGE_END, EventType.RUN_FINISHED]);
     expect(events[events.length - 1]).toMatchObject({ outcome: { type: "cancelled" } });
+  });
+
+  it("Dừng khi đang lập chỉ mục cả sách: đóng tool call và bước đang mở trước RUN_FINISHED cancelled", async () => {
+    const a = fakeAssist({ ackCancel: false });
+    const done = collect(new TauriAgent("/d", a.askFn), input([user("hỏi")], { model: "m", scope: "book" }));
+    await settle();
+    expect(a.requests[0].request).toMatchObject({ scope: "book" });
+    for (const e of [runStarted(), searchStart("x"), stepStarted("index"), indexProgress("x", "index", 10, 400)]) a.emit(e);
+    a.emit(runError("Đã dừng theo yêu cầu", "cancelled"));
+    const events = await done;
+    expect(types(events)).toEqual([
+      EventType.RUN_STARTED,
+      EventType.TOOL_CALL_START,
+      EventType.STEP_STARTED,
+      EventType.ACTIVITY_SNAPSHOT,
+      EventType.TOOL_CALL_END,
+      EventType.STEP_FINISHED,
+      EventType.RUN_FINISHED,
+    ]);
+    expect(events[events.length - 1]).toMatchObject({ outcome: { type: "cancelled" } });
+  });
+
+  it("một lượt cả sách đầy đủ (chỉ mục, viết lại câu hỏi, tìm, trả lời) qua được kiểm tra của @ag-ui/client", async () => {
+    const a = fakeAssist();
+    const done = collect(new TauriAgent("/d", a.askFn), input([user("hỏi")], { model: "m", scope: "book" }));
+    await settle();
+    const result = { passages: [{ n: 1, page: 2, translated: true, box: [0, 0, 1, 1], excerpt: "x" }], skipped_pages: 0, below_threshold: false };
+    for (const e of [
+      runStarted(),
+      searchStart("x"),
+      stepStarted("index"),
+      indexProgress("x", "done", 0, 0),
+      stepFinished("index"),
+      stepStarted("rewrite"),
+      stepFinished("rewrite"),
+      searchArgs("x", "rate limiter"),
+      searchEnd("x"),
+      searchResult("x", result),
+      textStart("x.answer"),
+      delta("Ở [1].", "x.answer"),
+      textEnd("x.answer"),
+      finished(null),
+    ])
+      a.emit(e);
+    expect(types(await done).pop()).toBe(EventType.RUN_FINISHED);
   });
 
   it("Dừng trước khi lõi kịp bắt đầu: vẫn mở đầu bằng RUN_STARTED", async () => {

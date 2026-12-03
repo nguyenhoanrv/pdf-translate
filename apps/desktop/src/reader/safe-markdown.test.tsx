@@ -100,3 +100,23 @@ describe("SafeMarkdown never renders model output as HTML", () => {
     expect(html("dòng một\ndòng hai")).toContain("dòng một<br/>");
   });
 });
+
+describe("SafeMarkdown citation markers (opt-in)", () => {
+  const citations = { known: new Set([1, 2]), render: (n: number) => <button key={n}>tr.{n}</button> };
+  const cited = (text: string) => renderToStaticMarkup(<SafeMarkdown text={text} citations={citations} />);
+
+  it("turns known markers into the caller's element, never inside code, unknown numbers stay text", () => {
+    const out = cited("Xem [1] và [1, 2]; số lạ [9] và [1, 9]; mã `[2]`.\n\n```\n[1]\n```");
+    expect(out.match(/<button>/g)).toHaveLength(3);
+    expect(out).toContain("số lạ [9] và [1, 9]");
+    expect(out).toContain("<code>[2]</code>");
+    expect(out).toContain("[1]\n</code>");
+  });
+
+  it("off by default: markers and a literal cite tag stay text", () => {
+    expect(html("Xem [1] <cite>x</cite>")).toBe(renderToStaticMarkup(<SafeMarkdown text="Xem [1] <cite>x</cite>" />));
+    expect(html("Xem [1]")).not.toContain("<button");
+    expect(cited("<cite>[1]</cite>")).toContain("&lt;cite&gt;");
+  });
+});
+

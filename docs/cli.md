@@ -181,8 +181,11 @@ Errors go to stderr with exit code 1; keys are redacted.
 `twinlex assist --stdio` is the reading assistant that stays running for the reader app.
 
 - Requests arrive as JSONL on stdin: `{"id", "type": "ask", "mode": "explain|chat", "model", "out_dir", "selection",
-  "paragraph_id", "side", "messages"}` or `{"id", "type": "cancel"}`. Shape:
-  `packages/contracts/schema/assist-request.schema.json`.
+  "paragraph_id", "side", "messages", "scope", "pdf"}` or `{"id", "type": "cancel"}`. Shape:
+  `packages/contracts/schema/assist-request.schema.json`. `scope` is `passage` (default) or `book`; a `book` question
+  must be `chat` and carry `pdf`, the absolute path of the book's original PDF. The app's web UI never sends `pdf`:
+  Rust fills it from a PDF it has opened (or the library) whose derived output folder is `out_dir`, and refuses the
+  question otherwise.
 - Events stream as JSONL on stdout. `{"type": "ready", "version"}` comes once, and `{"type": "error", "message"}`
   reports a line that belongs to no question (not JSON, too large, no `id`). Everything about a question is an
   [AG-UI](https://docs.ag-ui.com) event, built with the `ag-ui-protocol` package (camelCase keys), in the envelope
@@ -193,12 +196,31 @@ Errors go to stderr with exit code 1; keys are redacted.
   `result.usage` (`prompt_tokens`, `completion_tokens`, `cost_usd`, null when the price is unknown) or `RUN_ERROR`
   with `message` and `code`. Only `RUN_FINISHED` and `RUN_ERROR` end a question.
 - `RUN_ERROR` codes: `cancelled` (stopped after `cancel`; the app keeps what has arrived), `bad_request`, `busy`
-  (id in use, more than 8 questions at once), `timeout` (300 s), `llm` (provider error, missing key), `internal`.
+  (id in use, more than 8 questions at once), `timeout` (300 s), `llm` (provider error, missing key), `book_index`
+  (the book index could not be built or the search model could not be loaded), `internal`.
   The app itself writes `interrupted` when the process stops or restarts under a question (nothing is kept), and
   turns a `cancelled` the user did not ask for into `interrupted`.
 - The context sent to the LLM holds the source paragraph and its translation (from `paragraphs.json`), the glossary
   terms found in the paragraph, and the document's summary and domain. Text taken from the document is wrapped in
   delimiters with a random code, and the prompt states that it is data, not instructions.
+- A `book` question adds, before the answer text, one tool call `search_book` (`toolCallId` `<id>.search`, parent
+  `<id>.answer`) that the core runs itself:
+  - the book index (small embedding model on the machine plus BM25, built once per output folder and extended when
+    pages get translated) is checked inside step `index`; while it is built, `ACTIVITY_SNAPSHOT` (`messageId`
+    `<id>.index`, `activityType` `book_index`, `content` `{stage: start|download|index|done, done, total}`) is sent at
+    most once a second and at least every 10 s. The build is outside the 300 s timeout, and `cancel` stops it;
+  - step `rewrite` is one short call to the request's model that turns the question (and the previous one, for a
+    follow-up) into a search query and keywords in the book's language (from `result.json`, English by default). No
+    book text is sent in it; on any failure the question itself is the query;
+  - `TOOL_CALL_ARGS` carries `{query, keywords}`, then `TOOL_CALL_END`, then `TOOL_CALL_RESULT` (`role` `tool`) with
+    `{passages: [{n, page, translated, box, paragraph_id?, excerpt}], skipped_pages, below_threshold}`: at most 8
+    excerpts, 2 per page, numbered as the answer cites them (`[n]`). `box` is the excerpt on the original page in the
+    `paragraphs.json` `src_box` frame;
+  - the answer is written only from those excerpts, each fenced like the paragraph of a `passage` question. When the
+    best match is below the threshold, the four closest excerpts are still sent with an instruction to say the book
+    does not contain the answer if they do not. An empty index answers "Không tìm thấy…" without calling the LLM.
+  `result.usage` is the sum of the rewrite and answer calls. Every turn searches again; earlier answers are sent
+  back as text only, with their `[n]` rewritten to `[tr.N]` (page N) by the app.
 - An empty `model` in the request uses `TWINLEX_MODEL` of the env file, then the core's default model (the same
   order as the translation pass).
 - A missing key makes each request return a Vietnamese `RUN_ERROR`; the process does not die. It exits when stdin closes.

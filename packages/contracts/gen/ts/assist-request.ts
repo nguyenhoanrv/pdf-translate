@@ -40,6 +40,14 @@ export interface AskRequest {
    * Always written by Rust (empty for explain). Chat: history, the last one from the user.
    */
   messages: ChatMessage[];
+  /**
+   * May be absent (`passage`). `passage`: the open passage, its summary and the glossary; `book` (chat only): the core searches the whole book and sends only the excerpts it found.
+   */
+  scope?: "passage" | "book";
+  /**
+   * Present with `scope` `book` only: absolute path of the original PDF of the book being read. Rust fills it from the PDF it opened next to `out_dir` (never from the web UI) and checks that `out_dir` is that PDF's `<name>-vi/` folder; the core reads it only to build the book index.
+   */
+  pdf?: string;
 }
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -120,6 +128,18 @@ export const AssistRequestJsonSchema: z.core.JSONSchema.JSONSchema = {
           "items": {
             "$ref": "#/definitions/ChatMessage"
           }
+        },
+        "scope": {
+          "description": "May be absent (`passage`). `passage`: the open passage, its summary and the glossary; `book` (chat only): the core searches the whole book and sends only the excerpts it found.",
+          "type": "string",
+          "enum": [
+            "passage",
+            "book"
+          ]
+        },
+        "pdf": {
+          "description": "Present with `scope` `book` only: absolute path of the original PDF of the book being read. Rust fills it from the PDF it opened next to `out_dir` (never from the web UI) and checks that `out_dir` is that PDF's `<name>-vi/` folder; the core reads it only to build the book index.",
+          "type": "string"
         }
       }
     },

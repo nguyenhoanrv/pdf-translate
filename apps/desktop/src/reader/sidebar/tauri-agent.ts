@@ -1,12 +1,12 @@
 // The AG-UI agent behind the Ask AI tab: a thin Observable over the existing `ask()` (which listens before it asks, sends Stop safely
 // more than once and reports a request that could not start) and `pump()` (the 90-second silence clock, reset by every event).
 // It never calls `invoke`/`listen` itself. The assistant-ui runtime of one document drives it.
-import { AbstractAgent, EventType, type BaseEvent, type Message, type RunAgentInput, type RunFinishedEvent, type RunStartedEvent, type TextMessageEndEvent } from "@ag-ui/client";
+import { AbstractAgent, EventType, type BaseEvent, type Message, type RunAgentInput, type RunFinishedEvent, type RunStartedEvent, type StepFinishedEvent, type TextMessageEndEvent, type ToolCallEndEvent } from "@ag-ui/client";
 import { Observable } from "rxjs";
 import { z } from "zod";
 import { pump, SILENCE_TIMEOUT_MS } from "../../state/answer";
-import { chatMeta, llmMessages, MAX_SELECTION, type LlmEntry } from "../../state/chat";
-import { ask as realAsk, isFinal, localRunError, STOPPED_CODE, type AskHandle, type AskRequest, type AssistEvent } from "../../translate/assist";
+import { bookSearchOf, chatMeta, citationsOf, llmMessages, MAX_SELECTION, SEARCH_TOOL, type LlmEntry } from "../../state/chat";
+import { ask as realAsk, isFinal, localRunError, STOPPED_CODE, type AskHandle, type AskRequest, type AskScope, type AssistEvent } from "../../translate/assist";
 
 export type AskFn = (request: AskRequest) => AskHandle;
 
@@ -18,6 +18,8 @@ export interface ChatRunConfig {
   selection?: string;
   paragraphId?: string;
   side?: "src" | "dst";
+  /** "Đoạn này" (default) or "Cả sách". */
+  scope?: AskScope;
 }
 
 const runConfigSchema = z.object({
@@ -25,6 +27,7 @@ const runConfigSchema = z.object({
   selection: z.string().min(1).optional().catch(undefined),
   paragraphId: z.string().min(1).optional().catch(undefined),
   side: z.enum(["src", "dst"]).optional().catch(undefined),
+  scope: z.enum(["passage", "book"] as const satisfies readonly AskScope[]).catch("passage"),
 });
 
 /** Text of an AG-UI message (`content` is a string, or parts for a user message); non-text parts are not sent. */
@@ -42,15 +45,24 @@ function textOf(message: Message): string {
  * The chat history Rust accepts (`ChatMessage` is closed: role `user`/`assistant` and `content` only). Tool calls, tool results and every other
  * role are dropped, so a book excerpt returned by a tool never comes back outside the core's fence; an earlier answer's `[n]` becomes `[tr.N]`.
  * Answers in `failed` (their run ended in an error, not by Stop) stay on screen but are not sent back: only finished or stopped answers count;
- * the question before such an answer is still sent.
+ * the question before such an answer is still sent. The citation table of a whole-book answer comes from its search result (a tool
+ * message, read here and never sent) or, for an answer loaded from chat.json, from its stored metadata.
  */
 export function historyFor(messages: readonly Message[], failed: ReadonlySet<string> = new Set()) {
+  const toolResults = new Map<string, unknown>();
+  for (const m of messages) if (m.role === "tool") toolResults.set(m.toolCallId, m.content);
   const entries: LlmEntry[] = [];
   for (const m of messages) {
     if (m.role !== "user" && m.role !== "assistant") continue;
     if (m.role === "assistant" && failed.has(m.id)) continue;
     const meta = chatMeta((m as { metadata?: unknown }).metadata);
-    entries.push({ role: m.role, content: textOf(m), ...(m.role === "user" && meta.quote ? { quote: meta.quote } : {}), ...(m.role === "assistant" && meta.citations ? { citations: meta.citations } : {}) });
+    let citations = meta.citations;
+    if (m.role === "assistant") {
+      const call = m.toolCalls?.find((c) => c.function.name === SEARCH_TOOL);
+      const search = call ? bookSearchOf(toolResults.get(call.id)) : null;
+      if (search) citations = citationsOf(search);
+    }
+    entries.push({ role: m.role, content: textOf(m), ...(m.role === "user" && meta.quote ? { quote: meta.quote } : {}), ...(m.role === "assistant" && citations?.length ? { citations } : {}) });
   }
   return llmMessages(entries);
 }
@@ -67,6 +79,7 @@ export function askRequestOf(outDir: string, input: RunAgentInput, failed?: Read
     ...(config.selection ? { selection: config.selection.slice(0, MAX_SELECTION) } : {}),
     ...(config.paragraphId ? { paragraphId: config.paragraphId } : {}),
     ...(config.side ? { side: config.side } : {}),
+    scope: config.scope,
   };
 }
 
@@ -101,6 +114,9 @@ export class TauriAgent extends AbstractAgent {
       let started = false;
       /** The text message the core opened and has not ended yet (AG-UI refuses RUN_FINISHED while one is open). */
       let openText: string | null = null;
+      /** Steps and tool calls (whole-book search) the core opened and has not closed yet: closed here before a stopped run finishes. */
+      const openSteps = new Set<string>();
+      const openTools = new Set<string>();
       /** Text messages of this run: they are marked failed when the run ends in an error. */
       const texts = new Set<string>();
       const end = (event: BaseEvent) => {
@@ -134,6 +150,14 @@ export class TauriAgent extends AbstractAgent {
               const close: TextMessageEndEvent = { type: EventType.TEXT_MESSAGE_END, messageId: openText };
               subscriber.next(close);
             }
+            for (const toolCallId of openTools) {
+              const close: ToolCallEndEvent = { type: EventType.TOOL_CALL_END, toolCallId };
+              subscriber.next(close);
+            }
+            for (const stepName of openSteps) {
+              const close: StepFinishedEvent = { type: EventType.STEP_FINISHED, stepName };
+              subscriber.next(close);
+            }
             const cancelled: RunFinishedEvent = { type: EventType.RUN_FINISHED, threadId: input.threadId, runId: input.runId, outcome: { type: "cancelled" } };
             return end(cancelled);
           }
@@ -143,6 +167,10 @@ export class TauriAgent extends AbstractAgent {
           if (id) texts.add(id);
           if (action.type === EventType.TEXT_MESSAGE_START) openText = id;
           else if (action.type === EventType.TEXT_MESSAGE_END && id === openText) openText = null;
+          else if (action.type === EventType.STEP_STARTED) openSteps.add(action.stepName);
+          else if (action.type === EventType.STEP_FINISHED) openSteps.delete(action.stepName);
+          else if (action.type === EventType.TOOL_CALL_START) openTools.add(action.toolCallId);
+          else if (action.type === EventType.TOOL_CALL_END) openTools.delete(action.toolCallId);
           subscriber.next(action);
         },
         () => !closed,

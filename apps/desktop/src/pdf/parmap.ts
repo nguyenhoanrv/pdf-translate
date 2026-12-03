@@ -177,6 +177,21 @@ export class ParagraphMap {
     return this.pages.get(page) ?? [];
   }
 
+  /** Paragraph of page `page` whose source box overlaps `box` (map frame) the most, or null when none does; the core joins a whole-book
+   *  search hit to its paragraph the same way (`book_index.attach_paragraphs`). */
+  overlapping(page: number, box: Box): ParagraphRecord | null {
+    let best: ParagraphRecord | null = null;
+    let bestArea = 0;
+    for (const p of this.onPage(page)) {
+      const area = intersectArea(p.src_box, box);
+      if (area > bestArea) {
+        best = p;
+        bestArea = area;
+      }
+    }
+    return best;
+  }
+
   /** Boxes of a paragraph on one side (unrotated frame). A paragraph and its translation are on the same page number in both PDFs. */
   boxes(record: ParagraphRecord, side: Side): Box[] {
     return side === "src" ? [record.src_box] : record.dst_boxes;

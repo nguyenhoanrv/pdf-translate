@@ -9,6 +9,7 @@ from pydantic import (
     Field,
     RootModel,
     StrictBool,
+    StrictFloat,
     StrictInt,
     StrictStr,
 )
@@ -44,6 +45,10 @@ class ChatCitation(BaseModel):
     translated: StrictBool
     """
     Whether the page was translated when the answer was given.
+    """
+    box: Annotated[list[StrictFloat] | None, Field(max_length=4, min_length=4)] = None
+    """
+    May be absent: box of the cited excerpt on the original page, `[x0, y0, x1, y1]` normalized 0..1 in the frame of `paragraphs.json` `src_box` (unrotated CropBox, top-left origin). Once the page gets translated, the app joins it to the paragraph it overlaps most.
     """
 
 

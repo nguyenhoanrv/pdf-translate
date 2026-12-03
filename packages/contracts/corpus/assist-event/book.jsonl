@@ -1,0 +1,15 @@
+{"id": "q6", "event": {"type": "RUN_STARTED", "threadId": "80330c75b6e995cd", "runId": "q6"}}
+{"id": "q6", "event": {"type": "TOOL_CALL_START", "toolCallId": "q6.search", "toolCallName": "search_book", "parentMessageId": "q6.answer"}}
+{"id": "q6", "event": {"type": "STEP_STARTED", "stepName": "index"}}
+{"id": "q6", "event": {"type": "ACTIVITY_SNAPSHOT", "messageId": "q6.index", "activityType": "book_index", "content": {"stage": "index", "done": 120, "total": 480}, "replace": true}}
+{"id": "q6", "event": {"type": "ACTIVITY_SNAPSHOT", "messageId": "q6.index", "activityType": "book_index", "content": {"stage": "done", "done": 480, "total": 480}, "replace": true}}
+{"id": "q6", "event": {"type": "STEP_FINISHED", "stepName": "index"}}
+{"id": "q6", "event": {"type": "STEP_STARTED", "stepName": "rewrite"}}
+{"id": "q6", "event": {"type": "STEP_FINISHED", "stepName": "rewrite"}}
+{"id": "q6", "event": {"type": "TOOL_CALL_ARGS", "toolCallId": "q6.search", "delta": "{\"query\": \"rate limiter\", \"keywords\": [\"token bucket\"]}"}}
+{"id": "q6", "event": {"type": "TOOL_CALL_END", "toolCallId": "q6.search"}}
+{"id": "q6", "event": {"type": "TOOL_CALL_RESULT", "messageId": "q6.search-result", "toolCallId": "q6.search", "content": "{\"passages\": [{\"n\": 1, \"page\": 12, \"translated\": true, \"box\": [0.12, 0.3, 0.88, 0.42], \"paragraph_id\": \"p12-03-4539d8\", \"excerpt\": \"A rate limiter caps…\"}, {\"n\": 2, \"page\": 51, \"translated\": false, \"box\": [0.1, 0.55, 0.9, 0.61], \"excerpt\": \"Token buckets refill…\"}], \"skipped_pages\": 0, \"below_threshold\": false}", "role": "tool"}}
+{"id": "q6", "event": {"type": "TEXT_MESSAGE_START", "messageId": "q6.answer", "role": "assistant"}}
+{"id": "q6", "event": {"type": "TEXT_MESSAGE_CONTENT", "messageId": "q6.answer", "delta": "Chương 4 bàn về rate limiter [1], [2]."}}
+{"id": "q6", "event": {"type": "TEXT_MESSAGE_END", "messageId": "q6.answer"}}
+{"id": "q6", "event": {"type": "RUN_FINISHED", "threadId": "80330c75b6e995cd", "runId": "q6", "result": {"usage": {"prompt_tokens": 812, "completion_tokens": 96, "cost_usd": 0.00031}}}}
