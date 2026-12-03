@@ -61,6 +61,15 @@ line in `runs.jsonl` and one `done` event) → `pipeline/orchestrator.py` (one r
 share a `RunContext` (`pipeline/context.py`); `pipeline/rebuild.py` is the rebuild path and `book.py` with `splice.py`
 the append path. `contracts_io.py` is the only place joining the generated types with the core's handling of bad data.
 
+The reading assistant (`assist.py`, `twinlex assist --stdio`) answers from the paragraph being read. Whole-book search
+lives in `book_index.py`: it splits every page of the original PDF into chunks (on scanned pages, the OCR text of the
+translated paragraphs), embeds them once with a small multilingual model run locally by onnxruntime (`embed_model.py`:
+int8 multilingual-e5-small, downloaded on first use from a Release of this repository and checked by sha256), and
+ranks chunks by reciprocal rank fusion of the embedding and BM25 (`rank-bm25`) over a query written in the book's
+language. Vectors are compared with numpy; there is no vector database. `BookIndexes` builds an index lazily, once per
+book even when several questions wait for it, in a worker thread that stops at the next batch when the last waiter is
+cancelled. The index is stored in `<out>/book-index/` ([file-formats.md](file-formats.md#book-index)).
+
 ### Pipeline
 
 1. **Image-only pages** (`imagepage/`). A page with fewer than 50 characters in its text layer and images covering at
