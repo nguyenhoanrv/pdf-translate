@@ -183,14 +183,25 @@ Errors go to stderr with exit code 1; keys are redacted.
 - Requests arrive as JSONL on stdin: `{"id", "type": "ask", "mode": "explain|chat", "model", "out_dir", "selection",
   "paragraph_id", "side", "messages"}` or `{"id", "type": "cancel"}`. Shape:
   `packages/contracts/schema/assist-request.schema.json`.
-- Events stream as JSONL on stdout: `ready`, `delta`, `done` with `usage`, `error`, `cancelled`. Shape:
-  `packages/contracts/schema/assist-event.schema.json`.
+- Events stream as JSONL on stdout. `{"type": "ready", "version"}` comes once, and `{"type": "error", "message"}`
+  reports a line that belongs to no question (not JSON, too large, no `id`). Everything about a question is an
+  [AG-UI](https://docs.ag-ui.com) event, built with the `ag-ui-protocol` package (camelCase keys), in the envelope
+  `{"id": "<request id>", "event": {...}}`: the envelope is needed because several questions share one stdout and
+  AG-UI text events carry no run id. Shape of the envelope: `packages/contracts/schema/assist-event.schema.json`.
+- A question is one AG-UI run: `RUN_STARTED` (`threadId` is a hash of `out_dir`, `runId` is the request id),
+  `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT` (`delta`)…, `TEXT_MESSAGE_END`, then `RUN_FINISHED` with
+  `result.usage` (`prompt_tokens`, `completion_tokens`, `cost_usd`, null when the price is unknown) or `RUN_ERROR`
+  with `message` and `code`. Only `RUN_FINISHED` and `RUN_ERROR` end a question.
+- `RUN_ERROR` codes: `cancelled` (stopped after `cancel`; the app keeps what has arrived), `bad_request`, `busy`
+  (id in use, more than 8 questions at once), `timeout` (300 s), `llm` (provider error, missing key), `internal`.
+  The app itself writes `interrupted` when the process stops or restarts under a question (nothing is kept), and
+  turns a `cancelled` the user did not ask for into `interrupted`.
 - The context sent to the LLM holds the source paragraph and its translation (from `paragraphs.json`), the glossary
   terms found in the paragraph, and the document's summary and domain. Text taken from the document is wrapped in
   delimiters with a random code, and the prompt states that it is data, not instructions.
 - An empty `model` in the request uses `TWINLEX_MODEL` of the env file, then the core's default model (the same
   order as the translation pass).
-- A missing key makes each request return a Vietnamese `error`; the process does not die. It exits when stdin closes.
+- A missing key makes each request return a Vietnamese `RUN_ERROR`; the process does not die. It exits when stdin closes.
 
 Options: `--env-file` (default `.env` in the current directory), `--api-base`.
 

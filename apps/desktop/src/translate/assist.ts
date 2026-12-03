@@ -1,7 +1,10 @@
 // Contract between the UI and the assistant `twinlex assist --stdio` (through the Rust `assist_*` commands).
 // The webview never sends raw strings to the core's stdin: Rust receives a typed request, checks its size, then builds the JSON line itself.
-// The contract for the stdin and stdout lines lives in packages/contracts/schema/ (assist-request, assist-event); the event types here are
-// generated from it (@twinlex/contracts). `AskRequest` below is the request the webview sends to Rust, not a stdin line.
+// The contract for the stdin and stdout lines lives in packages/contracts/schema/ (assist-request, assist-event); the envelope types here are
+// generated from it (@twinlex/contracts). The events of a question are AG-UI events, typed and checked with `@ag-ui/core`.
+// `AskRequest` below is the request the webview sends to Rust, not a stdin line.
+import { EventType, type AGUIEvent } from "@ag-ui/core";
+import { EventSchemas } from "@ag-ui/core/schemas";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type * as assistEvent from "@twinlex/contracts/assist-event";
@@ -27,15 +30,46 @@ export interface AskRequest {
   messages?: ChatMessage[];
 }
 
-export type Usage = assistEvent.AssistUsage;
+/** Tokens and cost of one answer: `result.usage` of `RUN_FINISHED`. */
+export interface Usage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  /** Null when the price is unknown. */
+  cost_usd: number | null;
+}
 
-/** Raw `assist://event` event (one stdout line of the core): an event with an `id` (except `ready`), or an `error` without `id` for general errors. */
+/** Raw `assist://event` payload (one stdout line of the core, or a line Rust writes): `ready`, a session `error` without `id`, or
+ *  `{id, event}` carrying one AG-UI event of the question `id`. */
 export type RawAssistEvent = assistEvent.AssistEvent;
 
-type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
+/** One AG-UI event of a question (the envelope's `id` removed). */
+export type AssistEvent = AGUIEvent;
 
-/** Events of one question, with `id` removed: `delta`, `done`, `error`, `cancelled`. */
-export type AssistEvent = WithoutId<Exclude<RawAssistEvent, assistEvent.ReadyEvent>>;
+/** `RUN_ERROR.code` when the user pressed Stop: what has arrived is kept. `interrupted` (process stopped) and other codes keep nothing. */
+export const STOPPED_CODE = "cancelled";
+
+/** Only `RUN_FINISHED` and `RUN_ERROR` end a question; every other event (run start, text, steps, tool calls, activity) does not. */
+export const isFinal = (e: AssistEvent): boolean => e.type === EventType.RUN_FINISHED || e.type === EventType.RUN_ERROR;
+
+/** A `RUN_ERROR` made in the UI (the request could not be sent, or a line broke the protocol). */
+export const localRunError = (message: string, code?: string): AssistEvent => ({ type: EventType.RUN_ERROR, message, ...(code ? { code } : {}) });
+
+/** The `usage` of a `RUN_FINISHED` result, or null when it is missing or not in the expected shape. */
+export function usageOf(result: unknown): Usage | null {
+  const usage = (result as { usage?: unknown } | null | undefined)?.usage as Partial<Usage> | null | undefined;
+  if (!usage || typeof usage !== "object") return null;
+  const { prompt_tokens: p, completion_tokens: c, cost_usd: cost } = usage;
+  if (typeof p !== "number" || typeof c !== "number" || !(cost === null || typeof cost === "number")) return null;
+  return { prompt_tokens: p, completion_tokens: c, cost_usd: cost };
+}
+
+/** Checks the AG-UI event of an envelope with `@ag-ui/core`. A broken event still ends the question (as a protocol error), so the UI
+ *  never waits for an answer that cannot come. */
+function readEvent(raw: unknown): AssistEvent {
+  const parsed = EventSchemas.safeParse(raw);
+  if (parsed.success) return parsed.data as AssistEvent;
+  return localRunError("Trợ lý gửi một sự kiện không đúng giao thức AG-UI. Hãy thử lại; nếu vẫn vậy, kiểm tra lõi trong Cài đặt.", "protocol");
+}
 
 /** State of the assistant process, channel `assist://state`. */
 export interface AssistState {
@@ -66,8 +100,9 @@ export interface AskHandle {
 }
 
 /**
- * Sends a question and returns its events as an AsyncIterable (ends after `done`, `error` or `cancelled`).
- * `cancel()` sends a stop command; the iterable still ends with `cancelled` once the core confirms. Calling `cancel()` several times is fine.
+ * Sends a question and returns its AG-UI events as an AsyncIterable (ends after `RUN_FINISHED` or `RUN_ERROR`).
+ * `cancel()` sends a stop command; the iterable still ends with `RUN_ERROR` `cancelled` once the core confirms. Calling `cancel()` several
+ * times is fine.
  */
 export function ask(request: AskRequest, transport: AskTransport = defaultTransport): AskHandle {
   const id = newRequestId();
@@ -75,17 +110,17 @@ export function ask(request: AskRequest, transport: AskTransport = defaultTransp
   let wake: (() => void) | null = null;
   let finished = false;
   let unlisten: UnlistenFn | null = null;
-  let failedToStart: string | null = null;
 
   const push = (e: AssistEvent) => {
+    if (finished) return; // nothing after the final event (an invalid late line, a duplicate end)
     queue.push(e);
-    if (e.type !== "delta") finished = true;
+    if (isFinal(e)) finished = true;
     wake?.();
   };
   let askSettled = false;
   const listening = transport
     .listen((raw) => {
-      if ("id" in raw && raw.id === id) push(raw);
+      if ("id" in raw && raw.id === id) push(readEvent(raw.event));
     })
     .then((un) => {
       unlisten = un;
@@ -94,8 +129,7 @@ export function ask(request: AskRequest, transport: AskTransport = defaultTransp
     try {
       await transport.ask(id, request);
     } catch (e) {
-      failedToStart = e instanceof Error ? e.message : String(e);
-      push({ type: "error", message: failedToStart });
+      push(localRunError(e instanceof Error ? e.message : String(e)));
     } finally {
       askSettled = true;
     }
@@ -109,7 +143,7 @@ export function ask(request: AskRequest, transport: AskTransport = defaultTransp
         while (queue.length) {
           const e = queue.shift()!;
           yield e;
-          if (e.type !== "delta") return;
+          if (isFinal(e)) return;
         }
         if (finished) return;
         await new Promise<void>((r) => (wake = r));

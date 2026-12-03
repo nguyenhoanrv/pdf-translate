@@ -1,6 +1,8 @@
 // The UI readers over the packages/contracts corpus: the types moved to the generated ones, but the handling of broken data
 // (repair field by field, drop item by item, never throw) must stay exactly as before. Each corpus-invalid file has its result
 // pinned to today's behavior; changing a rescue rule so that any one file differs turns this test red.
+import { EventType } from "@ag-ui/core";
+import { EventSchemas } from "@ag-ui/core/schemas";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { NotesFileJsonSchema } from "@twinlex/contracts/notes";
@@ -47,7 +49,8 @@ describe("kiểu sinh ra dưới tên cũ", () => {
     expectTypeOf<ParagraphMapFile["version"]>().toEqualTypeOf<1>();
     expectTypeOf<Extract<TranslateEvent, { type: "stage" }>["cost_usd"]>().toEqualTypeOf<number | null>();
     expectTypeOf<Extract<TranslateEvent, { type: "done" }>["result"]>().toEqualTypeOf<TranslateResult>();
-    expectTypeOf<Extract<AssistEvent, { type: "delta" }>>().toEqualTypeOf<{ type: "delta"; text: string }>();
+    expectTypeOf<Extract<AssistEvent, { type: EventType.TEXT_MESSAGE_CONTENT }>["delta"]>().toEqualTypeOf<string>();
+    expectTypeOf<Extract<AssistEvent, { type: EventType.RUN_ERROR }>["code"]>().toEqualTypeOf<string | undefined>();
   });
 });
 
@@ -234,31 +237,51 @@ async function collect(events: Record<string, unknown>[]): Promise<AssistEvent[]
   return seen;
 }
 
-describe("giao thức assist: tin nhắn có khóa lạ không làm phiên assist sập", () => {
-  const answer = lines("corpus/assist-event/current.jsonl").slice(0, 4); // ready, delta, delta, done
+const types = (events: AssistEvent[]) => events.map((e) => e.type);
+const run = (events: Record<string, unknown>[], id: string) => events.filter((e) => e.id === id);
 
-  it("phiên nhận đủ delta và done khi mọi sự kiện có khóa lạ", async () => {
+describe("giao thức assist: sự kiện AG-UI trong phong bì {id, event}", () => {
+  const all = files("corpus/assist-event").flatMap((f) => lines(`corpus/assist-event/${f}`));
+
+  it("mọi sự kiện của câu hỏi trong corpus qua @ag-ui/core", () => {
+    const events = all.filter((e) => "event" in e);
+    expect(events.length).toBeGreaterThan(5);
+    for (const e of events) expect(EventSchemas.safeParse(e.event).success, JSON.stringify(e)).toBe(true);
+  });
+
+  it("phiên nhận đủ chữ và RUN_FINISHED khi phong bì và sự kiện có khóa lạ", async () => {
+    const answer = [all.find((e) => e.type === "ready")!, ...run(all, "q1")]; // ready, then the whole run of q1
     const plain = await collect(answer);
-    const extra = await collect(answer.map(withUnknownKeys));
-    expect(plain.map((e) => e.type)).toEqual(["delta", "delta", "done"]);
-    expect(extra.map((e) => e.type)).toEqual(["delta", "delta", "done"]);
-    expect(extra.map((e) => ("text" in e ? e.text : null))).toEqual(plain.map((e) => ("text" in e ? e.text : null)));
+    const extra = await collect(answer.map((e) => withUnknownKeys("event" in e ? { ...e, event: withUnknownKeys(e.event as Record<string, unknown>) } : e)));
+    const expected = [
+      EventType.RUN_STARTED,
+      EventType.TEXT_MESSAGE_START,
+      EventType.TEXT_MESSAGE_CONTENT,
+      EventType.TEXT_MESSAGE_CONTENT,
+      EventType.TEXT_MESSAGE_END,
+      EventType.RUN_FINISHED,
+    ];
+    expect(types(plain)).toEqual(expected);
+    expect(types(extra)).toEqual(expected);
+    expect(extra.map((e) => ("delta" in e ? e.delta : null))).toEqual(plain.map((e) => ("delta" in e ? e.delta : null)));
   });
 
-  it("mọi dòng của corpus đọc được: error chung (không id) bị bỏ qua, error và cancelled của câu hỏi kết thúc phiên", async () => {
-    const all = lines("corpus/assist-event/current.jsonl");
+  it("lỗi phiên (không id) bị bỏ qua; RUN_ERROR của câu hỏi (cancelled, interrupted, lỗi) kết thúc phiên", async () => {
     const general = all.filter((e) => e.type === "error" && !("id" in e));
-    expect(await collect([...general, { id: "x", type: "cancelled" }])).toEqual([{ id: expect.any(String), type: "cancelled" }]);
-    expect((await collect(all.filter((e) => e.type === "error" && "id" in e))).map((e) => e.type)).toEqual(["error"]);
+    expect(general).toHaveLength(1);
+    expect(await collect([...general, ...run(all, "q4")])).toEqual([{ type: EventType.RUN_ERROR, message: "Đã dừng theo yêu cầu", code: "cancelled" }]);
+    expect(await collect(run(all, "q5"))).toMatchObject([{ type: EventType.RUN_ERROR, code: "interrupted" }]);
+    expect(types(await collect([...run(all, "q3"), ...run(all, "q1")]))).toEqual([EventType.RUN_ERROR]);
   });
 
-  it("corpus-invalid/assist-event: xử lý như hiện nay", async () => {
+  it("corpus-invalid/assist-event: thiếu id thì bỏ qua, sai giao thức thì kết thúc bằng RUN_ERROR protocol", async () => {
     const one = (f: string) => lines(`corpus-invalid/assist-event/${f}`);
-    // a delta without an id belongs to no question: dropped, the session goes on to done
-    expect((await collect([...one("delta-without-id.jsonl"), { id: "x", type: "done", usage: { prompt_tokens: 1, completion_tokens: 1, cost_usd: null } }])).map((e) => e.type)).toEqual(["done"]);
-    // an unknown type with an id: forwarded and ends the session (every type other than `delta` is a final event)
-    expect((await collect([...one("unknown-type.jsonl"), { id: "x", type: "delta", text: "muộn" }])).map((e) => e.type)).toEqual(["partial"]);
-    // a done without `cost_usd`: accepted as is
-    expect(await collect(one("usage-without-cost.jsonl"))).toEqual([{ id: expect.any(String), type: "done", usage: { prompt_tokens: 1, completion_tokens: 1 } }]);
+    const finish = run(all, "q2"); // RUN_FINISHED with an unknown price
+    // an event without an id belongs to no question: dropped, the session goes on to RUN_FINISHED
+    expect(types(await collect([...one("event-without-id.jsonl"), ...finish]))).toEqual([EventType.RUN_FINISHED]);
+    // a line of the old protocol, or an event without `type`: a protocol error that ends the question instead of hanging it
+    for (const f of ["old-delta.jsonl", "event-without-type.jsonl"]) {
+      expect(await collect([...one(f), ...finish])).toMatchObject([{ type: EventType.RUN_ERROR, code: "protocol" }]);
+    }
   });
 });

@@ -11,7 +11,8 @@ Checks:
     schema's shape;
   - readers drop each broken entry with the same reason as before: override (`override_rejected`), `annotate` highlights, translation memory
     entries;
-  - how each core reader handles `corpus/*/readable/` and `corpus-invalid/` is locked exactly as it is today.
+  - how each core reader handles `corpus/*/readable/` and `corpus-invalid/` is locked exactly as it is today;
+  - every AG-UI event of the assist corpus passes `ag_ui.core`, and the core's own builders write those lines exactly.
 """
 
 import asyncio
@@ -20,6 +21,9 @@ import json
 import time
 from pathlib import Path
 from typing import get_args
+
+from ag_ui.core import Event, RunErrorEvent, RunFinishedEvent, RunStartedEvent, TextMessageContentEvent
+from pydantic import TypeAdapter
 
 from support.paths import FIXTURES, REPO
 from twinlex import annotate, assist, contracts_io, edits, parmap
@@ -652,15 +656,19 @@ def test_readers_on_readable_and_invalid_corpus(check, tmp_path: Path) -> None:
         assist_of(INVALID / "assist-request/missing-id.jsonl") == [{"type": "error", "message": "Request thiếu id"}],
         "assist thiếu id: lỗi thiếu id",
     )
+    started = {
+        "id": "q1",
+        "event": {"type": "RUN_STARTED", "threadId": assist.thread_id_of("/data/papers/sparse-routing-vi"), "runId": "q1"},
+    }
     check(
         assist_of(INVALID / "assist-request/unknown-mode.jsonl")
-        == [{"id": "q1", "type": "error", "message": "mode phải là explain hoặc chat"}],
-        "assist mode lạ: lỗi mode",
+        == [started, {"id": "q1", "event": {"type": "RUN_ERROR", "message": "mode phải là explain hoặc chat", "code": "bad_request"}}],
+        "assist mode lạ: run mở rồi lỗi mode",
     )
     check(
         assist_of(INVALID / "assist-request/unknown-type.jsonl")
-        == [{"id": "q1", "type": "error", "message": "type phải là ask hoặc cancel"}],
-        "assist type lạ: lỗi type",
+        == [{"id": "q1", "event": {"type": "RUN_ERROR", "message": "type phải là ask hoặc cancel", "code": "bad_request"}}],
+        "assist type lạ: lỗi type, không mở run",
     )
     every = [
         e
@@ -670,6 +678,41 @@ def test_readers_on_readable_and_invalid_corpus(check, tmp_path: Path) -> None:
     check(
         all(contracts_io.valid(assist_event.AssistEvent, e) for e in every),
         "sự kiện lỗi của assist đúng hình dạng của schema",
+    )
+    check(
+        all(type(AG_UI.validate_python(e["event"])).__name__ in ("RunStartedEvent", "RunErrorEvent") for e in every if "event" in e),
+        "sự kiện của câu hỏi là sự kiện AG-UI hợp lệ",
+    )
+
+
+AG_UI = TypeAdapter(Event)
+
+
+def test_assist_event_corpus_is_ag_ui(check) -> None:
+    lines = [line for path in sorted((CORPUS / "assist-event").glob("*.jsonl")) for line in values(path)]
+    runs = [line for line in lines if "event" in line]
+    check(len(runs) > 5, "corpus có sự kiện của câu hỏi")
+    for line in runs:
+        try:
+            AG_UI.validate_python(line["event"])
+            check(True, f"{line['event']['type']} của {line['id']} qua ag_ui.core")
+        except ValueError as e:
+            check(False, f"{line} không qua ag_ui.core ({e})")
+    thread = assist.thread_id_of("/data/papers/sparse-routing-vi")
+    usage = {"prompt_tokens": 812, "completion_tokens": 96, "cost_usd": 0.00031}
+    built = [
+        assist.run_line("q1", RunStartedEvent(thread_id=thread, run_id="q1")),
+        assist.run_line("q1", TextMessageContentEvent(message_id="q1.answer", delta="Định tuyến ")),
+        assist.run_line("q1", RunFinishedEvent(thread_id=thread, run_id="q1", result={"usage": usage})),
+        assist.run_error("q3", "Explain cần selection", assist.BAD_REQUEST),
+        assist.run_line("q4", RunErrorEvent(message="Đã dừng theo yêu cầu", code=assist.CANCELLED)),
+    ]
+    for line in built:
+        check(line in lines, f"core dựng đúng dòng corpus {json.dumps(line, ensure_ascii=False)[:80]}")
+    invalid = [line for path in sorted((INVALID / "assist-event").glob("*.jsonl")) for line in values(path)]
+    check(
+        not any(contracts_io.valid(assist_event.AssistEvent, line) for line in invalid),
+        "corpus-invalid/assist-event: phong bì sai bị schema từ chối",
     )
 
 
@@ -695,6 +738,7 @@ def test_assist_unknown_keys(check, tmp_path: Path) -> None:
         ]
     )
     check(
-        events == [{"id": "q6", "type": "error", "message": "model không hợp lệ"}],
+        [e["event"]["type"] for e in events] == ["RUN_STARTED", "RUN_ERROR"]
+        and events[-1] == {"id": "q6", "event": {"type": "RUN_ERROR", "message": "model không hợp lệ", "code": "bad_request"}},
         f"cancel có khóa lạ không báo lỗi; request sau vẫn được xử lý ({events})",
     )

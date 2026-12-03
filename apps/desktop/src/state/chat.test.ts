@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fakeAssist, settle } from "../test/fake-assist";
+import { delta, fakeAssist, finished, runError, runStarted, settle, textEnd, textStart } from "../test/fake-assist";
 import type { ChatEntry, ChatFile } from "../translate/sidecar";
 import { jsonBytes, keepNewestWithin, MAX_SAVE_BYTES } from "./sidecar-list";
 import { ChatStore, EXPLAIN_QUESTION, llmMessages, MAX_SENT, sanitizeChat, showQuote, type ChatIO } from "./chat";
@@ -79,12 +79,12 @@ describe("ChatStore", () => {
     const { request } = a.requests[0];
     expect(request).toMatchObject({ mode: "chat", model: "openai/gpt", outDir: "/d", selection: "self-attention", paragraphId: "p1-04", side: "src" });
     expect(request.messages).toEqual([{ role: "user", content: 'Trích đoạn: "self-attention"\n\nGiải thích giúp' }]);
-    a.emit({ type: "delta", text: "Cơ chế " });
+    a.emit(delta("Cơ chế "));
     await settle();
     expect(store.getSnapshot().live).toMatchObject({ status: "streaming", text: "Cơ chế " });
     expect(store.answering).toBe(true);
-    a.emit({ type: "delta", text: "chú ý." });
-    a.emit({ type: "done", usage });
+    a.emit(delta("chú ý."));
+    a.emit(finished(usage));
     await settle();
     await store.flush();
     expect(store.getSnapshot().live).toBeNull();
@@ -114,7 +114,7 @@ describe("ChatStore", () => {
     const { store, a, disk } = await ready();
     store.send("hỏi", null, "m");
     await settle();
-    a.emit({ type: "delta", text: "một nửa" });
+    a.emit(delta("một nửa"));
     await settle();
     store.stop();
     expect(store.getSnapshot().live?.status).toBe("stopping");
@@ -124,11 +124,33 @@ describe("ChatStore", () => {
     expect(disk.files["/d"].messages.map((m) => m.content)).toEqual(["hỏi", "một nửa"]);
   });
 
+  it("saves an answer streamed as a full AG-UI run, and drops a partial answer cut by the process stopping", async () => {
+    const { store, a, disk } = await ready();
+    const contents = () => disk.files["/d"].messages.map((m) => m.content);
+    store.send("hỏi", null, "m");
+    await settle();
+    for (const e of [runStarted(), textStart(), delta("trọn "), delta("vẹn")]) a.emit(e);
+    await settle();
+    expect(store.getSnapshot().live).toMatchObject({ status: "streaming", text: "trọn vẹn" });
+    a.emit(textEnd());
+    a.emit(finished(usage));
+    await settle();
+    await store.flush();
+    expect(contents()).toEqual(["hỏi", "trọn vẹn"]);
+    store.send("hỏi tiếp", null, "m");
+    await settle();
+    for (const e of [runStarted(), textStart(), delta("dở dang"), runError("Trợ lý dừng bất ngờ", "interrupted")]) a.emit(e);
+    await settle();
+    await store.flush();
+    expect(store.getSnapshot()).toMatchObject({ live: null, lastError: "Trợ lý dừng bất ngờ" });
+    expect(contents()).toEqual(["hỏi", "trọn vẹn", "hỏi tiếp"]);
+  });
+
   it("shows an error and keeps the question when the assistant fails", async () => {
     const { store, a, disk } = await ready();
     store.send("hỏi", null, "m");
     await settle();
-    a.emit({ type: "error", message: "tiến trình trợ lý đã thoát" });
+    a.emit(runError("tiến trình trợ lý đã thoát", "interrupted"));
     await settle();
     await store.flush();
     expect(store.getSnapshot()).toMatchObject({ live: null, lastError: "tiến trình trợ lý đã thoát" });
@@ -153,13 +175,13 @@ describe("ChatStore", () => {
     const { store: first, a } = await ready("/a", disk);
     first.send("hỏi tài liệu A", null, "m");
     await settle();
-    a.emit({ type: "delta", text: "đang trả lời A" });
+    a.emit(delta("đang trả lời A"));
     await settle();
     first.dispose();
     const second = new ChatStore("/b", () => undefined, disk.io, a.askFn);
     await second.load();
-    a.emit({ type: "delta", text: " tiếp" }, 0);
-    a.emit({ type: "done", usage }, 0);
+    a.emit(delta(" tiếp"), 0);
+    a.emit(finished(usage), 0);
     await settle();
     await first.flush();
     expect(a.cancels).toEqual([a.requests[0].id]);
@@ -188,7 +210,7 @@ describe("ChatStore", () => {
     store.send("hỏi", null, "m");
     await settle();
     expect(store.clear()).toBe(true);
-    a.emit({ type: "done", usage });
+    a.emit(finished(usage));
     await settle();
     await store.flush();
     expect(disk.files["/d"].messages).toEqual([]);
@@ -200,7 +222,7 @@ describe("ChatStore", () => {
     const { store, a } = await ready("/d", disk);
     store.send("hỏi 1", null, "m");
     await settle();
-    a.emit({ type: "done", usage });
+    a.emit(finished(usage));
     await settle();
     store.dispose();
     await store.flush();

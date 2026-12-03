@@ -1,5 +1,17 @@
 // For tests: a fake assistant that goes through the real `ask()` with a fake `AskTransport`, so tests also cover how the app reads events.
-import { ask, type AskHandle, type AskRequest, type AssistEvent, type RawAssistEvent } from "../translate/assist";
+// Events are AG-UI events in the `{id, event}` envelope, like the lines Rust forwards from the core.
+import { EventType } from "@ag-ui/core";
+import { ask, type AskHandle, type AskRequest, type AssistEvent, type RawAssistEvent, type Usage } from "../translate/assist";
+
+/** AG-UI events of a question, as the core writes them. */
+export const runStarted = (): AssistEvent => ({ type: EventType.RUN_STARTED, threadId: "t", runId: "r" });
+export const textStart = (): AssistEvent => ({ type: EventType.TEXT_MESSAGE_START, messageId: "m", role: "assistant" });
+export const delta = (text: string): AssistEvent => ({ type: EventType.TEXT_MESSAGE_CONTENT, messageId: "m", delta: text });
+export const textEnd = (): AssistEvent => ({ type: EventType.TEXT_MESSAGE_END, messageId: "m" });
+export const finished = (usage: Usage | null): AssistEvent => ({ type: EventType.RUN_FINISHED, threadId: "t", runId: "r", result: { usage } });
+export const runError = (message: string, code?: string): AssistEvent => ({ type: EventType.RUN_ERROR, message, ...(code ? { code } : {}) });
+/** What the core (or Rust, for a question still waiting for startup) sends after Stop. */
+export const stoppedEvent = (): AssistEvent => runError("Đã dừng theo yêu cầu", "cancelled");
 
 export interface FakeAssist {
   askFn: (request: AskRequest) => AskHandle;
@@ -7,6 +19,8 @@ export interface FakeAssist {
   cancels: string[];
   /** Sends an event for request number `index` (default: the newest request). */
   emit(event: AssistEvent, index?: number): void;
+  /** Sends a raw envelope line for request number `index` (default: the newest), e.g. a broken event. */
+  emitRaw(event: unknown, index?: number): void;
   /** Number of `assist://event` listeners still open (to check for leaks). */
   listeners(): number;
   /** Makes `assist_ask` fail (e.g. Rust does not have the command yet). */
@@ -35,17 +49,23 @@ export function fakeAssist(opts: { ackCancel?: boolean } = {}): FakeAssist {
     },
     cancel: async (id: string) => {
       cancels.push(id);
-      if (ackCancel) queueMicrotask(() => send({ id, type: "cancelled" }));
+      if (ackCancel) queueMicrotask(() => send({ id, event: stoppedEvent() }));
     },
+  };
+  const idOf = (index?: number) => {
+    const r = requests[index ?? requests.length - 1];
+    if (!r) throw new Error("chưa có request nào");
+    return r.id;
   };
   return {
     askFn: (request) => ask(request, transport),
     requests,
     cancels,
     emit(event, index) {
-      const r = requests[index ?? requests.length - 1];
-      if (!r) throw new Error("chưa có request nào");
-      send({ id: r.id, ...event } as RawAssistEvent);
+      send({ id: idOf(index), event });
+    },
+    emitRaw(event, index) {
+      send({ id: idOf(index), event } as RawAssistEvent);
     },
     listeners: () => subs.size,
     failNextAsk(message) {

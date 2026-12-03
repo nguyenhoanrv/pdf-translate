@@ -2,7 +2,8 @@
 //!
 //! Contract with the UI: `apps/desktop/src/translate/assist.ts`. Contract with the core (JSONL over stdin/stdout): the schemas
 //! `packages/contracts/schema/assist-request.schema.json` and `assist-event.schema.json`, read in
-//! `packages/core/src/twinlex/assist.py`. Stdout lines are forwarded to the UI verbatim.
+//! `packages/core/src/twinlex/assist.py`. Stdout lines (`ready`, session errors, AG-UI events in the `{id, event}` envelope) are
+//! forwarded to the UI verbatim; a question ends only at its `RUN_FINISHED` or `RUN_ERROR`.
 //! The webview never sends a raw string to stdin: `assist_ask` takes a typed `AskRequest`, checks every limit, checks that `out_dir` is a known translation directory (`sidecar_files::known_out_dir`), then Rust serializes it itself into
 //! exactly one JSON line.
 //!
@@ -12,7 +13,7 @@
 //!   - waits for the `ready` event (at most `READY_TIMEOUT`) in a separate task, WITHOUT holding the shared lock: questions arriving in
 //!     the meantime wait for the same startup (`Starting`), while `assist_cancel` and `assist_configure` answer right away. After that every
 //!     JSON stdout line becomes an `assist://event` event;
-//!   - unexpected exit: every pending id gets `error`, `assist://state` reports `restarting`, then it restarts after
+//!   - unexpected exit: every pending id gets `RUN_ERROR` with code `interrupted`, `assist://state` reports `restarting`, then it restarts after
 //!     0.5 / 1 / 2 seconds; the 4th stop within 1 minute reports `failed` and questions are refused until `assist_configure` or
 //!     until 1 minute has passed;
 //!   - `assist_configure` changing the env file or the core stops the current process; the next question runs it again with the new config;
@@ -59,6 +60,42 @@ const STDERR_TAIL_LINES: usize = 20;
 const STOP_GRACE: Duration = Duration::from_secs(2);
 const INTERRUPTED: &str = "Trợ lý dừng bất ngờ giữa lúc trả lời. Câu hỏi này chưa được trả lời; hãy hỏi lại.";
 const CONFIG_CHANGED: &str = "Cấu hình trợ lý vừa đổi nên câu hỏi này đã dừng. Hãy hỏi lại.";
+/// Same text as the core's `RUN_ERROR` for a question stopped after `cancel`.
+const STOPPED: &str = "Đã dừng theo yêu cầu";
+
+// ---------- Events of a question (AG-UI in the `{id, event}` envelope, see assist-event.schema.json) ----------
+
+/// `RUN_ERROR` code: the user pressed Stop; the UI keeps what has arrived.
+pub const CODE_CANCELLED: &str = "cancelled";
+/// `RUN_ERROR` code: the process stopped or was restarted under the question; the UI keeps nothing.
+pub const CODE_INTERRUPTED: &str = "interrupted";
+const RUN_FINISHED: &str = "RUN_FINISHED";
+const RUN_ERROR: &str = "RUN_ERROR";
+
+/// The one builder of the events Rust writes itself: a `RUN_ERROR` of question `id`, in the same envelope as the core's lines.
+pub fn run_error_line(id: &str, code: &str, message: &str) -> Value {
+    json!({"id": id, "event": {"type": RUN_ERROR, "message": message, "code": code}})
+}
+
+/// The question id and AG-UI event of a line that ends a question (`RUN_FINISHED` or `RUN_ERROR`); `None` for every other line,
+/// including `RUN_STARTED` and the text events.
+fn final_event(line: &Value) -> Option<(&str, &Value)> {
+    let id = line.get("id")?.as_str()?;
+    let event = line.get("event")?;
+    matches!(event.get("type")?.as_str()?, RUN_FINISHED | RUN_ERROR).then_some((id, event))
+}
+
+/// The final line forwarded to the UI. The core also reports `cancelled` when it gets SIGTERM itself (for example the whole group
+/// stopped from outside): if the user did not press Stop, the question was interrupted, not stopped.
+fn checked_final(line: Value, asked: bool) -> Value {
+    let cancelled = final_event(&line)
+        .filter(|(_, e)| e.get("type").and_then(Value::as_str) == Some(RUN_ERROR) && e.get("code").and_then(Value::as_str) == Some(CODE_CANCELLED))
+        .map(|(id, _)| id.to_string());
+    match cancelled {
+        Some(id) if !asked => run_error_line(&id, CODE_INTERRUPTED, INTERRUPTED),
+        _ => line,
+    }
+}
 
 // ---------- Requests from the webview ----------
 
@@ -380,8 +417,9 @@ impl AssistHost {
         AssistHost(Arc::new(Shared { sink, inner: Mutex::new(Inner::default()), pids: StdMutex::new(HashSet::new()), shut_down: AtomicBool::new(false) }))
     }
 
-    fn emit_error(&self, id: &str, message: &str) {
-        self.0.sink.event(json!({"id": id, "type": "error", "message": message}));
+    /// The process under question `id` stopped (crash, restart, config change): `RUN_ERROR` with code `interrupted`.
+    fn emit_interrupted(&self, id: &str, message: &str) {
+        self.0.sink.event(run_error_line(id, CODE_INTERRUPTED, message));
     }
 
     fn set_state(&self, status: Status, message: Option<String>) {
@@ -432,7 +470,7 @@ impl AssistHost {
         retire(proc);
         inner.cancel_requested.clear();
         for id in inner.pending.drain().collect::<Vec<_>>() {
-            self.emit_error(&id, reason);
+            self.emit_interrupted(&id, reason);
         }
         self.set_state(Status::Stopped, None);
     }
@@ -502,9 +540,9 @@ impl AssistHost {
         let stdin = {
             let mut inner = self.0.inner.lock().await;
             if inner.waiting.contains(id) {
-                // Not yet sent to the core: report `cancelled` right away, `ask` will not send this question.
+                // Not yet sent to the core: report `RUN_ERROR` `cancelled` right away, `ask` will not send this question.
                 if inner.cancelled_waiting.insert(id.to_string()) {
-                    self.0.sink.event(json!({"id": id, "type": "cancelled"}));
+                    self.0.sink.event(run_error_line(id, CODE_CANCELLED, STOPPED));
                 }
                 return Ok(());
             }
@@ -684,19 +722,14 @@ impl AssistHost {
                 continue;
             }
             let mut event = event;
-            if matches!(kind.as_str(), "done" | "error" | "cancelled")
-                && let Some(id) = event.get("id").and_then(Value::as_str).map(String::from) {
-                    let mut inner = self.0.inner.lock().await;
-                    if inner.proc.as_ref().is_some_and(|p| p.generation == generation) {
-                        inner.pending.remove(&id);
-                        let asked = inner.cancel_requested.remove(&id);
-                        // The core also reports `cancelled` when it gets SIGTERM itself (for example the whole group stopped from outside): if the user
-                        // did not press Stop, it is an error, not "stopped".
-                        if kind == "cancelled" && !asked {
-                            event = json!({"id": id, "type": "error", "message": INTERRUPTED});
-                        }
-                    }
+            if let Some(id) = final_event(&event).map(|(id, _)| id.to_string()) {
+                let mut inner = self.0.inner.lock().await;
+                if inner.proc.as_ref().is_some_and(|p| p.generation == generation) {
+                    inner.pending.remove(&id);
+                    let asked = inner.cancel_requested.remove(&id);
+                    event = checked_final(event, asked);
                 }
+            }
             self.0.sink.event(event);
         }
     }
@@ -714,7 +747,7 @@ impl AssistHost {
         let message = format!("Trợ lý dừng bất ngờ{how}.{tail} Câu hỏi này chưa được trả lời; hãy hỏi lại.");
         inner.cancel_requested.clear();
         for id in inner.pending.drain().collect::<Vec<_>>() {
-            self.emit_error(&id, &message);
+            self.emit_interrupted(&id, &message);
         }
         let now = Instant::now();
         let crashes = inner.crashes.record(now);
@@ -1048,20 +1081,110 @@ mod tests {
         assert!(host.configure(AssistConfig { env_file: Some("/khong/co.settings".into()), core_path: None }).await.unwrap_err().contains("không còn tồn tại"));
     }
 
-    /// Slow-starting fake core: sleeps `delay` seconds before reporting `ready`, then reads stdin until it closes.
+    /// Fake core: a shell script with the given body.
     #[cfg(unix)]
-    fn slow_core(name: &str, delay: &str) -> CoreInfo {
+    fn script_core(name: &str, body: &str) -> CoreInfo {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("twinlex-assist-slow-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("twinlex-assist-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("core.sh");
-        std::fs::write(&script, format!("#!/bin/sh\nsleep {delay}\necho '{{\"type\":\"ready\",\"version\":\"gia\"}}'\nexec cat >/dev/null\n")).unwrap();
+        std::fs::write(&script, format!("#!/bin/sh\n{body}")).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         CoreInfo {
-            command: CoreCommand { source: CoreSource::Custom, program: script, prefix: vec![], cwd: None, display: "lõi giả chậm".into() },
+            command: CoreCommand { source: CoreSource::Custom, program: script, prefix: vec![], cwd: None, display: "lõi giả".into() },
             version: "gia".into(),
             skipped: vec![],
         }
+    }
+
+    /// Slow-starting fake core: sleeps `delay` seconds before reporting `ready`, then reads stdin until it closes.
+    #[cfg(unix)]
+    fn slow_core(name: &str, delay: &str) -> CoreInfo {
+        script_core(&format!("slow-{name}"), &format!("sleep {delay}\necho '{{\"type\":\"ready\",\"version\":\"gia\"}}'\nexec cat >/dev/null\n"))
+    }
+
+    #[cfg(unix)]
+    fn is_run_error(e: &Value, id: &str, code: &str) -> bool {
+        e["id"] == id && e["event"]["type"] == RUN_ERROR && e["event"]["code"] == code
+    }
+
+    /// Waits (at most 10 s) until `pred` holds for a recorded event.
+    #[cfg(unix)]
+    async fn wait_event(rec: &Recorder, what: &str, pred: impl Fn(&Value) -> bool) {
+        for _ in 0..100 {
+            if rec.0.lock().unwrap().iter().any(&pred) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("không thấy {what}; đã nhận: {:#?}", rec.0.lock().unwrap());
+    }
+
+    /// The builder of Rust's own events writes exactly the line of the contract corpus, which `ag-ui-protocol` and `@ag-ui/core`
+    /// accept on the other sides; the generated envelope type reads it.
+    #[test]
+    fn run_error_line_matches_the_corpus() {
+        use crate::contract_corpus::{files, lines};
+        use crate::contracts::assist_event::AssistEvent;
+        let corpus = files("corpus/assist-event");
+        let interrupted: Value = serde_json::from_slice(lines(&corpus["rust-interrupted.jsonl"])[0]).unwrap();
+        assert_eq!(run_error_line("q5", CODE_INTERRUPTED, INTERRUPTED), interrupted);
+        let stopped = lines(&corpus["current.jsonl"]).into_iter().map(|l| serde_json::from_slice::<Value>(l).unwrap()).find(|v| v["id"] == "q4").unwrap();
+        assert_eq!(run_error_line("q4", CODE_CANCELLED, STOPPED), stopped);
+        assert!(matches!(serde_json::from_value(interrupted).unwrap(), AssistEvent::RunEventLine { id, event } if id == "q5" && event.type_ == RUN_ERROR));
+    }
+
+    /// Only `RUN_FINISHED` and `RUN_ERROR` end a question; `cancelled` the user did not ask for becomes `interrupted`.
+    #[test]
+    fn only_run_finished_and_run_error_end_a_question() {
+        use crate::contract_corpus::{files, lines};
+        let corpus = files("corpus/assist-event");
+        let ended: Vec<(String, String)> = lines(&corpus["current.jsonl"])
+            .into_iter()
+            .map(|l| serde_json::from_slice::<Value>(l).unwrap())
+            .filter_map(|v| final_event(&v).map(|(id, e)| (id.to_string(), e["type"].as_str().unwrap().to_string())))
+            .collect();
+        let expected = [("q1", RUN_FINISHED), ("q2", RUN_FINISHED), ("q3", RUN_ERROR), ("q4", RUN_ERROR)].map(|(i, t)| (i.to_string(), t.to_string()));
+        assert_eq!(ended, expected, "RUN_STARTED, TEXT_MESSAGE_*, ready and session errors do not end a question");
+        assert!(final_event(&json!({"id": "x", "type": "error", "message": "m"})).is_none(), "the old protocol ends nothing");
+        let core_cancelled = run_error_line("q4", CODE_CANCELLED, STOPPED);
+        assert_eq!(checked_final(core_cancelled.clone(), true), core_cancelled);
+        assert_eq!(checked_final(core_cancelled, false), run_error_line("q4", CODE_INTERRUPTED, INTERRUPTED));
+        let failed = run_error_line("q3", "llm", "401");
+        assert_eq!(checked_final(failed.clone(), false), failed);
+    }
+
+    /// With a scripted core: text events keep the question pending, `RUN_FINISHED` ends it, a `cancelled` nobody asked for is
+    /// forwarded as `interrupted`, and a process dying under a question gives `RUN_ERROR` `interrupted`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[cfg(unix)]
+    async fn question_ends_on_final_events_and_dying_core_interrupts() {
+        let body = concat!(
+            "echo '{\"type\":\"ready\",\"version\":\"gia\"}'\n",
+            "read a\n",
+            "echo '{\"id\":\"a\",\"event\":{\"type\":\"RUN_STARTED\",\"threadId\":\"t\",\"runId\":\"a\"}}'\n",
+            "echo '{\"id\":\"a\",\"event\":{\"type\":\"TEXT_MESSAGE_START\",\"messageId\":\"a.answer\",\"role\":\"assistant\"}}'\n",
+            "read b\n",
+            "echo '{\"id\":\"a\",\"event\":{\"type\":\"RUN_FINISHED\",\"threadId\":\"t\",\"runId\":\"a\"}}'\n",
+            "echo '{\"id\":\"b\",\"event\":{\"type\":\"RUN_ERROR\",\"message\":\"Đã dừng theo yêu cầu\",\"code\":\"cancelled\"}}'\n",
+            "read c\n",
+            "exit 3\n",
+        );
+        let (host, rec) = host_with_core(script_core("final-events", body)).await;
+        host.ask("a", "{}".into()).await.unwrap();
+        wait_event(&rec, "TEXT_MESSAGE_START của a", |e| e["id"] == "a" && e["event"]["type"] == "TEXT_MESSAGE_START").await;
+        assert!(host.0.inner.lock().await.pending.contains("a"), "RUN_STARTED và TEXT_MESSAGE_START không kết thúc câu hỏi");
+        host.ask("b", "{}".into()).await.unwrap();
+        wait_event(&rec, "RUN_ERROR của b", |e| e["id"] == "b").await;
+        assert!(host.0.inner.lock().await.pending.is_empty(), "RUN_FINISHED và RUN_ERROR kết thúc câu hỏi");
+        assert!(rec.0.lock().unwrap().iter().any(|e| e["id"] == "a" && e["event"]["type"] == RUN_FINISHED));
+        assert!(rec.0.lock().unwrap().iter().any(|e| is_run_error(e, "b", CODE_INTERRUPTED)), "không bấm Dừng thì cancelled thành interrupted");
+        assert!(!rec.0.lock().unwrap().iter().any(|e| is_run_error(e, "b", CODE_CANCELLED)));
+        host.ask("c", "{}".into()).await.unwrap();
+        wait_event(&rec, "interrupted của c", |e| is_run_error(e, "c", CODE_INTERRUPTED)).await;
+        let died = rec.0.lock().unwrap().iter().find(|e| e["id"] == "c").cloned().unwrap();
+        assert!(died["event"]["message"].as_str().unwrap().contains("dừng bất ngờ (mã thoát 3)"), "{died}");
+        host.shutdown();
     }
 
     #[cfg(unix)]
@@ -1099,7 +1222,7 @@ mod tests {
         // An identical config does not have to wait either.
         host.configure(AssistConfig::default()).await.unwrap();
         assert!(t.elapsed() < Duration::from_millis(200), "dừng/cấu hình bị kẹt {:?}", t.elapsed());
-        assert!(rec.0.lock().unwrap().iter().any(|e| e["id"] == "b" && e["type"] == "cancelled"));
+        assert!(rec.0.lock().unwrap().iter().any(|e| is_run_error(e, "b", CODE_CANCELLED)), "Dừng câu đang chờ khởi động: RUN_ERROR cancelled");
 
         assert_eq!(a.await.unwrap(), Ok(()));
         assert_eq!(b.await.unwrap(), Ok(()), "câu đã dừng lúc chờ: không lỗi, không gửi");

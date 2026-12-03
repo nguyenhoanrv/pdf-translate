@@ -2,7 +2,7 @@
 //! Run: `cargo test assist_integration -- --ignored --nocapture --test-threads=1` (needs `uv`, about 2 minutes).
 //! `--test-threads=1` is required: one test sets environment variables of the test process itself, and every test counts child processes.
 //! Ports 9921-9927 (plus `ASSIST_TEST_PORT_OFFSET` if set), one port per test, apart from the ports of the manual stub and of the translate tests.
-use crate::assist::{prepare_ask, AskRequest, AssistConfig, AssistHost, AssistMode, ChatMessage, Sink, StateMsg, Status};
+use crate::assist::{prepare_ask, AskRequest, AssistConfig, AssistHost, AssistMode, ChatMessage, Sink, StateMsg, Status, CODE_CANCELLED, CODE_INTERRUPTED};
 use crate::core_locator::locate;
 use crate::contracts::chat::ChatRole as Role;
 use crate::contracts::notes::Side;
@@ -23,6 +23,9 @@ const CONFIG_PORT_B: u16 = 9925;
 const ISOLATION_PORT: u16 = 9926;
 const SHUTDOWN_PORT: u16 = 9927;
 const WAIT: Duration = Duration::from_secs(60);
+const DELTA: &str = "TEXT_MESSAGE_CONTENT";
+const DONE: &str = "RUN_FINISHED";
+const ERROR: &str = "RUN_ERROR";
 
 /// Actual port of a test: the base port plus `ASSIST_TEST_PORT_OFFSET` (default 0), so the tests can run while the base ports are
 /// taken by another session (for example `ASSIST_TEST_PORT_OFFSET=50` for 9971-9977).
@@ -72,8 +75,9 @@ impl Inbox {
         }
     }
 
+    /// Waits for the AG-UI event `kind` (`RUN_FINISHED`, `TEXT_MESSAGE_CONTENT`...) of question `id`; returns the whole line.
     async fn event(&mut self, id: &str, kind: &str) -> Value {
-        match self.wait(&format!("{kind} của {id}"), |m| matches!(m, Msg::Event(e) if e["id"] == id && e["type"] == kind)).await {
+        match self.wait(&format!("{kind} của {id}"), |m| matches!(m, Msg::Event(e) if e["id"] == id && e["event"]["type"] == kind)).await {
             Msg::Event(e) => e,
             Msg::State(_) => unreachable!(),
         }
@@ -94,7 +98,7 @@ impl Inbox {
     }
 
     fn text_of(&self, id: &str) -> String {
-        self.seen.iter().filter_map(|m| match m { Msg::Event(e) if e["id"] == id && e["type"] == "delta" => e["text"].as_str().map(String::from), _ => None }).collect()
+        self.seen.iter().filter_map(|m| match m { Msg::Event(e) if e["id"] == id && e["event"]["type"] == DELTA => e["event"]["delta"].as_str().map(String::from), _ => None }).collect()
     }
 }
 
@@ -183,9 +187,9 @@ async fn ask_streams_runs_in_parallel_and_cancels() {
 
     ask(&host, &out, "a", &explain(&out, "openai/stub", "connects all positions")).await.unwrap();
     inbox.state(Status::Ready).await;
-    inbox.event("a", "delta").await;
-    let done = inbox.event("a", "done").await;
-    assert!(done["usage"]["completion_tokens"].as_u64().unwrap() > 0);
+    inbox.event("a", DELTA).await;
+    let done = inbox.event("a", DONE).await;
+    assert!(done["event"]["result"]["usage"]["completion_tokens"].as_u64().unwrap() > 0);
     assert!(inbox.text_of("a").contains("Trả lời thử nghiệm"), "{}", inbox.text_of("a"));
     assert!(inbox.seen.iter().any(|m| matches!(m, Msg::Event(e) if e["type"] == "ready" && e["version"].is_string())));
 
@@ -200,21 +204,22 @@ async fn ask_streams_runs_in_parallel_and_cancels() {
     ask(&host, &out, "c", &chat).await.unwrap();
     // A pending id cannot be reused.
     assert!(ask(&host, &out, "b", &explain(&out, "openai/stub", "x")).await.unwrap_err().contains("đang được dùng"));
-    inbox.event("c", "done").await;
-    inbox.event("b", "done").await;
+    inbox.event("c", DONE).await;
+    inbox.event("b", DONE).await;
 
-    // Cancel halfway: `cancelled` arrives, and no delta after it.
+    // Cancel halfway: `RUN_ERROR` `cancelled` arrives, and no text after it.
     ask(&host, &out, "d", &explain(&out, "openai/stub", "[SLOW] dừng giữa chừng")).await.unwrap();
-    inbox.event("d", "delta").await;
+    inbox.event("d", DELTA).await;
     host.cancel("d").await.unwrap();
-    inbox.event("d", "cancelled").await;
+    let stopped = inbox.event("d", ERROR).await;
+    assert_eq!(stopped["event"]["code"], CODE_CANCELLED, "{stopped}");
     tokio::time::sleep(Duration::from_millis(1500)).await;
     inbox.drain();
-    let after_cancel = inbox.seen.iter().position(|m| matches!(m, Msg::Event(e) if e["id"] == "d" && e["type"] == "cancelled")).unwrap();
-    assert!(!inbox.seen[after_cancel..].iter().any(|m| matches!(m, Msg::Event(e) if e["id"] == "d" && (e["type"] == "delta" || e["type"] == "done"))));
+    let after_cancel = inbox.seen.iter().position(|m| matches!(m, Msg::Event(e) if e["id"] == "d" && e["event"]["type"] == ERROR)).unwrap();
+    assert!(!inbox.seen[after_cancel..].iter().any(|m| matches!(m, Msg::Event(e) if e["id"] == "d" && (e["event"]["type"] == DELTA || e["event"]["type"] == DONE))));
     // Once everything is done, the id can be reused.
     ask(&host, &out, "a", &explain(&out, "openai/stub", "lần hai")).await.unwrap();
-    inbox.event("a", "done").await;
+    inbox.event("a", DONE).await;
     host.shutdown();
 }
 
@@ -228,20 +233,21 @@ async fn killed_assistant_errors_every_pending_id_and_restarts() {
     host.configure(config(&write_settings(&dir, port(KILL_PORT), CHOSEN_KEY))).await.unwrap();
     ask(&host, &out, "s1", &explain(&out, "openai/stub", "[SLOW] một")).await.unwrap();
     ask(&host, &out, "s2", &explain(&out, "openai/stub", "[SLOW] hai")).await.unwrap();
-    inbox.event("s1", "delta").await;
+    inbox.event("s1", DELTA).await;
     let pid = host.current_pid().await.unwrap();
     kill9(pid);
     // The two errors arrive in any order.
     let mut errored = Vec::new();
     while errored.len() < 2 {
-        if let Msg::Event(e) = inbox.wait("error của s1 và s2", |m| matches!(m, Msg::Event(e) if e["type"] == "error" && (e["id"] == "s1" || e["id"] == "s2"))).await {
-            assert!(e["message"].as_str().unwrap().contains("dừng bất ngờ"), "{e}");
+        if let Msg::Event(e) = inbox.wait("RUN_ERROR của s1 và s2", |m| matches!(m, Msg::Event(e) if e["event"]["type"] == ERROR && (e["id"] == "s1" || e["id"] == "s2"))).await {
+            assert!(e["event"]["message"].as_str().unwrap().contains("dừng bất ngờ"), "{e}");
+            assert_eq!(e["event"]["code"], CODE_INTERRUPTED, "{e}");
             errored.push(e["id"].as_str().unwrap().to_string());
         }
     }
     errored.sort();
     assert_eq!(errored, ["s1", "s2"]);
-    assert!(!inbox.seen.iter().any(|m| matches!(m, Msg::Event(e) if e["type"] == "cancelled")), "người dùng không bấm dừng thì không được báo cancelled");
+    assert!(!inbox.seen.iter().any(|m| matches!(m, Msg::Event(e) if e["event"]["code"] == CODE_CANCELLED)), "người dùng không bấm dừng thì không được báo cancelled");
     let s = inbox.state(Status::Restarting).await;
     assert!(s.message.unwrap().contains("dừng bất ngờ"));
     inbox.state(Status::Ready).await;
@@ -249,7 +255,7 @@ async fn killed_assistant_errors_every_pending_id_and_restarts() {
     let new_pid = host.current_pid().await.unwrap();
     assert_ne!(new_pid, pid);
     ask(&host, &out, "after", &explain(&out, "openai/stub", "sau khi khởi động lại")).await.unwrap();
-    inbox.event("after", "done").await;
+    inbox.event("after", DONE).await;
     host.shutdown();
 }
 
@@ -263,7 +269,7 @@ async fn four_crashes_in_a_minute_fail_until_configure() {
     let settings = config(&write_settings(&dir, port(FAIL_PORT), CHOSEN_KEY));
     host.configure(settings.clone()).await.unwrap();
     ask(&host, &out, "first", &explain(&out, "openai/stub", "x")).await.unwrap();
-    inbox.event("first", "done").await;
+    inbox.event("first", DONE).await;
     let started = Instant::now();
     for round in 1..=4 {
         let pid = host.current_pid().await.expect("đang chạy");
@@ -285,7 +291,7 @@ async fn four_crashes_in_a_minute_fail_until_configure() {
     host.configure(settings).await.unwrap();
     inbox.state(Status::Stopped).await;
     ask(&host, &out, "again", &explain(&out, "openai/stub", "x")).await.unwrap();
-    inbox.event("again", "done").await;
+    inbox.event("again", DONE).await;
     host.shutdown();
 }
 
@@ -304,20 +310,21 @@ async fn changing_the_env_file_restarts_with_the_new_config() {
     let (host, mut inbox) = host();
     host.configure(config(&env_a)).await.unwrap();
     ask(&host, &out, "x", &explain(&out, "openai/stub", "x")).await.unwrap();
-    inbox.event("x", "done").await;
+    inbox.event("x", DONE).await;
     assert_eq!(stub_requests(&log_a).len(), 1);
     let pid_a = host.current_pid().await.unwrap();
 
     ask(&host, &out, "p", &explain(&out, "openai/stub", "[SLOW] đang trả lời")).await.unwrap();
-    inbox.event("p", "delta").await;
+    inbox.event("p", DELTA).await;
     host.configure(config(&env_b)).await.unwrap();
-    let e = inbox.event("p", "error").await;
-    assert!(e["message"].as_str().unwrap().contains("Cấu hình"), "{e}");
+    let e = inbox.event("p", ERROR).await;
+    assert!(e["event"]["message"].as_str().unwrap().contains("Cấu hình"), "{e}");
+    assert_eq!(e["event"]["code"], CODE_INTERRUPTED, "{e}");
     inbox.state(Status::Stopped).await;
     wait_group_gone(pid_a).await;
 
     ask(&host, &out, "y", &explain(&out, "openai/stub", "y")).await.unwrap();
-    inbox.event("y", "done").await;
+    inbox.event("y", DONE).await;
     let b = stub_requests(&log_b);
     assert_eq!(b.len(), 1, "câu hỏi sau khi đổi cấu hình phải tới máy chủ của file env mới");
     assert_eq!(b[0]["auth"], "Bearer key-b");
@@ -361,9 +368,9 @@ async fn only_the_chosen_env_file_decides_where_assist_requests_go() {
     host.configure(AssistConfig { env_file: Some(env_file.display().to_string()), core_path: Some(wrapper.display().to_string()) }).await.unwrap();
     // Empty model: the core takes TWINLEX_MODEL from the picked env file.
     ask(&host, &out, "m0", &explain(&out, "", "x")).await.unwrap();
-    inbox.event("m0", "done").await;
+    inbox.event("m0", DONE).await;
     ask(&host, &out, "m1", &explain(&out, "openai/stub-chosen", "x")).await.unwrap();
-    inbox.event("m1", "done").await;
+    inbox.event("m1", DONE).await;
     let requests = stub_requests(&log);
     assert_eq!(requests.len(), 2, "mọi request phải tới stub của file env đã chọn");
     assert_eq!(requests[0]["body"]["model"], "stub-from-file");
@@ -384,7 +391,7 @@ async fn shutdown_leaves_no_orphan_processes() {
     let (host, mut inbox) = host();
     host.configure(config(&write_settings(&dir, port(SHUTDOWN_PORT), CHOSEN_KEY))).await.unwrap();
     ask(&host, &out, "s", &explain(&out, "openai/stub", "[SLOW] đang trả lời")).await.unwrap();
-    inbox.event("s", "delta").await;
+    inbox.event("s", DELTA).await;
     let pids = host.pids();
     assert_eq!(pids.len(), 1);
     assert!(group_members(pids[0]) >= 1);

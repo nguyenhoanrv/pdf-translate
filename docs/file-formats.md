@@ -157,6 +157,6 @@ Checklist when raising a version: add the `upgrade` step for the old version, ad
 | `recents.json` (the app's data directory) | [`recents.schema.json`](../packages/contracts/schema/recents.schema.json) | The library. Written and read only by Rust (`apps/desktop/src-tauri/src/recents.rs`); no limit on the number of items |
 | `translate --progress-json` stdout | [`progress-event.schema.json`](../packages/contracts/schema/progress-event.schema.json) (one line) | Progress events; see [cli.md](cli.md#--progress-json) |
 | `assist --stdio` stdin | [`assist-request.schema.json`](../packages/contracts/schema/assist-request.schema.json) (one line) | Requests to the reading assistant; see [cli.md](cli.md#assist) |
-| `assist --stdio` stdout | [`assist-event.schema.json`](../packages/contracts/schema/assist-event.schema.json) (one line) | Events of the reading assistant |
+| `assist --stdio` stdout | [`assist-event.schema.json`](../packages/contracts/schema/assist-event.schema.json) (one line) | Events of the reading assistant: AG-UI events in an `{id, event}` envelope; see [cli.md](cli.md#assist) |
 | `~/.cache/twinlex/rapidocr` | | RapidOCR models, downloaded on first use (about 31 MB) |
 | `~/.cache/pdf2zh_next/cache.v1.db` | | pdf2zh_next's machine-wide translation cache. A cache hit bypasses the review proxy, so tests and golden runs use `--ignore-cache` |

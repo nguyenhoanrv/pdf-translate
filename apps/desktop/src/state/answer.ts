@@ -1,5 +1,7 @@
 // State machine of one answer streaming in (the Explain card and each Chat turn), and the event-reading loop of `ask()`.
-import type { AskHandle, AssistEvent, Usage } from "../translate/assist";
+// Reads AG-UI events: the text of TEXT_MESSAGE_CONTENT, the end at RUN_FINISHED or RUN_ERROR; every other event changes nothing here.
+import { EventType } from "@ag-ui/core";
+import { isFinal, STOPPED_CODE, usageOf, type AskHandle, type AssistEvent, type Usage } from "../translate/assist";
 
 /**
  * waiting: sent, no text yet (shows three dots); streaming: text arriving; stopping: Stop pressed, waiting for the core to confirm;
@@ -24,23 +26,24 @@ export const isActive = (s: AnswerStatus): boolean => s === "waiting" || s === "
 export const MAX_ANSWER = 100_000;
 
 export function answerReducer(state: AnswerState, action: AnswerAction): AnswerState {
-  // Once finished, drop every late event (e.g. `cancelled` after `done`, or a process error after stopping).
+  // Once finished, drop every late event (e.g. a `cancelled` after RUN_FINISHED, or a process error after stopping).
   if (!isActive(state.status)) return state;
   switch (action.type) {
-    case "delta":
-      if (!action.text) return state;
-      return { ...state, status: state.status === "stopping" ? "stopping" : "streaming", text: (state.text + action.text).slice(0, MAX_ANSWER) };
-    case "done":
-      return { ...state, status: "done", usage: action.usage ?? null };
-    case "cancelled":
-      return { ...state, status: "stopped" };
-    case "error":
-      // An error after the user pressed Stop is still "stopped": they stopped it on purpose.
-      return state.status === "stopping" ? { ...state, status: "stopped" } : { ...state, status: "error", error: action.message || "Trợ lý báo lỗi." };
+    case EventType.TEXT_MESSAGE_CONTENT:
+      if (!action.delta) return state;
+      return { ...state, status: state.status === "stopping" ? "stopping" : "streaming", text: (state.text + action.delta).slice(0, MAX_ANSWER) };
+    case EventType.RUN_FINISHED:
+      return { ...state, status: "done", usage: usageOf(action.result) };
+    case EventType.RUN_ERROR:
+      // Stopped by the user (`cancelled`), or any error after the user pressed Stop: "stopped", what has arrived is kept.
+      if (action.code === STOPPED_CODE || state.status === "stopping") return { ...state, status: "stopped" };
+      return { ...state, status: "error", error: action.message || "Trợ lý báo lỗi." };
     case "stop":
       return { ...state, status: "stopping" };
     case "fail":
       return { ...state, status: "error", error: action.message };
+    default:
+      return state; // RUN_STARTED, TEXT_MESSAGE_START/END, steps, tool calls, activity: no change to the answer
   }
 }
 
@@ -77,7 +80,7 @@ export async function pump(handle: AskHandle, onAction: (a: AnswerAction) => voi
     }
     if (next.done) return;
     onAction(next.value);
-    if (next.value.type !== "delta") {
+    if (isFinal(next.value)) {
       // close the iterator so `ask()` removes the `assist://event` listener (its finally block)
       void it.return?.();
       return;

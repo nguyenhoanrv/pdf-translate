@@ -17,7 +17,8 @@ keys go last), missing keys stay missing (`exclude_unset`), null stays null, but
 of the wrong shape makes `model_validate` raise. That is why only `translations.json` and `glossary-user.applied.json` are written
 through here. The other files are built as plain dicts as before, and tests check their shape with these same models:
   - `runs.jsonl`, the `--progress-json` stream: `cost_usd` is the integer `0` while no LLM call has been made;
-  - `assist` stdout events: `cost_usd` is the number the provider reports (`usage.cost`), possibly an integer;
+  - `assist` stdout events: AG-UI events built with `ag-ui-protocol` models, and `cost_usd` in `RUN_FINISHED.result.usage` is the
+    number the provider reports (`usage.cost`), possibly an integer;
   - `review.jsonl`: the `proxy` command writes a null `run_id`;
   - `paragraphs.json`: an append carries over the old map's paragraphs unchanged; validating on write would let an odd paragraph in
     the old map break the append.
