@@ -50,5 +50,5 @@ def run(ctx: RunContext) -> dict[str, str]:
         result.override_rejected = rejected
         for r in rejected:
             log(f"   bỏ qua bản sửa của đoạn {r['id']}: {r['reason']}")
-    ctx.memory, ctx.user_terms, ctx.use_memory = memory, user_terms, use_memory
+    ctx.memory, ctx.user_terms, ctx.use_memory, ctx.overrides = memory, user_terms, use_memory, overrides
     return overrides

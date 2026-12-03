@@ -36,6 +36,7 @@ class TranslateOptions:
     mono: bool = True
     toc: bool = True  # rebuild contents pages following the original page's columns (PDFs with a text layer only)
     figure_labels: bool = True  # OCR text in bitmap figures of text pages, redraw translated labels on them (needs an OCR engine)
+    retouch: bool = True  # redraw headings BabelDOC shrank and restore reference lists from the source page (PDFs with a text layer only)
     ignore_cache: bool = False
     rebuild: bool = False  # rebuild from the translation memory (translations.json) and user edits; only missing paragraphs call the LLM
     replay_memory: bool = False  # internal to `rebuild`: the proxy answers with translations from the loaded memory
@@ -83,6 +84,7 @@ class RunContext:
     memory: TranslationMemory | None = None
     user_terms: dict[str, tuple[str, str]] = field(default_factory=dict)  # glossary-user.csv
     use_memory: bool = False
+    overrides: dict[str, str] = field(default_factory=dict)  # accepted hand edits (source_key -> translation), from overrides.json
 
     @property
     def result(self) -> RunResult:

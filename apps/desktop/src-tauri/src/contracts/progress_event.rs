@@ -221,7 +221,7 @@ impl ::std::convert::TryFrom<::std::string::String> for Stage {
         value.parse()
     }
 }
-#[doc = "Seconds per measured step (`glossary_s`, `translate_s`, `toc_s`, `figures_s`, `map_s`, `ocr_s`, `vision_s`, `render_s`); a step that did not run is absent."]
+#[doc = "Seconds per measured step (`glossary_s`, `translate_s`, `toc_s`, `figures_s`, `map_s`, `retouch_s`, `ocr_s`, `vision_s`, `render_s`); a step that did not run is absent."]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, PartialEq)]
 #[serde(transparent)]
 pub struct Timing(pub ::std::collections::BTreeMap<::std::string::String, f64>);

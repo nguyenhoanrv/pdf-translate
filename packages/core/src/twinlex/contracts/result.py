@@ -47,7 +47,7 @@ class Usage(RootModel[dict[str, PassUsage]]):
 
 class Timing(RootModel[dict[str, StrictFloat]]):
     """
-    Seconds per measured step (`glossary_s`, `translate_s`, `toc_s`, `figures_s`, `map_s`, `ocr_s`, `vision_s`, `render_s`); a step that did not run is absent.
+    Seconds per measured step (`glossary_s`, `translate_s`, `toc_s`, `figures_s`, `map_s`, `retouch_s`, `ocr_s`, `vision_s`, `render_s`); a step that did not run is absent.
     """
 
     root: dict[str, StrictFloat]
