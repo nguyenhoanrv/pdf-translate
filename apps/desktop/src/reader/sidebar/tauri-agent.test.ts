@@ -54,6 +54,18 @@ describe("historyFor", () => {
   });
 });
 
+describe("historyFor: câu trả lời của lượt lỗi", () => {
+  it("không gửi lại câu trả lời có id trong danh sách lỗi, vẫn giữ câu hỏi trước nó", () => {
+    const messages = [user("một"), assistant("dở dang"), user("hai")];
+    expect(historyFor(messages, new Set(["a-dở dang"]))).toEqual([
+      { role: "user", content: "một" },
+      { role: "user", content: "hai" },
+    ]);
+    // the id only drops an assistant answer, never a question that happens to share it
+    expect(historyFor([user("một")], new Set(["u-một"]))).toEqual([{ role: "user", content: "một" }]);
+  });
+});
+
 describe("askRequestOf", () => {
   it("lấy model và ngữ cảnh từ runConfig, giá trị lạ thì bỏ", () => {
     expect(askRequestOf("/d", input([user("hỏi")], { model: " m ", selection: "x".repeat(5000), paragraphId: "p1", side: "src" }))).toEqual({
@@ -102,6 +114,46 @@ describe("TauriAgent", () => {
     await settle();
     a.emit(runError("Đã dừng theo yêu cầu", "cancelled"));
     expect(types(await done)).toEqual([EventType.RUN_STARTED, EventType.RUN_FINISHED]);
+  });
+
+  it.each([
+    ["interrupted", (a: ReturnType<typeof fakeAssist>) => a.emit(runError("Trợ lý dừng bất ngờ", "interrupted"))],
+    ["lỗi thường", (a: ReturnType<typeof fakeAssist>) => a.emit(runError("model trả lỗi 500"))],
+    ["trợ lý chết hẳn", (_a: ReturnType<typeof fakeAssist>, agent: TauriAgent) => agent.fail("Trợ lý đã dừng.")],
+  ] as const)("lượt kết thúc bằng lỗi (%s): câu trả lời dở không được gửi lại ở lượt sau", async (_name, failRun) => {
+    const a = fakeAssist();
+    const agent = new TauriAgent("/d", a.askFn);
+    const first = collect(agent, input([user("hỏi")], { model: "m" }));
+    await settle();
+    for (const e of [runStarted(), textStart("x.answer"), delta("dở dang", "x.answer")]) a.emit(e);
+    await settle();
+    failRun(a, agent);
+    expect((await first).pop()).toMatchObject({ type: EventType.RUN_ERROR });
+    const second = collect(agent, input([user("hỏi"), { id: "x.answer", role: "assistant", content: "dở dang" } as Message, user("thử lại")], { model: "m" }));
+    await settle();
+    expect(a.requests[1].request.messages).toEqual([
+      { role: "user", content: "hỏi" },
+      { role: "user", content: "thử lại" },
+    ]);
+    a.emit(runStarted());
+    a.emit(finished(null));
+    await second;
+  });
+
+  it("Dừng (`cancelled`): câu trả lời dở vẫn được gửi lại ở lượt sau", async () => {
+    const a = fakeAssist({ ackCancel: false });
+    const agent = new TauriAgent("/d", a.askFn);
+    const first = collect(agent);
+    await settle();
+    for (const e of [runStarted(), textStart("x.answer"), delta("một nửa", "x.answer")]) a.emit(e);
+    a.emit(runError("Đã dừng theo yêu cầu", "cancelled"));
+    await first;
+    const second = collect(agent, input([user("hỏi"), { id: "x.answer", role: "assistant", content: "một nửa" } as Message, user("tiếp")], { model: "m" }));
+    await settle();
+    expect(a.requests[1].request.messages?.map((m) => m.content)).toEqual(["hỏi", "một nửa", "tiếp"]);
+    a.emit(runStarted());
+    a.emit(finished(null));
+    await second;
   });
 
   it("không gửi được câu hỏi: RUN_ERROR ngay (AG-UI cho phép RUN_ERROR đứng đầu)", async () => {

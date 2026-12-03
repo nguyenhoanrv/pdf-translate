@@ -116,6 +116,11 @@ describe("runtime chat của một sách", () => {
     expect(saved(disk)).toEqual([["user", "hỏi"]]);
     await run(() => thread().send("thử lại", null, "m"));
     expect(a.requests).toHaveLength(2);
+    // the cut-off answer stays on screen but is not sent back to the model; the question before it is
+    expect(a.requests[1].request.messages).toEqual([
+      { role: "user", content: "hỏi" },
+      { role: "user", content: "thử lại" },
+    ]);
     await answer(a, "ổn rồi");
     await act(() => store.flush());
     expect(saved(disk)).toEqual([
@@ -138,6 +143,8 @@ describe("runtime chat của một sách", () => {
     expect(statusOf(thread(), 1)).toMatchObject({ type: "incomplete", reason: "error", error: "Trợ lý đã dừng." });
     expect(thread().runtime.thread.getState().isRunning).toBe(false);
     expect(saved(disk)).toEqual([["user", "hỏi"]]);
+    await run(() => thread().send("hỏi lại", null, "m"));
+    expect(a.requests[1].request.messages?.map((m) => m.content)).toEqual(["hỏi", "hỏi lại"]);
   });
 
   it("đổi sách giữa lúc trả lời: câu cũ bị hủy, không ghi gì vào chat.json của sách mới", async () => {

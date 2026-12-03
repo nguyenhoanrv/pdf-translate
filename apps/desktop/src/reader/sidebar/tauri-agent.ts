@@ -41,11 +41,14 @@ function textOf(message: Message): string {
 /**
  * The chat history Rust accepts (`ChatMessage` is closed: role `user`/`assistant` and `content` only). Tool calls, tool results and every other
  * role are dropped, so a book excerpt returned by a tool never comes back outside the core's fence; an earlier answer's `[n]` becomes `[tr.N]`.
+ * Answers in `failed` (their run ended in an error, not by Stop) stay on screen but are not sent back: only finished or stopped answers count;
+ * the question before such an answer is still sent.
  */
-export function historyFor(messages: readonly Message[]) {
+export function historyFor(messages: readonly Message[], failed: ReadonlySet<string> = new Set()) {
   const entries: LlmEntry[] = [];
   for (const m of messages) {
     if (m.role !== "user" && m.role !== "assistant") continue;
+    if (m.role === "assistant" && failed.has(m.id)) continue;
     const meta = chatMeta((m as { metadata?: unknown }).metadata);
     entries.push({ role: m.role, content: textOf(m), ...(m.role === "user" && meta.quote ? { quote: meta.quote } : {}), ...(m.role === "assistant" && meta.citations ? { citations: meta.citations } : {}) });
   }
@@ -53,14 +56,14 @@ export function historyFor(messages: readonly Message[]) {
 }
 
 /** The `AskRequest` of one run: history from the run's messages, context and model from the forwarded run config. */
-export function askRequestOf(outDir: string, input: RunAgentInput): AskRequest {
+export function askRequestOf(outDir: string, input: RunAgentInput, failed?: ReadonlySet<string>): AskRequest {
   const forwarded = (input.forwardedProps as { runConfig?: unknown } | undefined)?.runConfig;
   const config = runConfigSchema.parse(forwarded && typeof forwarded === "object" ? forwarded : {});
   return {
     mode: "chat",
     model: config.model.trim(),
     outDir,
-    messages: historyFor(input.messages),
+    messages: historyFor(input.messages, failed),
     ...(config.selection ? { selection: config.selection.slice(0, MAX_SELECTION) } : {}),
     ...(config.paragraphId ? { paragraphId: config.paragraphId } : {}),
     ...(config.side ? { side: config.side } : {}),
@@ -72,6 +75,8 @@ const textMessageId = (e: AssistEvent): string | null =>
 
 export class TauriAgent extends AbstractAgent {
   private active: { cancel(): void; fail(message: string): void } | null = null;
+  /** Ids of the answers whose run ended in an error (interrupted, timeout, assistant gone): never sent back as history. */
+  private readonly failed = new Set<string>();
 
   constructor(
     readonly outDir: string,
@@ -83,7 +88,7 @@ export class TauriAgent extends AbstractAgent {
 
   run(input: RunAgentInput): Observable<BaseEvent> {
     return new Observable<BaseEvent>((subscriber) => {
-      const handle = this.askFn(askRequestOf(this.outDir, input));
+      const handle = this.askFn(askRequestOf(this.outDir, input, this.failed));
       let closed = false;
       let cancelled = false;
       /** One stop command per question, whether it comes from Stop, a closed document or a failure. */
@@ -96,10 +101,13 @@ export class TauriAgent extends AbstractAgent {
       let started = false;
       /** The text message the core opened and has not ended yet (AG-UI refuses RUN_FINISHED while one is open). */
       let openText: string | null = null;
+      /** Text messages of this run: they are marked failed when the run ends in an error. */
+      const texts = new Set<string>();
       const end = (event: BaseEvent) => {
         if (closed) return;
         closed = true;
         if (this.active === run) this.active = null;
+        if (event.type === EventType.RUN_ERROR) for (const id of texts) this.failed.add(id);
         subscriber.next(event);
         subscriber.complete();
       };
@@ -132,6 +140,7 @@ export class TauriAgent extends AbstractAgent {
           if (isFinal(action)) return end(action);
           if (action.type === EventType.RUN_STARTED) started = true;
           const id = textMessageId(action);
+          if (id) texts.add(id);
           if (action.type === EventType.TEXT_MESSAGE_START) openText = id;
           else if (action.type === EventType.TEXT_MESSAGE_END && id === openText) openText = null;
           subscriber.next(action);
