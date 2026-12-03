@@ -27,6 +27,11 @@ dependencies = [
     "pydantic>=2.14,<3",
     # AG-UI events (pydantic models) of `assist --stdio`; the UI reads the same events with @ag-ui/core
     "ag-ui-protocol>=1.0,<2",
+    # whole-book search (book_index.py, embed_model.py): tokenizers declares huggingface-hub, which build-core prunes; Tokenizer.from_file
+    # runs without it (tools/build-core/checks/bundled-core-paths.py checks this in the bundled core)
+    "tokenizers>=0.23,<0.24",
+    "rank-bm25>=0.2.2,<0.3",
+    "httpx>=0.28,<1",
 ]
 
 [project.scripts]
