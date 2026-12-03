@@ -45,7 +45,8 @@ WINDOWS = sys.platform == "win32"
 #   gradio_i18n langcodes language_data marisa_trie pandas pytz narwhals sklearn rapidfuzz Levenshtein rtree typer pydub
 # - pdf2zh_next's other translators (the core always calls OpenAI-compatible through the review proxy): deepl ollama
 #   xinference_client tencentcloud
-# - Hugging Face Hub: only loaded by litellm when counting tokens for a Bedrock model; BabelDOC declares the dependency but never imports it
+# - Hugging Face Hub: only loaded by litellm when counting tokens for a Bedrock model; BabelDOC and tokenizers declare the dependency, but
+#   BabelDOC never imports it and whole-book search only calls Tokenizer.from_file, which runs without it (bundled-core-paths.py checks)
 # - joblib: pdf2zh_next only loads it on Windows, inside try/except, to stop a PowerShell window popping up under pythonw.exe (the core runs
 #   python.exe); PyObjCTest: PyObjC's test data; bin: the packages' commands, which the core never calls
 # Keep azure, fastapi, starlette, websockets, opentelemetry: litellm loads them depending on the user's config (azure/ models,

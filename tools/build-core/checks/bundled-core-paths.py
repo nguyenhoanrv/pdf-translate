@@ -81,6 +81,36 @@ def kill_tree(proc: subprocess.Popen) -> None:
 
 SLOW_ROUTE_SECONDS = 60
 
+# Whole-book search in the bundled core: tokenizers declares huggingface_hub, which build-core prunes, so Tokenizer.from_file must work
+# without it; then a small index over text.pdf (a random stand-in for the embedding model, which is downloaded on first use and not bundled)
+# runs PyMuPDF chunking, the BM25 rank and the float16 vector file.
+BOOK_SEARCH_CHECK = """
+import importlib.util, os, sys
+from pathlib import Path
+assert importlib.util.find_spec("huggingface_hub") is None, "huggingface_hub is still bundled"
+import numpy as np
+from tokenizers import Tokenizer, models, pre_tokenizers
+from twinlex import book_index, embed_model
+work, pdf = Path(sys.argv[1]), Path(sys.argv[2])
+tok = Tokenizer(models.WordLevel({"[UNK]": 0, "rate": 1, "limiter": 2}, unk_token="[UNK]"))
+tok.pre_tokenizer = pre_tokenizers.Whitespace()
+tok.save(str(work / "tokenizer.json"))
+ids = Tokenizer.from_file(str(work / "tokenizer.json")).encode("rate limiter").ids
+assert ids == [1, 2], ids
+class Embedder:
+    model_id = "stand-in"
+    def embed(self, texts, kind):
+        v = np.random.default_rng(len(texts)).normal(size=(len(texts), 8)).astype(np.float32)
+        return v / np.linalg.norm(v, axis=1, keepdims=True)
+out = work / "book-index-out"
+out.mkdir(exist_ok=True)
+index = book_index.build(pdf, out, Embedder())
+assert book_index.load(out, Embedder()) is not None
+hits = index.search("attention", ["transformer"]).hits
+assert hits, "no hit"
+print("ok", len(index.chunks), "chunks")
+"""
+
 
 def report(ok: bool, what: str, started: float, detail: str = "") -> None:
     print(f"  {'ok  ' if ok else 'LỖI'} {what} ({time.monotonic() - started:.0f}s){' ' + detail if detail else ''}", flush=True)
@@ -205,6 +235,11 @@ def main() -> None:
     t = time.monotonic()
     ok, detail = assist(cli, env, base, text_out, paragraphs[0] if paragraphs else None, work)
     report(ok, "assist explain và chat", t, detail)
+
+    t = time.monotonic()
+    rc, out = run_bounded([str(core_python(core)), "-B", "-c", BOOK_SEARCH_CHECK, str(work), str(text_pdf)],
+                          {**env, "PYTHONPATH": str(core / "site-packages")}, 120, work, work / "book-search.log")
+    report(rc == 0, "tìm cả sách: tokenizers không cần huggingface_hub, lập và tìm chỉ mục", t, f"rc={rc}, xem book-search.log")
 
     t = time.monotonic()
     env_file = work / "check.env"
