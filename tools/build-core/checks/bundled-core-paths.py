@@ -253,7 +253,8 @@ def cancel_by_closing_stdin(cli: list[str], env: dict, work: Path, pdf: Path, ll
 
 
 def assist(cli: list[str], env: dict, base: str, out_dir: Path, paragraph: dict | None, work: Path) -> tuple[bool, str]:
-    """One Explain and one chat question through `assist --stdio`; each must give deltas then done. Closing stdin must make it exit."""
+    """One Explain and one chat question through `assist --stdio`; each must give text (AG-UI `TEXT_MESSAGE_CONTENT`) then
+    `RUN_FINISHED`. Closing stdin must make it exit."""
     if paragraph is None:
         return False, "không có đoạn để hỏi"
     log = open(work / "assist.log", "w", encoding="utf-8")
@@ -271,6 +272,8 @@ def assist(cli: list[str], env: dict, base: str, out_dir: Path, paragraph: dict 
                 continue
             except ValueError:
                 continue
+            if isinstance(ev, dict) and isinstance(ev.get("event"), dict):  # a question's AG-UI event in its {id, event} envelope
+                ev = {"id": ev.get("id"), **ev["event"]}
             seen.append(ev)
             if pred(ev):
                 return seen
@@ -281,10 +284,10 @@ def assist(cli: list[str], env: dict, base: str, out_dir: Path, paragraph: dict 
         common = {"type": "ask", "model": "openai/stub", "out_dir": str(out_dir), "paragraph_id": paragraph["id"], "side": "src"}
         proc.stdin.write(json.dumps({"id": "e1", "mode": "explain", "selection": paragraph["src_text"][:30], "messages": [], **common}) + "\n")
         proc.stdin.flush()
-        explain = wait(lambda e: e.get("id") == "e1" and e.get("type") in ("done", "error"))
+        explain = wait(lambda e: e.get("id") == "e1" and e.get("type") in ("RUN_FINISHED", "RUN_ERROR"))
         proc.stdin.write(json.dumps({"id": "c1", "mode": "chat", "messages": [{"role": "user", "content": "Đoạn này nói gì?"}], **common}) + "\n")
         proc.stdin.flush()
-        chat = wait(lambda e: e.get("id") == "c1" and e.get("type") in ("done", "error"))
+        chat = wait(lambda e: e.get("id") == "c1" and e.get("type") in ("RUN_FINISHED", "RUN_ERROR"))
         proc.stdin.close()
         proc.wait(timeout=15)
     except Exception as e:  # noqa: BLE001  any error means the assist route is broken, without stopping the whole test
@@ -293,7 +296,7 @@ def assist(cli: list[str], env: dict, base: str, out_dir: Path, paragraph: dict 
         if proc.poll() is None:
             kill_tree(proc)
         log.close()
-    good = all(any(e.get("type") == "delta" for e in evs) and evs[-1].get("type") == "done" for evs in (explain, chat))
+    good = all(any(e.get("type") == "TEXT_MESSAGE_CONTENT" for e in evs) and evs[-1].get("type") == "RUN_FINISHED" for evs in (explain, chat))
     return good and proc.returncode == 0, f"rc={proc.returncode} explain={explain[-1].get('type')} chat={chat[-1].get('type')}"
 
 

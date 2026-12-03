@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fakeAssist, settle } from "../../test/fake-assist";
+import { delta, fakeAssist, finished, runError, settle } from "../../test/fake-assist";
 import type { ParagraphRecord } from "../../translate/sidecar";
 import { clipQuote, ExplainCard } from "./explain-card";
 
@@ -58,11 +58,11 @@ describe("ExplainCard", () => {
     await flush();
     expect(screen.getByRole("status", { name: "Đang chờ trả lời" })).toBeTruthy();
     expect(screen.getByText("Đang hỏi openai/gpt…")).toBeTruthy();
-    await stream(a, { type: "delta", text: "BERT là " });
+    await stream(a, delta("BERT là "));
     expect(screen.queryByRole("status", { name: "Đang chờ trả lời" })).toBeNull();
     expect(screen.getByText("BERT là")).toBeTruthy();
     expect(screen.queryByText("Lưu thành ghi chú")).toBeNull();
-    await stream(a, { type: "delta", text: "mô hình." }, { type: "done", usage });
+    await stream(a, delta("mô hình."), finished(usage));
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(screen.getByText("openai/gpt · 0,004 USD")).toBeTruthy();
     fireEvent.click(screen.getByText("Hỏi tiếp"));
@@ -78,7 +78,7 @@ describe("ExplainCard", () => {
     const { a } = setup({ model: "  " });
     await flush();
     expect(a.requests[0].request.model).toBe("");
-    await stream(a, { type: "delta", text: "x" }, { type: "done", usage: { ...usage, cost_usd: null } });
+    await stream(a, delta("x"), finished({ ...usage, cost_usd: null }));
     expect(screen.getByText("model trong file cấu hình · chưa rõ giá")).toBeTruthy();
   });
 
@@ -86,7 +86,7 @@ describe("ExplainCard", () => {
     const onSaveNote = vi.fn(async () => false);
     const { a } = setup({ onSaveNote });
     await flush();
-    await stream(a, { type: "delta", text: "đáp" }, { type: "done", usage });
+    await stream(a, delta("đáp"), finished(usage));
     fireEvent.click(screen.getByText("Lưu thành ghi chú"));
     await flush();
     onSaveNote.mockResolvedValueOnce(true);
@@ -100,7 +100,7 @@ describe("ExplainCard", () => {
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
     const { a } = setup();
     await flush();
-    await stream(a, { type: "delta", text: "đáp" }, { type: "done", usage });
+    await stream(a, delta("đáp"), finished(usage));
     const save = screen.getByText("Lưu thành ghi chú").closest("button")!;
     expect(document.activeElement).toBe(save);
     expect(focus.mock.contexts).toContain(save);
@@ -113,15 +113,15 @@ describe("ExplainCard", () => {
     const popup = screen.getByRole("dialog", { name: "Giải thích" });
     const side = popup.getAttribute("data-side");
     expect(side === "top" || side === "bottom").toBe(true);
-    for (let i = 0; i < 5; i++) await stream(a, { type: "delta", text: "dòng rất dài của câu trả lời. ".repeat(40) });
-    await stream(a, { type: "done", usage });
+    for (let i = 0; i < 5; i++) await stream(a, delta("dòng rất dài của câu trả lời. ".repeat(40)));
+    await stream(a, finished(usage));
     expect(screen.getByRole("dialog", { name: "Giải thích" }).getAttribute("data-side")).toBe(side);
   });
 
   it("Stop gửi hủy và giữ phần đã có", async () => {
     const { a } = setup();
     await flush();
-    await stream(a, { type: "delta", text: "một phần" });
+    await stream(a, delta("một phần"));
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await flush();
     expect(a.cancels).toEqual([a.requests[0].id]);
@@ -133,7 +133,7 @@ describe("ExplainCard", () => {
   it("trợ lý chết giữa chừng thì báo lỗi thay vì chờ mãi", async () => {
     const { a } = setup();
     await flush();
-    await stream(a, { type: "error", message: "tiến trình trợ lý đã thoát" });
+    await stream(a, runError("tiến trình trợ lý đã thoát", "interrupted"));
     expect(screen.getByRole("alert").textContent).toBe("tiến trình trợ lý đã thoát");
     expect(screen.queryByRole("status", { name: "Đang chờ trả lời" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
@@ -157,7 +157,7 @@ describe("ExplainCard", () => {
     expect(a.cancels).toEqual([a.requests[0].id]);
     // late events from the old request do not leak into the new card
     await act(async () => {
-      a.emit({ type: "delta", text: "của thẻ cũ" }, 0);
+      a.emit(delta("của thẻ cũ"), 0);
       await settle();
     });
     expect(screen.queryByText("của thẻ cũ")).toBeNull();
@@ -202,7 +202,7 @@ describe("ExplainCard", () => {
   it("hiện câu trả lời của model an toàn (không HTML, không ảnh, không link)", async () => {
     const { a } = setup();
     await flush();
-    await stream(a, { type: "delta", text: '<img src=x onerror="window.__pwned=1"> ![](http://x/y.png) [x](javascript:alert(1)) <script>window.__pwned=2</script>' }, { type: "done", usage });
+    await stream(a, delta('<img src=x onerror="window.__pwned=1"> ![](http://x/y.png) [x](javascript:alert(1)) <script>window.__pwned=2</script>'), finished(usage));
     const body = screen.getByRole("dialog", { name: "Giải thích" });
     expect(body.querySelector("img, script, a, iframe")).toBeNull();
     expect(body.textContent).toContain("<img src=x onerror=");

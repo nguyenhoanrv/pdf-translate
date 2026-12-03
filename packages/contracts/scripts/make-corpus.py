@@ -17,6 +17,7 @@ compact `serde_json::to_string` plus a newline for notes, chat and overrides, an
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -323,16 +324,32 @@ ASK = {"id": "q1", "type": "ask", "mode": "explain", "model": "openai/gpt-5-mini
        "side": "src", "messages": []}
 ASK_CHAT = {"id": "q2", "type": "ask", "mode": "chat", "out_dir": OUT, "selection": "", "messages": [
     {"role": "user", "content": "Đoạn này nói gì?"}, {"role": "assistant", "content": "Về định tuyến thưa."}, {"role": "user", "content": "Còn hình 2?"}]}
+THREAD = hashlib.sha256(OUT.encode()).hexdigest()[:16]  # AG-UI threadId: the core hashes out_dir
+USAGE = {"prompt_tokens": 812, "completion_tokens": 96, "cost_usd": 0.00031}
+
+
+def run_line(rid: str, event: dict) -> dict:
+    """One AG-UI event of the question `rid` in its stdout envelope."""
+    return {"id": rid, "event": event}
+
+
 ASSIST_EVENTS = [
     {"type": "ready", "version": "0.1.0"},
-    {"id": "q1", "type": "delta", "text": "Định tuyến "},
-    {"id": "q1", "type": "delta", "text": "thưa là…"},
-    {"id": "q1", "type": "done", "usage": {"prompt_tokens": 812, "completion_tokens": 96, "cost_usd": 0.00031}},
-    {"id": "q2", "type": "done", "usage": {"prompt_tokens": 812, "completion_tokens": 96, "cost_usd": None}},
-    {"id": "q3", "type": "error", "message": "Explain cần selection"},
+    run_line("q1", {"type": "RUN_STARTED", "threadId": THREAD, "runId": "q1"}),
+    run_line("q1", {"type": "TEXT_MESSAGE_START", "messageId": "q1.answer", "role": "assistant"}),
+    run_line("q1", {"type": "TEXT_MESSAGE_CONTENT", "messageId": "q1.answer", "delta": "Định tuyến "}),
+    run_line("q1", {"type": "TEXT_MESSAGE_CONTENT", "messageId": "q1.answer", "delta": "thưa là…"}),
+    run_line("q1", {"type": "TEXT_MESSAGE_END", "messageId": "q1.answer"}),
+    run_line("q1", {"type": "RUN_FINISHED", "threadId": THREAD, "runId": "q1", "result": {"usage": USAGE}}),
+    run_line("q2", {"type": "RUN_FINISHED", "threadId": THREAD, "runId": "q2", "result": {"usage": {**USAGE, "cost_usd": None}}}),
+    run_line("q3", {"type": "RUN_ERROR", "message": "Explain cần selection", "code": "bad_request"}),
     {"type": "error", "message": "Dòng request không phải JSON"},
-    {"id": "q4", "type": "cancelled"},
+    run_line("q4", {"type": "RUN_ERROR", "message": "Đã dừng theo yêu cầu", "code": "cancelled"}),
 ]
+# Written by Rust (`assist.rs` `run_error_line`) when the process stops under a pending question; its unit test compares with this line.
+ASSIST_INTERRUPTED = run_line(
+    "q5", {"type": "RUN_ERROR", "message": "Trợ lý dừng bất ngờ giữa lúc trả lời. Câu hỏi này chưa được trả lời; hãy hỏi lại.", "code": "interrupted"}
+)
 
 
 def rust_lines(*values) -> str:
@@ -456,9 +473,10 @@ def corpus_files() -> dict[str, str]:
     f["corpus-invalid/assist-request/unknown-mode.jsonl"] = rust_lines({**ASK, "mode": "summarize"})
     # assist stdout
     f["corpus/assist-event/current.jsonl"] = core_lines(*ASSIST_EVENTS)
-    f["corpus-invalid/assist-event/delta-without-id.jsonl"] = core_lines({"type": "delta", "text": "x"})
-    f["corpus-invalid/assist-event/usage-without-cost.jsonl"] = core_lines({"id": "q1", "type": "done", "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
-    f["corpus-invalid/assist-event/unknown-type.jsonl"] = core_lines({"id": "q1", "type": "partial"})
+    f["corpus/assist-event/rust-interrupted.jsonl"] = core_lines(ASSIST_INTERRUPTED)
+    f["corpus-invalid/assist-event/old-delta.jsonl"] = core_lines({"id": "q1", "type": "delta", "text": "x"})
+    f["corpus-invalid/assist-event/event-without-id.jsonl"] = core_lines({"event": {"type": "TEXT_MESSAGE_CONTENT", "messageId": "q1.answer", "delta": "x"}})
+    f["corpus-invalid/assist-event/event-without-type.jsonl"] = core_lines(run_line("q1", {"messageId": "q1.answer", "delta": "x"}))
     return f
 
 

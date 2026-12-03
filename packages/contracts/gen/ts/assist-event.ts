@@ -5,9 +5,9 @@
 import * as z from "zod";
 
 /**
- * One stdout line of `twinlex assist --stdio` (`assist.serve`); logs go to stderr. Rust (`assist.rs`) parses each line as a `serde_json::Value`, uses only `type` and `id`, and forwards it on `assist://event` (it may replace a `cancelled` nobody asked for by an `error`).
+ * One stdout line of `twinlex assist --stdio` (`assist.serve`); logs go to stderr. A line is either outside any question (`ready`, a session `error` with no `id`) or one AG-UI event of the question `id`, wrapped in an envelope because several questions share one stdout and AG-UI text events carry no run id. This schema describes the envelope only; the AG-UI event inside is checked with `ag-ui-protocol` (core) and `@ag-ui/core` (UI). Rust (`assist.rs`) parses each line as a `serde_json::Value`, reads only `id`, `event.type` and `event.code`, and forwards it on `assist://event`; it also writes `RUN_ERROR` lines of its own (process gone, Stop before the question reached the core).
  */
-export type AssistEvent = ReadyEvent | DeltaEvent | DoneEvent | ErrorEvent | CancelledEvent;
+export type AssistEvent = ReadyEvent | SessionErrorEvent | RunEventLine;
 
 /**
  * Once, when the session can take requests.
@@ -19,44 +19,28 @@ export interface ReadyEvent {
    */
   version: string;
 }
-export interface DeltaEvent {
-  id: string;
-  type: "delta";
-  /**
-   * Next piece of the answer.
-   */
-  text: string;
-}
-export interface DoneEvent {
-  id: string;
-  type: "done";
-  usage: AssistUsage;
-}
-export interface AssistUsage {
-  prompt_tokens: number;
-  completion_tokens: number;
-  /**
-   * Null when the price is unknown.
-   */
-  cost_usd: number | null;
-}
 /**
- * Without `id` for an error of the session or of a line that could not be read (not JSON, too large, no id).
+ * An error of the session or of a line that could not be tied to a question (not JSON, too large, no id).
  */
-export interface ErrorEvent {
-  /**
-   * May be absent (see above).
-   */
-  id?: string;
+export interface SessionErrorEvent {
   type: "error";
   message: string;
 }
 /**
- * The request stopped after a `cancel` (or because the core was stopped).
+ * One AG-UI event of a question. A question is one run: `RUN_STARTED`, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`..., `TEXT_MESSAGE_END`, then exactly one of `RUN_FINISHED` (`result.usage`) or `RUN_ERROR` (`code`). Only those two end a question.
  */
-export interface CancelledEvent {
+export interface RunEventLine {
+  /**
+   * Request id of the question (also the AG-UI `runId`).
+   */
   id: string;
-  type: "cancelled";
+  event: AgUiEvent;
+}
+/**
+ * An AG-UI event: camelCase keys, `type` in SCREAMING_SNAKE_CASE (`RUN_STARTED`, `TEXT_MESSAGE_CONTENT`, `RUN_ERROR`...). `RUN_ERROR.code` is `cancelled` (the user pressed Stop: what has arrived is kept), `interrupted` (the process stopped or was restarted: nothing is kept), or an error of the question (`bad_request`, `busy`, `timeout`, `llm`, `internal`).
+ */
+export interface AgUiEvent {
+  type: string;
 }
 
 /** assist-event.schema.json, with references to other schema files inlined. */
@@ -64,11 +48,8 @@ export const AssistEventJsonSchema: z.core.JSONSchema.JSONSchema = {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://twinlex.invalid/contracts/assist-event.schema.json",
   "title": "AssistEvent",
-  "description": "One stdout line of `twinlex assist --stdio` (`assist.serve`); logs go to stderr. Rust (`assist.rs`) parses each line as a `serde_json::Value`, uses only `type` and `id`, and forwards it on `assist://event` (it may replace a `cancelled` nobody asked for by an `error`).",
+  "description": "One stdout line of `twinlex assist --stdio` (`assist.serve`); logs go to stderr. A line is either outside any question (`ready`, a session `error` with no `id`) or one AG-UI event of the question `id`, wrapped in an envelope because several questions share one stdout and AG-UI text events carry no run id. This schema describes the envelope only; the AG-UI event inside is checked with `ag-ui-protocol` (core) and `@ag-ui/core` (UI). Rust (`assist.rs`) parses each line as a `serde_json::Value`, reads only `id`, `event.type` and `event.code`, and forwards it on `assist://event`; it also writes `RUN_ERROR` lines of its own (process gone, Stop before the question reached the core).",
   "type": "object",
-  "discriminator": {
-    "propertyName": "type"
-  },
   "oneOf": [
     {
       "title": "ReadyEvent",
@@ -90,61 +71,14 @@ export const AssistEventJsonSchema: z.core.JSONSchema.JSONSchema = {
       }
     },
     {
-      "title": "DeltaEvent",
-      "type": "object",
-      "required": [
-        "id",
-        "type",
-        "text"
-      ],
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "type": {
-          "type": "string",
-          "const": "delta"
-        },
-        "text": {
-          "description": "Next piece of the answer.",
-          "type": "string"
-        }
-      }
-    },
-    {
-      "title": "DoneEvent",
-      "type": "object",
-      "required": [
-        "id",
-        "type",
-        "usage"
-      ],
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "type": {
-          "type": "string",
-          "const": "done"
-        },
-        "usage": {
-          "$ref": "#/definitions/AssistUsage"
-        }
-      }
-    },
-    {
-      "title": "ErrorEvent",
-      "description": "Without `id` for an error of the session or of a line that could not be read (not JSON, too large, no id).",
+      "title": "SessionErrorEvent",
+      "description": "An error of the session or of a line that could not be tied to a question (not JSON, too large, no id).",
       "type": "object",
       "required": [
         "type",
         "message"
       ],
       "properties": {
-        "id": {
-          "description": "May be absent (see above).",
-          "type": "string"
-        },
         "type": {
           "type": "string",
           "const": "error"
@@ -155,47 +89,34 @@ export const AssistEventJsonSchema: z.core.JSONSchema.JSONSchema = {
       }
     },
     {
-      "title": "CancelledEvent",
-      "description": "The request stopped after a `cancel` (or because the core was stopped).",
+      "title": "RunEventLine",
+      "description": "One AG-UI event of a question. A question is one run: `RUN_STARTED`, `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT`..., `TEXT_MESSAGE_END`, then exactly one of `RUN_FINISHED` (`result.usage`) or `RUN_ERROR` (`code`). Only those two end a question.",
       "type": "object",
       "required": [
         "id",
-        "type"
+        "event"
       ],
       "properties": {
         "id": {
+          "description": "Request id of the question (also the AG-UI `runId`).",
           "type": "string"
         },
-        "type": {
-          "type": "string",
-          "const": "cancelled"
+        "event": {
+          "$ref": "#/definitions/AgUiEvent"
         }
       }
     }
   ],
   "definitions": {
-    "AssistUsage": {
+    "AgUiEvent": {
+      "description": "An AG-UI event: camelCase keys, `type` in SCREAMING_SNAKE_CASE (`RUN_STARTED`, `TEXT_MESSAGE_CONTENT`, `RUN_ERROR`...). `RUN_ERROR.code` is `cancelled` (the user pressed Stop: what has arrived is kept), `interrupted` (the process stopped or was restarted: nothing is kept), or an error of the question (`bad_request`, `busy`, `timeout`, `llm`, `internal`).",
       "type": "object",
       "required": [
-        "prompt_tokens",
-        "completion_tokens",
-        "cost_usd"
+        "type"
       ],
       "properties": {
-        "prompt_tokens": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "completion_tokens": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "cost_usd": {
-          "description": "Null when the price is unknown.",
-          "type": [
-            "number",
-            "null"
-          ]
+        "type": {
+          "type": "string"
         }
       }
     }

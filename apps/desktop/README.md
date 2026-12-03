@@ -130,15 +130,16 @@ baseline for counting changes not rebuilt yet: `load_rebuild_baseline(outDir)` r
 
 The reading assistant runs `twinlex assist --stdio --env-file <F or /dev/null>` with the same cleaned
 environment, on the first question. Commands `assist_ask(id, request)`, `assist_cancel(id)`,
-`assist_configure({envFile, corePath})`; the core's events go through `assist://event`, the process state (`starting`,
+`assist_configure({envFile, corePath})`; the core's events (AG-UI events in an `{id, event}` envelope, see
+[docs/cli.md](../../docs/cli.md#assist)) go through `assist://event`, the process state (`starting`,
 `ready`, `restarting`, `failed`, `stopped`) through `assist://state`. The typed contract is in `src/translate/assist.ts`.
 
 - Limits Rust checks before sending: id of 1-100 characters, selection at most 20 000 characters, at most 200 messages
   (role `user` or `assistant`, 20 000 characters each), the whole JSON line under 4 MB, at most 8 questions at once, a
   pending id cannot be reused.
-- If the process dies unexpectedly: every pending id gets `error`, then it restarts after 0.5, 1, 2 seconds. The 4th
-  death within 1 minute reports `failed`, and questions are refused until `assist_configure` is called or 1 minute has
-  passed.
+- If the process dies unexpectedly: every pending id gets `RUN_ERROR` with code `interrupted`, then it restarts after
+  0.5, 1, 2 seconds. The 4th death within 1 minute reports `failed`, and questions are refused until
+  `assist_configure` is called or 1 minute has passed.
 - Changing the env file or the core stops the old process; the next question runs with the new configuration. Changing
   the model does not, because the model travels with each question.
 

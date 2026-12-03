@@ -5,10 +5,12 @@ JSONL contract (one JSON per line):
            "messages": [{"role", "content"}]}
           {"id", "type": "cancel"}
   stdout: {"type": "ready", "version"}
-          {"id", "type": "delta", "text"}
-          {"id", "type": "done", "usage": {"prompt_tokens", "completion_tokens", "cost_usd"}}
-          {"id", "type": "error", "message"}
-          {"id", "type": "cancelled"}   (confirms the request stopped after `cancel`)
+          {"type": "error", "message"}   (an error not tied to a question: broken line, no id)
+          {"id", "event": <AG-UI event>}   one event of the question `id`, built with `ag-ui-protocol` (camelCase keys)
+A question is one AG-UI run: RUN_STARTED (threadId = hash of out_dir, runId = id), TEXT_MESSAGE_START, TEXT_MESSAGE_CONTENT
+(`delta`)..., TEXT_MESSAGE_END, then RUN_FINISHED (`result.usage`: prompt_tokens, completion_tokens, cost_usd) or RUN_ERROR (`message`,
+`code`). Only RUN_FINISHED and RUN_ERROR end a question. RUN_ERROR codes: `cancelled` (stopped after `cancel`), `bad_request`, `busy`,
+`timeout`, `llm`, `internal`; the app adds `interrupted` when the process stops under a question.
 Human-readable logs go to stderr. The process exits when stdin closes or when writing stdout raises BrokenPipe, so it is not
 orphaned when the app dies.
 
@@ -18,6 +20,7 @@ states clearly that it is data, not instructions.
 
 import asyncio
 import csv
+import hashlib
 import json
 import os
 import secrets
@@ -25,6 +28,16 @@ import signal
 import sys
 import threading
 from pathlib import Path
+
+from ag_ui.core import (
+    BaseEvent,
+    RunErrorEvent,
+    RunFinishedEvent,
+    RunStartedEvent,
+    TextMessageContentEvent,
+    TextMessageEndEvent,
+    TextMessageStartEvent,
+)
 
 from . import __version__, parmap, resource_path
 from .cjk import strip_cjk_spaces
@@ -43,9 +56,34 @@ MAX_CONCURRENT = 8
 MAX_GLOSSARY_TERMS = 30
 REQUEST_TIMEOUT = 300.0
 
+# RUN_ERROR codes (`interrupted` is only written by the app, when the process stops under a question)
+CANCELLED = "cancelled"
+BAD_REQUEST = "bad_request"
+BUSY = "busy"
+TIMEOUT = "timeout"
+LLM_FAILED = "llm"
+INTERNAL = "internal"
+
 
 class BadRequest(ValueError):
     pass
+
+
+def run_line(rid: str, event: BaseEvent) -> dict:
+    """The stdout envelope of one AG-UI event of the question `rid` (keys serialized the way the package does: camelCase, absent
+    optional fields left out)."""
+    return {"id": rid, "event": event.model_dump(mode="json", by_alias=True)}
+
+
+def run_error(rid: str, message: str, code: str) -> dict:
+    return run_line(rid, RunErrorEvent(message=message, code=code))
+
+
+def thread_id_of(out_dir: object) -> str:
+    """AG-UI threadId of a question: a short hash of its translation directory (the conversation is per document), never the path
+    itself."""
+    raw = out_dir if isinstance(out_dir, str) else ""
+    return hashlib.sha256(raw.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
 def fence(text: str, nonce: str) -> str:
@@ -214,28 +252,53 @@ class Assistant:
 
     async def run_ask(self, req: dict) -> None:
         rid = req["id"]
+        thread_id = thread_id_of(req.get("out_dir"))
+        message_id = f"{rid}.answer"
+        text_open = False
+
+        async def open_text() -> None:
+            nonlocal text_open
+            if not text_open:
+                text_open = True
+                await self.emit(run_line(rid, TextMessageStartEvent(message_id=message_id, role="assistant")))
+
+        async def end(event: BaseEvent) -> None:
+            """Close the answer message (if it was opened), then send the run's final event."""
+            nonlocal text_open
+            if text_open:
+                text_open = False
+                await self.emit(run_line(rid, TextMessageEndEvent(message_id=message_id)))
+            await self.emit(run_line(rid, event))
+
         try:
+            await self.emit(run_line(rid, RunStartedEvent(thread_id=thread_id, run_id=rid)))
             # the request's model, then TWINLEX_MODEL from the env file, then the default model: same order as the translation pass
             model = req.get("model") or os.environ.get("TWINLEX_MODEL") or DEFAULT_MODEL
             if not isinstance(model, str) or not model.strip() or len(model) > 200:
                 raise BadRequest("model không hợp lệ")
             messages = await asyncio.to_thread(build_messages, req)  # read the paragraph map (can be tens of MB) off the event loop
             llm = self.llm_for(model.strip())
+            usage = None
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 async for part in llm.astream(messages):
                     if "delta" in part:
-                        await self.emit({"id": rid, "type": "delta", "text": part["delta"]})
+                        await open_text()
+                        await self.emit(run_line(rid, TextMessageContentEvent(message_id=message_id, delta=part["delta"])))
                     else:
-                        await self.emit({"id": rid, "type": "done", "usage": part["usage"]})
+                        usage = part["usage"]
+            await open_text()  # an empty answer is still one (empty) assistant message
+            await end(RunFinishedEvent(thread_id=thread_id, run_id=rid, result={"usage": usage}))
         except asyncio.CancelledError:
-            await self.emit({"id": rid, "type": "cancelled"})
+            await end(RunErrorEvent(message="Đã dừng theo yêu cầu", code=CANCELLED))
             raise
         except TimeoutError:
-            await self.emit({"id": rid, "type": "error", "message": "Hết thời gian chờ câu trả lời"})
-        except (BadRequest, LLMError, RuntimeError) as e:
-            await self.emit({"id": rid, "type": "error", "message": redact(str(e))})
+            await end(RunErrorEvent(message="Hết thời gian chờ câu trả lời", code=TIMEOUT))
+        except BadRequest as e:
+            await end(RunErrorEvent(message=redact(str(e)), code=BAD_REQUEST))
+        except (LLMError, RuntimeError) as e:
+            await end(RunErrorEvent(message=redact(str(e)), code=LLM_FAILED))
         except Exception as e:  # noqa: BLE001 - one broken request must not kill the process
-            await self.emit({"id": rid, "type": "error", "message": redact(f"{type(e).__name__}: {e}")})
+            await end(RunErrorEvent(message=redact(f"{type(e).__name__}: {e}"), code=INTERNAL))
         finally:
             self.tasks.pop(rid, None)
 
@@ -259,13 +322,13 @@ class Assistant:
                 task.cancel()
             return
         if kind != "ask":
-            await self.emit({"id": rid, "type": "error", "message": "type phải là ask hoặc cancel"})
+            await self.emit(run_error(rid, "type phải là ask hoặc cancel", BAD_REQUEST))
             return
         if rid in self.tasks:
-            await self.emit({"id": rid, "type": "error", "message": "id đang được dùng"})
+            await self.emit(run_error(rid, "id đang được dùng", BUSY))
             return
         if len(self.tasks) >= MAX_CONCURRENT:
-            await self.emit({"id": rid, "type": "error", "message": "Quá nhiều câu hỏi đang chạy cùng lúc"})
+            await self.emit(run_error(rid, "Quá nhiều câu hỏi đang chạy cùng lúc", BUSY))
             return
         self.tasks[rid] = asyncio.create_task(self.run_ask(req))
 

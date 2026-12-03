@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatStore } from "../../state/chat";
 import { initialState } from "../../state/store";
-import { fakeAssist, settle } from "../../test/fake-assist";
+import { delta, fakeAssist, finished, settle } from "../../test/fake-assist";
 import type { ChatFile } from "../../translate/sidecar";
 import { ChatTab, LongAnswer, SUGGESTIONS } from "./chat-tab";
 import { fakeReader, withState } from "./test-utils";
@@ -38,12 +38,12 @@ describe("tab Hỏi AI", () => {
     expect(screen.getByRole("status", { name: "Đang chờ trả lời" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Gửi" }).hasAttribute("disabled")).toBe(true);
     await act(async () => {
-      a.emit({ type: "delta", text: "Là cơ chế **chú ý**." });
+      a.emit(delta("Là cơ chế **chú ý**."));
       await settle();
     });
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
     await act(async () => {
-      a.emit({ type: "done", usage });
+      a.emit(finished(usage));
       await settle();
     });
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
@@ -62,7 +62,7 @@ describe("tab Hỏi AI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gửi" }));
     await act(() => settle());
     await act(async () => {
-      a.emit({ type: "delta", text: "đang" });
+      a.emit(delta("đang"));
       await settle();
     });
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));

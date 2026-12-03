@@ -33,3 +33,4 @@ Read from the current code; the stage that moves a reader onto the generated typ
 | `review/readable/older-and-broken.jsonl` | skips lines without `run_id`/`source_key` and broken lines | — | `prune_review_log` drops them |
 | `translations/readable/one-broken-item.json` | drops that item | — | drops that item |
 | `glossary-user-applied/readable/one-broken-item.json` | drops that item | — | drops that item |
+| `corpus-invalid/assist-event/*` (old `delta` line, event without `type`, event without `id`) | forwards the line; it ends no question (only an `id` with `event.type` `RUN_FINISHED`/`RUN_ERROR` does) | without `id`: dropped; otherwise the question ends with a local `RUN_ERROR` code `protocol` (checked with `@ag-ui/core`) | never reads it; its own lines pass `ag_ui.core` |

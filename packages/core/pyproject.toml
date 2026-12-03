@@ -25,6 +25,8 @@ dependencies = [
     "filelock>=3.12",
     # types generated from packages/contracts/schema (twinlex/contracts/, pydantic v2): readers and writers of intermediate files use them through contracts_io.py
     "pydantic>=2.14,<3",
+    # AG-UI events (pydantic models) of `assist --stdio`; the UI reads the same events with @ag-ui/core
+    "ag-ui-protocol>=1.0,<2",
 ]
 
 [project.scripts]

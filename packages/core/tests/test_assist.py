@@ -2,10 +2,12 @@
 
   uv run pytest -q packages/core/tests/test_assist.py
 
-Checks: the ready event; Explain and chat return deltas then done with usage; the context sent (source and translated paragraph, glossary
+Checks: the ready event; every question line is an AG-UI event (checked with `ag_ui.core`) in the {id, event} envelope, in run order;
+Explain and chat return text then RUN_FINISHED with usage; the context sent (source and translated paragraph, glossary
 terms only when they occur in the paragraph, summary, document title, delimiters against instructions embedded in the document); two
-questions run in parallel; cancel stops deltas within 1 second and closes the HTTP connection; a missing key reports an error without
-killing the process; a provider error containing the key does not leak the key into events or stderr; the model travels with each request;
+questions run in parallel without mixing ids; cancel (RUN_ERROR `cancelled`) stops text within 1 second and closes the HTTP
+connection; a missing key reports an error without killing the process; a provider error containing the key does not leak the key
+into events or stderr; the model travels with each request;
 bad requests (broken JSON, missing id, unknown mode, unknown out_dir, system role...) report an error rather than killing the process;
 messages with unknown keys still get an answer; closing stdin exits; a broken pipe on stdout exits; SIGTERM exits; time to first token.
 """
@@ -21,11 +23,67 @@ import time
 from pathlib import Path
 
 import pytest
+from ag_ui.core import Event
+from pydantic import TypeAdapter, ValidationError
 
 from support.paths import CORE
 
 SECRET = "sk-or-v1-testsecretkey1234567890abcdef"
 _PROCS: list[subprocess.Popen] = []  # every assist process of the tests, stopped at teardown even if a test fails midway
+AG_UI = TypeAdapter(Event)
+DELTA, DONE, ERROR = "TEXT_MESSAGE_CONTENT", "RUN_FINISHED", "RUN_ERROR"
+# Allowed next event types of one question (None: nothing received yet)
+RUN_ORDER = {
+    None: {"RUN_STARTED", ERROR},
+    "RUN_STARTED": {"TEXT_MESSAGE_START", ERROR},
+    "TEXT_MESSAGE_START": {DELTA, "TEXT_MESSAGE_END"},
+    DELTA: {DELTA, "TEXT_MESSAGE_END"},
+    "TEXT_MESSAGE_END": {DONE, ERROR},
+    DONE: set(),
+    ERROR: set(),
+}
+
+
+def flatten(line: str) -> dict:
+    """One stdout line as a flat dict: `ready` and session errors as they are; a question's line as {"id", **AG-UI event}, after
+    checking the event with the `ag_ui.core` models. Anything else is reported as NOT_JSON / NOT_AG_UI."""
+    try:
+        raw = json.loads(line)
+    except ValueError:
+        return {"type": "NOT_JSON", "raw": line}
+    if not isinstance(raw, dict) or "event" not in raw:
+        return raw
+    try:
+        AG_UI.validate_python(raw["event"])
+    except ValidationError as e:
+        return {"type": "NOT_AG_UI", "raw": line, "why": str(e)[:300]}
+    if set(raw) != {"id", "event"} or not isinstance(raw["id"], str):
+        return {"type": "NOT_AG_UI", "raw": line, "why": "envelope"}
+    return {"id": raw["id"], **raw["event"]}
+
+
+def cancelled(e: dict) -> bool:
+    return e.get("type") == ERROR and e.get("code") == "cancelled"
+
+
+def run_order_problems(events: list[dict]) -> list[str]:
+    """Order violations per question id, and text events whose messageId differs from the one opened for that question."""
+    state: dict[str, str | None] = {}
+    message: dict[str, str] = {}
+    problems = []
+    for e in events:
+        rid = e.get("id")
+        if rid is None or e.get("code") == "busy":  # a refused duplicate id is not part of the running question
+            continue
+        kind = e.get("type")
+        if kind not in RUN_ORDER[state.get(rid)]:
+            problems.append(f"{rid}: {state.get(rid)} → {kind}")
+        if kind == "TEXT_MESSAGE_START":
+            message[rid] = e["messageId"]
+        elif "messageId" in e and message.get(rid) != e["messageId"]:
+            problems.append(f"{rid}: messageId {e['messageId']} ≠ {message.get(rid)}")
+        state[rid] = None if kind in (DONE, ERROR) else kind  # an id may be reused once its question has ended
+    return problems
 
 
 @pytest.fixture(autouse=True)
@@ -56,10 +114,7 @@ class Client:
     def _read(self):
         try:
             for line in self.proc.stdout:
-                try:
-                    ev = json.loads(line)
-                except ValueError:
-                    ev = {"type": "NOT_JSON", "raw": line}
+                ev = flatten(line)
                 self.log.append(ev)
                 self.events.put(ev)
         except ValueError:  # the test closes stdout to simulate the app dying
@@ -86,7 +141,7 @@ class Client:
         return [e for e in self.log if e.get("id") == rid]
 
     def text(self, rid):
-        return "".join(e["text"] for e in self.of(rid) if e.get("type") == "delta")
+        return "".join(e["delta"] for e in self.of(rid) if e.get("type") == DELTA)
 
     def close(self):
         try:
@@ -172,20 +227,29 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
             "messages": [],
         }
     )
-    first = c.wait_for(lambda e: e.get("id") == "r1" and e.get("type") == "delta", 15)
+    first = c.wait_for(lambda e: e.get("id") == "r1" and e.get("type") == DELTA, 15)
     first_s = time.monotonic() - t0
-    done = c.wait_for(lambda e: e.get("id") == "r1" and e.get("type") == "done", 15)
+    done = c.wait_for(lambda e: e.get("id") == "r1" and e.get("type") == DONE, 15)
     check(first is not None and done is not None, "Explain trả delta rồi done")
     check(first_s < 3.0, f"chữ đầu tiên trong 3 giây với tiến trình đã sẵn sàng ({first_s:.2f} s)")
     check(
         done is not None
-        and done["usage"]["prompt_tokens"] > 0
-        and done["usage"]["completion_tokens"] > 0
-        and done["usage"]["cost_usd"] is not None,
-        "done có usage với tokens và tiền",
+        and done["result"]["usage"]["prompt_tokens"] > 0
+        and done["result"]["usage"]["completion_tokens"] > 0
+        and done["result"]["usage"]["cost_usd"] is not None
+        and done["runId"] == "r1",
+        "RUN_FINISHED có usage với tokens và tiền",
+    )
+    r1 = [e["type"] for e in c.of("r1")]
+    check(
+        r1[:2] == ["RUN_STARTED", "TEXT_MESSAGE_START"] and r1[-2:] == ["TEXT_MESSAGE_END", DONE] and set(r1[2:-2]) == {DELTA},
+        f"thứ tự sự kiện của một câu hỏi theo AG-UI ({r1[:3]}…)",
     )
     check("Trả lời thử nghiệm" in c.text("r1"), "các delta ghép lại thành câu trả lời")
-    check(all(e.get("type") != "NOT_JSON" for e in c.log), "stdout chỉ có JSON")
+    check(
+        all(e.get("type") not in ("NOT_JSON", "NOT_AG_UI") for e in c.log),
+        "stdout chỉ có JSON; mọi dòng của câu hỏi là sự kiện AG-UI hợp lệ",
+    )
     req = [r for r in stub_requests(stub_log) if r["event"] == "request"][-1]["body"]
     sys_msg = req["messages"][0]["content"]
     check(
@@ -225,7 +289,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
             ],
         }
     )
-    check(c.wait_for(lambda e: e.get("id") == "c1" and e.get("type") == "done") is not None, "chat trả done")
+    check(c.wait_for(lambda e: e.get("id") == "c1" and e.get("type") == DONE) is not None, "chat trả done")
     body = [r for r in stub_requests(stub_log, n) if r["event"] == "request"][-1]["body"]
     check(body["model"] == "stub-2", "model của request được dùng, không phải model lúc khởi động")
     check(
@@ -239,7 +303,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
     n = len(stub_requests(stub_log))
     many = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"tin {i}"} for i in range(31)]
     c.send({"id": "c2", "type": "ask", "mode": "chat", "model": "openai/stub", "out_dir": str(out), "messages": many})
-    c.wait_for(lambda e: e.get("id") == "c2" and e.get("type") == "done")
+    c.wait_for(lambda e: e.get("id") == "c2" and e.get("type") == DONE)
     body = [r for r in stub_requests(stub_log, n) if r["event"] == "request"][-1]["body"]
     check(len(body["messages"]) == 21 and body["messages"][1]["content"] == "tin 11", "chỉ 20 tin gần nhất được gửi")
     c.send(
@@ -253,7 +317,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
             "messages": [{"role": "user", "content": "y" * 20000}],
         }
     )
-    c.wait_for(lambda e: e.get("id") == "c3" and e.get("type") == "done")
+    c.wait_for(lambda e: e.get("id") == "c3" and e.get("type") == DONE)
     body = [r for r in stub_requests(stub_log) if r["event"] == "request"][-1]["body"]
     check(
         len(body["messages"][1]["content"]) == 8000 and body["messages"][0]["content"].count("x") < 4100,
@@ -265,23 +329,25 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
     c.send({"id": "s1", "type": "ask", **slow})
     c.send({"id": "s2", "type": "ask", **slow})
     check(
-        c.wait_for(lambda e: e.get("id") == "s1" and e.get("type") == "delta") is not None
-        and c.wait_for(lambda e: e.get("id") == "s2" and e.get("type") == "delta") is not None,
+        c.wait_for(lambda e: e.get("id") == "s1" and e.get("type") == DELTA) is not None
+        and c.wait_for(lambda e: e.get("id") == "s2" and e.get("type") == DELTA) is not None,
         "hai câu hỏi cùng ra delta",
     )
-    order = [e["id"] for e in c.log if e.get("id") in ("s1", "s2") and e.get("type") == "delta"]
+    order = [e["id"] for e in c.log if e.get("id") in ("s1", "s2") and e.get("type") == DELTA]
     check("s1" in order[:6] and "s2" in order[:6], "delta của hai câu hỏi xen kẽ, câu này không chặn câu kia")
     c.send({"id": "s1", "type": "cancel"})
-    cancelled = c.wait_for(lambda e: e.get("id") == "s1" and e.get("type") == "cancelled", 2)
-    check(cancelled is not None, "cancel được xác nhận trong 2 giây")
+    stopped = c.wait_for(lambda e: e.get("id") == "s1" and cancelled(e), 2)
+    check(stopped is not None, "cancel được xác nhận (RUN_ERROR mã cancelled) trong 2 giây")
+    s1 = [e["type"] for e in c.of("s1")]
+    check(s1[-2:] == ["TEXT_MESSAGE_END", ERROR], f"câu bị dừng đóng tin nhắn rồi mới kết thúc ({s1[-3:]})")
     mark = len([e for e in c.log if e.get("id") == "s1"])
     time.sleep(1.0)
     check(
         len([e for e in c.log if e.get("id") == "s1"]) == mark
-        and not [e for e in c.of("s1") if e.get("type") in ("done", "delta") and c.log.index(e) > c.log.index(cancelled)],
+        and not [e for e in c.of("s1") if e.get("type") in (DONE, DELTA) and c.log.index(e) > c.log.index(stopped)],
         "sau cancel không còn delta hay done của câu hỏi đó",
     )
-    check(c.wait_for(lambda e: e.get("id") == "s2" and e.get("type") == "done", 10) is not None, "câu hỏi kia vẫn chạy xong")
+    check(c.wait_for(lambda e: e.get("id") == "s2" and e.get("type") == DONE, 10) is not None, "câu hỏi kia vẫn chạy xong")
     check(
         any(r.get("event") == "client-disconnected" for r in stub_requests(stub_log)),
         "cancel đóng kết nối HTTP tới nhà cung cấp (token không bị tính thêm)",
@@ -300,24 +366,32 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
         }
     )
     check(
-        c.wait_for(lambda e: e.get("id") == "after" and e.get("type") == "done") is not None,
+        c.wait_for(lambda e: e.get("id") == "after" and e.get("type") == DONE) is not None,
         "cancel id không tồn tại hoặc đã xong không làm hỏng gì",
     )
     c.send({"id": "dup", "type": "ask", **slow})
-    c.wait_for(lambda e: e.get("id") == "dup" and e.get("type") == "delta")
+    c.wait_for(lambda e: e.get("id") == "dup" and e.get("type") == DELTA)
     c.send({"id": "dup", "type": "ask", **slow})
-    check(c.wait_for(lambda e: e.get("id") == "dup" and e.get("type") == "error") is not None, "id đang dùng bị từ chối")
+    check(c.wait_for(lambda e: e.get("id") == "dup" and e.get("type") == ERROR) is not None, "id đang dùng bị từ chối")
     c.send({"id": "dup", "type": "cancel"})
-    c.wait_for(lambda e: e.get("id") == "dup" and e.get("type") == "cancelled")
+    c.wait_for(lambda e: e.get("id") == "dup" and cancelled(e))
     for i in range(10):
         c.send({"id": f"m{i}", "type": "ask", **slow})
     check(
-        c.wait_for(lambda e: e.get("type") == "error" and "Quá nhiều" in e.get("message", ""), 5) is not None,
+        c.wait_for(lambda e: e.get("type") == ERROR and e.get("code") == "busy" and "Quá nhiều" in e.get("message", ""), 5) is not None,
         "quá 8 câu hỏi cùng lúc thì từ chối phần dư",
     )
     for i in range(10):
         c.send({"id": f"m{i}", "type": "cancel"})
     time.sleep(1.0)
+    accepted = {e["id"] for e in c.log if str(e.get("id", "")).startswith("m") and e.get("type") == "RUN_STARTED"}
+    check(len(accepted) == 8, f"đúng 8 câu hỏi chạy song song ({sorted(accepted)})")
+    check(
+        all(any(cancelled(e) for e in c.of(rid)) for rid in accepted),
+        "8 câu song song đều kết thúc bằng cancelled của chính id đó",
+    )
+    problems = run_order_problems(c.log)
+    check(not problems, f"mọi câu hỏi theo đúng thứ tự AG-UI, không lẫn id ({problems[:5]})")
 
     print("== request sai không làm chết tiến trình")
     bad = [
@@ -382,8 +456,12 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
     for line, rid in bad:
         before = len(c.log)
         c.send(line)
-        ev = c.wait_for(lambda e, b=before: c.log.index(e) >= b and e.get("type") == "error", 5)
-        check(ev is not None and (rid is None or ev.get("id") == rid), f"lỗi cho request sai {line[:40]!r}: {ev and ev.get('message')}")
+        ev = c.wait_for(lambda e, b=before: c.log.index(e) >= b and e.get("type") in ("error", ERROR), 5)
+        check(
+            ev is not None
+            and (ev.get("type") == "error" and "id" not in ev if rid is None else ev.get("id") == rid and ev.get("code") == "bad_request"),
+            f"lỗi cho request sai {line[:40]!r}: {ev and ev.get('message')}",
+        )
     # messages with unknown keys (on the line and on each message, like corpus/assist-request/unknown-key.jsonl) do not crash the assist
     # session
     c.send(
@@ -398,8 +476,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
         }
     )
     check(
-        c.wait_for(lambda e: e.get("id") == "u1" and e.get("type") == "done") is not None
-        and all(e.get("type") != "error" for e in c.of("u1")),
+        c.wait_for(lambda e: e.get("id") == "u1" and e.get("type") == DONE) is not None and all(e.get("type") != ERROR for e in c.of("u1")),
         "tin nhắn có khóa lạ vẫn được trả lời, phiên assist không sập",
     )
     c.send({"id": "u1", "type": "cancel", "lạ": True})
@@ -416,7 +493,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
         }
     )
     check(
-        c.wait_for(lambda e: e.get("id") == "ok" and e.get("type") == "done") is not None,
+        c.wait_for(lambda e: e.get("id") == "ok" and e.get("type") == DONE) is not None,
         "sau chuỗi request sai tiến trình vẫn trả lời; paragraph_id lạ chỉ thiếu đoạn",
     )
     check(len([r for r in stub_requests(stub_log) if r["event"] == "request"]) == sent + 1, "request sai không gọi LLM")
@@ -427,7 +504,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
     )
     c.send({"id": "after-big", "type": "ask", "mode": "explain", "model": "openai/stub", "out_dir": str(out), "selection": "abc"})
     check(
-        c.wait_for(lambda e: e.get("id") == "after-big" and e.get("type") == "done") is not None,
+        c.wait_for(lambda e: e.get("id") == "after-big" and e.get("type") == DONE) is not None,
         "sau dòng quá lớn tiến trình vẫn dùng được",
     )
 
@@ -442,7 +519,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
             "messages": [{"role": "user", "content": "[FAIL401]"}],
         }
     )
-    err = c.wait_for(lambda e: e.get("id") == "f1" and e.get("type") == "error", 30)
+    err = c.wait_for(lambda e: e.get("id") == "f1" and e.get("type") == ERROR, 30)
     check(
         err is not None and SECRET not in json.dumps(err) and "testsecretkey" not in json.dumps(err),
         f"lỗi 401 có chứa key nhưng sự kiện không lộ key: {err and err.get('message', '')[:100]}",
@@ -458,11 +535,11 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
         }
     )
     check(
-        c.wait_for(lambda e: e.get("id") == "cut" and e.get("type") in ("error", "done"), 30) is not None,
+        c.wait_for(lambda e: e.get("id") == "cut" and e.get("type") in (ERROR, DONE), 30) is not None,
         "nhà cung cấp ngắt kết nối giữa chừng thì có error hoặc done, không treo",
     )
     c.send({"id": "f2", "type": "ask", "mode": "explain", "model": "openai/stub", "out_dir": str(out), "selection": "abc"})
-    check(c.wait_for(lambda e: e.get("id") == "f2" and e.get("type") == "done") is not None, "sau lỗi nhà cung cấp lần hỏi sau vẫn chạy")
+    check(c.wait_for(lambda e: e.get("id") == "f2" and e.get("type") == DONE) is not None, "sau lỗi nhà cung cấp lần hỏi sau vẫn chạy")
     c.close()
     check(SECRET not in c.stderr and "testsecretkey" not in c.stderr, "stderr không chứa key")
     check(c.proc.returncode == 0, f"đóng stdin thì thoát mã 0 (được {c.proc.returncode})")
@@ -480,21 +557,21 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
             "selection": "abc",
         }
     )
-    err = nk.wait_for(lambda e: e.get("id") == "k1" and e.get("type") == "error")
+    err = nk.wait_for(lambda e: e.get("id") == "k1" and e.get("type") == ERROR)
     check(
         err is not None and "thiếu key" in err["message"] and "OPENROUTER_API_KEY" in err["message"],
         f"thiếu key báo lỗi tiếng Việt nêu tên biến: {err and err['message']}",
     )
     # empty model: use the core's default model (same order as the translation pass), do not make the user choose again
     nk.send({"id": "k0", "type": "ask", "mode": "explain", "model": "", "out_dir": str(out), "selection": "abc"})
-    err = nk.wait_for(lambda e: e.get("id") == "k0" and e.get("type") == "error")
+    err = nk.wait_for(lambda e: e.get("id") == "k0" and e.get("type") == ERROR)
     check(
         err is not None and "OPENROUTER_API_KEY" in err["message"] and "deepseek-chat" in err["message"],
         f"model trống dùng model mặc định: {err and err['message']}",
     )
     nk.send({"id": "k2", "type": "ask", "mode": "explain", "model": "anthropic/claude-sonnet-4-5", "out_dir": str(out), "selection": "abc"})
     check(
-        nk.wait_for(lambda e: e.get("id") == "k2" and e.get("type") == "error") is not None and nk.proc.poll() is None,
+        nk.wait_for(lambda e: e.get("id") == "k2" and e.get("type") == ERROR) is not None and nk.proc.poll() is None,
         "tiến trình sống và báo lỗi tiếp ở request sau",
     )
     nk.close()
@@ -532,13 +609,13 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
     iso.stdin.flush()
     seen = []
     for line in iso.stdout:
-        seen.append(json.loads(line))
-        if seen[-1].get("type") in ("error", "done"):
+        seen.append(flatten(line))
+        if seen[-1].get("type") in (ERROR, DONE):
             break
     iso.stdin.close()
     iso.wait(timeout=5)
     check(
-        seen[-1].get("type") == "error" and "thiếu key" in seen[-1].get("message", ""),
+        seen[-1].get("type") == ERROR and seen[-1].get("code") == "llm" and "thiếu key" in seen[-1].get("message", ""),
         f"file cấu hình trong thư mục làm việc không được nạp (kết quả: {seen[-1]})",
     )
 
@@ -564,7 +641,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
             "messages": [{"role": "user", "content": "[SLOW] dài dòng"}],
         }
     )
-    c3.wait_for(lambda e: e.get("id") == "t1" and e.get("type") == "delta")
+    c3.wait_for(lambda e: e.get("id") == "t1" and e.get("type") == DELTA)
     c3.proc.send_signal(signal.SIGTERM)
     try:
         code = c3.proc.wait(timeout=5)
@@ -583,7 +660,7 @@ def test_assist(check, stub_llm, tmp_path: Path) -> None:
             "messages": [{"role": "user", "content": "[SLOW] app chết"}],
         }
     )
-    c4.wait_for(lambda e: e.get("id") == "p1" and e.get("type") == "delta")
+    c4.wait_for(lambda e: e.get("id") == "p1" and e.get("type") == DELTA)
     c4.proc.stdout.close()  # the app died: nobody reads stdout any more
     try:
         code = c4.proc.wait(timeout=8)

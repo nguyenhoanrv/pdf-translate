@@ -18,7 +18,7 @@ file means for a user (when it is written, how it is used) is in [docs/file-form
 | `glossary-user-applied.schema.json` | `<out>/glossary-user.applied.json` | core → core, Rust |
 | `progress-event.schema.json` | one stdout line of `translate --progress-json` | core → Rust → UI |
 | `assist-request.schema.json` | one stdin line of `assist --stdio` | Rust → core |
-| `assist-event.schema.json` | one stdout line of `assist --stdio` | core → Rust → UI |
+| `assist-event.schema.json` | one stdout line of `assist --stdio`: `ready`, a session error, or an AG-UI event in an `{id, event}` envelope | core → Rust → UI (Rust adds its own `RUN_ERROR` lines) |
 | `model-catalog.schema.json` | the stdout line of `twinlex catalog` | core → Rust → UI |
 | `recents.schema.json` | `recents.json` (the library, app data directory) | Rust → Rust |
 
