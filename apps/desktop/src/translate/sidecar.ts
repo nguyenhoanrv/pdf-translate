@@ -26,8 +26,10 @@ export type Highlight = notes.Highlight;
 export type NotesFile = notes.NotesFile & { version: 2 };
 
 export type ChatEntry = chat.ChatEntry;
-/** The app only writes version 1. */
-export type ChatFile = chat.ChatFile & { version: 1 };
+export type ChatCitation = chat.ChatCitation;
+export type ChatScope = chat.ChatScope;
+/** The app only writes version 2 (Rust upgrades a version 1 file on read). */
+export type ChatFile = chat.ChatFile & { version: 2 };
 
 export type OverrideItem = overrides.OverrideItem;
 /** The app only writes version 1. */
@@ -41,7 +43,7 @@ export interface UserTerm {
 
 const empty = {
   notes: (): NotesFile => ({ version: 2, highlights: [] }),
-  chat: (): ChatFile => ({ version: 1, messages: [] }),
+  chat: (): ChatFile => ({ version: 2, messages: [] }),
   overrides: (): OverridesFile => ({ version: 1, items: {} }),
 };
 export { empty as emptySidecar };

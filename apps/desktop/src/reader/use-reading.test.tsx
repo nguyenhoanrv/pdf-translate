@@ -13,6 +13,7 @@ import { settle } from "../test/fake-assist";
 import type { TranslateResult } from "../translate/client";
 import type { NotesFile } from "../translate/sidecar";
 import fixture from "../pdf/fixtures/bert-paragraphs.json";
+import type { ChatThread } from "./sidebar/chat-runtime";
 import { selectionKeyFor, spansParagraphs, useReading } from "./use-reading";
 
 afterEach(() => {
@@ -41,24 +42,23 @@ function fakeReader() {
   return { reader, overlay, select: (s: PaneSelection | null) => act(() => on.select!(s)), click: (c: ParagraphClick | null) => act(() => on.click!(c)) };
 }
 
-async function setup() {
+async function setup(chat: ChatThread | null = null) {
   const files: Record<string, NotesFile> = { "/d": { version: 2, highlights: [] } };
   const notes = new NotesStore("/d", () => undefined, { load: async (d) => files[d], save: async (d, n) => void (files[d] = JSON.parse(JSON.stringify(n))) });
   await notes.load();
   const result = { out_dir: "/d" } as TranslateResult;
   const dispatch = vi.fn();
-  // Fake controller: `useReading` only reads state, notes, chat, dispatch, overrides, userGlossary, baseline
+  // Fake controller: `useReading` only reads state, notes, dispatch, overrides, userGlossary, baseline
   const controller = {
     state: { ...initialState, view: "split", translation: { mono: "/d/a.vi.pdf", dual: null, result, date: "2026-11-24" } },
     dispatch,
     notes,
-    chat: null,
     overrides: null,
     userGlossary: null,
     baseline: null,
   } as unknown as Controller;
   const r = fakeReader();
-  const hook = renderHook(() => useReading(r.reader, controller));
+  const hook = renderHook(() => useReading(r.reader, controller, chat));
   return { ...r, hook, notes, files, dispatch };
 }
 
@@ -191,6 +191,18 @@ describe("useReading: highlight 4 màu", () => {
     expect(await screen.findByText("Đã lưu giải thích thành ghi chú")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Xem" }));
     expect(t.dispatch).toHaveBeenCalledWith({ type: "set_sidebar", open: true, tab: "notes" });
+  });
+
+  it("Hỏi tiếp từ thẻ Giải thích: mở đầu chat của tài liệu bằng lời giải thích, mở tab Hỏi AI với vùng chọn, đóng thẻ", async () => {
+    const seedFromExplain = vi.fn(() => true);
+    const t = await setup({ seedFromExplain } as unknown as ChatThread);
+    t.select(selection("BERT"));
+    act(() => t.hook.result.current.toolbar.explain());
+    const open = t.hook.result.current.explain!;
+    act(() => t.hook.result.current.followUp(open, "BERT là mô hình."));
+    expect(seedFromExplain).toHaveBeenCalledWith({ quote: "BERT", paragraphId: undefined, side: "dst" }, "BERT là mô hình.");
+    expect(t.dispatch).toHaveBeenCalledWith({ type: "open_chat", context: { quote: "BERT", paragraphId: undefined, side: "dst" } });
+    expect(t.hook.result.current.explain).toBeNull();
   });
 
   it("bấm một đoạn thường bên bản dịch không có highlight: không mở thẻ Ghi chú", async () => {

@@ -44,7 +44,7 @@ describe("kiểu sinh ra dưới tên cũ", () => {
     expectTypeOf<RunRecord["model"]>().toEqualTypeOf<string | null>();
     expectTypeOf<RunRecord["pdf"]>().toEqualTypeOf<string>();
     expectTypeOf<NotesFile["version"]>().toEqualTypeOf<2>();
-    expectTypeOf<ChatFile["version"]>().toEqualTypeOf<1>();
+    expectTypeOf<ChatFile["version"]>().toEqualTypeOf<2>();
     expectTypeOf<OverridesFile["version"]>().toEqualTypeOf<1>();
     expectTypeOf<ParagraphMapFile["version"]>().toEqualTypeOf<1>();
     expectTypeOf<Extract<TranslateEvent, { type: "stage" }>["cost_usd"]>().toEqualTypeOf<number | null>();
@@ -57,7 +57,7 @@ describe("kiểu sinh ra dưới tên cũ", () => {
 /** The three files the app writes: rebuilds exactly the object the app sends to Rust to write (`NotesStore`, `ChatStore`, `OverridesStore`). */
 const written = {
   notes: (raw: unknown): NotesFile => ({ version: 2, highlights: sanitizeNotes(raw) }),
-  chat: (raw: unknown): ChatFile => ({ version: 1, messages: sanitizeChat(raw) }),
+  chat: (raw: unknown): ChatFile => ({ version: 2, messages: sanitizeChat(raw) }),
   overrides: (raw: unknown): OverridesFile => overridesFile(sanitizeOverrides(raw)),
 };
 
@@ -105,7 +105,7 @@ const patch = <T extends { id: string }>(list: T[], id: string, change: Partial<
 
 /**
  * Today's result of each `readable/` and `corpus-invalid/` file through the UI reader. Each file is `current.json` with one
- * broken spot in its first item (`h1`, `c1`, `p1-02-3f9a1c`, `p1-01-01b808`).
+ * broken spot in its first item (`h1`, `c1`, `p1-02-3f9a1c`, `p1-01-01b808`); the citation files of chat break the cited answer (`c4`).
  */
 const expected: Record<string, () => unknown> = {
   // notes: a broken id, side, page or color drops the highlight; another broken field is repaired; unknown keys are ignored; `version` and `offset < -1` are not checked.
@@ -121,7 +121,11 @@ const expected: Record<string, () => unknown> = {
   "corpus-invalid/notes/unknown-side.json": () => without(base.notes(), "h1"),
   "corpus-invalid/notes/unknown-top-key.json": () => base.notes(),
   "corpus-invalid/notes/version-string.json": () => base.notes(),
-  // chat: a broken role or content drops the message; unknown keys and `version` are not checked.
+  // chat: a broken role or content drops the message; a citation without a page is dropped; an unknown scope is left out; unknown keys
+  // (an excerpt stored in a citation included) are not kept; `version` is not checked.
+  "corpus-invalid/chat/citation-with-excerpt.json": () => base.chat(),
+  "corpus-invalid/chat/citation-without-page.json": () => patch(base.chat(), "c4", { citations: base.chat().find((m) => m.id === "c4")!.citations!.slice(0, 1) }),
+  "corpus-invalid/chat/unknown-scope.json": () => base.chat().map((m) => (m.id === "c4" ? Object.fromEntries(Object.entries(m).filter(([k]) => k !== "scope")) : m)),
   "corpus/chat/readable/one-broken-item.json": () => without(base.chat(), "c1"),
   "corpus-invalid/chat/missing-content.json": () => without(base.chat(), "c1"),
   "corpus-invalid/chat/negative-version.json": () => base.chat(),

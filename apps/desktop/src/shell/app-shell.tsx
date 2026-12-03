@@ -6,6 +6,7 @@ import type { Reader } from "../pdf/reader";
 import { LibraryScreen } from "../library/library-screen";
 import { useJobToasts } from "../library/use-job-toasts";
 import { ReaderScreen } from "../reader/reader-screen";
+import { ChatRuntimeHost, type ChatThread } from "../reader/sidebar/chat-runtime";
 import { StatsScreen } from "../stats/stats-screen";
 import type { Controller } from "../state/controller";
 import { DispatchContext, docJob, docWaiting, StateContext } from "../state/store";
@@ -93,7 +94,10 @@ export function AppShell({ controller, screen, onStats, onOnboarding }: { contro
   const [soloPick, setSolo] = useState<Solo>(null);
   const hasTwoPanes = twoPanes(state.view, state.translation);
   const solo = hasTwoPanes && !narrow ? soloPick : null;
-  const reading = useReading(reader, controller);
+  const [mountedChat, setChatThread] = useState<ChatThread | null>(null);
+  // A thread published by the host of a document that has since closed is never handed on.
+  const chat = mountedChat && mountedChat.store === controller.chat ? mountedChat : null;
+  const reading = useReading(reader, controller, chat);
   const book = useBookPlan(reader, state.translation, state.queue, state.doc?.path ?? null);
   const inReader = screen === "reader";
   const focus = focusMode && inReader;
@@ -200,6 +204,8 @@ export function AppShell({ controller, screen, onStats, onOnboarding }: { contro
     <StateContext.Provider value={state}>
       <DispatchContext.Provider value={dispatch}>
         <div className="flex h-full flex-col overflow-clip" data-app-shell>
+          {/* One chat runtime per open translation, outside the sidebar: an answer keeps streaming while the tab is hidden, and a document change unmounts it */}
+          {controller.chat && <ChatRuntimeHost key={controller.chat.outDir} store={controller.chat} assistDown={reading.assistDown} onThread={setChatThread} />}
           {inReader && !focus && (
             <ReaderTitleBar
               onLibrary={controller.closeDoc}
@@ -234,6 +240,7 @@ export function AppShell({ controller, screen, onStats, onOnboarding }: { contro
               reader={reader}
               onReader={setReader}
               reading={reading}
+              chat={chat}
               focus={focus}
               onExitFocus={() => setFocusMode(false)}
               narrow={narrow}

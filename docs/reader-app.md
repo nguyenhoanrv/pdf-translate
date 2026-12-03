@@ -156,6 +156,10 @@ What the core does with the edits is in [cli.md](cli.md#--rebuild) and [file-for
   (needs checking, review pass, cost per pass), Glossary, Notes (filter by colour; "Export PDF": choose the original or
   the translation and where to save, and the core writes a PDF with highlights in the right colours and notes as
   annotations to open in Preview) and Ask AI.
+- Ask AI is one conversation per document, saved in `chat.json` next to the translation. Answers stream in and are
+  always shown in full; Stop keeps the part already received, and an answer that failed is not saved. A long
+  conversation scrolls on its own while an answer arrives, with a button to jump back to the end. The input box stays
+  locked while the history is loading, and for good when `chat.json` cannot be read (the file is never overwritten).
 
 ## Shortcuts
 

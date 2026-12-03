@@ -1,0 +1,1 @@
+{"version":2,"messages":[{"id":"m1","role":"user","content":"Câu hỏi?","paragraph_id":"p1-01-aaaaaa","quote":"trích","created_at":"t"},{"id":"m2","role":"assistant","content":"Trả lời [1]","scope":"book","citations":[{"n":1,"page":51,"translated":false}],"created_at":"t"}]}

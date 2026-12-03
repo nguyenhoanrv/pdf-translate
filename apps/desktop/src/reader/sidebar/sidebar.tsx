@@ -4,12 +4,12 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Reader } from "../../pdf/reader";
-import type { ChatStore } from "../../state/chat";
 import type { UserGlossaryStore } from "../../state/edits";
 import type { NotesStore } from "../../state/notes";
 import { useAppState, useDispatch, type SidebarTab } from "../../state/store";
 import type { ExportReport } from "../../translate/client";
 import type { ReviewEntry } from "../../translate/sidecar";
+import type { ChatThread } from "./chat-runtime";
 import { ChatTab } from "./chat-tab";
 import { GlossaryTab } from "./glossary-tab";
 import { NotesTab, useNotes } from "./notes-tab";
@@ -64,7 +64,7 @@ function useMediaQuery(query: string): boolean {
 export interface SidebarProps {
   reader: Reader | null;
   notes: NotesStore | null;
-  chat: ChatStore | null;
+  chat: ChatThread | null;
   glossary: UserGlossaryStore | null;
   /** Paragraph edits rejected by the core (paragraph id → reason). */
   rejected: ReadonlyMap<string, string>;
@@ -164,7 +164,7 @@ export function Sidebar(props: SidebarProps) {
           <NotesTab store={notes} reader={reader} onEditNote={props.onEditNote} onExport={props.onExport} onOpenExported={props.onOpenExported} />
         </TabsContent>
         <TabsContent value="chat" className="flex min-h-0 flex-col">
-          <ChatTab store={props.chat} reader={reader} />
+          <ChatTab chat={props.chat} reader={reader} />
         </TabsContent>
       </div>
     </Tabs>

@@ -5,9 +5,10 @@ import { ask, type AskHandle, type AskRequest, type AssistEvent, type RawAssistE
 
 /** AG-UI events of a question, as the core writes them. */
 export const runStarted = (): AssistEvent => ({ type: EventType.RUN_STARTED, threadId: "t", runId: "r" });
-export const textStart = (): AssistEvent => ({ type: EventType.TEXT_MESSAGE_START, messageId: "m", role: "assistant" });
-export const delta = (text: string): AssistEvent => ({ type: EventType.TEXT_MESSAGE_CONTENT, messageId: "m", delta: text });
-export const textEnd = (): AssistEvent => ({ type: EventType.TEXT_MESSAGE_END, messageId: "m" });
+/** `messageId`: the core uses `<request id>.answer`, one per question; tests with a single question can keep the default. */
+export const textStart = (messageId = "m"): AssistEvent => ({ type: EventType.TEXT_MESSAGE_START, messageId, role: "assistant" });
+export const delta = (text: string, messageId = "m"): AssistEvent => ({ type: EventType.TEXT_MESSAGE_CONTENT, messageId, delta: text });
+export const textEnd = (messageId = "m"): AssistEvent => ({ type: EventType.TEXT_MESSAGE_END, messageId });
 export const finished = (usage: Usage | null): AssistEvent => ({ type: EventType.RUN_FINISHED, threadId: "t", runId: "r", result: { usage } });
 export const runError = (message: string, code?: string): AssistEvent => ({ type: EventType.RUN_ERROR, message, ...(code ? { code } : {}) });
 /** What the core (or Rust, for a question still waiting for startup) sends after Stop. */

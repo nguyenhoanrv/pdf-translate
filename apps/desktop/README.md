@@ -52,7 +52,24 @@ core's tags and placeholders (`{v1}`, `<b>`, `<style id='2'>`) that an edit must
 - CodeMirror inserts `<style>` tags at run time, allowed by `style-src 'unsafe-inline'` as for PDF.js.
 - Tests of this editor need `stubRangeLayout()` (`dialogs/token-editor-test-utils.ts`) because happy-dom does not
   compute layout.
-- Notes, chat and questions still use shadcn's `Textarea`.
+- Notes and questions use shadcn's `Textarea`.
+
+**Ask AI** (`reader/sidebar/`) is built on assistant-ui (`@assistant-ui/react`, `@assistant-ui/react-ag-ui`,
+`@ag-ui/client`, versions pinned exactly) styled with the app's own shadcn components (`Bubble`, `Message`,
+`InputGroup`).
+
+- `tauri-agent.ts`: `TauriAgent`, an `AbstractAgent` over `ask()` that passes the core's AG-UI events through as they
+  are. The only rewrite is Stop: the core's `RUN_ERROR` with code `cancelled` becomes `TEXT_MESSAGE_END` (if a text
+  is open) and `RUN_FINISHED` with outcome `cancelled`, so the runtime keeps the partial answer. Only user and
+  assistant text goes back to the model as history; tool calls and tool results are never resent.
+- `chat-runtime.tsx`: `ChatRuntimeHost` is mounted by `AppShell` once per open translation (`key={outDir}`), outside
+  the sidebar, so an answer keeps streaming while the tab is hidden and closing the document unmounts it. It publishes
+  a `ChatThread` (send with the quote card, seed from the Explain card, clear).
+- `state/chat.ts`: `ChatStore` only reads and writes `chat.json`; the runtime's history adapter loads it and appends
+  each question when sent and each answer once it settles.
+- `chat-tab.tsx`: every message part type is listed with an explicit renderer; text goes through `SafeMarkdown`, any
+  other part (tool call, data, image, unknown) renders nothing. `AssistantCloud` is never created, so the chat makes no
+  network request of its own (a test stubs `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and `sendBeacon`).
 
 **Adding a component.** Run `npx shadcn@4.23.0 add <name>` (the CLI is a pinned devDependency; do not use `@latest`).
 Read the generated files and the lockfile's `git diff` before committing. **Do not run `add popover` or
@@ -153,8 +170,8 @@ existing directory, never overwriting the original or the translation; the sourc
 reads `paragraphs.json`).
 
 - File names are fixed, never taken from the webview.
-- Data is type-checked by Rust (unknown fields refused, `version` matching each file: `notes.json` is 2, the other files
-  are 1), then serialised by Rust itself.
+- Data is type-checked by Rust (unknown fields refused, `version` matching each file: `notes.json` and `chat.json` are 2, the
+  other files are 1), then serialised by Rust itself.
 - Writes are atomic: a temporary file in the same directory, then a rename.
 - Files larger than 8 MB are refused. Only `paragraphs.json`, written by the core, may be up to 64 MB.
 - Reading a broken file reports an error and does not repair the file. Saving over a broken file keeps the old one as

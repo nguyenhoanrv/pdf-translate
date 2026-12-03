@@ -8,6 +8,7 @@ Thêm mục này trước khi gắn tag `vX.Y.Z`: CI lấy nó làm ghi chú c�
 - Tiêu đề trong bản dịch không còn bị thu nhỏ khi câu tiếng Việt dài hơn tiếng Anh: tiêu đề giữ đúng cỡ chữ gốc và kéo dài sang phải tới lề cột.
 - Danh sách tài liệu tham khảo giữ nguyên như bản gốc (mỗi mục một dòng, gạch chân đúng chỗ, link bấm được) thay vì bị dồn thành một đoạn rối; mục nào bạn đã tự sửa bản dịch thì vẫn giữ bản sửa của bạn.
 - Thẻ Giải thích: câu trả lời dài không còn đè lên dòng giá và các nút; cả thẻ cuộn được.
+- Tab Hỏi AI làm lại: câu trả lời luôn hiện đủ (bỏ nút "Xem thêm"), khung chat tự cuộn theo câu trả lời và có nút về cuối, bấm Dừng vẫn giữ phần đã nhận. Ô nhập bị khóa khi lịch sử đang nạp hoặc file `chat.json` hỏng (file hỏng không bị ghi đè). Lịch sử chat cũ vẫn mở được như trước.
 
 ## [0.1.3] - 2026-12-02
 

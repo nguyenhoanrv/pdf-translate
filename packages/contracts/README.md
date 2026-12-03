@@ -11,7 +11,7 @@ file means for a user (when it is written, how it is used) is in [docs/file-form
 | `paragraphs.schema.json` | `<out>/paragraphs.json` | core → core, Rust (pass-through), UI |
 | `overrides.schema.json` | `<out>/overrides.json` | app (Rust) → Rust, UI, core |
 | `notes.schema.json` | `<out>/notes.json` | app (Rust) → Rust, UI, core (`annotate`) |
-| `chat.schema.json` | `<out>/chat.json` | app (Rust) → Rust, UI |
+| `chat.schema.json` | `<out>/chat.json` (version 2: an answer may carry its `scope` and `citations`; Rust upgrades version 1 on read) | app (Rust) → Rust, UI |
 | `runs.schema.json` | one line of `<out>/runs.jsonl` | core → Rust |
 | `review.schema.json` | one line of `<out>/review.jsonl` | core → core, Rust |
 | `translations.schema.json` | `<out>/translations.json` | core → core, Rust |
