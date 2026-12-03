@@ -12,6 +12,10 @@ The translation and layout engine is [pdf2zh_next](https://github.com/PDFMathTra
   Vision on macOS) and the translation is redrawn with the background colour, text colour, font and size taken from the
   image itself.
 
+The reader app can also answer questions about the whole open book, including chapters not translated yet: the book is
+indexed on your machine with a small search model (downloaded once, about 135 MB, from this repository's GitHub
+Releases) and only the passages found are sent to your LLM provider.
+
 There are two ways to use it: the `twinlex` command line (the core) and a side-by-side reader app for macOS,
 Windows and Linux (`apps/desktop/`).
 
@@ -36,7 +40,7 @@ calls to the LLM provider). The installers are not signed, so the operating syst
   before running it (adjust the file name and folder):
 
   ```powershell
-  Unblock-File "$HOME\Downloads\Twinlex PDF_0.1.3_x64-setup.exe"
+  Unblock-File "$HOME\Downloads\Twinlex PDF_0.2.0_x64-setup.exe"
   ```
 
 - **Linux, x86_64 (Ubuntu 22.04 or later, Debian 12, Fedora 36 or later: glibc 2.35 or newer and WebKitGTK 4.1)**: the
