@@ -1,49 +1,49 @@
-import { zodResolver } from "@hookform/resolvers/zod";
-import { cn } from "cn";
-import { Check, Copy, CornerDownRight, Send, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Controller, useForm } from "react-hook-form";
-import { z } from "zod";
+import { ActionBarPrimitive, AssistantRuntimeProvider, ComposerPrimitive, MessagePrimitive, ThreadPrimitive, useAui, useAuiState, type ThreadMessage } from "@assistant-ui/react";
+import { ArrowDown, Check, Copy, CornerDownRight, Send, X } from "lucide-react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
 import { Message } from "@/components/ui/message";
-import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/components/ui/message-scroller";
 import { Spinner } from "@/components/ui/spinner";
 import type { Reader } from "../../pdf/reader";
-import { isActive } from "../../state/answer";
-import { showQuote, type ChatSnapshot, type ChatStore } from "../../state/chat";
+import { chatMeta, MAX_MESSAGE_CHARS, showQuote } from "../../state/chat";
 import { useAppState, useDispatch } from "../../state/store";
-import type { ChatEntry } from "../../translate/sidecar";
 import { SafeMarkdown } from "../safe-markdown";
+import type { ChatThread } from "./chat-runtime";
 import { PanelHead, PanelNote } from "./panel";
-
-const EMPTY: ChatSnapshot = { status: "loading", items: [], error: null, live: null, lastError: null };
-const none = () => () => undefined;
-
-export const useChat = (store: ChatStore | null): ChatSnapshot => useSyncExternalStore(store?.subscribe ?? none, store?.getSnapshot ?? (() => EMPTY));
-
-/** Question: trimmed, 1 to 8000 characters (the core also cuts at 8000). */
-const questionSchema = z.object({ question: z.string().trim().min(1, "Nhập câu hỏi").max(8000, "Câu hỏi dài tối đa 8000 ký tự") });
 
 /** Suggestions before anything is asked: generic questions, not tied to a specific document. */
 export const SUGGESTIONS = ["Tóm tắt ý chính của tài liệu này", "Giải thích các thuật ngữ quan trọng", "Tài liệu đưa ra kết luận gì?"];
 
-/** Ask AI tab: one Q&A thread per document, stored in chat.json. */
-export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Reader | null }) {
-  const { chatContext, chatFocus, settings } = useAppState();
-  const dispatch = useDispatch();
-  const snap = useChat(store);
-  const [confirmClear, setConfirmClear] = useState(false);
-  const { control, handleSubmit, reset, setError, setFocus, formState } = useForm({ resolver: zodResolver(questionSchema), defaultValues: { question: "" } });
-  const answering = !!snap.live && isActive(snap.live.status);
+/** Shown for every message part the app has no renderer for: nothing, never raw JSON or HTML. */
+const Nothing = () => null;
 
-  useEffect(() => {
-    setFocus("question");
-  }, [chatFocus, setFocus]);
+/**
+ * The only renderers of message parts. Each part type and each tool is listed explicitly; anything else (a tool the app does not know,
+ * a data part, a generative-UI part) renders nothing. Text goes through `SafeMarkdown` (answers) or plain text (questions).
+ */
+const explicitParts = {
+  Reasoning: Nothing,
+  Source: Nothing,
+  Image: Nothing,
+  File: Nothing,
+  Unstable_Audio: Nothing,
+  tools: { by_name: {}, Fallback: Nothing },
+  data: { by_name: {}, Fallback: Nothing },
+} satisfies ComponentProps<typeof MessagePrimitive.Parts>["components"];
+const QUESTION_PARTS = { ...explicitParts, Text: ({ text }: { text: string }) => <>{text}</> } satisfies ComponentProps<typeof MessagePrimitive.Parts>["components"];
+const ANSWER_PARTS = { ...explicitParts, Text: ({ text }: { text: string }) => <SafeMarkdown text={text} /> } satisfies ComponentProps<typeof MessagePrimitive.Parts>["components"];
 
-  if (!store)
+/** What a message of the thread needs from the tab around it. */
+const ReaderContext = createContext<Reader | null>(null);
+
+const quoteInfo = (m: Pick<ThreadMessage, "role" | "metadata">) => ({ role: m.role === "user" ? ("user" as const) : ("assistant" as const), ...chatMeta(m.metadata.custom) });
+
+/** Ask AI tab: one Q&A thread per document, stored in chat.json. `chat` is null until a translation is open. */
+export function ChatTab({ chat, reader }: { chat: ChatThread | null; reader: Reader | null }) {
+  if (!chat)
     return (
       <>
         <PanelHead title="Hỏi AI" />
@@ -52,24 +52,32 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
         </div>
       </>
     );
+  return (
+    <AssistantRuntimeProvider runtime={chat.runtime}>
+      <ReaderContext.Provider value={reader}>
+        <ChatPanel chat={chat} />
+      </ReaderContext.Provider>
+    </AssistantRuntimeProvider>
+  );
+}
 
-  // A reason from the store (e.g. the core is missing) shows in FieldError; on a successful send the field is cleared.
-  const send = handleSubmit(({ question }) => {
-    const reason = store.send(question, chatContext, settings.model);
-    if (reason) setError("root", { message: reason });
-    else reset({ question: "" });
-  });
+function ChatPanel({ chat }: { chat: ChatThread }) {
+  const { chatContext, chatFocus, settings } = useAppState();
+  const dispatch = useDispatch();
+  const aui = useAui();
+  const file = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+  const hasMessages = useAuiState((s) => s.thread.messages.length > 0);
+  const running = useAuiState((s) => s.thread.isRunning);
+  // False while answering, while the thread is locked (chat.json loading or broken), and while the input is empty.
+  const canSend = useAuiState((s) => s.composer.canSend);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const input = useRef<HTMLTextAreaElement | null>(null);
 
-  const ask = (question: string) => {
-    const reason = store.send(question, chatContext, settings.model);
-    if (reason) setError("root", { message: reason });
-  };
+  useEffect(() => {
+    input.current?.focus();
+  }, [chatFocus]);
 
-  const jump = (e: ChatEntry) => {
-    if (e.paragraph_id && reader?.overlay.revealParagraph(e.paragraph_id)) return;
-    const p = reader?.overlay.getMap()?.byId(e.paragraph_id);
-    if (p) reader?.goToPage(p.page);
-  };
+  const send = (question: string) => chat.send(question.slice(0, MAX_MESSAGE_CHARS), chatContext, settings.model);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -81,7 +89,7 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
               variant="destructive"
               size="xs"
               onClick={() => {
-                store.clear();
+                chat.clear();
                 setConfirmClear(false);
               }}
             >
@@ -92,84 +100,55 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
             </Button>
           </>
         ) : (
-          (snap.items.length > 0 || snap.live) && (
+          (hasMessages || running) && (
             <Button variant="ghost" size="sm" onClick={() => setConfirmClear(true)}>
               Xóa lịch sử
             </Button>
           )
         )}
       </PanelHead>
-      {snap.status === "broken" && <p className="p-3 text-sm">{snap.error}</p>}
+      {file.status === "broken" && <p className="p-3 text-sm">{file.error}</p>}
 
-      <MessageScrollerProvider autoScroll>
-        <MessageScroller>
-          <MessageScrollerViewport>
-            <MessageScrollerContent className="gap-3 p-3">
-              {snap.items.length === 0 && !snap.live && snap.status === "ready" && (
+      <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col">
+        <ThreadPrimitive.Viewport className="size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain">
+          <div className="flex h-max min-h-full flex-col gap-3 p-3">
+            {file.status === "ready" && (
+              <ThreadPrimitive.Empty>
                 <div className="flex flex-col gap-2">
                   <PanelNote>Hỏi về nội dung bài. Câu trả lời dựa trên đoạn gốc, bản dịch và bảng thuật ngữ của tài liệu. Bôi chọn chữ trên trang rồi bấm Hỏi để hỏi về đoạn đó.</PanelNote>
                   <div className="flex flex-col gap-1.5" aria-label="Gợi ý câu hỏi">
                     {SUGGESTIONS.map((s) => (
-                      <button key={s} type="button" className="rounded-lg bg-background px-3 py-2 text-left text-sm text-muted-foreground shadow-sm hover:text-primary disabled:opacity-60" disabled={answering} onClick={() => ask(s)}>
+                      <button key={s} type="button" className="rounded-lg bg-background px-3 py-2 text-left text-sm text-muted-foreground shadow-sm hover:text-primary disabled:opacity-60" disabled={running} onClick={() => send(s)}>
                         {s}
                       </button>
                     ))}
                   </div>
                 </div>
-              )}
-              {snap.items.map((e, i) => (
-                <MessageScrollerItem key={e.id} messageId={e.id} scrollAnchor={e.role === "user"}>
-                  <Message align={e.role === "user" ? "end" : "start"}>
-                    <Bubble variant={e.role === "user" ? "muted" : "ghost"} align={e.role === "user" ? "end" : "start"}>
-                      {showQuote(snap.items, i) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-auto justify-start py-1 text-left whitespace-normal"
-                          onClick={() => jump(e)}
-                          disabled={!e.paragraph_id}
-                          title={e.paragraph_id ? "Nhảy tới đoạn này" : "Đoạn này không có trong bản đồ đoạn"}
-                        >
-                          <span className="line-clamp-2">{e.quote}</span>
-                        </Button>
-                      )}
-                      {e.role === "user" ? <BubbleContent className="whitespace-pre-wrap">{e.content}</BubbleContent> : <LongAnswer text={e.content} />}
-                      {e.role === "assistant" && <CopyButton text={e.content} />}
-                    </Bubble>
-                  </Message>
-                </MessageScrollerItem>
-              ))}
-              {snap.live && (
-                <MessageScrollerItem messageId="live" aria-busy>
-                  <Message align="start">
-                    <Bubble variant="ghost">
-                      {!snap.live.text && snap.live.status === "waiting" && <Spinner aria-label="Đang chờ trả lời" />}
-                      {snap.live.text && (
-                        <BubbleContent className="font-serif text-base leading-relaxed">
-                          <SafeMarkdown text={snap.live.text} />
-                        </BubbleContent>
-                      )}
-                      <div>
-                        <Button variant="outline" size="xs" onClick={() => store.stop()} disabled={snap.live.status === "stopping"}>
-                          {snap.live.status === "stopping" ? "Đang dừng…" : "Stop"}
-                        </Button>
-                      </div>
-                    </Bubble>
-                  </Message>
-                </MessageScrollerItem>
-              )}
-              {snap.lastError && (
-                <p className="text-sm text-destructive" role="alert">
-                  {snap.lastError}
-                </p>
-              )}
-            </MessageScrollerContent>
-          </MessageScrollerViewport>
-          <MessageScrollerButton />
-        </MessageScroller>
-      </MessageScrollerProvider>
+              </ThreadPrimitive.Empty>
+            )}
+            <ThreadPrimitive.Messages components={{ UserMessage: Question, AssistantMessage: Answer }} />
+          </div>
+        </ThreadPrimitive.Viewport>
+        <ThreadPrimitive.ScrollToBottom
+          render={<Button variant="secondary" size="icon-sm" className="absolute bottom-4 left-1/2 -translate-x-1/2 border-border bg-background text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-0" />}
+        >
+          <ArrowDown />
+          <span className="sr-only">Cuộn xuống cuối</span>
+        </ThreadPrimitive.ScrollToBottom>
+      </ThreadPrimitive.Root>
 
-      <form className="flex flex-col gap-2 border-t p-3" onSubmit={send}>
+      <ComposerPrimitive.Root
+        className="flex flex-col gap-2 border-t p-3"
+        onSubmit={(e) => {
+          // The question goes out with its quote card and model (`ChatThread.send`), not through the composer's own send.
+          e.preventDefault();
+          const composer = aui.composer();
+          const text = composer.getState().text;
+          if (!text.trim() || !canSend) return;
+          send(text);
+          composer.setText("");
+        }}
+      >
         {chatContext && (
           <div className="flex items-center gap-1.5 rounded-md bg-hl-yellow/60 py-0.5 pr-0.5 pl-2 text-xs">
             <CornerDownRight className="size-3.5 shrink-0" aria-hidden />
@@ -181,105 +160,112 @@ export function ChatTab({ store, reader }: { store: ChatStore | null; reader: Re
             </Button>
           </div>
         )}
-        <Controller
-          name="question"
-          control={control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid || !!formState.errors.root}>
-              <InputGroup>
-                <InputGroupTextarea
-                  rows={3}
-                  placeholder={chatContext ? "Hỏi về phần đã chọn…" : "Hỏi về bài này…"}
-                  aria-label="Câu hỏi"
-                  aria-invalid={fieldState.invalid}
-                  {...field}
-                  onKeyDown={(e) => {
-                    // Enter sends; Shift+Enter inserts a newline; while composing diacritics (Vietnamese input method) Enter belongs to the input method
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      if (!answering) void send();
-                    }
-                  }}
-                />
-                <InputGroupAddon align="block-end">
-                  <InputGroupButton type="submit" variant="default" size="sm" className="ml-auto" disabled={answering || snap.status !== "ready"}>
-                    <Send />
-                    Gửi
-                  </InputGroupButton>
-                </InputGroupAddon>
-              </InputGroup>
-              <FieldError errors={[fieldState.error, formState.errors.root]} />
-              <p className="text-xs text-muted-foreground">Enter gửi · Shift+Enter xuống dòng</p>
-            </Field>
-          )}
-        />
-      </form>
+        <Field>
+          <InputGroup>
+            {/* Enter sends; Shift+Enter inserts a newline; while composing diacritics (Vietnamese input method) Enter belongs to the input method */}
+            <ComposerPrimitive.Input
+              ref={input}
+              submitMode="enter"
+              cancelOnEscape={false}
+              maxLength={MAX_MESSAGE_CHARS}
+              render={<InputGroupTextarea rows={3} placeholder={chatContext ? "Hỏi về phần đã chọn…" : "Hỏi về bài này…"} aria-label="Câu hỏi" />}
+            />
+            <InputGroupAddon align="block-end">
+              {/* A plain submit button (not the composer's own Send): the form's onSubmit attaches the quote card and the model */}
+              <InputGroupButton type="submit" variant="default" size="sm" className="ml-auto" disabled={!canSend}>
+                <Send />
+                Gửi
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
+          <p className="text-xs text-muted-foreground">Enter gửi · Shift+Enter xuống dòng</p>
+        </Field>
+      </ComposerPrimitive.Root>
     </div>
   );
 }
 
-/**
- * A finished answer: longer than two lines is clamped to two lines, with a "Xem thêm"/"Thu gọn" button (like `toggle-more` in the
- * mockup). The button shows only when the text really overflows the two-line box; re-measured when the text or the sidebar width changes.
- */
-export function LongAnswer({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-  const box = useRef<HTMLDivElement | null>(null);
-  const id = useId();
+/** A question: its quote card (when it differs from the previous question's) jumps to the paragraph. */
+function Question() {
+  const reader = useContext(ReaderContext);
+  // Select the stored object itself (a stable reference); parsing it in the selector would return a new object on every read.
+  const custom = useAuiState((s) => s.message.metadata.custom);
+  const meta = useMemo(() => chatMeta(custom), [custom]);
+  const showsQuote = useAuiState((s) => showQuote(s.thread.messages.map(quoteInfo), s.message.index));
 
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el || open) return;
-    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [text, open]);
+  const jump = () => {
+    if (meta.paragraph_id && reader?.overlay.revealParagraph(meta.paragraph_id)) return;
+    const p = reader?.overlay.getMap()?.byId(meta.paragraph_id);
+    if (p) reader?.goToPage(p.page);
+  };
 
   return (
-    <>
-      <BubbleContent ref={box} id={id} className={cn("font-serif text-base leading-relaxed", !open && "line-clamp-2")}>
-        <SafeMarkdown text={text} />
-      </BubbleContent>
-      {(overflows || open) && (
-        <div>
+    <MessagePrimitive.Root render={<Message align="end" />}>
+      <Bubble variant="muted" align="end">
+        {showsQuote && (
           <Button
-            type="button"
-            variant="link"
-            size="xs"
-            className="h-auto px-0 transition-colors motion-reduce:transition-none"
-            aria-expanded={open}
-            aria-controls={id}
-            onClick={() => setOpen(!open)}
+            variant="outline"
+            size="sm"
+            className="h-auto justify-start py-1 text-left whitespace-normal"
+            onClick={jump}
+            disabled={!meta.paragraph_id}
+            title={meta.paragraph_id ? "Nhảy tới đoạn này" : "Đoạn này không có trong bản đồ đoạn"}
           >
-            {open ? "Thu gọn" : "Xem thêm"}
+            <span className="line-clamp-2">{meta.quote}</span>
           </Button>
-        </div>
-      )}
-    </>
+        )}
+        <BubbleContent className="whitespace-pre-wrap">
+          <MessagePrimitive.Parts components={QUESTION_PARTS} />
+        </BubbleContent>
+      </Bubble>
+    </MessagePrimitive.Root>
   );
 }
 
-function CopyButton({ text }: { text: string }) {
-  const [done, setDone] = useState(false);
+/** An answer, always shown in full: dots while waiting, the streaming text with Stop, then Copy; an error under it when it failed. */
+function Answer() {
+  const aui = useAui();
+  const status = useAuiState((s) => s.message.status);
+  const hasText = useAuiState((s) => s.message.content.some((p) => p.type === "text" && p.text.length > 0));
+  const running = status?.type === "running";
+  const error = status?.type === "incomplete" && status.reason === "error" ? (typeof status.error === "string" && status.error ? status.error : "Trợ lý báo lỗi.") : null;
+
   return (
-    <div>
-      <Button
-        variant="ghost"
-        size="xs"
-        onClick={() =>
-          void navigator.clipboard.writeText(text).then(
-            () => setDone(true),
-            () => setDone(false),
-          )
-        }
-      >
-        {done ? <Check /> : <Copy />}
-        {done ? "Đã chép" : "Sao chép"}
-      </Button>
-    </div>
+    <MessagePrimitive.Root render={<Message align="start" />} aria-busy={running || undefined}>
+      <Bubble variant="ghost">
+        {running && !hasText && <Spinner aria-label="Đang chờ trả lời" />}
+        {hasText && (
+          <BubbleContent className="font-serif text-base leading-relaxed">
+            <MessagePrimitive.Parts components={ANSWER_PARTS} />
+          </BubbleContent>
+        )}
+        {running && (
+          <div>
+            <Button variant="outline" size="xs" onClick={() => aui.thread().cancelRun()}>
+              Stop
+            </Button>
+          </div>
+        )}
+        {error && (
+          <p className="text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        )}
+        {!running && !error && hasText && (
+          <div>
+            <ActionBarPrimitive.Copy render={<Button variant="ghost" size="xs" />} className="group/copy">
+              <Copy className="group-data-copied/copy:hidden" />
+              <Check className="hidden group-data-copied/copy:block" />
+              <CopyLabel />
+            </ActionBarPrimitive.Copy>
+          </div>
+        )}
+      </Bubble>
+    </MessagePrimitive.Root>
   );
+}
+
+function CopyLabel() {
+  const copied = useAuiState((s) => s.message.isCopied);
+  return <>{copied ? "Đã chép" : "Sao chép"}</>;
 }

@@ -12,8 +12,8 @@
 //!     or to the `out_dir` of an item in recents;
 //!   - it has a `result.json` that is a regular, readable file with `status` `ok`.
 //!
-//! Each JSON file type has its own version (`SidecarJson::VERSION`): `notes.json` is 2 (highlights with colors), `chat.json` and
-//! `overrides.json` are 1. An older file is upgraded in memory on read (`SidecarJson::upgrade`) and written back, at the current version,
+//! Each JSON file type has its own version (`SidecarJson::VERSION`): `notes.json` is 2 (highlights with colors), `chat.json` is 2
+//! (answers with a scope and citations), `overrides.json` is 1. An older file is upgraded in memory on read (`SidecarJson::upgrade`) and written back, at the current version,
 //! only when the user saves. A newer file (written by a newer app) is refused and not overwritten until the user saves again.
 
 use crate::recents;
@@ -249,7 +249,7 @@ pub(crate) fn write_atomic(dir: &Path, name: &str, bytes: &[u8], mode: u32, is_c
 
 // The shape of notes.json, chat.json and overrides.json comes from the schemas (`crate::contracts`, with `deny_unknown_fields`).
 // Rules beyond the shape (version, non-empty ids, pages from 1, offsets from -1) and the key order on disk are still hand-written here.
-use crate::contracts::chat::{ChatEntry, ChatFile, ChatRole};
+use crate::contracts::chat::{ChatCitation, ChatEntry, ChatFile, ChatRole, ChatScope};
 use crate::contracts::glossary_user_applied::AppliedTerm;
 use crate::contracts::notes::{Box4, Highlight, HighlightColor, NotesFile, Side};
 use crate::contracts::overrides::{OverrideItem, OverridesFile};
@@ -345,7 +345,7 @@ impl SidecarJson for NotesFile {
 
 impl SidecarJson for ChatFile {
     const FILE: &'static str = CHAT_FILE;
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     fn empty() -> Self {
         ChatFile { version: Self::VERSION, messages: vec![] }
     }
@@ -353,7 +353,28 @@ impl SidecarJson for ChatFile {
         self.version
     }
     fn check_items(&self) -> Result<(), String> {
-        self.messages.iter().try_for_each(|m| non_empty(&m.id, "id của tin nhắn"))
+        for m in &self.messages {
+            non_empty(&m.id, "id của tin nhắn")?;
+            for c in &m.citations {
+                if c.n == 0 {
+                    return Err(format!("tin nhắn {} có trích dẫn số 0 (đánh số từ 1)", m.id));
+                }
+                if c.page == 0 {
+                    return Err(format!("tin nhắn {} có trích dẫn trang 0 (trang đánh số từ 1)", m.id));
+                }
+            }
+        }
+        Ok(())
+    }
+    fn upgrade(from: u32, value: &mut serde_json::Value) -> Result<(), String> {
+        match from {
+            // Version 2 only added optional fields (`scope`, `citations`): a valid version 1 file is a version 2 file without them.
+            1 => {
+                value["version"] = 2.into();
+                Ok(())
+            }
+            _ => Err(format!("{CHAT_FILE}: không có bước nâng từ version {from}.")),
+        }
     }
     fn in_file_order(&self) -> impl Serialize {
         let ChatFile { messages, version } = self;
@@ -446,13 +467,42 @@ struct ChatEntryOut<'a> {
     paragraph_id: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     quote: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<ChatScope>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    citations: Vec<ChatCitationOut<'a>>,
     created_at: &'a str,
 }
 
 impl<'a> From<&'a ChatEntry> for ChatEntryOut<'a> {
     fn from(m: &'a ChatEntry) -> Self {
-        let ChatEntry { content, created_at, id, paragraph_id, quote, role } = m;
-        ChatEntryOut { id, role: *role, content, paragraph_id: paragraph_id.as_deref(), quote: quote.as_deref(), created_at }
+        let ChatEntry { citations, content, created_at, id, paragraph_id, quote, role, scope } = m;
+        ChatEntryOut {
+            id,
+            role: *role,
+            content,
+            paragraph_id: paragraph_id.as_deref(),
+            quote: quote.as_deref(),
+            scope: *scope,
+            citations: citations.iter().map(ChatCitationOut::from).collect(),
+            created_at,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct ChatCitationOut<'a> {
+    n: u32,
+    page: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    paragraph_id: Option<&'a str>,
+    translated: bool,
+}
+
+impl<'a> From<&'a ChatCitation> for ChatCitationOut<'a> {
+    fn from(c: &'a ChatCitation) -> Self {
+        let ChatCitation { n, page, paragraph_id, translated } = c;
+        ChatCitationOut { n: *n, page: *page, paragraph_id: paragraph_id.as_deref(), translated: *translated }
     }
 }
 
@@ -1189,10 +1239,28 @@ mod tests {
         assert!(!text.contains("\"note\": null"), "trường tùy chọn trống không được ghi null");
 
         let chat = ChatFile {
-            version: 1,
+            version: 2,
             messages: vec![
-                ChatEntry { id: "m1".into(), role: ChatRole::User, content: "Câu hỏi?\n```json\n{\"a\":1}\n```".into(), paragraph_id: Some("p1".into()), quote: Some("trích".into()), created_at: "t".into() },
-                ChatEntry { id: "m2".into(), role: ChatRole::Assistant, content: "Trả lời".into(), paragraph_id: None, quote: None, created_at: "t".into() },
+                ChatEntry {
+                    id: "m1".into(),
+                    role: ChatRole::User,
+                    content: "Câu hỏi?\n```json\n{\"a\":1}\n```".into(),
+                    paragraph_id: Some("p1".into()),
+                    quote: Some("trích".into()),
+                    scope: None,
+                    citations: vec![],
+                    created_at: "t".into(),
+                },
+                ChatEntry {
+                    id: "m2".into(),
+                    role: ChatRole::Assistant,
+                    content: "Trả lời [1]".into(),
+                    paragraph_id: None,
+                    quote: None,
+                    scope: Some(ChatScope::Book),
+                    citations: vec![ChatCitation { n: 1, page: 51, paragraph_id: None, translated: false }],
+                    created_at: "t".into(),
+                },
             ],
         };
         save_json(&dir, &chat).unwrap();
@@ -1253,7 +1321,8 @@ mod tests {
         // Right type but breaking the rules: nothing is written.
         let dir = scratch("malformed");
         assert!(save_json(&dir, &NotesFile { version: 1, highlights: vec![] }).unwrap_err().contains("version phải là 2"));
-        assert!(save_json(&dir, &ChatFile { version: 2, messages: vec![] }).unwrap_err().contains("version phải là 1"));
+        assert!(save_json(&dir, &ChatFile { version: 1, messages: vec![] }).unwrap_err().contains("version phải là 2"));
+        assert!(save_json(&dir, &ChatFile { version: 3, messages: vec![] }).unwrap_err().contains("version phải là 2"));
         assert!(save_json(&dir, &OverridesFile { version: 2, items: BTreeMap::new() }).unwrap_err().contains("version phải là 1"));
         let mut h = highlight("h");
         h.page = 0;
@@ -1495,9 +1564,9 @@ mod tests {
         assert_eq!(load_json::<NotesFile>(&dir).unwrap(), notes);
         let raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join(NOTES_FILE)).unwrap()).unwrap();
         assert_eq!((raw["version"].as_u64(), raw["highlights"][1]["color"].as_str()), (Some(2), Some("blue")));
-        // chat.json and overrides.json are still version 1.
+        // chat.json is version 2, overrides.json is still version 1.
         save_json(&dir, &ChatFile::empty()).unwrap();
-        assert!(fs::read_to_string(dir.join(CHAT_FILE)).unwrap().contains("\"version\":1"));
+        assert!(fs::read_to_string(dir.join(CHAT_FILE)).unwrap().contains("\"version\":2"));
         assert_eq!(OverridesFile::empty().version, 1);
     }
 
@@ -1544,6 +1613,69 @@ mod tests {
         assert_eq!(load_json::<NotesFile>(&dir).unwrap(), notes);
         let backups = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().contains(".hong-")).count();
         assert_eq!(backups, 0, "file cũ đọc được thì không bị coi là hỏng");
+    }
+
+    #[test]
+    fn chat_v1_loads_unchanged_and_is_only_rewritten_on_save() {
+        let dir = scratch("chatv1");
+        let raw = version_fixture("chat", 1);
+        fs::write(dir.join(CHAT_FILE), &raw).unwrap();
+        let chat = load_json::<ChatFile>(&dir).unwrap();
+        assert_eq!(chat.version, 2);
+        assert_eq!(chat.messages.iter().map(|m| m.content.as_str()).collect::<Vec<_>>(), ["Câu hỏi?", "Trả lời"]);
+        assert!(chat.messages.iter().all(|m| m.scope.is_none() && m.citations.is_empty()));
+        assert_eq!(fs::read_to_string(dir.join(CHAT_FILE)).unwrap(), raw, "chỉ đọc thì không ghi lại file");
+        save_json(&dir, &chat).unwrap();
+        assert!(fs::read_to_string(dir.join(CHAT_FILE)).unwrap().starts_with("{\"version\":2,"));
+        assert_eq!(load_json::<ChatFile>(&dir).unwrap(), chat);
+    }
+
+    #[test]
+    fn chat_citations_numbered_and_paged_from_one() {
+        let dir = scratch("chatcite");
+        let answer = |n: u32, page: u32| ChatFile {
+            version: 2,
+            messages: vec![ChatEntry {
+                id: "a".into(),
+                role: ChatRole::Assistant,
+                content: "x".into(),
+                paragraph_id: None,
+                quote: None,
+                scope: Some(ChatScope::Book),
+                citations: vec![ChatCitation { n, page, paragraph_id: None, translated: false }],
+                created_at: "t".into(),
+            }],
+        };
+        assert!(save_json(&dir, &answer(0, 3)).unwrap_err().contains("số 0"));
+        assert!(save_json(&dir, &answer(1, 0)).unwrap_err().contains("trang 0"));
+        assert!(!dir.join(CHAT_FILE).exists());
+        save_json(&dir, &answer(1, 3)).unwrap();
+        assert!(serde_json::from_str::<ChatFile>(r#"{"version":2,"messages":[{"id":"a","role":"assistant","content":"x","citations":[{"n":1,"page":1,"translated":true,"text":"đoạn sách"}],"created_at":"t"}]}"#).is_err(), "không lưu đoạn trích sách");
+        assert!(serde_json::from_str::<ChatFile>(r#"{"version":2,"messages":[{"id":"a","role":"assistant","content":"x","scope":"library","created_at":"t"}]}"#).is_err());
+    }
+
+    /// The citation table costs little: the longest history the app keeps (1000 messages), each answer with 20 citations, fits the limit.
+    #[test]
+    fn chat_with_a_full_history_of_cited_answers_fits_the_file_limit() {
+        let dir = scratch("chatsize");
+        let citations: Vec<ChatCitation> = (1..=20).map(|n| ChatCitation { n, page: 1000 + n, paragraph_id: Some(format!("p{n}-01-3f9a1c")), translated: n % 2 == 0 }).collect();
+        let messages = (0..1000)
+            .map(|i| ChatEntry {
+                id: format!("c{i:04}"),
+                role: ChatRole::Assistant,
+                content: "Câu trả lời có trích dẫn [1] ".repeat(60),
+                paragraph_id: None,
+                quote: None,
+                scope: Some(ChatScope::Book),
+                citations: citations.clone(),
+                created_at: "2026-12-03T10:00:00.000Z".into(),
+            })
+            .collect();
+        let chat = ChatFile { version: 2, messages };
+        save_json(&dir, &chat).unwrap();
+        let size = fs::metadata(dir.join(CHAT_FILE)).unwrap().len();
+        assert!(size < MAX_FILE_BYTES, "{size} byte");
+        assert_eq!(load_json::<ChatFile>(&dir).unwrap(), chat);
     }
 
     #[test]
@@ -1724,8 +1856,8 @@ mod tests {
         let notes = r#"{"highlights":[{"created_at":"2026-11-21T10:00:00+07:00","note":"ghi chú có <b>HTML</b> và 😀","offset":17,"text":"tự chú ý, \"đa đầu\"\nxuống dòng","rects":[[0.1,0.2,0.3,0.25],[0.1,0.26,0.5,0.3]],"color":"yellow","page":2,"side":"dst","paragraph_id":"p1-01-aaaaaa","id":"h1"},{"needs_review":true,"id":"h2","paragraph_id":"","side":"src","page":1,"color":"red","rects":[[0,0,1,1]],"text":"","offset":-1,"created_at":"t"}],"version":2}"#;
         let expected = "{\"version\":2,\"highlights\":[{\"id\":\"h1\",\"paragraph_id\":\"p1-01-aaaaaa\",\"side\":\"dst\",\"page\":2,\"color\":\"yellow\",\"rects\":[[0.1,0.2,0.3,0.25],[0.1,0.26,0.5,0.3]],\"text\":\"tự chú ý, \\\"đa đầu\\\"\\nxuống dòng\",\"offset\":17,\"note\":\"ghi chú có <b>HTML</b> và 😀\",\"created_at\":\"2026-11-21T10:00:00+07:00\"},{\"id\":\"h2\",\"paragraph_id\":\"\",\"side\":\"src\",\"page\":1,\"color\":\"red\",\"rects\":[[0.0,0.0,1.0,1.0]],\"text\":\"\",\"offset\":-1,\"created_at\":\"t\",\"needs_review\":true}]}\n";
         assert_eq!(String::from_utf8(rewritten::<NotesFile>(notes.as_bytes(), "fixed-notes")).unwrap(), expected);
-        let chat = r#"{"messages":[{"created_at":"t","quote":"trích","paragraph_id":"p1","content":"Câu hỏi?\n```json\n{\"a\":1}\n```","role":"user","id":"m1"},{"role":"assistant","id":"m2","content":"Trả lời","created_at":"t"}],"version":1}"#;
-        let expected = "{\"version\":1,\"messages\":[{\"id\":\"m1\",\"role\":\"user\",\"content\":\"Câu hỏi?\\n```json\\n{\\\"a\\\":1}\\n```\",\"paragraph_id\":\"p1\",\"quote\":\"trích\",\"created_at\":\"t\"},{\"id\":\"m2\",\"role\":\"assistant\",\"content\":\"Trả lời\",\"created_at\":\"t\"}]}\n";
+        let chat = r#"{"messages":[{"created_at":"t","quote":"trích","paragraph_id":"p1","content":"Câu hỏi?\n```json\n{\"a\":1}\n```","role":"user","id":"m1"},{"citations":[{"translated":true,"paragraph_id":"p3","page":3,"n":1},{"translated":false,"page":51,"n":2}],"role":"assistant","scope":"book","id":"m2","content":"Trả lời [1] [2]","created_at":"t"}],"version":2}"#;
+        let expected = "{\"version\":2,\"messages\":[{\"id\":\"m1\",\"role\":\"user\",\"content\":\"Câu hỏi?\\n```json\\n{\\\"a\\\":1}\\n```\",\"paragraph_id\":\"p1\",\"quote\":\"trích\",\"created_at\":\"t\"},{\"id\":\"m2\",\"role\":\"assistant\",\"content\":\"Trả lời [1] [2]\",\"scope\":\"book\",\"citations\":[{\"n\":1,\"page\":3,\"paragraph_id\":\"p3\",\"translated\":true},{\"n\":2,\"page\":51,\"translated\":false}],\"created_at\":\"t\"}]}\n";
         assert_eq!(String::from_utf8(rewritten::<ChatFile>(chat.as_bytes(), "fixed-chat")).unwrap(), expected);
         let overrides = r#"{"items":{"p2":{"translation":"Hai","src_text":"Two","source_key":"k2"},"p1":{"translation":"Xin chào {v1} <style id='2'>x</style>","source_key":"k1","src_text":"Hello {v1}"}},"version":1}"#;
         let expected = "{\"version\":1,\"items\":{\"p1\":{\"source_key\":\"k1\",\"src_text\":\"Hello {v1}\",\"translation\":\"Xin chào {v1} <style id='2'>x</style>\"},\"p2\":{\"source_key\":\"k2\",\"src_text\":\"Two\",\"translation\":\"Hai\"}}}\n";
@@ -1742,6 +1874,10 @@ mod tests {
         assert_in_order(&chat, &schema_order("chat", None), "chat.json");
         let item_order = schema_order("chat", Some("ChatEntry"));
         chat.get("messages").items().iter().for_each(|m| assert_in_order(m, &item_order, "a chat message"));
+        let citation_order = schema_order("chat", Some("ChatCitation"));
+        let citations: Vec<&Keys> = chat.get("messages").items().iter().filter(|m| m.names().contains(&"citations")).flat_map(|m| m.get("citations").items()).collect();
+        assert!(!citations.is_empty(), "corpus/chat/current.json phải có trích dẫn");
+        citations.iter().for_each(|c| assert_in_order(c, &citation_order, "a citation"));
         let overrides = Keys::parse(&rewritten::<OverridesFile>(&files("corpus/overrides")["current.json"], "order-overrides"));
         assert_in_order(&overrides, &schema_order("overrides", None), "overrides.json");
         let item_order = schema_order("overrides", Some("OverrideItem"));
@@ -1776,7 +1912,15 @@ mod tests {
         let ok = |b: &[u8]| parse_json::<ChatFile>(b).is_ok();
         assert_decisions("corpus/chat", &[("current.json", true), ("empty.json", true)], ok);
         assert_decisions("corpus/chat/readable", &[("one-broken-item.json", false)], ok);
-        let refused = ["missing-content.json", "negative-version.json", "unknown-key.json", "unknown-role.json"];
+        let refused = [
+            "citation-with-excerpt.json",
+            "citation-without-page.json",
+            "missing-content.json",
+            "negative-version.json",
+            "unknown-key.json",
+            "unknown-role.json",
+            "unknown-scope.json",
+        ];
         assert_decisions("corpus-invalid/chat", &refused.map(|n| (n, false)), ok);
 
         let ok = |b: &[u8]| parse_json::<OverridesFile>(b).is_ok();

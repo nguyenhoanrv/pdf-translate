@@ -85,10 +85,14 @@ def first_highlight(change):
 
 # ---------- chat.json ----------
 
-CHAT = {"version": 1, "messages": [
+CHAT = {"version": 2, "messages": [
     {"id": "c1", "role": "user", "content": "Đoạn này nói gì?", "paragraph_id": "p1-02-3f9a1c", "quote": "sparse routing", "created_at": "2026-11-20T09:20:00.000Z"},
     {"id": "c2", "role": "assistant", "content": "Đoạn này giới thiệu **định tuyến thưa**.", "created_at": "2026-11-20T09:20:05.000Z"},
-    {"id": "c3", "role": "user", "content": "Còn hình 2?", "created_at": "2026-11-20T09:21:00.000Z"},
+    {"id": "c3", "role": "user", "content": "Chương nào bàn về rate limiter?", "created_at": "2026-11-20T09:21:00.000Z"},
+    {"id": "c4", "role": "assistant", "content": "Chương 4 [1], và phần chưa dịch ở trang 51 [2].", "scope": "book", "citations": [
+        {"n": 1, "page": 12, "paragraph_id": "p12-03-7b2e40", "translated": True},
+        {"n": 2, "page": 51, "translated": False},
+    ], "created_at": "2026-11-20T09:21:06.000Z"},
 ]}
 
 
@@ -377,12 +381,15 @@ def corpus_files() -> dict[str, str]:
     f["corpus-invalid/notes/version-string.json"] = app({**NOTES, "version": "2"})
     # chat.json
     f["corpus/chat/current.json"] = app(CHAT)
-    f["corpus/chat/empty.json"] = app({"version": 1, "messages": []})
+    f["corpus/chat/empty.json"] = app({"version": 2, "messages": []})
     f["corpus/chat/readable/one-broken-item.json"] = app(first_message(lambda m: m.update(role="system")))
     f["corpus-invalid/chat/unknown-key.json"] = app(first_message(lambda m: m.update(pinned=True)))
     f["corpus-invalid/chat/unknown-role.json"] = app(first_message(lambda m: m.update(role="tool")))
     f["corpus-invalid/chat/missing-content.json"] = app(first_message(lambda m: m.pop("content")))
     f["corpus-invalid/chat/negative-version.json"] = app({**CHAT, "version": -1})
+    f["corpus-invalid/chat/citation-with-excerpt.json"] = app(patched(CHAT, lambda c: c["messages"][3]["citations"][0].update(text="excerpt of the book")))
+    f["corpus-invalid/chat/citation-without-page.json"] = app(patched(CHAT, lambda c: c["messages"][3]["citations"][1].pop("page")))
+    f["corpus-invalid/chat/unknown-scope.json"] = app(patched(CHAT, lambda c: c["messages"][3].update(scope="library")))
     # overrides.json
     f["corpus/overrides/current.json"] = app(OVERRIDES)
     f["corpus/overrides/empty.json"] = app({"version": 1, "items": {}})

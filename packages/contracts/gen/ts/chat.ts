@@ -9,13 +9,20 @@ import * as z from "zod";
  * via the `definition` "ChatRole".
  */
 export type ChatRole = "user" | "assistant";
+/**
+ * `passage`: the open passage, its summary and the glossary; `book`: excerpts found in the whole book.
+ *
+ * This interface was referenced by `ChatFile`'s JSON-Schema
+ * via the `definition` "ChatScope".
+ */
+export type ChatScope = "passage" | "book";
 
 /**
  * `<out>/chat.json`: the "Ask AI" conversation of one translation. Written by the app (Rust `save_chat`, compact JSON plus a newline); read by Rust (strict) and the web UI (`sanitizeChat`, field by field). The core never reads it.
  */
 export interface ChatFile {
   /**
-   * Format version, always 1.
+   * Format version, always 2 (assistant answers may carry `scope` and `citations`). Version 1 had neither field; Rust upgrades it on read (the file is only rewritten when the conversation changes), the web UI does not check the version.
    */
   version: number;
   messages: ChatEntry[];
@@ -40,9 +47,39 @@ export interface ChatEntry {
    */
   quote?: string;
   /**
+   * May be absent (an answer about the open passage): what an assistant answer was grounded on.
+   */
+  scope?: "passage" | "book";
+  /**
+   * May be absent (no citation): the `[n]` markers of an assistant answer and the place each one points to. Book excerpts are never stored.
+   */
+  citations?: ChatCitation[];
+  /**
    * ISO 8601.
    */
   created_at: string;
+}
+/**
+ * This interface was referenced by `ChatFile`'s JSON-Schema
+ * via the `definition` "ChatCitation".
+ */
+export interface ChatCitation {
+  /**
+   * Number of the `[n]` marker in the answer, from 1. 0 is rejected by Rust `check_items` and the web UI, not by the shape.
+   */
+  n: number;
+  /**
+   * 1-based page number of the cited excerpt. Page 0 is rejected by Rust `check_items` and the web UI, not by the shape.
+   */
+  page: number;
+  /**
+   * May be absent (page not translated, or no paragraph matched): paragraph of the translation the excerpt belongs to.
+   */
+  paragraph_id?: string;
+  /**
+   * Whether the page was translated when the answer was given.
+   */
+  translated: boolean;
 }
 
 /** chat.schema.json, with references to other schema files inlined. */
@@ -59,7 +96,7 @@ export const ChatFileJsonSchema: z.core.JSONSchema.JSONSchema = {
   ],
   "properties": {
     "version": {
-      "description": "Format version, always 1.",
+      "description": "Format version, always 2 (assistant answers may carry `scope` and `citations`). Version 1 had neither field; Rust upgrades it on read (the file is only rewritten when the conversation changes), the web UI does not check the version.",
       "type": "integer",
       "minimum": 0,
       "maximum": 4294967295
@@ -100,6 +137,17 @@ export const ChatFileJsonSchema: z.core.JSONSchema.JSONSchema = {
           "description": "May be absent: selection quoted at the top of a user message.",
           "type": "string"
         },
+        "scope": {
+          "description": "May be absent (an answer about the open passage): what an assistant answer was grounded on.",
+          "$ref": "#/definitions/ChatScope"
+        },
+        "citations": {
+          "description": "May be absent (no citation): the `[n]` markers of an assistant answer and the place each one points to. Book excerpts are never stored.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ChatCitation"
+          }
+        },
         "created_at": {
           "description": "ISO 8601.",
           "type": "string"
@@ -112,6 +160,45 @@ export const ChatFileJsonSchema: z.core.JSONSchema.JSONSchema = {
         "user",
         "assistant"
       ]
+    },
+    "ChatScope": {
+      "description": "`passage`: the open passage, its summary and the glossary; `book`: excerpts found in the whole book.",
+      "type": "string",
+      "enum": [
+        "passage",
+        "book"
+      ]
+    },
+    "ChatCitation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "n",
+        "page",
+        "translated"
+      ],
+      "properties": {
+        "n": {
+          "description": "Number of the `[n]` marker in the answer, from 1. 0 is rejected by Rust `check_items` and the web UI, not by the shape.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "page": {
+          "description": "1-based page number of the cited excerpt. Page 0 is rejected by Rust `check_items` and the web UI, not by the shape.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "paragraph_id": {
+          "description": "May be absent (page not translated, or no paragraph matched): paragraph of the translation the excerpt belongs to.",
+          "type": "string"
+        },
+        "translated": {
+          "description": "Whether the page was translated when the answer was given.",
+          "type": "boolean"
+        }
+      }
     }
   }
 };

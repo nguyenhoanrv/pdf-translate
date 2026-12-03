@@ -17,6 +17,7 @@ import { SelectionBar } from "./floating/selection-bar";
 import type { useReading } from "./use-reading";
 import { Panes } from "./panes";
 import type { Solo } from "./split-view";
+import type { ChatThread } from "./sidebar/chat-runtime";
 import { Sidebar } from "./sidebar/sidebar";
 import { discardOverride, RejectedCard } from "./rejected-card";
 
@@ -28,6 +29,8 @@ interface Props {
   reader: Reader | null;
   onReader(reader: Reader | null): void;
   reading: ReturnType<typeof useReading>;
+  /** Chat thread of the open translation (null while none is mounted). */
+  chat: ChatThread | null;
   /** Focus mode: hide the sidebar, show the exit button. */
   focus: boolean;
   onExitFocus(): void;
@@ -46,7 +49,7 @@ interface Props {
 }
 
 /** Reader screen below the title bar: sidebar, two panes, floating page bar, and the floating bars on selection or paragraph click. */
-export function ReaderScreen({ controller, reader, onReader, reading, focus, onExitFocus, narrow, pane, onPane, solo, onSolo, onTranslate, onOpenSettings, onShowLog, onOpenReview }: Props) {
+export function ReaderScreen({ controller, reader, onReader, reading, chat, focus, onExitFocus, narrow, pane, onPane, solo, onSolo, onTranslate, onOpenSettings, onShowLog, onOpenReview }: Props) {
   const { state } = controller;
   const latest = useRef(state);
   latest.current = state;
@@ -77,7 +80,7 @@ export function ReaderScreen({ controller, reader, onReader, reading, focus, onE
         <Sidebar
           reader={reader}
           notes={controller.notes}
-          chat={controller.chat}
+          chat={chat}
           glossary={controller.userGlossary}
           rejected={reading.rejected}
           edited={sidebarEdited}

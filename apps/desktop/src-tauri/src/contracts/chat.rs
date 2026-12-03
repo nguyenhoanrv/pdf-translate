@@ -4,10 +4,27 @@
 #![allow(clippy::match_single_binding)]
 #![allow(clippy::clone_on_copy)]
 
+#[doc = "`ChatCitation`"]
+#[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ChatCitation {
+    #[doc = "Number of the `[n]` marker in the answer, from 1. 0 is rejected by Rust `check_items` and the web UI, not by the shape."]
+    pub n: u32,
+    #[doc = "1-based page number of the cited excerpt. Page 0 is rejected by Rust `check_items` and the web UI, not by the shape."]
+    pub page: u32,
+    #[doc = "May be absent (page not translated, or no paragraph matched): paragraph of the translation the excerpt belongs to."]
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub paragraph_id: ::std::option::Option<::std::string::String>,
+    #[doc = "Whether the page was translated when the answer was given."]
+    pub translated: bool,
+}
 #[doc = "`ChatEntry`"]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ChatEntry {
+    #[doc = "May be absent (no citation): the `[n]` markers of an assistant answer and the place each one points to. Book excerpts are never stored."]
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub citations: ::std::vec::Vec<ChatCitation>,
     pub content: ::std::string::String,
     #[doc = "ISO 8601."]
     pub created_at: ::std::string::String,
@@ -20,13 +37,16 @@ pub struct ChatEntry {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub quote: ::std::option::Option<::std::string::String>,
     pub role: ChatRole,
+    #[doc = "May be absent (an answer about the open passage): what an assistant answer was grounded on."]
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub scope: ::std::option::Option<ChatScope>,
 }
 #[doc = "`<out>/chat.json`: the \"Ask AI\" conversation of one translation. Written by the app (Rust `save_chat`, compact JSON plus a newline); read by Rust (strict) and the web UI (`sanitizeChat`, field by field). The core never reads it."]
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ChatFile {
     pub messages: ::std::vec::Vec<ChatEntry>,
-    #[doc = "Format version, always 1."]
+    #[doc = "Format version, always 2 (assistant answers may carry `scope` and `citations`). Version 1 had neither field; Rust upgrades it on read (the file is only rewritten when the conversation changes), the web UI does not check the version."]
     pub version: u32,
 }
 #[doc = "`ChatRole`"]
@@ -73,6 +93,57 @@ impl ::std::convert::TryFrom<&str> for ChatRole {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for ChatRole {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+#[doc = "`passage`: the open passage, its summary and the glossary; `book`: excerpts found in the whole book."]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum ChatScope {
+    #[serde(rename = "passage")]
+    Passage,
+    #[serde(rename = "book")]
+    Book,
+}
+impl ::std::fmt::Display for ChatScope {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Passage => f.write_str("passage"),
+            Self::Book => f.write_str("book"),
+        }
+    }
+}
+impl ::std::str::FromStr for ChatScope {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "passage" => Ok(Self::Passage),
+            "book" => Ok(Self::Book),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ChatScope {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ChatScope {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,

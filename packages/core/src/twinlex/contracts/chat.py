@@ -3,11 +3,48 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal
-from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictInt, StrictStr
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+)
 
 
 class ChatRole(RootModel[Literal["user", "assistant"]]):
     root: Literal["user", "assistant"]
+
+
+class ChatScope(RootModel[Literal["passage", "book"]]):
+    root: Literal["passage", "book"]
+    """
+    `passage`: the open passage, its summary and the glossary; `book`: excerpts found in the whole book.
+    """
+
+
+class ChatCitation(BaseModel):
+    model_config = ConfigDict(
+        extra="allow",
+    )
+    n: Annotated[StrictInt, Field(ge=0, le=4294967295)]
+    """
+    Number of the `[n]` marker in the answer, from 1. 0 is rejected by Rust `check_items` and the web UI, not by the shape.
+    """
+    page: Annotated[StrictInt, Field(ge=0, le=4294967295)]
+    """
+    1-based page number of the cited excerpt. Page 0 is rejected by Rust `check_items` and the web UI, not by the shape.
+    """
+    paragraph_id: StrictStr | None = None
+    """
+    May be absent (page not translated, or no paragraph matched): paragraph of the translation the excerpt belongs to.
+    """
+    translated: StrictBool
+    """
+    Whether the page was translated when the answer was given.
+    """
 
 
 class ChatEntry(BaseModel):
@@ -28,6 +65,14 @@ class ChatEntry(BaseModel):
     """
     May be absent: selection quoted at the top of a user message.
     """
+    scope: ChatScope | None = None
+    """
+    May be absent (an answer about the open passage): what an assistant answer was grounded on.
+    """
+    citations: list[ChatCitation] | None = None
+    """
+    May be absent (no citation): the `[n]` markers of an assistant answer and the place each one points to. Book excerpts are never stored.
+    """
     created_at: StrictStr
     """
     ISO 8601.
@@ -44,6 +89,6 @@ class ChatFile(BaseModel):
     )
     version: Annotated[StrictInt, Field(ge=0, le=4294967295)]
     """
-    Format version, always 1.
+    Format version, always 2 (assistant answers may carry `scope` and `citations`). Version 1 had neither field; Rust upgrades it on read (the file is only rewritten when the conversation changes), the web UI does not check the version.
     """
     messages: list[ChatEntry]

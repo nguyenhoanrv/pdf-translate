@@ -16,6 +16,7 @@ import type { Highlight, HighlightColor } from "../translate/sidecar";
 import { centerAnchor, highlightRect, pointAnchor, type AnchorRect } from "./floating/anchor";
 import type { ExplainTarget } from "./floating/explain-card";
 import { meaningOf } from "./floating/highlight-colors";
+import type { ChatThread } from "./sidebar/chat-runtime";
 import { useReaderSnapshot } from "./use-reader";
 import { keyHint } from "@/lib/platform";
 
@@ -63,8 +64,9 @@ export function selectionKeyFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrl
   return k === "h" ? "highlight" : k === "n" ? "note" : k === "e" ? "explain" : null;
 }
 
-export function useReading(reader: Reader | null, controller: Controller) {
-  const { state, notes, chat, dispatch, overrides, userGlossary, baseline } = controller;
+/** `chat` is the chat thread of the open document (null while none is mounted): "Hỏi tiếp" on the Explain card seeds it. */
+export function useReading(reader: Reader | null, controller: Controller, chat: ChatThread | null = null) {
+  const { state, notes, dispatch, overrides, userGlossary, baseline } = controller;
   const { translation, view, parmap } = state;
   const [selection, setSelection] = useState<PaneSelection | null>(null);
   const [explain, setExplain] = useState<ExplainOpen | null>(null);
@@ -365,11 +367,8 @@ export function useReading(reader: Reader | null, controller: Controller) {
     setExplain(null);
   };
 
-  // The assistant process died for good: a streaming chat answer reports an error instead of waiting forever.
+  // The assistant process died for good: a streaming chat answer (`ChatRuntimeHost`) and the Explain card report an error instead of waiting forever.
   const assistDown = state.assist?.status === "failed" ? `Trợ lý đã dừng${state.assist.message ? `: ${state.assist.message}` : "."}` : null;
-  useEffect(() => {
-    if (assistDown) chat?.failLive(assistDown);
-  }, [assistDown, chat]);
 
   const editParagraph = editing ? (map?.byId(editing) ?? null) : null;
   /** "Sửa bản dịch" on the selection bar: only on the translated side in two-pane mode, when there is a map and a place to store edits. */
