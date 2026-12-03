@@ -9,6 +9,7 @@ from ... import parmap
 from ...events import Progress
 from ...memory import source_key
 from ..context import RunContext
+from . import retouch
 from .translate import BabeldocPass, babeldoc_cache_dir, babeldoc_run
 
 
@@ -107,6 +108,7 @@ def run(ctx: RunContext) -> list[dict]:
             ctx.progress.progress("translate", 100.0, message="Dựng bản đồ đoạn")
             records = map_pass(ctx, pages)
         records = _merge_rows(ctx, records)
+        records = retouch.run(ctx, records)  # edits the output PDFs: the map must carry the boxes of what is finally drawn
         path = parmap.write_map(out_dir, ctx.pdf.name, records, ctx.started_at)
         result.paragraph_map = str(path)
         result.paragraph_count = len(records)

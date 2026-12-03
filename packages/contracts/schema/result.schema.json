@@ -76,7 +76,7 @@
       "additionalProperties": { "$ref": "#/definitions/PassUsage" }
     },
     "Timing": {
-      "description": "Seconds per measured step (`glossary_s`, `translate_s`, `toc_s`, `figures_s`, `map_s`, `ocr_s`, `vision_s`, `render_s`); a step that did not run is absent.",
+      "description": "Seconds per measured step (`glossary_s`, `translate_s`, `toc_s`, `figures_s`, `map_s`, `retouch_s`, `ocr_s`, `vision_s`, `render_s`); a step that did not run is absent.",
       "type": "object",
       "additionalProperties": { "type": "number" }
     },

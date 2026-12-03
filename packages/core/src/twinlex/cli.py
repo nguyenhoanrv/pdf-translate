@@ -1,6 +1,6 @@
 """Lệnh `twinlex`.
 
-  twinlex translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] [--image-mode auto|overlay|babeldoc] [--no-toc] [--no-figure-labels] [--rebuild | --append] [--progress-json] ...
+  twinlex translate <file.pdf> [--out DIR] [--glossary CSV] [--no-review] [--pages 1-3] [--image-mode auto|overlay|babeldoc] [--no-toc] [--no-figure-labels] [--no-retouch] [--rebuild | --append] [--progress-json] ...
   twinlex glossary  <file.pdf> --out <glossary.csv> [--core CSV] [--no-review] [--pages 1-3]
   twinlex ocr       <scan.pdf> <out.pdf> [--lang eng]
   twinlex proxy     [--port 8765] [--log FILE] [--dump FILE] [--no-review]
@@ -141,6 +141,7 @@ def _cmd_translate(args):
         ignore_cache=args.ignore_cache,
         toc=not args.no_toc,
         figure_labels=not args.no_figure_labels,
+        retouch=not args.no_retouch,
         rebuild=args.rebuild,
         append=args.append,
         port=args.port,
@@ -325,6 +326,12 @@ def _add_translate(sub) -> None:
     )
     t.add_argument(
         "--no-toc", action="store_true", help="không dựng lại trang mục lục theo cột của trang gốc (giữ nguyên kết quả BabelDOC)"
+    )
+    t.add_argument(
+        "--no-retouch",
+        action="store_true",
+        help="không vẽ lại tiêu đề bị BabelDOC thu nhỏ và không lấy lại bản gốc cho danh sách tài liệu tham khảo "
+        "(giữ nguyên kết quả BabelDOC)",
     )
     t.add_argument(
         "--no-figure-labels",

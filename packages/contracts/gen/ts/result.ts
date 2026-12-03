@@ -202,7 +202,7 @@ export interface TranslateResult {
   first_run?: FirstRun;
 }
 /**
- * Seconds per measured step (`glossary_s`, `translate_s`, `toc_s`, `figures_s`, `map_s`, `ocr_s`, `vision_s`, `render_s`); a step that did not run is absent.
+ * Seconds per measured step (`glossary_s`, `translate_s`, `toc_s`, `figures_s`, `map_s`, `retouch_s`, `ocr_s`, `vision_s`, `render_s`); a step that did not run is absent.
  *
  * This interface was referenced by `TranslateResult`'s JSON-Schema
  * via the `definition` "Timing".
@@ -707,7 +707,7 @@ export const TranslateResultJsonSchema: z.core.JSONSchema.JSONSchema = {
       }
     },
     "Timing": {
-      "description": "Seconds per measured step (`glossary_s`, `translate_s`, `toc_s`, `figures_s`, `map_s`, `ocr_s`, `vision_s`, `render_s`); a step that did not run is absent.",
+      "description": "Seconds per measured step (`glossary_s`, `translate_s`, `toc_s`, `figures_s`, `map_s`, `retouch_s`, `ocr_s`, `vision_s`, `render_s`); a step that did not run is absent.",
       "type": "object",
       "additionalProperties": {
         "type": "number"

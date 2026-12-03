@@ -58,6 +58,7 @@ The ones used most often. Positional: the PDF, then optional arguments for pdf2z
 | `--rebuild` | Rebuild the translation already in `--out`; see [below](#--rebuild) |
 | `--no-toc` | Do not rebuild contents pages; see [below](#--no-toc) |
 | `--no-figure-labels` | Do not translate text inside image figures; see [below](#--no-figure-labels) |
+| `--no-retouch` | Keep BabelDOC's shrunk headings and reflowed reference lists; see [below](#--no-retouch) |
 | `--no-dual`, `--no-mono` | Do not write the bilingual PDF, or the Vietnamese-only PDF |
 | `--port PORT` | Port of the review proxy (default 8765) |
 | `--timeout SECONDS` | Timeout of each translation request |
@@ -110,6 +111,30 @@ figures is translated by BabelDOC.
 
 The result is recorded under `figures` in `result.json`, and the labels appear in `paragraphs.json` with `kind`
 `image`. An error in this step is only a warning; BabelDOC's version is kept. `--no-figure-labels` turns the step off.
+
+### `--no-retouch`
+
+By default, two things BabelDOC lays out badly are repaired on the mono and bilingual PDFs while the paragraph map is
+built, so the map's boxes match what is drawn:
+
+- A one-line heading drawn below 90% of its original size (BabelDOC keeps the heading box as wide as the English text
+  and shrinks the longer Vietnamese one) is redrawn at the original size, weight, serif style and colour, extending to
+  the right up to the column edge or the first thing in the way. If it still does not fit, it shrinks to 80% of the
+  original size, then wraps when there is room below; otherwise BabelDOC's version stays. A heading with italic,
+  superscript or formula parts is left alone, since the redraw uses one plain font.
+- A reference list is replaced with the same region of the original page: original language, one entry per line,
+  underlines in place and links clickable. BabelDOC would merge the entries into one paragraph, leave the URL
+  underlines at their old positions and drop the links. A paragraph counts as a reference when it follows a bold or
+  larger heading such as "References", "Bibliography", "参考文献" or "Tài liệu tham khảo" (up to the next heading) and
+  looks like an entry (a year, a URL, a DOI or a leading number); outside such a section, only a list `[1] … [2] …`
+  numbered in order with a URL in every entry counts. A reference you edited by hand keeps your translation. The
+  paragraph map keeps the machine translation in `dst_raw`, so a rebuild is not reported as pending.
+
+Each change is tried on a copy of the page first and dropped when it would erase or draw over another word of the
+page (the log counts these). Pages keep their page objects, so the PDF outline and links pointing at them stay valid.
+All outputs are replaced together only when every one is ready. Scanned PDFs and rotated pages are left alone. An error
+in this step is only a warning; BabelDOC's version is kept.
+`--no-retouch` turns the step off.
 
 ## `--progress-json`
 

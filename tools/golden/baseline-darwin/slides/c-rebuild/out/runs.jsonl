@@ -80,6 +80,7 @@
    "vision_s": "<float>",
    "render_s": "<float>",
    "translate_s": "<float>",
+   "retouch_s": "<float>",
    "map_s": "<float>",
    "ocr_s": null,
    "glossary_s": null

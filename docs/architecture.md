@@ -99,7 +99,8 @@ the append path. `contracts_io.py` is the only place joining the generated types
 
 After BabelDOC, contents pages are redrawn by `tocpage/` ([`--no-toc`](cli.md#--no-toc)), text in image figures by
 `imagepage/figures.py` ([`--no-figure-labels`](cli.md#--no-figure-labels)), and the paragraph map is built
-([file-formats.md](file-formats.md#how-the-paragraph-map-is-built)). Japanese sources take the same path with their own
+([file-formats.md](file-formats.md#how-the-paragraph-map-is-built)); just before it is written, `paragraph_retouch.py`
+redraws headings BabelDOC shrank and restores reference lists from the original page ([`--no-retouch`](cli.md#--no-retouch)). Japanese sources take the same path with their own
 prompt and domain table ([translation-runs.md](translation-runs.md#japanese-sources)).
 
 The bundled BabelDOC fonts are trimmed: only the English font families (Noto Sans, Noto Serif, GoNotoKurrent), plus

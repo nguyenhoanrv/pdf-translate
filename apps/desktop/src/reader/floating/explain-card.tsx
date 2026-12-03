@@ -143,7 +143,8 @@ export function ExplainCard({ target, outDir, model, assistDown, onClose, onSave
           </Button>
         )}
       </div>
-      <div className="min-h-0 text-sm" aria-live="polite">
+      {/* keeps its full height (flex items shrink by default): a long answer makes the whole card scroll instead of running over the lines below */}
+      <div className="shrink-0 text-sm" aria-live="polite">
         {answer.status === "waiting" && !answer.text && <Spinner aria-label="Đang chờ trả lời" />}
         {answer.text && <SafeMarkdown text={answer.text} />}
         {answer.status === "error" && (

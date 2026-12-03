@@ -24,6 +24,7 @@
     "translate_s": "<float>",
     "toc_s": "<float>",
     "figures_s": "<float>",
+    "retouch_s": "<float>",
     "map_s": "<float>"
    },
    "glossary": "toc.glossary.csv",
@@ -150,6 +151,7 @@
      "translate_s": "<float>",
      "toc_s": "<float>",
      "figures_s": "<float>",
+     "retouch_s": "<float>",
      "map_s": "<float>"
     }
    },
