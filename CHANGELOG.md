@@ -5,6 +5,8 @@ Thêm mục này trước khi gắn tag `vX.Y.Z`: CI lấy nó làm ghi chú c�
 
 ## [Chưa phát hành]
 
+## [0.2.0] - 2026-12-04
+
 - Tiêu đề trong bản dịch không còn bị thu nhỏ khi câu tiếng Việt dài hơn tiếng Anh: tiêu đề giữ đúng cỡ chữ gốc và kéo dài sang phải tới lề cột.
 - Danh sách tài liệu tham khảo giữ nguyên như bản gốc (mỗi mục một dòng, gạch chân đúng chỗ, link bấm được) thay vì bị dồn thành một đoạn rối; mục nào bạn đã tự sửa bản dịch thì vẫn giữ bản sửa của bạn.
 - Thẻ Giải thích: câu trả lời dài không còn đè lên dòng giá và các nút; cả thẻ cuộn được.
