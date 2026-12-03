@@ -91,7 +91,7 @@ CHAT = {"version": 2, "messages": [
     {"id": "c3", "role": "user", "content": "Chương nào bàn về rate limiter?", "created_at": "2026-11-20T09:21:00.000Z"},
     {"id": "c4", "role": "assistant", "content": "Chương 4 [1], và phần chưa dịch ở trang 51 [2].", "scope": "book", "citations": [
         {"n": 1, "page": 12, "paragraph_id": "p12-03-7b2e40", "translated": True},
-        {"n": 2, "page": 51, "translated": False},
+        {"n": 2, "page": 51, "translated": False, "box": [0.12, 0.3, 0.88, 0.42]},
     ], "created_at": "2026-11-20T09:21:06.000Z"},
 ]}
 
@@ -328,6 +328,8 @@ ASK = {"id": "q1", "type": "ask", "mode": "explain", "model": "openai/gpt-5-mini
        "side": "src", "messages": []}
 ASK_CHAT = {"id": "q2", "type": "ask", "mode": "chat", "out_dir": OUT, "selection": "", "messages": [
     {"role": "user", "content": "Đoạn này nói gì?"}, {"role": "assistant", "content": "Về định tuyến thưa."}, {"role": "user", "content": "Còn hình 2?"}]}
+ASK_BOOK = {"id": "q3", "type": "ask", "mode": "chat", "out_dir": OUT, "selection": "", "messages": [
+    {"role": "user", "content": "Chương nào bàn về rate limiter?"}], "scope": "book", "pdf": PDF}
 THREAD = hashlib.sha256(OUT.encode()).hexdigest()[:16]  # AG-UI threadId: the core hashes out_dir
 USAGE = {"prompt_tokens": 812, "completion_tokens": 96, "cost_usd": 0.00031}
 
@@ -349,6 +351,41 @@ ASSIST_EVENTS = [
     run_line("q3", {"type": "RUN_ERROR", "message": "Explain cần selection", "code": "bad_request"}),
     {"type": "error", "message": "Dòng request không phải JSON"},
     run_line("q4", {"type": "RUN_ERROR", "message": "Đã dừng theo yêu cầu", "code": "cancelled"}),
+]
+# A whole-book question (assist.py): the `search_book` tool call around the index step (progress as an activity snapshot) and the
+# rewrite step, its result (excerpt locations, never fed back to the LLM outside the core's fence), then the answer citing [n].
+BOOK_RESULT = {
+    "passages": [
+        {"n": 1, "page": 12, "translated": True, "box": [0.12, 0.3, 0.88, 0.42], "paragraph_id": "p12-03-4539d8", "excerpt": "A rate limiter caps…"},
+        {"n": 2, "page": 51, "translated": False, "box": [0.1, 0.55, 0.9, 0.61], "excerpt": "Token buckets refill…"},
+    ],
+    "skipped_pages": 0,
+    "below_threshold": False,
+}
+INDEXING = {"stage": "index", "done": 120, "total": 480}
+INDEXED = {"stage": "done", "done": 480, "total": 480}
+ASSIST_BOOK_EVENTS = [
+    run_line("q6", {"type": "RUN_STARTED", "threadId": THREAD, "runId": "q6"}),
+    run_line("q6", {"type": "TOOL_CALL_START", "toolCallId": "q6.search", "toolCallName": "search_book", "parentMessageId": "q6.answer"}),
+    run_line("q6", {"type": "STEP_STARTED", "stepName": "index"}),
+    run_line("q6", {"type": "ACTIVITY_SNAPSHOT", "messageId": "q6.index", "activityType": "book_index", "content": INDEXING, "replace": True}),
+    run_line("q6", {"type": "ACTIVITY_SNAPSHOT", "messageId": "q6.index", "activityType": "book_index", "content": INDEXED, "replace": True}),
+    run_line("q6", {"type": "STEP_FINISHED", "stepName": "index"}),
+    run_line("q6", {"type": "STEP_STARTED", "stepName": "rewrite"}),
+    run_line("q6", {"type": "STEP_FINISHED", "stepName": "rewrite"}),
+    run_line("q6", {"type": "TOOL_CALL_ARGS", "toolCallId": "q6.search", "delta": '{"query": "rate limiter", "keywords": ["token bucket"]}'}),
+    run_line("q6", {"type": "TOOL_CALL_END", "toolCallId": "q6.search"}),
+    run_line("q6", {
+        "type": "TOOL_CALL_RESULT",
+        "messageId": "q6.search-result",
+        "toolCallId": "q6.search",
+        "content": json.dumps(BOOK_RESULT, ensure_ascii=False),
+        "role": "tool",
+    }),
+    run_line("q6", {"type": "TEXT_MESSAGE_START", "messageId": "q6.answer", "role": "assistant"}),
+    run_line("q6", {"type": "TEXT_MESSAGE_CONTENT", "messageId": "q6.answer", "delta": "Chương 4 bàn về rate limiter [1], [2]."}),
+    run_line("q6", {"type": "TEXT_MESSAGE_END", "messageId": "q6.answer"}),
+    run_line("q6", {"type": "RUN_FINISHED", "threadId": THREAD, "runId": "q6", "result": {"usage": USAGE}}),
 ]
 # Written by Rust (`assist.rs` `run_error_line`) when the process stops under a pending question; its unit test compares with this line.
 ASSIST_INTERRUPTED = run_line(
@@ -472,15 +509,17 @@ def corpus_files() -> dict[str, str]:
     f["corpus-invalid/progress-event/unknown-stage.jsonl"] = core_lines({**EVENTS[0], "stage": "render"})
     f["corpus-invalid/progress-event/done-without-status.jsonl"] = core_lines({"type": "done", "result": RESULT_NO_STATUS})
     # assist stdin
-    f["corpus/assist-request/current.jsonl"] = rust_lines(ASK, ASK_CHAT, {"id": "q1", "type": "cancel"})
+    f["corpus/assist-request/current.jsonl"] = rust_lines(ASK, ASK_CHAT, ASK_BOOK, {"id": "q1", "type": "cancel"})
     f["corpus/assist-request/unknown-key.jsonl"] = rust_lines({**ASK, "id": "q5", "extra": {"nested": True}})
     f["corpus-invalid/assist-request/missing-id.jsonl"] = rust_lines(without(ASK, "id"))
     f["corpus-invalid/assist-request/id-too-long.jsonl"] = rust_lines({**ASK, "id": "q" * 101})
     f["corpus-invalid/assist-request/unknown-type.jsonl"] = rust_lines({"id": "q1", "type": "stop"})
     f["corpus-invalid/assist-request/unknown-mode.jsonl"] = rust_lines({**ASK, "mode": "summarize"})
+    f["corpus-invalid/assist-request/unknown-scope.jsonl"] = rust_lines({**ASK_BOOK, "scope": "library"})
     # assist stdout
     f["corpus/assist-event/current.jsonl"] = core_lines(*ASSIST_EVENTS)
     f["corpus/assist-event/rust-interrupted.jsonl"] = core_lines(ASSIST_INTERRUPTED)
+    f["corpus/assist-event/book.jsonl"] = core_lines(*ASSIST_BOOK_EVENTS)
     f["corpus-invalid/assist-event/old-delta.jsonl"] = core_lines({"id": "q1", "type": "delta", "text": "x"})
     f["corpus-invalid/assist-event/event-without-id.jsonl"] = core_lines({"event": {"type": "TEXT_MESSAGE_CONTENT", "messageId": "q1.answer", "delta": "x"}})
     f["corpus-invalid/assist-event/event-without-type.jsonl"] = core_lines(run_line("q1", {"messageId": "q1.answer", "delta": "x"}))

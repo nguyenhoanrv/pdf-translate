@@ -249,6 +249,7 @@ export function AppShell({ controller, screen, onStats, onOnboarding }: { contro
               solo={solo}
               onSolo={setSolo}
               onTranslate={() => openOptions()}
+              onTranslatePage={openOptions}
               onOpenSettings={openSettings}
               onShowLog={showLog}
               onOpenReview={editDialogs.openReview}

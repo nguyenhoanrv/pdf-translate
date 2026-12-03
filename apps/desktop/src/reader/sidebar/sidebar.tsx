@@ -78,6 +78,8 @@ export interface SidebarProps {
   onOpenExported(path: string): Promise<void>;
   /** Opens the Translate dialog. */
   onTranslate(): void;
+  /** Opens the Translate dialog on the chapter of `page` (a citation of an untranslated page in Ask AI). */
+  onTranslatePage(page: number): void;
   onRetry(jobId: string): void;
   /** Opens the floating Note card of a highlight. */
   onEditNote(id: string): void;
@@ -164,7 +166,7 @@ export function Sidebar(props: SidebarProps) {
           <NotesTab store={notes} reader={reader} onEditNote={props.onEditNote} onExport={props.onExport} onOpenExported={props.onOpenExported} />
         </TabsContent>
         <TabsContent value="chat" className="flex min-h-0 flex-col">
-          <ChatTab chat={props.chat} reader={reader} />
+          <ChatTab chat={props.chat} reader={reader} onTranslatePage={props.onTranslatePage} />
         </TabsContent>
       </div>
     </Tabs>

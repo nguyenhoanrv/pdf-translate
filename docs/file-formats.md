@@ -169,7 +169,9 @@ An app update replaces the program but never touches the files next to a transla
 - **Newer file** (written by a newer app): refused with "created by a newer Twinlex PDF, please update", and never overwritten.
 - Raise a version only for a change that breaks reading the old shape (rename, retype, new required field with no sensible default). A new field with a default needs no new version.
 - Released versions so far: `notes.json` 1 → 2 (adds `color`, upgraded as `yellow`); `chat.json` 1 → 2 (answers may carry `scope` and
-  `citations`, a list of `{n, page, paragraph_id?, translated}` where `n` and `page` start at 1; a version 1 file is read unchanged);
+  `citations`, a list of `{n, page, paragraph_id?, translated, box?}` where `n` and `page` start at 1 and `box` is the cited excerpt on
+  the original page in the `src_box` frame of `paragraphs.json`, so a citation of a page translated later still finds its paragraph;
+  `box` was added without a new version since it is optional; a version 1 file is read unchanged);
   every other file is still at 1.
 
 Checklist when raising a version: add the `upgrade` step for the old version, add a sample file of the old version to `apps/desktop/src-tauri/tests/fixtures/sidecar-versions/` (`<name>.v<N>.json`), raise `VERSION`, update the schema and the corpus. The test `every_released_version_of_each_sidecar_file_loads` fails when a sample is missing.
@@ -180,7 +182,7 @@ Checklist when raising a version: add the `upgrade` step for the old version, ad
 |---|---|---|
 | `recents.json` (the app's data directory) | [`recents.schema.json`](../packages/contracts/schema/recents.schema.json) | The library. Written and read only by Rust (`apps/desktop/src-tauri/src/recents.rs`); no limit on the number of items |
 | `translate --progress-json` stdout | [`progress-event.schema.json`](../packages/contracts/schema/progress-event.schema.json) (one line) | Progress events; see [cli.md](cli.md#--progress-json) |
-| `assist --stdio` stdin | [`assist-request.schema.json`](../packages/contracts/schema/assist-request.schema.json) (one line) | Requests to the reading assistant; see [cli.md](cli.md#assist) |
+| `assist --stdio` stdin | [`assist-request.schema.json`](../packages/contracts/schema/assist-request.schema.json) (one line) | Requests to the reading assistant (`scope` `passage` or `book`; `pdf` filled by Rust for `book`); see [cli.md](cli.md#assist) |
 | `assist --stdio` stdout | [`assist-event.schema.json`](../packages/contracts/schema/assist-event.schema.json) (one line) | Events of the reading assistant: AG-UI events in an `{id, event}` envelope; see [cli.md](cli.md#assist) |
 | `~/.cache/twinlex/rapidocr` | | RapidOCR models, downloaded on first use (about 31 MB) |
 | `~/.cache/twinlex/embed/models-e5-small-v1` | | Embedding model of whole-book search (`model-int8.onnx`, `tokenizer.json`, about 135 MB), downloaded on first use from the repository's Release `models-e5-small-v1`; sizes and sha256 are fixed in `embed_model.py`. Without network, download both files from that Release by hand and put them here |

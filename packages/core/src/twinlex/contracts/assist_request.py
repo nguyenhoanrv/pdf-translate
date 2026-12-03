@@ -64,6 +64,14 @@ class AskRequest(BaseModel):
     """
     Always written by Rust (empty for explain). Chat: history, the last one from the user.
     """
+    scope: Literal["passage", "book"] | None = None
+    """
+    May be absent (`passage`). `passage`: the open passage, its summary and the glossary; `book` (chat only): the core searches the whole book and sends only the excerpts it found.
+    """
+    pdf: StrictStr | None = None
+    """
+    Present with `scope` `book` only: absolute path of the original PDF of the book being read. Rust fills it from the PDF it opened next to `out_dir` (never from the web UI) and checks that `out_dir` is that PDF's `<name>-vi/` folder; the core reads it only to build the book index.
+    """
 
 
 class AssistRequest(RootModel[AskRequest | CancelRequest]):

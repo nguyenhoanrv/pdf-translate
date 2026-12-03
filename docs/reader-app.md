@@ -160,6 +160,21 @@ What the core does with the edits is in [cli.md](cli.md#--rebuild) and [file-for
   always shown in full; Stop keeps the part already received, and an answer that failed is not saved. A long
   conversation scrolls on its own while an answer arrives, with a button to jump back to the end. The input box stays
   locked while the history is loading, and for good when `chat.json` cannot be read (the file is never overwritten).
+- Above the input box, "Đoạn này | Cả sách" sets what a question is about. "Đoạn này" (the default, and what a quote
+  attached from the page switches back to) answers from the attached paragraph and the document summary. "Cả sách"
+  searches the whole book on every question, including pages not translated yet:
+  - the first such question builds the book's search index on the machine (`book-index/`, see
+    [file formats](file-formats.md#book-index)); the first time ever it also downloads the small search model. A
+    progress bar with "Hủy" shows meanwhile; nothing of the book is sent anywhere to build it;
+  - a card shows the search, then "Đã đọc N đoạn ở tr. …", and how many scanned pages could not be searched yet;
+  - the answer cites excerpts as `[tr.51]` buttons: one jumps to the paragraph on both panes, or to the page when the
+    page has no translated paragraph. Cited pages that are not translated yet are listed under the answer as
+    "tr. 51 · chưa dịch" with "Dịch chương này", which opens the Translate dialog (with its cost estimate) on that page;
+  - when the excerpts found do not answer the question, the assistant says so instead of guessing;
+  - the question goes through the model chosen in Settings twice (a short call that turns it into a search query in
+    the book's language, then the answer), and the cost shown is the sum.
+  The book must have been opened from its original PDF (directly or from the library) so the app knows which PDF to
+  search; otherwise the question is refused with a message saying so.
 
 ## Shortcuts
 

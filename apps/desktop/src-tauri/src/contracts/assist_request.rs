@@ -107,6 +107,57 @@ impl ::std::convert::TryFrom<::std::string::String> for AskRequestMode {
         value.parse()
     }
 }
+#[doc = "May be absent (`passage`). `passage`: the open passage, its summary and the glossary; `book` (chat only): the core searches the whole book and sends only the excerpts it found."]
+#[derive(
+    :: serde :: Deserialize,
+    :: serde :: Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+)]
+pub enum AskRequestScope {
+    #[serde(rename = "passage")]
+    Passage,
+    #[serde(rename = "book")]
+    Book,
+}
+impl ::std::fmt::Display for AskRequestScope {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Passage => f.write_str("passage"),
+            Self::Book => f.write_str("book"),
+        }
+    }
+}
+impl ::std::str::FromStr for AskRequestScope {
+    type Err = self::error::ConversionError;
+    fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "passage" => Ok(Self::Passage),
+            "book" => Ok(Self::Book),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for AskRequestScope {
+    type Error = self::error::ConversionError;
+    fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for AskRequestScope {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 #[doc = "May be absent."]
 #[derive(
     :: serde :: Deserialize,
@@ -178,6 +229,12 @@ pub enum AssistRequest {
         #[doc = "May be absent."]
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         paragraph_id: ::std::option::Option<::std::string::String>,
+        #[doc = "Present with `scope` `book` only: absolute path of the original PDF of the book being read. Rust fills it from the PDF it opened next to `out_dir` (never from the web UI) and checks that `out_dir` is that PDF's `<name>-vi/` folder; the core reads it only to build the book index."]
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pdf: ::std::option::Option<::std::string::String>,
+        #[doc = "May be absent (`passage`). `passage`: the open passage, its summary and the glossary; `book` (chat only): the core searches the whole book and sends only the excerpts it found."]
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        scope: ::std::option::Option<AskRequestScope>,
         #[doc = "Always written by Rust (empty when none); explain needs it non-empty."]
         selection: ::std::string::String,
         #[doc = "May be absent."]

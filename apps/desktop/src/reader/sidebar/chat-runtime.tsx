@@ -5,6 +5,7 @@ import type { AssistantRuntime } from "@assistant-ui/react";
 import { useAgUiRuntime } from "@assistant-ui/react-ag-ui";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { chatHistory, EXPLAIN_QUESTION, MAX_SELECTION, type ChatContext, type ChatMessageMeta, type ChatStore } from "../../state/chat";
+import type { AskScope } from "../../translate/assist";
 import { TauriAgent, type AskFn, type ChatRunConfig } from "./tauri-agent";
 
 /** What the rest of the app can do with the chat of the open document. */
@@ -12,8 +13,8 @@ export interface ChatThread {
   readonly outDir: string;
   readonly runtime: AssistantRuntime;
   readonly store: ChatStore;
-  /** Sends a question with the quote card attached to the input box. */
-  send(question: string, context: ChatContext | null, model: string): void;
+  /** Sends a question with the quote card attached to the input box, about the open passage or the whole book. */
+  send(question: string, context: ChatContext | null, model: string, scope?: AskScope): void;
   /** First turn from the Explain card ("Hỏi tiếp"): the explain question with the selection, and the explanation as the answer, without an LLM call. */
   seedFromExplain(context: ChatContext, explanation: string): boolean;
   /** Clears the history (confirmation already asked); a running answer is cancelled and not saved. */
@@ -49,7 +50,7 @@ export function ChatRuntimeHost({ store, assistDown, onThread, askFn }: Props) {
       outDir: store.outDir,
       runtime,
       store,
-      send(question, context, model) {
+      send(question, context, model, scope = "passage") {
         const text = question.trim();
         if (!text || runtime.thread.getState().isRunning) return;
         const config: ChatRunConfig = {
@@ -57,6 +58,7 @@ export function ChatRuntimeHost({ store, assistDown, onThread, askFn }: Props) {
           ...(context?.quote ? { selection: context.quote.slice(0, MAX_SELECTION) } : {}),
           ...(context?.paragraphId ? { paragraphId: context.paragraphId } : {}),
           ...(context?.side ? { side: context.side } : {}),
+          scope,
         };
         runtime.thread.append({
           role: "user",

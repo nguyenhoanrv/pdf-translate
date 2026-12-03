@@ -14,6 +14,27 @@ export const runError = (message: string, code?: string): AssistEvent => ({ type
 /** What the core (or Rust, for a question still waiting for startup) sends after Stop. */
 export const stoppedEvent = (): AssistEvent => runError("Đã dừng theo yêu cầu", "cancelled");
 
+/** Events of a whole-book question, as the core writes them (assist.py): the `search_book` call of request `rid`, index progress, steps. */
+export const searchStart = (rid: string): AssistEvent => ({ type: EventType.TOOL_CALL_START, toolCallId: `${rid}.search`, toolCallName: "search_book", parentMessageId: `${rid}.answer` });
+export const searchArgs = (rid: string, query: string): AssistEvent => ({ type: EventType.TOOL_CALL_ARGS, toolCallId: `${rid}.search`, delta: JSON.stringify({ query, keywords: [] }) });
+export const searchEnd = (rid: string): AssistEvent => ({ type: EventType.TOOL_CALL_END, toolCallId: `${rid}.search` });
+export const searchResult = (rid: string, result: unknown): AssistEvent => ({
+  type: EventType.TOOL_CALL_RESULT,
+  messageId: `${rid}.search-result`,
+  toolCallId: `${rid}.search`,
+  content: JSON.stringify(result),
+  role: "tool",
+});
+export const stepStarted = (stepName: string): AssistEvent => ({ type: EventType.STEP_STARTED, stepName });
+export const stepFinished = (stepName: string): AssistEvent => ({ type: EventType.STEP_FINISHED, stepName });
+export const indexProgress = (rid: string, stage: string, done: number, total: number): AssistEvent => ({
+  type: EventType.ACTIVITY_SNAPSHOT,
+  messageId: `${rid}.index`,
+  activityType: "book_index",
+  content: { stage, done, total },
+  replace: true,
+});
+
 export interface FakeAssist {
   askFn: (request: AskRequest) => AskHandle;
   requests: { id: string; request: AskRequest }[];

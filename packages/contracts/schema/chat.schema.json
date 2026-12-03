@@ -62,7 +62,14 @@
           "description": "May be absent (page not translated, or no paragraph matched): paragraph of the translation the excerpt belongs to.",
           "type": "string"
         },
-        "translated": { "description": "Whether the page was translated when the answer was given.", "type": "boolean" }
+        "translated": { "description": "Whether the page was translated when the answer was given.", "type": "boolean" },
+        "box": {
+          "description": "May be absent: box of the cited excerpt on the original page, `[x0, y0, x1, y1]` normalized 0..1 in the frame of `paragraphs.json` `src_box` (unrotated CropBox, top-left origin). Once the page gets translated, the app joins it to the paragraph it overlaps most.",
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 4,
+          "maxItems": 4
+        }
       }
     }
   }

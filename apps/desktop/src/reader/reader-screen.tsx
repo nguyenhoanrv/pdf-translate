@@ -42,6 +42,8 @@ interface Props {
   onSolo(solo: Solo): void;
   /** Opens the Translate dialog (translation pane with no translation yet). */
   onTranslate(): void;
+  /** Opens the Translate dialog on the chapter of `page`. */
+  onTranslatePage(page: number): void;
   onOpenSettings(): void;
   onShowLog(snapshot: LogSnapshot | null): void;
   /** Opens the dialog listing the changes made by the review pass (Translation tab). */
@@ -49,7 +51,7 @@ interface Props {
 }
 
 /** Reader screen below the title bar: sidebar, two panes, floating page bar, and the floating bars on selection or paragraph click. */
-export function ReaderScreen({ controller, reader, onReader, reading, chat, focus, onExitFocus, narrow, pane, onPane, solo, onSolo, onTranslate, onOpenSettings, onShowLog, onOpenReview }: Props) {
+export function ReaderScreen({ controller, reader, onReader, reading, chat, focus, onExitFocus, narrow, pane, onPane, solo, onSolo, onTranslate, onTranslatePage, onOpenSettings, onShowLog, onOpenReview }: Props) {
   const { state } = controller;
   const latest = useRef(state);
   latest.current = state;
@@ -89,6 +91,7 @@ export function ReaderScreen({ controller, reader, onReader, reading, chat, focu
           onExport={controller.exportNotes}
           onOpenExported={openExported}
           onTranslate={onTranslate}
+          onTranslatePage={onTranslatePage}
           onRetry={controller.retryJob}
           onEditNote={(id) => reading.openHighlight(id)}
           onOpenReview={onOpenReview}

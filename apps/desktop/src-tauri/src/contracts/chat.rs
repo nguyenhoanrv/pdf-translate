@@ -8,6 +8,9 @@
 #[derive(:: serde :: Deserialize, :: serde :: Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ChatCitation {
+    #[doc = "May be absent: box of the cited excerpt on the original page, `[x0, y0, x1, y1]` normalized 0..1 in the frame of `paragraphs.json` `src_box` (unrotated CropBox, top-left origin). Once the page gets translated, the app joins it to the paragraph it overlaps most."]
+    #[serde(rename = "box", skip_serializing_if = "::std::option::Option::is_none")]
+    pub box_: ::std::option::Option<[f64; 4usize]>,
     #[doc = "Number of the `[n]` marker in the answer, from 1. 0 is rejected by Rust `check_items` and the web UI, not by the shape."]
     pub n: u32,
     #[doc = "1-based page number of the cited excerpt. Page 0 is rejected by Rust `check_items` and the web UI, not by the shape."]

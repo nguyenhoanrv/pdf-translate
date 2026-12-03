@@ -128,12 +128,13 @@ fn explain(out: &Path, model: &str, selection: &str) -> AskRequest {
         paragraph_id: Some("p1-01-aaaaaa".into()),
         side: Some(Side::Src),
         messages: None,
+        scope: None,
     }
 }
 
 async fn ask(host: &AssistHost, out: &Path, id: &str, request: &AskRequest) -> Result<(), String> {
     let known = vec![out.to_path_buf()];
-    let line = prepare_ask(id, request, |raw| check_out_dir(raw, known))?;
+    let line = prepare_ask(id, request, |raw| check_out_dir(raw, known), |_| Err("no original PDF in these tests".into()))?;
     host.ask(id, line).await
 }
 

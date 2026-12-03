@@ -362,6 +362,11 @@ impl SidecarJson for ChatFile {
                 if c.page == 0 {
                     return Err(format!("tin nhắn {} có trích dẫn trang 0 (trang đánh số từ 1)", m.id));
                 }
+                if let Some([x0, y0, x1, y1]) = c.box_
+                    && !([x0, y0, x1, y1].iter().all(|v| (0.0..=1.0).contains(v)) && x0 <= x1 && y0 <= y1)
+                {
+                    return Err(format!("tin nhắn {} có khung trích dẫn ngoài trang", m.id));
+                }
             }
         }
         Ok(())
@@ -497,12 +502,14 @@ struct ChatCitationOut<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     paragraph_id: Option<&'a str>,
     translated: bool,
+    #[serde(rename = "box", skip_serializing_if = "Option::is_none")]
+    box_: Option<[f64; 4]>,
 }
 
 impl<'a> From<&'a ChatCitation> for ChatCitationOut<'a> {
     fn from(c: &'a ChatCitation) -> Self {
-        let ChatCitation { n, page, paragraph_id, translated } = c;
-        ChatCitationOut { n: *n, page: *page, paragraph_id: paragraph_id.as_deref(), translated: *translated }
+        let ChatCitation { box_, n, page, paragraph_id, translated } = c;
+        ChatCitationOut { n: *n, page: *page, paragraph_id: paragraph_id.as_deref(), translated: *translated, box_: *box_ }
     }
 }
 
@@ -1258,7 +1265,7 @@ mod tests {
                     paragraph_id: None,
                     quote: None,
                     scope: Some(ChatScope::Book),
-                    citations: vec![ChatCitation { n: 1, page: 51, paragraph_id: None, translated: false }],
+                    citations: vec![ChatCitation { box_: None, n: 1, page: 51, paragraph_id: None, translated: false }],
                     created_at: "t".into(),
                 },
             ],
@@ -1642,13 +1649,22 @@ mod tests {
                 paragraph_id: None,
                 quote: None,
                 scope: Some(ChatScope::Book),
-                citations: vec![ChatCitation { n, page, paragraph_id: None, translated: false }],
+                citations: vec![ChatCitation { box_: None, n, page, paragraph_id: None, translated: false }],
                 created_at: "t".into(),
             }],
         };
         assert!(save_json(&dir, &answer(0, 3)).unwrap_err().contains("số 0"));
         assert!(save_json(&dir, &answer(1, 0)).unwrap_err().contains("trang 0"));
+        let boxed = |b: [f64; 4]| {
+            let mut file = answer(1, 3);
+            file.messages[0].citations[0].box_ = Some(b);
+            file
+        };
+        assert!(save_json(&dir, &boxed([0.1, 0.2, 1.5, 0.4])).unwrap_err().contains("ngoài trang"));
+        assert!(save_json(&dir, &boxed([0.9, 0.2, 0.1, 0.4])).unwrap_err().contains("ngoài trang"));
         assert!(!dir.join(CHAT_FILE).exists());
+        save_json(&dir, &boxed([0.1, 0.2, 0.9, 0.4])).unwrap();
+        assert!(std::fs::read_to_string(dir.join(CHAT_FILE)).unwrap().contains(r#""translated":false,"box":[0.1,0.2,0.9,0.4]}"#));
         save_json(&dir, &answer(1, 3)).unwrap();
         assert!(serde_json::from_str::<ChatFile>(r#"{"version":2,"messages":[{"id":"a","role":"assistant","content":"x","citations":[{"n":1,"page":1,"translated":true,"text":"đoạn sách"}],"created_at":"t"}]}"#).is_err(), "không lưu đoạn trích sách");
         assert!(serde_json::from_str::<ChatFile>(r#"{"version":2,"messages":[{"id":"a","role":"assistant","content":"x","scope":"library","created_at":"t"}]}"#).is_err());
@@ -1658,7 +1674,7 @@ mod tests {
     #[test]
     fn chat_with_a_full_history_of_cited_answers_fits_the_file_limit() {
         let dir = scratch("chatsize");
-        let citations: Vec<ChatCitation> = (1..=20).map(|n| ChatCitation { n, page: 1000 + n, paragraph_id: Some(format!("p{n}-01-3f9a1c")), translated: n % 2 == 0 }).collect();
+        let citations: Vec<ChatCitation> = (1..=20).map(|n| ChatCitation { box_: Some([0.1, 0.2, 0.9, 0.4]), n, page: 1000 + n, paragraph_id: Some(format!("p{n}-01-3f9a1c")), translated: n % 2 == 0 }).collect();
         let messages = (0..1000)
             .map(|i| ChatEntry {
                 id: format!("c{i:04}"),

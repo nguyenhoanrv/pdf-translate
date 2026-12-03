@@ -43,14 +43,14 @@ describe("ExplainCard", () => {
     const { a } = setup();
     await flush();
     expect(a.requests).toHaveLength(1);
-    expect(a.requests[0].request).toEqual({ mode: "explain", model: "openai/gpt", outDir: "/d", selection: target.text, paragraphId: "p1-04", side: "src" });
+    expect(a.requests[0].request).toEqual({ mode: "explain", scope: "passage", model: "openai/gpt", outDir: "/d", selection: target.text, paragraphId: "p1-04", side: "src" });
     expect(screen.getByRole("dialog", { name: "Giải thích" }).closest(".pt-ui")).not.toBeNull();
   });
 
   it("không có bản đồ đoạn thì không gửi paragraphId", async () => {
     const { a } = setup({ target: { ...target, paragraph: null, side: null } });
     await flush();
-    expect(a.requests[0].request).toEqual({ mode: "explain", model: "openai/gpt", outDir: "/d", selection: target.text });
+    expect(a.requests[0].request).toEqual({ mode: "explain", scope: "passage", model: "openai/gpt", outDir: "/d", selection: target.text });
   });
 
   it("chờ, chạy ra dần, xong thì có dòng model và chi phí lần hỏi cùng ba thao tác", async () => {

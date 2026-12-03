@@ -2,7 +2,7 @@ import { fromThreadMessageLike } from "@assistant-ui/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatEntry, ChatFile } from "../translate/sidecar";
 import { jsonBytes, keepNewestWithin, MAX_SAVE_BYTES } from "./sidecar-list";
-import { chatHistory, chatMeta, ChatStore, entryOf, llmMessages, MAX_SENT, pageMarkers, sanitizeChat, showQuote, threadMessageOf, type ChatIO } from "./chat";
+import { bookSearchOf, chatHistory, chatMeta, ChatStore, citationsOf, entryOf, llmMessages, MAX_SENT, pageMarkers, sanitizeChat, showQuote, threadMessageOf, type ChatIO } from "./chat";
 
 function memoryIO(initial: Record<string, ChatFile> = {}) {
   const files: Record<string, ChatFile> = { ...initial };
@@ -59,6 +59,46 @@ describe("pageMarkers", () => {
     expect(pageMarkers("a [1]", undefined)).toBe("a [1]");
     expect(pageMarkers("a [1]", [])).toBe("a [1]");
     expect(pageMarkers("a [1][1]", [{ n: 1, page: 7, translated: true }])).toBe("a [tr.7][tr.7]");
+  });
+
+  it("một cặp ngoặc nhiều số: đổi hết khi số nào cũng có trích dẫn, không thì giữ nguyên", () => {
+    const cites = [
+      { n: 1, page: 7, translated: true },
+      { n: 4, page: 51, translated: false },
+    ];
+    expect(pageMarkers("a [1, 4] b [1,4]", cites)).toBe("a [tr.7, tr.51] b [tr.7, tr.51]");
+    expect(pageMarkers("a [1, 9]", cites)).toBe("a [1, 9]");
+  });
+});
+
+describe("bookSearchOf", () => {
+  it("đọc kết quả search_book (chuỗi JSON hoặc đã parse), bỏ đoạn hỏng, giữ khung hợp lệ", () => {
+    const raw = {
+      passages: [
+        { n: 1, page: 3, translated: true, paragraph_id: "p3", box: [0.1, 0.2, 0.9, 0.3], excerpt: "x" },
+        { n: 2, page: 51, translated: false, box: [0.9, 0.2, 0.1, 0.3] }, // reversed box: dropped, citation kept
+        { n: 3, page: 4, translated: false, box: [0, 0, 1.5, 1] }, // outside the page
+        { n: 0, page: 1, translated: true },
+        "junk",
+      ],
+      skipped_pages: 2,
+      below_threshold: true,
+    };
+    const search = bookSearchOf(JSON.stringify(raw));
+    expect(search).toEqual(bookSearchOf(raw));
+    expect(search).toEqual({
+      passages: [
+        { n: 1, page: 3, paragraph_id: "p3", translated: true, box: [0.1, 0.2, 0.9, 0.3], excerpt: "x" },
+        { n: 2, page: 51, translated: false },
+        { n: 3, page: 4, translated: false },
+      ],
+      skippedPages: 2,
+      belowThreshold: true,
+    });
+    expect(citationsOf(search!)[0]).toEqual({ n: 1, page: 3, paragraph_id: "p3", translated: true, box: [0.1, 0.2, 0.9, 0.3] });
+    expect(bookSearchOf("{not json")).toBeNull();
+    expect(bookSearchOf({ hits: [] })).toBeNull();
+    expect(bookSearchOf(undefined)).toBeNull();
   });
 });
 

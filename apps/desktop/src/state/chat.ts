@@ -35,6 +35,13 @@ let seq = 0;
 const newEntryId = (): string => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 const positive = z.number().int().min(1).max(4294967295);
+const unit = z.number().min(0).max(1);
+type CitationBox = NonNullable<ChatCitation["box"]>;
+/** The excerpt's box on the original page, in the frame of the paragraph map's `src_box`. */
+const boxSchema = z
+  .tuple([unit, unit, unit, unit])
+  .refine(([x0, y0, x1, y1]) => x0 <= x1 && y0 <= y1)
+  .transform((b): CitationBox => [b[0], b[1], b[2], b[3]]);
 
 /** One citation of an answer; a citation that cannot point anywhere is dropped, unknown keys (a stored excerpt) are not kept. */
 const citationSchema = z.object({
@@ -42,7 +49,17 @@ const citationSchema = z.object({
   page: positive,
   paragraph_id: z.string().min(1).optional().catch(undefined),
   translated: z.boolean(),
+  box: boxSchema.optional().catch(undefined),
 } satisfies Record<keyof ChatCitation, z.ZodType>);
+
+/** A citation in the key order Rust writes (`n, page, paragraph_id, translated, box`), optional keys only when set. */
+const citationFrom = ({ n, page, paragraph_id, translated, box }: z.output<typeof citationSchema>): ChatCitation => ({
+  n,
+  page,
+  ...(paragraph_id ? { paragraph_id } : {}),
+  translated,
+  ...(box ? { box } : {}),
+});
 
 /** The citations of an answer: the valid ones, in the order written on disk; never throws. */
 const citationsSchema = z.unknown().optional().transform((raw): ChatCitation[] => {
@@ -50,12 +67,69 @@ const citationsSchema = z.unknown().optional().transform((raw): ChatCitation[] =
   const out: ChatCitation[] = [];
   for (const item of raw) {
     const parsed = citationSchema.safeParse(item);
-    if (!parsed.success) continue;
-    const { n, page, paragraph_id, translated } = parsed.data;
-    out.push({ n, page, ...(paragraph_id ? { paragraph_id } : {}), translated });
+    if (parsed.success) out.push(citationFrom(parsed.data));
   }
   return out;
 });
+
+// ---------- the core's whole-book search (`search_book`, run by the core, shown as a tool call) ----------
+
+/** Name of the core-side tool of a whole-book question (assist.py `SEARCH_TOOL`). */
+export const SEARCH_TOOL = "search_book";
+
+/** One excerpt the core found: where it is (a citation) and a short extract for the search card. */
+export interface BookPassage extends ChatCitation {
+  excerpt?: string;
+}
+
+/** The `search_book` result: the excerpts numbered from 1 as the answer cites them, pages that could not be searched, a weak match. */
+export interface BookSearch {
+  passages: BookPassage[];
+  skippedPages: number;
+  belowThreshold: boolean;
+}
+
+const searchSchema = z.object({
+  passages: z.array(z.unknown()),
+  skipped_pages: z.number().int().min(0).catch(0),
+  below_threshold: z.boolean().catch(false),
+});
+
+/** The `search_book` result (the tool result content, as a JSON string or already parsed), or null when it is not one; never throws. */
+export function bookSearchOf(result: unknown): BookSearch | null {
+  let raw = result;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  const parsed = searchSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const passages: BookPassage[] = [];
+  for (const item of parsed.data.passages) {
+    const citation = citationSchema.safeParse(item);
+    if (!citation.success) continue;
+    const excerpt = (item as { excerpt?: unknown }).excerpt;
+    passages.push({ ...citationFrom(citation.data), ...(typeof excerpt === "string" && excerpt ? { excerpt } : {}) });
+  }
+  return { passages, skippedPages: parsed.data.skipped_pages, belowThreshold: parsed.data.below_threshold };
+}
+
+/** The citation table of a search (the excerpts without their extract). */
+export const citationsOf = (search: BookSearch): ChatCitation[] => search.passages.map(({ excerpt: _, ...c }) => citationFrom(c));
+
+/** The `search_book` result carried by a runtime message's tool-call part (a whole-book answer while it is on screen), or null. */
+export function messageSearch(content: ThreadMessage["content"]): BookSearch | null {
+  for (const part of content) {
+    if (part.type === "tool-call" && part.toolName === SEARCH_TOOL && part.result !== undefined) return bookSearchOf(part.result);
+  }
+  return null;
+}
+
+/** Whether a runtime message is a whole-book answer (it has the search tool call, finished or not). */
+export const isBookAnswer = (content: ThreadMessage["content"]): boolean => content.some((p) => p.type === "tool-call" && p.toolName === SEARCH_TOOL);
 
 /**
  * Data-salvage rules for each field of a message in chat.json (the shape is the `ChatEntry` type generated from the schema; `satisfies` forces every
@@ -107,11 +181,17 @@ export type LlmEntry = Pick<ChatEntry, "role" | "content" | "quote" | "citations
 export function pageMarkers(content: string, citations: readonly ChatCitation[] | undefined): string {
   if (!citations?.length) return content;
   const pages = new Map(citations.map((c) => [c.n, c.page]));
-  return content.replace(/\[(\d+)\]/g, (marker, n: string) => {
-    const page = pages.get(Number(n));
-    return page === undefined ? marker : `[tr.${page}]`;
+  return content.replace(citationMarkers(), (marker, inner: string) => {
+    const cited = markerNumbers(inner).map((n) => pages.get(n));
+    return cited.every((p) => p !== undefined) ? `[${cited.map((p) => `tr.${p}`).join(", ")}]` : marker;
   });
 }
+
+/** A citation marker of an answer: `[3]`, or several numbers in one pair of brackets (`[1, 4]`). A new global regex on every call. */
+export const citationMarkers = (): RegExp => /\[(\d{1,4}(?:\s*,\s*\d{1,4})*)\]/g;
+
+/** The numbers inside one marker (the text between the brackets). */
+export const markerNumbers = (inner: string): number[] => inner.split(",").map((s) => Number(s.trim()));
 
 /** LLM content of a message: a user message with a quote has the quote prepended (older turns keep their context). */
 export function messageForLlm(e: LlmEntry): ChatMessage {
@@ -234,14 +314,17 @@ export function entryOf(message: ThreadMessage): ChatEntry | null {
   }
   const meta = chatMeta(message.metadata.custom);
   const created = message.createdAt instanceof Date && !Number.isNaN(message.createdAt.getTime()) ? message.createdAt : new Date();
+  // A whole-book answer on screen carries its search as a tool call; a reloaded one carries the stored table in its metadata.
+  const search = message.role === "assistant" ? messageSearch(message.content) : null;
+  const book = message.role === "assistant" && isBookAnswer(message.content);
   return entryFrom({
     id: message.id,
     role: message.role,
     content,
     paragraph_id: message.role === "user" ? meta.paragraph_id : undefined,
     quote: message.role === "user" ? meta.quote : undefined,
-    scope: message.role === "assistant" ? meta.scope : undefined,
-    citations: message.role === "assistant" ? (meta.citations ?? []) : [],
+    scope: message.role === "assistant" ? (book ? "book" : meta.scope) : undefined,
+    citations: message.role === "assistant" ? (search ? citationsOf(search) : (meta.citations ?? [])) : [],
     created_at: created.toISOString(),
   });
 }

@@ -80,6 +80,13 @@ export interface ChatCitation {
    * Whether the page was translated when the answer was given.
    */
   translated: boolean;
+  /**
+   * May be absent: box of the cited excerpt on the original page, `[x0, y0, x1, y1]` normalized 0..1 in the frame of `paragraphs.json` `src_box` (unrotated CropBox, top-left origin). Once the page gets translated, the app joins it to the paragraph it overlaps most.
+   *
+   * @minItems 4
+   * @maxItems 4
+   */
+  box?: [number, number, number, number];
 }
 
 /** chat.schema.json, with references to other schema files inlined. */
@@ -197,6 +204,15 @@ export const ChatFileJsonSchema: z.core.JSONSchema.JSONSchema = {
         "translated": {
           "description": "Whether the page was translated when the answer was given.",
           "type": "boolean"
+        },
+        "box": {
+          "description": "May be absent: box of the cited excerpt on the original page, `[x0, y0, x1, y1]` normalized 0..1 in the frame of `paragraphs.json` `src_box` (unrotated CropBox, top-left origin). Once the page gets translated, the app joins it to the paragraph it overlaps most.",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
         }
       }
     }
